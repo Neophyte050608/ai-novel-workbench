@@ -1,0 +1,49 @@
+{
+  "generatedAt": "2026-11-27T22:13:41+0800",
+  "goal": "多页面、创新动效、非管理后台、参考市面交互、基于已实现+明确规划功能的 AI 小说工作台参考原型",
+  "status": "pass",
+  "checks": {
+    "pageCountIsAtLeast8": true,
+    "pageLabelConsistent": true,
+    "hasPlannedModuleBoundary": true,
+    "readmePlannedBoundaryFixed": true,
+    "designDocPlannedBoundaryFixed": true,
+    "hasImplementedModuleList": true,
+    "hasRedesignMap": true,
+    "hasMotionLab": true,
+    "hasCommandPalette": true,
+    "hasHashRouting": true,
+    "hasAutoTour": true,
+    "hasReferenceSources": true,
+    "hasGoalEvidenceFile": true,
+    "hasReadmeDirectLinks": true,
+    "noPrimaryTables": true,
+    "hasScreenshotEvidence": true
+  },
+  "service": {
+    "reachable": true,
+    "pageCount": 8,
+    "plannedModules": [
+      "MemoryRecord",
+      "Continuity Review"
+    ]
+  },
+  "implementedModules": [
+    "Project",
+    "Chapter",
+    "Scene",
+    "ScenePlan",
+    "GeneratedDraft",
+    "SceneVersion",
+    "SceneSummary",
+    "SceneHandoff",
+    "Character",
+    "Relationship",
+    "ChapterVersion",
+    "ChapterSummary"
+  ],
+  "plannedModules": [
+    "MemoryRecord",
+    "Continuity Review"
+  ]
+}
