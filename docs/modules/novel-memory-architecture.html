@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="archify 3.2.0">
   <meta name="archify-reader-contract" content="declared-wide-v1">
-  <title>AI 小说工作台：Scene 与 Memory 主干架构</title>
+  <title>AI 小说工作台：结构工作台 / 生成闭环 / Memory 主干架构</title>
   <script>
     // Resolve the theme before first paint so light-preference users don't
     // see a dark flash. The toolbar script below re-applies with UI state.
@@ -5194,9 +5194,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
            data-preset-badge-blueprint="蓝图 / 修订 01"
            data-preset-badge-editorial="编辑风格 / 现场笔记">
         <div class="pulse-dot"></div>
-        <h1>AI 小说工作台：Scene 与 Memory 主干架构</h1>
+        <h1>AI 小说工作台：结构工作台 / 生成闭环 / Memory 主干架构</h1>
       </div>
-      <p class="subtitle">实体地基、场景结构、上下文读取与小说记忆地基边界（2026-11-19 更新：补 Scene 因果链、读者体验链、记忆 P1 字段边界）</p>
+      <p class="subtitle">ChapterWorkspace 成为日常写作主入口；Scene 保留为结构单元；AI 产物先进草稿审核，再应用到正式领域表</p>
     </div>
 
 
@@ -5204,9 +5204,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read"
          data-preset-badge-editorial-plate="ARCHIFY / 图版 04">
-      <svg viewBox="0 0 1110 1152" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="editorial" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14">
-        <title id="archify-diagram-title">AI 小说工作台：Scene 与 Memory 主干架构</title>
-        <desc id="archify-diagram-description">实体地基、场景结构、上下文读取与小说记忆地基边界（2026-11-19 更新：补 Scene 因果链、读者体验链、记忆 P1 字段边界）</desc>
+      <svg viewBox="0 0 1240 1280" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="editorial" data-quality-profile="showcase" data-node-ui="" data-diagram-type="architecture" data-reader-fit="authored-height">
+        <title id="archify-diagram-title">AI 小说工作台：结构工作台 / 生成闭环 / Memory 主干架构</title>
+        <desc id="archify-diagram-description">结构工作台沉淀项目基础信息；AI 生成先经 Context Builder / PromptRender / GeneratedDraft，再由用户审核应用到 Project、Scene 或故事资产</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -5255,526 +5255,697 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         <!-- Connection paths (before components for correct z-order) -->
         <g data-graph-role="automatic-crossover" style="--step:0">
-          <path data-graph-role="automatic-crossover-underlay" d="M 160 121 L 230 121" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="author" data-edge-to="workspace" data-edge-label="写作" data-edge-key="0" data-edge-id="author-workspace" data-composition-points="160,121;230,121" data-composition-crossover="halo" data-composition-independent="true" d="M 160 121 L 230 121" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 160 111 L 211.6 111" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="author" data-edge-to="workspace" data-edge-label="进入项目" data-edge-key="0" data-edge-id="author-workspace" data-composition-points="160,111;211.6,111" data-composition-crossover="halo" data-composition-independent="true" d="M 160 111 L 211.6 111" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:1">
-          <path data-graph-role="automatic-crossover-underlay" d="M 380 121 L 430 121" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="workspace" data-edge-to="project" data-edge-label="维护小说" data-edge-key="1" data-edge-id="workspace-project" data-composition-points="380,121;430,121" data-composition-crossover="halo" data-composition-independent="true" d="M 380 121 L 430 121" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 356.6 102.95 L 427.2 102.95" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="workspace" data-edge-to="chapterWorkspace" data-edge-label="写作入口" data-edge-key="1" data-edge-id="workspace-chapterws" data-composition-points="356.6,102.95;427.2,102.95" data-composition-crossover="halo" data-composition-independent="true" d="M 356.6 102.95 L 427.2 102.95" class="a-emphasis" data-animate="edge" style="--step:1" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:2">
-          <path data-graph-role="automatic-crossover-underlay" d="M 495 152 L 495 210" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="project" data-edge-to="volume" data-edge-label="拆故事单元" data-edge-key="2" data-edge-id="project-volume" data-composition-points="495,152;495,210" data-composition-crossover="halo" data-composition-independent="true" d="M 495 152 L 495 210" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 356.6 118 L 372.6 118 Q 380.6 118 380.6 126 L 380.6 167.5 Q 380.6 175.5 388.6 175.5 L 668 175.5 Q 676 175.5 676 167.5 L 676 117 Q 676 109 684 109 L 700 109" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="workspace" data-edge-to="sceneWorkspace" data-edge-label="维护" data-edge-key="2" data-edge-id="workspace-scenews" data-composition-points="356.6,118;380.6,118;380.6,175.5;676,175.5;676,109;700,109" data-composition-crossover="halo" data-composition-independent="true" d="M 356.6 118 L 372.6 118 Q 380.6 118 380.6 126 L 380.6 167.5 Q 380.6 175.5 388.6 175.5 L 668 175.5 Q 676 175.5 676 167.5 L 676 117 Q 676 109 684 109 L 700 109" class="a-dashed" data-animate="edge" style="--step:2" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
-          <path data-graph-role="automatic-crossover-underlay" d="M 512.5 274 L 512.5 330" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="volume" data-edge-to="chapter" data-edge-label="拆章节" data-edge-key="3" data-edge-id="volume-chapter" data-composition-points="512.5,274;512.5,330" data-composition-crossover="halo" data-composition-independent="true" d="M 512.5 274 L 512.5 330" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 541.7 148 L 541.7 205" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="chapterWorkspace" data-edge-to="project" data-edge-label="项目根信息" data-edge-key="3" data-edge-id="chapterws-project" data-composition-points="541.7,148;541.7,205" data-composition-crossover="halo" data-composition-independent="true" d="M 541.7 148 L 541.7 205" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 495 392 L 495 470" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="chapter" data-edge-to="scene" data-edge-label="拆场景" data-edge-key="4" data-edge-id="chapter-scene" data-composition-points="495,392;495,470" data-composition-crossover="halo" data-composition-independent="true" d="M 495 392 L 495 470" class="a-emphasis" data-animate="edge" style="--step:4" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 825 148 L 825 194 Q 825 202 817 202 L 653.2 202 Q 645.2 202 645.2 210 L 645.2 538 Q 645.2 546 637.2 546 L 510.2 546 Q 502.2 546 502.2 554 L 502.2 570" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="sceneWorkspace" data-edge-to="scene" data-edge-label="全局管理" data-edge-key="4" data-edge-id="scenews-scene" data-composition-points="825,148;825,202;645.2,202;645.2,546;502.2,546;502.2,570" data-composition-crossover="halo" data-composition-independent="true" d="M 825 148 L 825 194 Q 825 202 817 202 L 653.2 202 Q 645.2 202 645.2 210 L 645.2 538 Q 645.2 546 637.2 546 L 510.2 546 Q 502.2 546 502.2 554 L 502.2 570" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
-          <path data-graph-role="automatic-crossover-underlay" d="M 560 121 L 700 121" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="project" data-edge-to="assets" data-edge-label="建立资产" data-edge-key="5" data-edge-id="project-assets" data-composition-points="560,121;700,121" data-composition-crossover="halo" data-composition-independent="true" d="M 560 121 L 700 121" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 489 267 L 489 320" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="project" data-edge-to="volume" data-edge-label="基础信息支撑" data-edge-key="5" data-edge-id="project-volume" data-composition-points="489,267;489,320" data-composition-crossover="halo" data-composition-independent="true" d="M 489 267 L 489 320" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:6">
-          <path data-graph-role="automatic-crossover-underlay" d="M 797.5 154 L 797.5 210" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="assets" data-edge-to="assetState" data-edge-label="状态/规则/关系" data-edge-key="6" data-edge-id="assets-state" data-composition-points="797.5,154;797.5,210" data-composition-crossover="halo" data-composition-independent="true" d="M 797.5 154 L 797.5 210" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 495.8 384 L 495.8 440" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="volume" data-edge-to="chapter" data-edge-label="拆章节" data-edge-key="6" data-edge-id="volume-chapter" data-composition-points="495.8,384;495.8,440" data-composition-crossover="halo" data-composition-independent="true" d="M 495.8 384 L 495.8 440" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:7">
-          <path data-graph-role="automatic-crossover-underlay" d="M 802.5 274 L 802.5 330" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="assetState" data-edge-to="sceneAssetRel" data-edge-label="P2 绑定" data-edge-key="7" data-edge-id="asset-scene-rel" data-composition-points="802.5,274;802.5,330" data-composition-crossover="halo" data-composition-independent="true" d="M 802.5 274 L 802.5 330" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 405.2 472 L 357.6 472" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="chapter" data-edge-to="chapterPlan" data-edge-label="章节计划" data-edge-key="7" data-edge-id="chapter-chapterplan" data-composition-points="405.2,472;357.6,472" data-composition-crossover="halo" data-composition-independent="true" d="M 405.2 472 L 357.6 472" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:8">
-          <path data-graph-role="automatic-crossover-underlay" d="M 716 394 L 716 478 Q 716 486 708 486 L 570 486" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="sceneAssetRel" data-edge-to="scene" data-edge-label="参与场景" data-edge-key="8" data-edge-id="scene-rel-scene" data-composition-points="716,394;716,486;570,486" data-composition-crossover="halo" data-composition-independent="true" d="M 716 394 L 716 478 Q 716 486 708 486 L 570 486" class="a-dashed" data-animate="edge" style="--step:8" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 487.15 504 L 487.15 570" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="chapter" data-edge-to="scene" data-edge-label="本章场景" data-edge-key="8" data-edge-id="chapter-scene" data-composition-points="487.15,504;487.15,570" data-composition-crossover="halo" data-composition-independent="true" d="M 487.15 504 L 487.15 570" class="a-emphasis" data-animate="edge" style="--step:8" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:9">
-          <path data-graph-role="automatic-crossover-underlay" d="M 430 361 L 330 361" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="chapter" data-edge-to="chapterPlan" data-edge-label="章节计划" data-edge-key="9" data-edge-id="chapter-chapterplan" data-composition-points="430,361;330,361" data-composition-crossover="halo" data-composition-independent="true" d="M 430 361 L 330 361" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 262.6 504 L 262.6 570" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="chapterPlan" data-edge-to="scenePlan" data-edge-label="拆解" data-edge-key="9" data-edge-id="chapterplan-sceneplan" data-composition-points="262.6,504;262.6,570" data-composition-crossover="halo" data-composition-independent="true" d="M 262.6 504 L 262.6 570" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:10">
-          <path data-graph-role="automatic-crossover-underlay" d="M 250 392 L 250 470" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="chapterPlan" data-edge-to="scenePlan" data-edge-label="拆解" data-edge-key="10" data-edge-id="chapterplan-sceneplan" data-composition-points="250,392;250,470" data-composition-crossover="halo" data-composition-independent="true" d="M 250 392 L 250 470" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 405.2 597 L 340 597" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="scene" data-edge-to="scenePlan" data-edge-label="计划" data-edge-key="10" data-edge-id="scene-sceneplan" data-composition-points="405.2,597;340,597" data-composition-crossover="halo" data-composition-independent="true" d="M 405.2 597 L 340 597" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:11">
-          <path data-graph-role="automatic-crossover-underlay" d="M 430 497 L 350 497" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="scene" data-edge-to="scenePlan" data-edge-label="写前计划" data-edge-key="11" data-edge-id="scene-sceneplan" data-composition-points="430,497;350,497" data-composition-crossover="halo" data-composition-independent="true" d="M 430 497 L 350 497" class="a-default" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 466.9 638 L 466.9 715" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="scene" data-edge-to="sceneVersion" data-edge-label="正文版本" data-edge-key="11" data-edge-id="scene-version" data-composition-points="466.9,638;466.9,715" data-composition-crossover="halo" data-composition-independent="true" d="M 466.9 638 L 466.9 715" class="a-default" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:12">
-          <path data-graph-role="automatic-crossover-underlay" d="M 507 538 L 507 610" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="scene" data-edge-to="sceneVersion" data-edge-label="正文版本" data-edge-key="12" data-edge-id="scene-version" data-composition-points="507,538;507,610" data-composition-crossover="halo" data-composition-independent="true" d="M 507 538 L 507 610" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 480.9 715 L 480.9 699 Q 480.9 691 488.9 691 L 663.2 691 Q 671.2 691 671.2 699 L 671.2 715" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="sceneVersion" data-edge-to="sceneSummary" data-edge-label="摘要" data-edge-key="12" data-edge-id="version-summary" data-composition-points="480.9,715;480.9,691;671.2,691;671.2,715" data-composition-crossover="halo" data-composition-independent="true" d="M 480.9 715 L 480.9 699 Q 480.9 691 488.9 691 L 663.2 691 Q 671.2 691 671.2 699 L 671.2 715" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:13">
-          <path data-graph-role="automatic-crossover-underlay" d="M 590 642 L 620 642" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="sceneVersion" data-edge-to="sceneSummary" data-edge-label="摘要" data-edge-key="13" data-edge-id="version-summary" data-composition-points="590,642;620,642" data-composition-crossover="halo" data-composition-independent="true" d="M 590 642 L 620 642" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 761.2 740 L 788 740" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="sceneSummary" data-edge-to="sceneHandoff" data-edge-label="交接" data-edge-key="13" data-edge-id="summary-handoff" data-composition-points="761.2,740;788,740" data-composition-crossover="halo" data-composition-independent="true" d="M 761.2 740 L 788 740" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:14">
-          <path data-graph-role="automatic-crossover-underlay" d="M 780 635 L 810 635" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="sceneSummary" data-edge-to="sceneHandoff" data-edge-label="交接" data-edge-key="14" data-edge-id="summary-handoff" data-composition-points="780,635;810,635" data-composition-crossover="halo" data-composition-independent="true" d="M 780 635 L 810 635" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 880.5 715 L 880.5 638" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="sceneHandoff" data-edge-to="reader" data-edge-label="新期待" data-edge-key="14" data-edge-id="handoff-reader" data-composition-points="880.5,715;880.5,638" data-composition-crossover="halo" data-composition-independent="true" d="M 880.5 715 L 880.5 638" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:15">
-          <path data-graph-role="automatic-crossover-underlay" d="M 890 610 L 890 538" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="sceneHandoff" data-edge-to="reader" data-edge-label="新期待" data-edge-key="15" data-edge-id="handoff-reader" data-composition-points="890,610;890,538" data-composition-crossover="halo" data-composition-independent="true" d="M 890 610 L 890 538" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 466.9 779 L 466.9 855" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="sceneVersion" data-edge-to="chapterVersion" data-edge-label="按顺序装配" data-edge-key="15" data-edge-id="sceneversion-chapterversion" data-composition-points="466.9,779;466.9,855" data-composition-crossover="halo" data-composition-independent="true" d="M 466.9 779 L 466.9 855" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:16">
-          <path data-graph-role="automatic-crossover-underlay" d="M 493 538 L 493 554 Q 493 562 485 562 L 270.5 562 Q 262.5 562 262.5 570 L 262.5 760" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="scene" data-edge-to="contextBuilder" data-edge-label="当前任务" data-edge-key="16" data-edge-id="scene-context" data-composition-points="493,538;493,562;262.5,562;262.5,760" data-composition-crossover="halo" data-composition-independent="true" d="M 493 538 L 493 554 Q 493 562 485 562 L 270.5 562 Q 262.5 562 262.5 570 L 262.5 760" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 671.2 779 L 671.2 855" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="sceneSummary" data-edge-to="chapterSummary" data-edge-label="confirmed 汇总" data-edge-key="16" data-edge-id="sceneSummary-chapterSummary" data-composition-points="671.2,779;671.2,855" data-composition-crossover="halo" data-composition-independent="true" d="M 671.2 779 L 671.2 855" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:17">
-          <path data-graph-role="automatic-crossover-underlay" d="M 810 649 L 794 649 Q 786 649 786 657 L 786 724 Q 786 732 778 732 L 284.5 732 Q 276.5 732 276.5 740 L 276.5 760" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="sceneHandoff" data-edge-to="contextBuilder" data-edge-label="handoff" data-edge-key="17" data-edge-id="handoff-context" data-composition-points="810,649;786,649;786,732;276.5,732;276.5,760" data-composition-crossover="halo" data-composition-independent="true" d="M 810 649 L 794 649 Q 786 649 786 657 L 786 724 Q 786 732 778 732 L 284.5 732 Q 276.5 732 276.5 740 L 276.5 760" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 471.9 921 L 471.9 937 Q 471.9 945 479.9 945 L 656.7 945 Q 664.7 945 664.7 937 L 664.7 921" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="chapterVersion" data-edge-to="chapterSummary" data-edge-label="整章摘要" data-edge-key="17" data-edge-id="chapterVersion-chapterSummary" data-composition-points="471.9,921;471.9,945;664.7,945;664.7,921" data-composition-crossover="halo" data-composition-independent="true" d="M 471.9 921 L 471.9 937 Q 471.9 945 479.9 945 L 656.7 945 Q 664.7 945 664.7 937 L 664.7 921" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:18">
-          <path data-graph-role="automatic-crossover-underlay" d="M 355 801 L 430 801" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="contextBuilder" data-edge-to="contextSnapshot" data-edge-label="sourceRefs" data-edge-key="18" data-edge-id="context-snapshot" data-composition-points="355,801;430,801" data-composition-crossover="halo" data-composition-independent="true" d="M 355 801 L 430 801" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 564 236 L 700 236" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="project" data-edge-to="assets" data-edge-label="扩展角色/设定" data-edge-key="18" data-edge-id="project-assets" data-composition-points="564,236;700,236" data-composition-crossover="halo" data-composition-independent="true" d="M 564 236 L 700 236" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:19">
-          <path data-graph-role="automatic-crossover-underlay" d="M 515 760 L 515 744 Q 515 736 523 736 L 689.5 736 Q 697.5 736 697.5 744 L 697.5 760" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="contextSnapshot" data-edge-to="promptRender" data-edge-label="P2" data-edge-key="19" data-edge-id="snapshot-prompt" data-composition-points="515,760;515,736;697.5,736;697.5,760" data-composition-crossover="halo" data-composition-independent="true" d="M 515 760 L 515 744 Q 515 736 523 736 L 689.5 736 Q 697.5 736 697.5 744 L 697.5 760" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 830 269 L 830 320" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="assets" data-edge-to="relationships" data-edge-label="实体关系" data-edge-key="19" data-edge-id="assets-relationships" data-composition-points="830,269;830,320" data-composition-crossover="halo" data-composition-independent="true" d="M 830 269 L 830 320" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:20">
-          <path data-graph-role="automatic-crossover-underlay" d="M 775 792 L 810 792" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="promptRender" data-edge-to="generationTask" data-edge-label="P2" data-edge-key="20" data-edge-id="prompt-task" data-composition-points="775,792;810,792" data-composition-crossover="halo" data-composition-independent="true" d="M 775 792 L 810 792" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 835 384 L 835 450" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="relationships" data-edge-to="sceneAssetRel" data-edge-label="P2 绑定" data-edge-key="20" data-edge-id="relationships-sceneRel" data-composition-points="835,384;835,450" data-composition-crossover="halo" data-composition-independent="true" d="M 835 384 L 835 450" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:21">
-          <path data-graph-role="automatic-crossover-underlay" d="M 620 656 L 615 656 Q 610 656 610 661 L 610 913 Q 610 918 605 918 L 600 918" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="sceneSummary" data-edge-to="chapterSummary" data-edge-label="汇总摘要" data-edge-key="21" data-edge-id="summary-chapterSummary" data-composition-points="620,656;610,656;610,918;600,918" data-composition-crossover="halo" data-composition-independent="true" d="M 620 656 L 615 656 Q 610 656 610 661 L 610 913 Q 610 918 605 918 L 600 918" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 751.2 514 L 751.2 578 Q 751.2 586 743.2 586 L 585.2 586" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="sceneAssetRel" data-edge-to="scene" data-edge-label="参与场景" data-edge-key="21" data-edge-id="sceneRel-scene" data-composition-points="751.2,514;751.2,586;585.2,586" data-composition-crossover="halo" data-composition-independent="true" d="M 751.2 514 L 751.2 578 Q 751.2 586 743.2 586 L 585.2 586" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:22">
-          <path data-graph-role="automatic-crossover-underlay" d="M 600 932 L 700 932" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="chapterSummary" data-edge-to="memoryRecord" data-edge-label="沉淀" data-edge-key="22" data-edge-id="chapterSummary-memory" data-composition-points="600,932;700,932" data-composition-crossover="halo" data-composition-independent="true" d="M 600 932 L 700 932" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 830 205 L 830 189 Q 830 181 822 181 L 85.6 181 Q 77.6 181 77.6 189 L 77.6 867 Q 77.6 875 85.6 875 L 101.6 875" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="assets" data-edge-to="contextBuilder" data-edge-label="必要资产" data-edge-key="22" data-edge-id="assets-context" data-composition-points="830,205;830,181;77.6,181;77.6,875;101.6,875" data-composition-crossover="halo" data-composition-independent="true" d="M 830 205 L 830 189 Q 830 181 822 181 L 85.6 181 Q 77.6 181 77.6 189 L 77.6 867 Q 77.6 875 85.6 875 L 101.6 875" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:23">
-          <path data-graph-role="automatic-crossover-underlay" d="M 785 964 L 785 1020" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="memoryRecord" data-edge-to="evidenceRef" data-edge-label="证据" data-edge-key="23" data-edge-id="memory-evidence" data-composition-points="785,964;785,1020" data-composition-crossover="halo" data-composition-independent="true" d="M 785 964 L 785 1020" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 427.2 118 L 381.2 118 Q 373.2 118 373.2 126 L 373.2 416 Q 373.2 424 365.2 424 L 114.6 424 Q 106.6 424 106.6 432 L 106.6 823 Q 106.6 831 114.6 831 L 211.1 831 Q 219.1 831 219.1 839 L 219.1 855" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="chapterWorkspace" data-edge-to="contextBuilder" data-edge-label="当前任务 / project_profile" data-edge-key="23" data-edge-id="chapterws-context" data-composition-points="427.2,118;373.2,118;373.2,424;106.6,424;106.6,831;219.1,831;219.1,855" data-composition-crossover="halo" data-composition-independent="true" d="M 427.2 118 L 381.2 118 Q 373.2 118 373.2 126 L 373.2 416 Q 373.2 424 365.2 424 L 114.6 424 Q 106.6 424 106.6 432 L 106.6 823 Q 106.6 831 114.6 831 L 211.1 831 Q 219.1 831 219.1 839 L 219.1 855" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:24">
-          <path data-graph-role="automatic-crossover-underlay" d="M 870 948 L 908 948 Q 916 948 916 956 L 916 1020" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="memoryRecord" data-edge-to="memoryEntity" data-edge-label="关联实体" data-edge-key="24" data-edge-id="memory-entity" data-composition-points="870,948;916,948;916,1020" data-composition-crossover="halo" data-composition-independent="true" d="M 870 948 L 908 948 Q 916 948 916 956 L 916 1020" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 405.2 611 L 378.9 611 Q 370.9 611 370.9 619 L 370.9 867 Q 370.9 875 362.9 875 L 336.6 875" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="scene" data-edge-to="contextBuilder" data-edge-label="当前场景" data-edge-key="24" data-edge-id="scene-context" data-composition-points="405.2,611;370.9,611;370.9,875;336.6,875" data-composition-crossover="halo" data-composition-independent="true" d="M 405.2 611 L 378.9 611 Q 370.9 611 370.9 619 L 370.9 867 Q 370.9 875 362.9 875 L 336.6 875" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:25">
-          <path data-graph-role="automatic-crossover-underlay" d="M 262.5 900 L 262.5 828" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="retrieval" data-edge-to="contextBuilder" data-edge-label="必要记忆" data-edge-key="25" data-edge-id="retrieval-context" data-composition-points="262.5,900;262.5,828" data-composition-crossover="halo" data-composition-independent="true" d="M 262.5 900 L 262.5 828" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 788 754 L 772 754 Q 764 754 764 762 L 764 844 Q 764 852 756 852 L 368.6 852 Q 360.6 852 360.6 860 L 360.6 881 Q 360.6 889 352.6 889 L 336.6 889" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="sceneHandoff" data-edge-to="contextBuilder" data-edge-label="handoff" data-edge-key="25" data-edge-id="handoff-context" data-composition-points="788,754;764,754;764,852;360.6,852;360.6,889;336.6,889" data-composition-crossover="halo" data-composition-independent="true" d="M 788 754 L 772 754 Q 764 754 764 762 L 764 844 Q 764 852 756 852 L 368.6 852 Q 360.6 852 360.6 860 L 360.6 881 Q 360.6 889 352.6 889 L 336.6 889" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:26">
-          <path data-graph-role="automatic-crossover-underlay" d="M 220 645 L 398 645 Q 406 645 406 637 L 406 519 Q 406 511 414 511 L 430 511" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="boundary" data-edge-to="scene" data-edge-label="限制范围" data-edge-key="26" data-edge-id="boundary-scene" data-composition-points="220,645;406,645;406,511;430,511" data-composition-crossover="halo" data-composition-independent="true" d="M 220 645 L 398 645 Q 406 645 406 637 L 406 519 Q 406 511 414 511 L 430 511" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 203.5 1130 L 203.5 1114 Q 203.5 1106 195.5 1106 L 85.6 1106 Q 77.6 1106 77.6 1098 L 77.6 897 Q 77.6 889 85.6 889 L 101.6 889" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="retrieval" data-edge-to="contextBuilder" data-edge-label="必要记忆" data-edge-key="26" data-edge-id="retrieval-context" data-composition-points="203.5,1130;203.5,1106;77.6,1106;77.6,889;101.6,889" data-composition-crossover="halo" data-composition-independent="true" d="M 203.5 1130 L 203.5 1114 Q 203.5 1106 195.5 1106 L 85.6 1106 Q 77.6 1106 77.6 1098 L 77.6 897 Q 77.6 889 85.6 889 L 101.6 889" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:27">
+          <path data-graph-role="automatic-crossover-underlay" d="M 212.1 923 L 212.1 995" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="contextBuilder" data-edge-to="contextSnapshot" data-edge-label="sourceRefs" data-edge-key="27" data-edge-id="context-snapshot" data-composition-points="212.1,923;212.1,995" data-composition-crossover="halo" data-composition-independent="true" d="M 212.1 923 L 212.1 995" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:28">
+          <path data-graph-role="automatic-crossover-underlay" d="M 301.6 1028 L 339.2 1028" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="contextSnapshot" data-edge-to="promptRender" data-edge-label="渲染" data-edge-key="28" data-edge-id="snapshot-prompt" data-composition-points="301.6,1028;339.2,1028" data-composition-crossover="halo" data-composition-independent="true" d="M 301.6 1028 L 339.2 1028" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:29">
+          <path data-graph-role="automatic-crossover-underlay" d="M 524.2 1028 L 559.2 1028" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="promptRender" data-edge-to="generationTask" data-edge-key="29" data-edge-id="prompt-task" data-composition-points="524.2,1028;559.2,1028" data-composition-crossover="halo" data-composition-independent="true" d="M 524.2 1028 L 559.2 1028" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:30">
+          <path data-graph-role="automatic-crossover-underlay" d="M 651.7 1061 L 651.7 1077 Q 651.7 1085 659.7 1085 L 751.6 1085 Q 759.6 1085 759.6 1077 L 759.6 1049.05 Q 759.6 1041.05 767.6 1041.05 L 783.6 1041.05" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="generationTask" data-edge-to="generatedDraft" data-edge-label="先落草稿" data-edge-key="30" data-edge-id="task-draft" data-composition-points="651.7,1061;651.7,1085;759.6,1085;759.6,1041.05;783.6,1041.05" data-composition-crossover="halo" data-composition-independent="true" d="M 651.7 1061 L 651.7 1077 Q 651.7 1085 659.7 1085 L 751.6 1085 Q 759.6 1085 759.6 1077 L 759.6 1049.05 Q 759.6 1041.05 767.6 1041.05 L 783.6 1041.05" class="a-emphasis" data-animate="edge" style="--step:12" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:31">
+          <path data-graph-role="automatic-crossover-underlay" d="M 890.6 985 L 890.6 969 Q 890.6 961 882.6 961 L 828.9999999999999 961 Q 820.9999999999999 961 820.9999999999999 953 L 820.9999999999999 886 Q 820.9999999999999 878 828.9999999999999 878 L 988.6 878 Q 996.6 878 996.6 870 L 996.6 649 Q 996.6 641 988.6 641 L 372 641 Q 364 641 364 633 L 364 619 Q 364 611 356 611 L 340 611" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="generatedDraft" data-edge-to="scenePlan" data-edge-label="应用后写入" data-edge-key="31" data-edge-id="draft-sceneplan" data-composition-points="890.6,985;890.6,961;820.9999999999999,961;820.9999999999999,878;996.6,878;996.6,641;364,641;364,611;340,611" data-composition-crossover="halo" data-composition-independent="true" d="M 890.6 985 L 890.6 969 Q 890.6 961 882.6 961 L 828.9999999999999 961 Q 820.9999999999999 961 820.9999999999999 953 L 820.9999999999999 886 Q 820.9999999999999 878 828.9999999999999 878 L 988.6 878 Q 996.6 878 996.6 870 L 996.6 649 Q 996.6 641 988.6 641 L 372 641 Q 364 641 364 633 L 364 619 Q 364 611 356 611 L 340 611" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:32">
+          <path data-graph-role="automatic-crossover-underlay" d="M 783.6 1026 L 767.6 1026 Q 759.6 1026 759.6 1018 L 759.6 932 Q 759.6 924 767.6 924 L 820.9999999999999 924 Q 828.9999999999999 924 828.9999999999999 916 L 828.9999999999999 811 Q 828.9999999999999 803 820.9999999999999 803 L 488.9 803 Q 480.9 803 480.9 795 L 480.9 779" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="generatedDraft" data-edge-to="sceneVersion" data-edge-label="应用后写入" data-edge-key="32" data-edge-id="draft-sceneversion" data-composition-points="783.6,1026;759.6,1026;759.6,924;828.9999999999999,924;828.9999999999999,803;480.9,803;480.9,779" data-composition-crossover="halo" data-composition-independent="true" d="M 783.6 1026 L 767.6 1026 Q 759.6 1026 759.6 1018 L 759.6 932 Q 759.6 924 767.6 924 L 820.9999999999999 924 Q 828.9999999999999 924 828.9999999999999 916 L 828.9999999999999 811 Q 828.9999999999999 803 820.9999999999999 803 L 488.9 803 Q 480.9 803 480.9 795 L 480.9 779" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:33">
+          <path data-graph-role="automatic-crossover-underlay" d="M 904.6 985 L 904.6 910 Q 904.6 902 912.6 902 L 1180 902 Q 1188 902 1188 894 L 1188 301 Q 1188 293 1180 293 L 852 293 Q 844 293 844 285 L 844 269" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="generatedDraft" data-edge-to="assets" data-edge-label="后续角色/设定草稿" data-edge-key="33" data-edge-id="draft-assets" data-composition-points="904.6,985;904.6,902;1188,902;1188,293;844,293;844,269" data-composition-crossover="halo" data-composition-independent="true" d="M 904.6 985 L 904.6 910 Q 904.6 902 912.6 902 L 1180 902 Q 1188 902 1188 894 L 1188 301 Q 1188 293 1180 293 L 852 293 Q 844 293 844 285 L 844 269" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:34">
+          <path data-graph-role="automatic-crossover-underlay" d="M 918.6 985 L 918.6 803 Q 918.6 795 926.6 795 L 996.6 795 Q 1004.6 795 1004.6 787 L 1004.6 432 Q 1004.6 424 996.6 424 L 857 424 Q 849 424 849 416 L 849 384" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="generatedDraft" data-edge-to="relationships" data-edge-label="关系建议 draft" data-edge-key="34" data-edge-id="draft-relationships" data-composition-points="918.6,985;918.6,795;1004.6,795;1004.6,424;849,424;849,384" data-composition-crossover="halo" data-composition-independent="true" d="M 918.6 985 L 918.6 803 Q 918.6 795 926.6 795 L 996.6 795 Q 1004.6 795 1004.6 787 L 1004.6 432 Q 1004.6 424 996.6 424 L 857 424 Q 849 424 849 416 L 849 384" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:41">
+          <path data-graph-role="automatic-crossover-underlay" d="M 891 985 L 891 945 Q 891 937 883 937 L 770 937 Q 762 937 762 929 L 762 236 Q 762 228 754 228 L 564 228" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="generatedDraft" data-edge-to="project" data-edge-label="project_profile 应用" data-edge-key="41" data-edge-id="draft-project-profile" data-composition-points="891,985;891,937;762,937;762,228;564,228" data-composition-crossover="halo" data-composition-independent="true" d="M 891 985 L 891 945 Q 891 937 883 937 L 770 937 Q 762 937 762 929 L 762 236 Q 762 228 754 228 L 564 228" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:35">
+          <path data-graph-role="automatic-crossover-underlay" d="M 678.7 921 L 678.7 963 Q 678.7 971 670.7 971 L 535.2 971 Q 527.2 971 527.2 979 L 527.2 1093 Q 527.2 1101 535.2 1101 L 663.7 1101 Q 671.7 1101 671.7 1109 L 671.7 1125" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="chapterSummary" data-edge-to="memoryRecord" data-edge-label="沉淀" data-edge-key="35" data-edge-id="chapterSummary-memory" data-composition-points="678.7,921;678.7,971;527.2,971;527.2,1101;671.7,1101;671.7,1125" data-composition-crossover="halo" data-composition-independent="true" d="M 678.7 921 L 678.7 963 Q 678.7 971 670.7 971 L 535.2 971 Q 527.2 971 527.2 979 L 527.2 1093 Q 527.2 1101 535.2 1101 L 663.7 1101 Q 671.7 1101 671.7 1109 L 671.7 1125" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:36">
+          <path data-graph-role="automatic-crossover-underlay" d="M 581.2 1151 L 528 1151" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="memoryRecord" data-edge-to="evidenceRef" data-edge-label="证据" data-edge-key="36" data-edge-id="memory-evidence" data-composition-points="581.2,1151;528,1151" data-composition-crossover="halo" data-composition-independent="true" d="M 581.2 1151 L 528 1151" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:37">
+          <path data-graph-role="automatic-crossover-underlay" d="M 678.7 1191 L 678.7 1207 Q 678.7 1215 686.7 1215 L 896.3 1215 Q 904.3 1215 904.3 1207 L 904.3 1191" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="memoryRecord" data-edge-to="memoryEntity" data-edge-label="关联实体" data-edge-key="37" data-edge-id="memory-entity" data-composition-points="678.7,1191;678.7,1215;904.3,1215;904.3,1191" data-composition-crossover="halo" data-composition-independent="true" d="M 678.7 1191 L 678.7 1207 Q 678.7 1215 686.7 1215 L 896.3 1215 Q 904.3 1215 904.3 1207 L 904.3 1191" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:38">
+          <path data-graph-role="automatic-crossover-underlay" d="M 581.2 1165 L 565.2 1165 Q 557.2 1165 557.2 1173 L 557.2 1186 Q 557.2 1194 549.2 1194 L 333 1194 Q 325 1194 325 1186 L 325 1170 Q 325 1162 317 1162 L 301 1162" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="memoryRecord" data-edge-to="retrieval" data-edge-label="检索" data-edge-key="38" data-edge-id="memory-retrieval" data-composition-points="581.2,1165;557.2,1165;557.2,1194;325,1194;325,1162;301,1162" data-composition-crossover="halo" data-composition-independent="true" d="M 581.2 1165 L 565.2 1165 Q 557.2 1165 557.2 1173 L 557.2 1186 Q 557.2 1194 549.2 1194 L 333 1194 Q 325 1194 325 1186 L 325 1170 Q 325 1162 317 1162 L 301 1162" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:39">
+          <path data-graph-role="automatic-crossover-underlay" d="M 1084.5 406 L 1084.5 1018 Q 1084.5 1026 1076.5 1026 L 1053.6 1026" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="boundary" data-edge-to="generatedDraft" data-edge-label="审核极简" data-edge-key="39" data-edge-id="boundary-draft" data-composition-points="1084.5,406;1084.5,1026;1053.6,1026" data-composition-crossover="halo" data-composition-independent="true" d="M 1084.5 406 L 1084.5 1018 Q 1084.5 1026 1076.5 1026 L 1053.6 1026" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:40">
+          <path data-graph-role="automatic-crossover-underlay" d="M 1070.5 406 L 1070.5 1093 Q 1070.5 1101 1062.5 1101 L 693.7 1101 Q 685.7 1101 685.7 1109 L 685.7 1125" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="boundary" data-edge-to="memoryRecord" data-edge-label="不自动正史化" data-edge-key="40" data-edge-id="boundary-memory" data-composition-points="1070.5,406;1070.5,1101;685.7,1101;685.7,1125" data-composition-crossover="halo" data-composition-independent="true" d="M 1070.5 406 L 1070.5 1093 Q 1070.5 1101 1062.5 1101 L 693.7 1101 Q 685.7 1101 685.7 1109 L 685.7 1125" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
         </g>
 
         <!-- Components -->
-        <g id="node-author" data-node-id="author" data-node-label="作者" tabindex="0" role="button" aria-label="聚焦作者，规划与写作, 架构组件" aria-pressed="false" data-node-kind="external" data-node-sublabel="规划与写作" data-node-context="架构组件">
-          <title>作者 · 规划与写作 · 架构组件</title>
-          <rect x="40" y="90" width="120" height="62" rx="8" class="c-mask"/>
-          <rect x="40" y="90" width="120" height="62" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(46 96) scale(0.6875)">
+        <g id="node-author" data-node-id="author" data-node-label="作者" tabindex="0" role="button" aria-label="聚焦作者，写第 N 章, 架构组件" aria-pressed="false" data-node-kind="external" data-node-sublabel="写第 N 章" data-node-context="架构组件">
+          <title>作者 · 写第 N 章 · 架构组件</title>
+          <rect x="40" y="80" width="120" height="62" rx="8" class="c-mask"/>
+          <rect x="40" y="80" width="120" height="62" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(46 86) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="100" y="119" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">作者</text>
-        <text data-detail="context" x="100" y="135" class="t-muted" font-size="9" text-anchor="middle">规划与写作</text>
+          <text data-node-label="" data-detail-anchor="" x="100" y="109" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">作者</text>
+        <text data-detail="context" x="100" y="125" class="t-muted" font-size="9" text-anchor="middle">写第 N 章</text>
         </g>
 
-        <g id="node-workspace" data-node-id="workspace" data-node-label="小说工作台" tabindex="0" role="button" aria-label="聚焦小说工作台，工作台层资源, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="工作台层资源" data-node-context="架构组件">
-          <title>小说工作台 · 工作台层资源 · 架构组件</title>
-          <rect x="230" y="90" width="150" height="62" rx="8" class="c-mask"/>
-          <rect x="230" y="90" width="150" height="62" rx="8" class="c-frontend" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(236 96) scale(0.6875)">
+        <g id="node-workspace" data-node-id="workspace" data-node-label="小说工作台" tabindex="0" role="button" aria-label="聚焦小说工作台，结构工作台入口, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="结构工作台入口" data-node-context="架构组件">
+          <title>小说工作台 · 结构工作台入口 · 架构组件</title>
+          <rect x="211.6" y="80" width="145" height="62" rx="8" class="c-mask"/>
+          <rect x="211.6" y="80" width="145" height="62" rx="8" class="c-frontend" data-animate="node" style="--step:1" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(217.6 86) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="305" y="119" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">小说工作台</text>
-        <text data-detail="context" x="305" y="135" class="t-muted" font-size="9" text-anchor="middle">工作台层资源</text>
+          <text data-node-label="" data-detail-anchor="" x="284.1" y="109" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">小说工作台</text>
+        <text data-detail="context" x="284.1" y="125" class="t-muted" font-size="9" text-anchor="middle">结构工作台入口</text>
         </g>
 
-        <g id="node-project" data-node-id="project" data-node-label="Project" tabindex="0" role="button" aria-label="聚焦Project，小说整体, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="小说整体" data-node-context="架构组件">
-          <title>Project · 小说整体 · 架构组件</title>
-          <rect x="430" y="90" width="130" height="62" rx="8" class="c-mask"/>
-          <rect x="430" y="90" width="130" height="62" rx="8" class="c-database" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(436 96) scale(0.6875)">
+        <g id="node-chapterWorkspace" data-node-id="chapterWorkspace" data-node-label="ChapterWorkspace" tabindex="0" role="button" aria-label="聚焦ChapterWorkspace，日常写作主入口, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="日常写作主入口" data-node-context="架构组件">
+          <title>ChapterWorkspace · 日常写作主入口 · 架构组件</title>
+          <rect x="427.2" y="70" width="215" height="78" rx="8" class="c-mask"/>
+          <rect x="427.2" y="70" width="215" height="78" rx="8" class="c-frontend" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(433.2 76) scale(0.6875)">
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <path d="M2 6.5h12"/>
+            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
+            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="534.7" y="107" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ChapterWorkspace</text>
+        <text data-detail="context" x="534.7" y="123" class="t-muted" font-size="9" text-anchor="middle">日常写作主入口</text>
+        </g>
+
+        <g id="node-sceneWorkspace" data-node-id="sceneWorkspace" data-node-label="SceneWorkspace" tabindex="0" role="button" aria-label="聚焦SceneWorkspace，全局检索 / 批量维护 / 跨章检查, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="全局检索 / 批量维护 / 跨章检查" data-node-context="架构组件">
+          <title>SceneWorkspace · 全局检索 / 批量维护 / 跨章检查 · 架构组件</title>
+          <rect x="700" y="70" width="250" height="78" rx="8" class="c-mask"/>
+          <rect x="700" y="70" width="250" height="78" rx="8" class="c-frontend" data-animate="node" style="--step:3" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(706 76) scale(0.6875)">
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <path d="M2 6.5h12"/>
+            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
+            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="825" y="107" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">SceneWorkspace</text>
+        <text data-detail="context" x="825" y="123" class="t-muted" font-size="9" text-anchor="middle">全局检索 / 批量维护 / 跨章检查</text>
+        </g>
+
+        <g id="node-project" data-node-id="project" data-node-label="Project" tabindex="0" role="button" aria-label="聚焦Project，基础信息 / 创作根, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="基础信息 / 创作根" data-node-context="架构组件">
+          <title>Project · 基础信息 / 创作根 · 架构组件</title>
+          <rect x="414" y="205" width="150" height="62" rx="8" class="c-mask"/>
+          <rect x="414" y="205" width="150" height="62" rx="8" class="c-database" data-animate="node" style="--step:4" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(420 211) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="495" y="119" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Project</text>
-        <text data-detail="context" x="495" y="135" class="t-muted" font-size="9" text-anchor="middle">小说整体</text>
+          <text data-node-label="" data-detail-anchor="" x="489" y="234" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Project</text>
+        <text data-detail="context" x="489" y="250" class="t-muted" font-size="9" text-anchor="middle">基础信息 / 创作根</text>
         </g>
 
         <g id="node-volume" data-node-id="volume" data-node-label="Volume / StoryUnit" tabindex="0" role="button" aria-label="聚焦Volume / StoryUnit，阶段性故事闭环, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="阶段性故事闭环" data-node-context="架构组件">
           <title>Volume / StoryUnit · 阶段性故事闭环 · 架构组件</title>
-          <rect x="430" y="210" width="165" height="64" rx="8" class="c-mask"/>
-          <rect x="430" y="210" width="165" height="64" rx="8" class="c-database" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(436 216) scale(0.6875)">
+          <rect x="400.8" y="320" width="190" height="64" rx="8" class="c-mask"/>
+          <rect x="400.8" y="320" width="190" height="64" rx="8" class="c-database" data-animate="node" style="--step:6" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(406.8 326) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="512.5" y="240" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Volume / StoryUnit</text>
-        <text data-detail="context" x="512.5" y="256" class="t-muted" font-size="9" text-anchor="middle">阶段性故事闭环</text>
+          <text data-node-label="" data-detail-anchor="" x="495.8" y="350" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Volume / StoryUnit</text>
+        <text data-detail="context" x="495.8" y="366" class="t-muted" font-size="9" text-anchor="middle">阶段性故事闭环</text>
         </g>
 
-        <g id="node-chapter" data-node-id="chapter" data-node-label="Chapter" tabindex="0" role="button" aria-label="聚焦Chapter，章节容器, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="章节容器" data-node-context="架构组件">
-          <title>Chapter · 章节容器 · 架构组件</title>
-          <rect x="430" y="330" width="130" height="62" rx="8" class="c-mask"/>
-          <rect x="430" y="330" width="130" height="62" rx="8" class="c-database" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(436 336) scale(0.6875)">
+        <g id="node-chapter" data-node-id="chapter" data-node-label="Chapter" tabindex="0" role="button" aria-label="聚焦Chapter，章节容器 / currentVersion, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="章节容器 / currentVersion" data-node-context="架构组件">
+          <title>Chapter · 章节容器 / currentVersion · 架构组件</title>
+          <rect x="405.2" y="440" width="180" height="64" rx="8" class="c-mask"/>
+          <rect x="405.2" y="440" width="180" height="64" rx="8" class="c-database" data-animate="node" style="--step:7" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(411.2 446) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="495" y="359" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Chapter</text>
-        <text data-detail="context" x="495" y="375" class="t-muted" font-size="9" text-anchor="middle">章节容器</text>
+          <text data-node-label="" data-detail-anchor="" x="495.2" y="470" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Chapter</text>
+        <text data-detail="context" x="495.2" y="486" class="t-muted" font-size="9" text-anchor="middle">章节容器 / currentVersion</text>
         </g>
 
-        <g id="node-scene" data-node-id="scene" data-node-label="Scene" tabindex="0" role="button" aria-label="聚焦Scene，三条链交汇点, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="三条链交汇点" data-node-context="架构组件">
-          <title>Scene · 三条链交汇点 · 架构组件</title>
-          <rect x="430" y="470" width="140" height="68" rx="8" class="c-mask"/>
-          <rect x="430" y="470" width="140" height="68" rx="8" class="c-database" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(436 476) scale(0.6875)">
+        <g id="node-chapterPlan" data-node-id="chapterPlan" data-node-label="ChapterPlan" tabindex="0" role="button" aria-label="聚焦ChapterPlan，章节目标 / 约束 / 节奏, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="章节目标 / 约束 / 节奏" data-node-context="架构组件">
+          <title>ChapterPlan · 章节目标 / 约束 / 节奏 · 架构组件</title>
+          <rect x="167.6" y="440" width="190" height="64" rx="8" class="c-mask"/>
+          <rect x="167.6" y="440" width="190" height="64" rx="8" class="c-database" data-animate="node" style="--step:8" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(173.6 446) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="500" y="502" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Scene</text>
-        <text data-detail="context" x="500" y="518" class="t-muted" font-size="9" text-anchor="middle">三条链交汇点</text>
+          <text data-node-label="" data-detail-anchor="" x="262.6" y="470" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ChapterPlan</text>
+        <text data-detail="context" x="262.6" y="486" class="t-muted" font-size="9" text-anchor="middle">章节目标 / 约束 / 节奏</text>
         </g>
 
-        <g id="node-assets" data-node-id="assets" data-node-label="故事资产线" tabindex="0" role="button" aria-label="聚焦故事资产线，Character / Location / Faction / Species / Rule / Item / Ability, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="角色/地点/势力/规则等" data-node-context="架构组件">
-          <title>故事资产线 · Character / Location / Faction / Species / Rule / Item / Ability · 架构组件</title>
-          <rect x="700" y="90" width="195" height="64" rx="8" class="c-mask"/>
-          <rect x="700" y="90" width="195" height="64" rx="8" class="c-database" data-animate="node" style="--step:6" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(706 96) scale(0.6875)">
+        <g id="node-scene" data-node-id="scene" data-node-label="Scene" tabindex="0" role="button" aria-label="聚焦Scene，章节内故事单元, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="章节内故事单元" data-node-context="架构组件">
+          <title>Scene · 章节内故事单元 · 架构组件</title>
+          <rect x="405.2" y="570" width="180" height="68" rx="8" class="c-mask"/>
+          <rect x="405.2" y="570" width="180" height="68" rx="8" class="c-database" data-animate="node" style="--step:5" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(411.2 576) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="797.5" y="120" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">故事资产线</text>
-        <text data-detail="context" x="797.5" y="136" class="t-muted" font-size="8.4" text-anchor="middle">角色/地点/势力/规则等</text>
+          <text data-node-label="" data-detail-anchor="" x="495.2" y="602" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Scene</text>
+        <text data-detail="context" x="495.2" y="618" class="t-muted" font-size="9" text-anchor="middle">章节内故事单元</text>
         </g>
 
-        <g id="node-assetState" data-node-id="assetState" data-node-label="Relationships P1" tabindex="0" role="button" aria-label="聚焦Relationships P1，实体独立关系页签；confirmed 由用户确认，AI 只进入 draft 建议队列, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="confirmed 手动 / AI draft" data-node-context="架构组件">
-          <title>Relationships P1 · 独立关系页签；AI 建议只进 draft，不能直接写 confirmed · 架构组件</title>
-          <rect x="700" y="210" width="205" height="64" rx="8" class="c-mask"/>
-          <rect x="700" y="210" width="205" height="64" rx="8" class="c-database" data-animate="node" style="--step:7" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(706 216) scale(0.6875)">
-            <ellipse cx="8" cy="4" rx="5" ry="2"/>
-            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="802.5" y="240" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Relationships P1</text>
-        <text data-detail="context" x="802.5" y="256" class="t-muted" font-size="9" text-anchor="middle">confirmed 手动 / AI draft</text>
-        </g>
-
-        <g id="node-sceneAssetRel" data-node-id="sceneAssetRel" data-node-label="P2 Scene 资产关系" tabindex="0" role="button" aria-label="聚焦P2 Scene 资产关系，人物 / 地点 / 势力 / 规则, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="人物 / 地点 / 势力 / 规则" data-node-context="架构组件">
-          <title>P2 Scene 资产关系 · 人物 / 地点 / 势力 / 规则 · 架构组件</title>
-          <rect x="700" y="330" width="195" height="64" rx="8" class="c-mask"/>
-          <rect x="700" y="330" width="195" height="64" rx="8" class="c-database" data-animate="node" style="--step:8" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(706 336) scale(0.6875)">
-            <ellipse cx="8" cy="4" rx="5" ry="2"/>
-            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="797.5" y="360" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">P2 Scene 资产关系</text>
-        <text data-detail="context" x="797.5" y="376" class="t-muted" font-size="9" text-anchor="middle">人物 / 地点 / 势力 / 规则</text>
-        </g>
-
-        <g id="node-chapterPlan" data-node-id="chapterPlan" data-node-label="ChapterPlan" tabindex="0" role="button" aria-label="聚焦ChapterPlan，章节目标与约束, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="章节目标与约束" data-node-context="架构组件">
-          <title>ChapterPlan · 章节目标与约束 · 架构组件</title>
-          <rect x="170" y="330" width="160" height="62" rx="8" class="c-mask"/>
-          <rect x="170" y="330" width="160" height="62" rx="8" class="c-database" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(176 336) scale(0.6875)">
-            <ellipse cx="8" cy="4" rx="5" ry="2"/>
-            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="250" y="359" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ChapterPlan</text>
-        <text data-detail="context" x="250" y="375" class="t-muted" font-size="9" text-anchor="middle">章节目标与约束</text>
-        </g>
-
-        <g id="node-scenePlan" data-node-id="scenePlan" data-node-label="ScenePlan" tabindex="0" role="button" aria-label="聚焦ScenePlan，人物因果链 + 读者体验链：目标/行动/阻碍/选择/后果/承诺/兑现, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="目标/选择/后果 + 承诺/兑现" data-node-context="架构组件">
+        <g id="node-scenePlan" data-node-id="scenePlan" data-node-label="ScenePlan" tabindex="0" role="button" aria-label="聚焦ScenePlan，人物因果链 + 读者体验链, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="人物因果链 + 读者体验链" data-node-context="架构组件">
           <title>ScenePlan · 人物因果链 + 读者体验链 · 架构组件</title>
-          <rect x="170" y="470" width="180" height="64" rx="8" class="c-mask"/>
-          <rect x="170" y="470" width="180" height="64" rx="8" class="c-database" data-animate="node" style="--step:11" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(176 476) scale(0.6875)">
+          <rect x="120" y="570" width="220" height="68" rx="8" class="c-mask"/>
+          <rect x="120" y="570" width="220" height="68" rx="8" class="c-database" data-animate="node" style="--step:10" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(126 576) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="260" y="500" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ScenePlan</text>
-        <text data-detail="context" x="260" y="516" class="t-muted" font-size="9" text-anchor="middle">目标/后果 + 承诺/兑现</text>
+          <text data-node-label="" data-detail-anchor="" x="230" y="602" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ScenePlan</text>
+        <text data-detail="context" x="230" y="618" class="t-muted" font-size="9" text-anchor="middle">人物因果链 + 读者体验链</text>
         </g>
 
         <g id="node-sceneVersion" data-node-id="sceneVersion" data-node-label="SceneVersion" tabindex="0" role="button" aria-label="聚焦SceneVersion，场景正文版本, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="场景正文版本" data-node-context="架构组件">
           <title>SceneVersion · 场景正文版本 · 架构组件</title>
-          <rect x="430" y="610" width="160" height="64" rx="8" class="c-mask"/>
-          <rect x="430" y="610" width="160" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(436 616) scale(0.6875)">
+          <rect x="374.4" y="715" width="185" height="64" rx="8" class="c-mask"/>
+          <rect x="374.4" y="715" width="185" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(380.4 721) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="510" y="640" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">SceneVersion</text>
-        <text data-detail="context" x="510" y="656" class="t-muted" font-size="9" text-anchor="middle">场景正文版本</text>
+          <text data-node-label="" data-detail-anchor="" x="466.9" y="745" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">SceneVersion</text>
+        <text data-detail="context" x="466.9" y="761" class="t-muted" font-size="9" text-anchor="middle">场景正文版本</text>
         </g>
 
         <g id="node-sceneSummary" data-node-id="sceneSummary" data-node-label="SceneSummary" tabindex="0" role="button" aria-label="聚焦SceneSummary，发生了什么, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="发生了什么" data-node-context="架构组件">
           <title>SceneSummary · 发生了什么 · 架构组件</title>
-          <rect x="620" y="610" width="160" height="64" rx="8" class="c-mask"/>
-          <rect x="620" y="610" width="160" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(626 616) scale(0.6875)">
+          <rect x="581.2" y="715" width="180" height="64" rx="8" class="c-mask"/>
+          <rect x="581.2" y="715" width="180" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(587.2 721) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="700" y="640" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">SceneSummary</text>
-        <text data-detail="context" x="700" y="656" class="t-muted" font-size="9" text-anchor="middle">发生了什么</text>
+          <text data-node-label="" data-detail-anchor="" x="671.2" y="745" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">SceneSummary</text>
+        <text data-detail="context" x="671.2" y="761" class="t-muted" font-size="9" text-anchor="middle">发生了什么</text>
         </g>
 
-        <g id="node-sceneHandoff" data-node-id="sceneHandoff" data-node-label="SceneHandoff" tabindex="0" role="button" aria-label="聚焦SceneHandoff，下一场写作交接卡：读者知道/实际变化/开放问题/承诺开闭/风险, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="读者知道/变化/承诺/风险" data-node-context="架构组件">
-          <title>SceneHandoff · 下一场写作交接卡 · 架构组件</title>
-          <rect x="810" y="610" width="160" height="64" rx="8" class="c-mask"/>
-          <rect x="810" y="610" width="160" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(816 616) scale(0.6875)">
+        <g id="node-sceneHandoff" data-node-id="sceneHandoff" data-node-label="SceneHandoff" tabindex="0" role="button" aria-label="聚焦SceneHandoff，下一场交接卡, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="下一场交接卡" data-node-context="架构组件">
+          <title>SceneHandoff · 下一场交接卡 · 架构组件</title>
+          <rect x="788" y="715" width="185" height="64" rx="8" class="c-mask"/>
+          <rect x="788" y="715" width="185" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(794 721) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="890" y="640" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">SceneHandoff</text>
-        <text data-detail="context" x="890" y="656" class="t-muted" font-size="9" text-anchor="middle">读者知道/变化/承诺/风险</text>
+          <text data-node-label="" data-detail-anchor="" x="880.5" y="745" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">SceneHandoff</text>
+        <text data-detail="context" x="880.5" y="761" class="t-muted" font-size="9" text-anchor="middle">下一场交接卡</text>
+        </g>
+
+        <g id="node-chapterVersion" data-node-id="chapterVersion" data-node-label="ChapterVersion" tabindex="0" role="button" aria-label="聚焦ChapterVersion，完整章节正文版本, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="完整章节正文版本" data-node-context="架构组件">
+          <title>ChapterVersion · 完整章节正文版本 · 架构组件</title>
+          <rect x="374.4" y="855" width="195" height="66" rx="8" class="c-mask"/>
+          <rect x="374.4" y="855" width="195" height="66" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(380.4 861) scale(0.6875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="471.9" y="886" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ChapterVersion</text>
+        <text data-detail="context" x="471.9" y="902" class="t-muted" font-size="9" text-anchor="middle">完整章节正文版本</text>
+        </g>
+
+        <g id="node-chapterSummary" data-node-id="chapterSummary" data-node-label="ChapterSummary" tabindex="0" role="button" aria-label="聚焦ChapterSummary，整章摘要 / 非记忆本体, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="整章摘要 / 非记忆本体" data-node-context="架构组件">
+          <title>ChapterSummary · 整章摘要 / 非记忆本体 · 架构组件</title>
+          <rect x="581.2" y="855" width="195" height="66" rx="8" class="c-mask"/>
+          <rect x="581.2" y="855" width="195" height="66" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(587.2 861) scale(0.6875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="678.7" y="886" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ChapterSummary</text>
+        <text data-detail="context" x="678.7" y="902" class="t-muted" font-size="9" text-anchor="middle">整章摘要 / 非记忆本体</text>
+        </g>
+
+        <g id="node-assets" data-node-id="assets" data-node-label="故事资产线" tabindex="0" role="button" aria-label="聚焦故事资产线，Character / Location / Faction / Species / Rule, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="Character / Location / Faction / Species / Rule" data-node-context="架构组件">
+          <title>故事资产线 · Character / Location / Faction / Species / Rule · 架构组件</title>
+          <rect x="700" y="205" width="260" height="64" rx="8" class="c-mask"/>
+          <rect x="700" y="205" width="260" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(706 211) scale(0.6875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="830" y="235" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">故事资产线</text>
+        <text data-detail="context" x="830" y="251" class="t-muted" font-size="8.9" text-anchor="middle">Character / Location / Faction / Species / Rule</text>
+        </g>
+
+        <g id="node-relationships" data-node-id="relationships" data-node-label="Relationships P1" tabindex="0" role="button" aria-label="聚焦Relationships P1，confirmed 由用户确认 / AI 只 draft, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="confirmed 由用户确认 / AI 只 draft" data-node-context="架构组件">
+          <title>Relationships P1 · confirmed 由用户确认 / AI 只 draft · 架构组件</title>
+          <rect x="722" y="320" width="240" height="64" rx="8" class="c-mask"/>
+          <rect x="722" y="320" width="240" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(728 326) scale(0.6875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="842" y="350" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Relationships P1</text>
+        <text data-detail="context" x="842" y="366" class="t-muted" font-size="9" text-anchor="middle">confirmed 由用户确认 / AI 只 draft</text>
+        </g>
+
+        <g id="node-sceneAssetRel" data-node-id="sceneAssetRel" data-node-label="P2 Scene 资产关系" tabindex="0" role="button" aria-label="聚焦P2 Scene 资产关系，人物 / 地点 / 势力 / 规则, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="人物 / 地点 / 势力 / 规则" data-node-context="架构组件">
+          <title>P2 Scene 资产关系 · 人物 / 地点 / 势力 / 规则 · 架构组件</title>
+          <rect x="735.2" y="450" width="220" height="64" rx="8" class="c-mask"/>
+          <rect x="735.2" y="450" width="220" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(741.2 456) scale(0.6875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="845.2" y="480" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">P2 Scene 资产关系</text>
+        <text data-detail="context" x="845.2" y="496" class="t-muted" font-size="9" text-anchor="middle">人物 / 地点 / 势力 / 规则</text>
         </g>
 
         <g id="node-reader" data-node-id="reader" data-node-label="读者体验线" tabindex="0" role="button" aria-label="聚焦读者体验线，承诺 → 推进 → 兑现 → 新期待, 架构组件" aria-pressed="false" data-node-kind="external" data-node-sublabel="承诺 → 推进 → 兑现 → 新期待" data-node-context="架构组件">
           <title>读者体验线 · 承诺 → 推进 → 兑现 → 新期待 · 架构组件</title>
-          <rect x="810" y="470" width="185" height="68" rx="8" class="c-mask"/>
-          <rect x="810" y="470" width="185" height="68" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(816 476) scale(0.6875)">
+          <rect x="761.6" y="570" width="240" height="68" rx="8" class="c-mask"/>
+          <rect x="761.6" y="570" width="240" height="68" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(767.6 576) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="902.5" y="502" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">读者体验线</text>
-        <text data-detail="context" x="902.5" y="518" class="t-muted" font-size="9" text-anchor="middle">承诺 → 推进 → 兑现 → 新期待</text>
+          <text data-node-label="" data-detail-anchor="" x="881.6" y="602" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">读者体验线</text>
+        <text data-detail="context" x="881.6" y="618" class="t-muted" font-size="9" text-anchor="middle">承诺 → 推进 → 兑现 → 新期待</text>
         </g>
 
-        <g id="node-contextBuilder" data-node-id="contextBuilder" data-node-label="Context Builder" tabindex="0" role="button" aria-label="聚焦Context Builder，按任务触发读取，不全量上下文注入, 架构组件" aria-pressed="false" data-node-kind="backend" data-node-sublabel="任务触发，拒绝全量" data-node-context="架构组件">
-          <title>Context Builder · 按任务触发读取，不全量上下文注入 · 架构组件</title>
-          <rect x="170" y="760" width="185" height="68" rx="8" class="c-mask"/>
-          <rect x="170" y="760" width="185" height="68" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(176 766) scale(0.6875)">
+        <g id="node-contextBuilder" data-node-id="contextBuilder" data-node-label="Context Builder" tabindex="0" role="button" aria-label="聚焦Context Builder，purpose 策略读取，不全量注入, 架构组件" aria-pressed="false" data-node-kind="backend" data-node-sublabel="purpose 策略读取，不全量注入" data-node-context="架构组件">
+          <title>Context Builder · purpose 策略读取，不全量注入 · 架构组件</title>
+          <rect x="101.6" y="855" width="235" height="68" rx="8" class="c-mask"/>
+          <rect x="101.6" y="855" width="235" height="68" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(107.6 861) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="262.5" y="792" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Context Builder</text>
-        <text data-detail="context" x="262.5" y="808" class="t-muted" font-size="9" text-anchor="middle">任务触发，拒绝全量</text>
+          <text data-node-label="" data-detail-anchor="" x="219.1" y="887" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Context Builder</text>
+        <text data-detail="context" x="219.1" y="903" class="t-muted" font-size="9" text-anchor="middle">purpose 策略读取，不全量注入</text>
         </g>
 
         <g id="node-contextSnapshot" data-node-id="contextSnapshot" data-node-label="ContextSnapshot" tabindex="0" role="button" aria-label="聚焦ContextSnapshot，payload + sourceRefs, 架构组件" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="payload + sourceRefs" data-node-context="架构组件">
           <title>ContextSnapshot · payload + sourceRefs · 架构组件</title>
-          <rect x="430" y="760" width="170" height="68" rx="8" class="c-mask"/>
-          <rect x="430" y="760" width="170" height="68" rx="8" class="c-cloud" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(436 766) scale(0.6875)">
+          <rect x="101.6" y="995" width="200" height="66" rx="8" class="c-mask"/>
+          <rect x="101.6" y="995" width="200" height="66" rx="8" class="c-cloud" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(107.6 1001) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="515" y="792" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ContextSnapshot</text>
-        <text data-detail="context" x="515" y="808" class="t-muted" font-size="9" text-anchor="middle">payload + sourceRefs</text>
+          <text data-node-label="" data-detail-anchor="" x="201.6" y="1026" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ContextSnapshot</text>
+        <text data-detail="context" x="201.6" y="1042" class="t-muted" font-size="9" text-anchor="middle">payload + sourceRefs</text>
         </g>
 
-        <g id="node-promptRender" data-node-id="promptRender" data-node-label="PromptRender" tabindex="0" role="button" aria-label="聚焦PromptRender，P2 渲染留痕, 架构组件" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="P2 渲染留痕" data-node-context="架构组件">
-          <title>PromptRender · P2 渲染留痕 · 架构组件</title>
-          <rect x="620" y="760" width="155" height="64" rx="8" class="c-mask"/>
-          <rect x="620" y="760" width="155" height="64" rx="8" class="c-messagebus" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(626 766) scale(0.6875)">
+        <g id="node-promptRender" data-node-id="promptRender" data-node-label="PromptRender" tabindex="0" role="button" aria-label="聚焦PromptRender，生成输入留痕, 架构组件" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="生成输入留痕" data-node-context="架构组件">
+          <title>PromptRender · 生成输入留痕 · 架构组件</title>
+          <rect x="339.2" y="995" width="185" height="66" rx="8" class="c-mask"/>
+          <rect x="339.2" y="995" width="185" height="66" rx="8" class="c-messagebus" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(345.2 1001) scale(0.6875)">
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="697.5" y="790" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">PromptRender</text>
-        <text data-detail="context" x="697.5" y="806" class="t-muted" font-size="9" text-anchor="middle">P2 渲染留痕</text>
+          <text data-node-label="" data-detail-anchor="" x="431.7" y="1026" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">PromptRender</text>
+        <text data-detail="context" x="431.7" y="1042" class="t-muted" font-size="9" text-anchor="middle">生成输入留痕</text>
         </g>
 
-        <g id="node-generationTask" data-node-id="generationTask" data-node-label="GenerationTask" tabindex="0" role="button" aria-label="聚焦GenerationTask，P2 Scene 级生成, 架构组件" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="P2 Scene 级生成" data-node-context="架构组件">
-          <title>GenerationTask · P2 Scene 级生成 · 架构组件</title>
-          <rect x="810" y="760" width="170" height="64" rx="8" class="c-mask"/>
-          <rect x="810" y="760" width="170" height="64" rx="8" class="c-messagebus" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(816 766) scale(0.6875)">
+        <g id="node-generationTask" data-node-id="generationTask" data-node-label="GenerationTask" tabindex="0" role="button" aria-label="聚焦GenerationTask，AI 主导生成, 架构组件" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="AI 主导生成" data-node-context="架构组件">
+          <title>GenerationTask · AI 主导生成 · 架构组件</title>
+          <rect x="559.2" y="995" width="185" height="66" rx="8" class="c-mask"/>
+          <rect x="559.2" y="995" width="185" height="66" rx="8" class="c-messagebus" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(565.2 1001) scale(0.6875)">
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="895" y="790" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">GenerationTask</text>
-        <text data-detail="context" x="895" y="806" class="t-muted" font-size="9" text-anchor="middle">P2 Scene 级生成</text>
+          <text data-node-label="" data-detail-anchor="" x="651.7" y="1026" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">GenerationTask</text>
+        <text data-detail="context" x="651.7" y="1042" class="t-muted" font-size="9" text-anchor="middle">AI 主导生成</text>
         </g>
 
-        <g id="node-chapterSummary" data-node-id="chapterSummary" data-node-label="ChapterSummary" tabindex="0" role="button" aria-label="聚焦ChapterSummary，记忆形成入口，非长期记忆本体, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="入口，不是记忆本体" data-node-context="架构组件">
-          <title>ChapterSummary · 记忆形成入口，非长期记忆本体 · 架构组件</title>
-          <rect x="430" y="900" width="170" height="64" rx="8" class="c-mask"/>
-          <rect x="430" y="900" width="170" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(436 906) scale(0.6875)">
+        <g id="node-generatedDraft" data-node-id="generatedDraft" data-node-label="GeneratedDraft / Proposal" tabindex="0" role="button" aria-label="聚焦GeneratedDraft / Proposal，project_profile / scene / assets 草稿, 架构组件" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="project_profile / scene / assets 草稿" data-node-context="架构组件">
+          <title>GeneratedDraft / Proposal · project_profile / scene / assets 草稿 · 架构组件</title>
+          <rect x="783.6" y="985" width="270" height="82" rx="8" class="c-mask"/>
+          <rect x="783.6" y="985" width="270" height="82" rx="8" class="c-messagebus" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(789.6 991) scale(0.6875)">
+            <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
+            <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
+            <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
+            <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="918.6" y="1024" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">GeneratedDraft / Proposal</text>
+        <text data-detail="context" x="918.6" y="1040" class="t-muted" font-size="9" text-anchor="middle">project_profile / scene / assets 草稿</text>
+        </g>
+
+        <g id="node-memoryRecord" data-node-id="memoryRecord" data-node-label="MemoryRecord" tabindex="0" role="button" aria-label="聚焦MemoryRecord，长期小说记忆本体, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="长期小说记忆本体" data-node-context="架构组件">
+          <title>MemoryRecord · 长期小说记忆本体 · 架构组件</title>
+          <rect x="581.2" y="1125" width="195" height="66" rx="8" class="c-mask"/>
+          <rect x="581.2" y="1125" width="195" height="66" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(587.2 1131) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="515" y="930" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ChapterSummary</text>
-        <text data-detail="context" x="515" y="946" class="t-muted" font-size="9" text-anchor="middle">入口，不是记忆本体</text>
+          <text data-node-label="" data-detail-anchor="" x="678.7" y="1156" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">MemoryRecord</text>
+        <text data-detail="context" x="678.7" y="1172" class="t-muted" font-size="9" text-anchor="middle">长期小说记忆本体</text>
         </g>
 
-        <g id="node-memoryRecord" data-node-id="memoryRecord" data-node-label="MemoryRecord" tabindex="0" role="button" aria-label="聚焦MemoryRecord，P1 长期小说记忆本体：projectId/type/content/summary/canon/confidence/importance/visibility/source, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="type/canon/confidence/visibility" data-node-context="架构组件">
-          <title>MemoryRecord · P1 长期小说记忆本体：可确认、可追溯、可检索、可注入 · 架构组件</title>
-          <rect x="700" y="900" width="170" height="64" rx="8" class="c-mask"/>
-          <rect x="700" y="900" width="170" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(706 906) scale(0.6875)">
+        <g id="node-evidenceRef" data-node-id="evidenceRef" data-node-label="EvidenceRef" tabindex="0" role="button" aria-label="聚焦EvidenceRef，证据 / 出处, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="证据 / 出处" data-node-context="架构组件">
+          <title>EvidenceRef · 证据 / 出处 · 架构组件</title>
+          <rect x="348" y="1125" width="180" height="66" rx="8" class="c-mask"/>
+          <rect x="348" y="1125" width="180" height="66" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(354 1131) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="785" y="930" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">MemoryRecord</text>
-        <text data-detail="context" x="785" y="946" class="t-muted" font-size="9" text-anchor="middle">type/canon/confidence/visibility</text>
+          <text data-node-label="" data-detail-anchor="" x="438" y="1156" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">EvidenceRef</text>
+        <text data-detail="context" x="438" y="1172" class="t-muted" font-size="9" text-anchor="middle">证据 / 出处</text>
         </g>
 
-        <g id="node-evidenceRef" data-node-id="evidenceRef" data-node-label="EvidenceRef" tabindex="0" role="button" aria-label="聚焦EvidenceRef，证据出处：sourceType/sourceId/chapterVersion/quote/locator/confidence，正文优先 ChapterVersion, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="source + quote + locator" data-node-context="架构组件">
-          <title>EvidenceRef · 证据出处，正文优先指向 ChapterVersion · 架构组件</title>
-          <rect x="700" y="1020" width="170" height="64" rx="8" class="c-mask"/>
-          <rect x="700" y="1020" width="170" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(706 1026) scale(0.6875)">
+        <g id="node-memoryEntity" data-node-id="memoryEntity" data-node-label="MemoryRecordEntity" tabindex="0" role="button" aria-label="聚焦MemoryRecordEntity，关联故事资产, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="关联故事资产" data-node-context="架构组件">
+          <title>MemoryRecordEntity · 关联故事资产 · 架构组件</title>
+          <rect x="796.8" y="1125" width="215" height="66" rx="8" class="c-mask"/>
+          <rect x="796.8" y="1125" width="215" height="66" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(802.8 1131) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="785" y="1050" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">EvidenceRef</text>
-        <text data-detail="context" x="785" y="1066" class="t-muted" font-size="9" text-anchor="middle">source + quote + locator</text>
+          <text data-node-label="" data-detail-anchor="" x="904.3" y="1156" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">MemoryRecordEntity</text>
+        <text data-detail="context" x="904.3" y="1172" class="t-muted" font-size="9" text-anchor="middle">关联故事资产</text>
         </g>
 
-        <g id="node-memoryEntity" data-node-id="memoryEntity" data-node-label="MemoryRecordEntity" tabindex="0" role="button" aria-label="聚焦MemoryRecordEntity，关联 Character/Location/Faction/Species/WorldRule，Service 校验恰好一个实体 FK、同 project、未软删除, 架构组件" aria-pressed="false" data-node-kind="database" data-node-sublabel="恰好一个实体 FK" data-node-context="架构组件">
-          <title>MemoryRecordEntity · 关联故事资产，Service 校验恰好一个实体 FK · 架构组件</title>
-          <rect x="900" y="1020" width="170" height="64" rx="8" class="c-mask"/>
-          <rect x="900" y="1020" width="170" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(906 1026) scale(0.6875)">
-            <ellipse cx="8" cy="4" rx="5" ry="2"/>
-            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="985" y="1050" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">MemoryRecordEntity</text>
-        <text data-detail="context" x="985" y="1066" class="t-muted" font-size="9" text-anchor="middle">恰好一个实体 FK</text>
-        </g>
-
-        <g id="node-retrieval" data-node-id="retrieval" data-node-label="listForContext" tabindex="0" role="button" aria-label="聚焦listForContext，按创作场景检索必要记忆, 架构组件" aria-pressed="false" data-node-kind="backend" data-node-sublabel="按创作场景检索" data-node-context="架构组件">
-          <title>listForContext · 按创作场景检索必要记忆 · 架构组件</title>
-          <rect x="170" y="900" width="185" height="64" rx="8" class="c-mask"/>
-          <rect x="170" y="900" width="185" height="64" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(176 906) scale(0.6875)">
+        <g id="node-retrieval" data-node-id="retrieval" data-node-label="listForContext" tabindex="0" role="button" aria-label="聚焦listForContext，检索必要记忆, 架构组件" aria-pressed="false" data-node-kind="backend" data-node-sublabel="检索必要记忆" data-node-context="架构组件">
+          <title>listForContext · 检索必要记忆 · 架构组件</title>
+          <rect x="106" y="1130" width="195" height="64" rx="8" class="c-mask"/>
+          <rect x="106" y="1130" width="195" height="64" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(112 1136) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="262.5" y="930" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">listForContext</text>
-        <text data-detail="context" x="262.5" y="946" class="t-muted" font-size="9" text-anchor="middle">按创作场景检索</text>
+          <text data-node-label="" data-detail-anchor="" x="203.5" y="1160" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">listForContext</text>
+        <text data-detail="context" x="203.5" y="1176" class="t-muted" font-size="9" text-anchor="middle">检索必要记忆</text>
         </g>
 
-        <g id="node-boundary" data-node-id="boundary" data-node-label="P1 边界" tabindex="0" role="button" aria-label="聚焦P1 边界，Scene 五核心实体 + Memory 三核心实体 + Relationships 独立页签；不做模型 / Beat / 复杂 UI / 关系时间演化, 架构组件" aria-pressed="false" data-node-kind="security" data-node-sublabel="Scene + Memory + Relationships" data-node-context="架构组件">
-          <title>P1 边界 · Scene 五件套 + Memory 三件套 + Relationships 独立页签 · 架构组件</title>
-          <rect x="40" y="610" width="180" height="70" rx="8" class="c-mask"/>
-          <rect x="40" y="610" width="180" height="70" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(46 616) scale(0.6875)">
+        <g id="node-boundary" data-node-id="boundary" data-node-label="P1 边界" tabindex="0" role="button" aria-label="聚焦P1 边界，不把创作判断做成复杂 ERP 状态机, 架构组件" aria-pressed="false" data-node-kind="security" data-node-sublabel="不把创作判断做成复杂 ERP 状态机" data-node-context="架构组件">
+          <title>P1 边界 · 不把创作判断做成复杂 ERP 状态机 · 架构组件</title>
+          <rect x="970" y="320" width="215" height="86" rx="8" class="c-mask"/>
+          <rect x="970" y="320" width="215" height="86" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(976 326) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="130" y="643" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">P1 边界</text>
-        <text data-detail="context" x="130" y="659" class="t-muted" font-size="8.4" text-anchor="middle">Scene + Memory + Relationships</text>
+          <text data-node-label="" data-detail-anchor="" x="1077.5" y="361" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">P1 边界</text>
+        <text data-detail="context" x="1077.5" y="377" class="t-muted" font-size="9" text-anchor="middle">不把创作判断做成复杂 ERP 状态机</text>
         </g>
 
         <!-- Connection labels -->
-        <g data-detail="context" data-edge-from="author" data-edge-to="workspace" data-edge-label="写作" data-edge-key="0" data-edge-id="author-workspace">
-          <rect x="180" y="101" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="195" y="111" class="t-edge-default" font-size="8" text-anchor="middle">写作</text>
+        <g data-detail="context" data-edge-from="author" data-edge-to="workspace" data-edge-label="进入项目" data-edge-key="0" data-edge-id="author-workspace">
+          <rect x="161.60000000000002" y="91" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="185.8" y="101" class="t-edge-default" font-size="8" text-anchor="middle">进入项目</text>
         </g>
-        <g data-detail="context" data-edge-from="workspace" data-edge-to="project" data-edge-label="维护小说" data-edge-key="1" data-edge-id="workspace-project">
-          <rect x="380.8" y="101" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="405" y="111" class="t-edge-default" font-size="8" text-anchor="middle">维护小说</text>
+        <g data-detail="context" data-edge-from="workspace" data-edge-to="chapterWorkspace" data-edge-label="主入口" data-edge-key="1" data-edge-id="workspace-chapterws">
+          <rect x="372.5" y="82.95" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="391.9" y="92.95" class="t-edge-emphasis" font-size="8" text-anchor="middle">写作入口</text>
         </g>
-        <g data-detail="context" data-edge-from="project" data-edge-to="volume" data-edge-label="拆故事单元" data-edge-key="2" data-edge-id="project-volume">
-          <rect x="431" y="174" width="58" height="14" rx="3" class="c-mask"/>
-          <text x="460" y="184" class="t-edge-default" font-size="8" text-anchor="middle">拆故事单元</text>
+        <g data-detail="context" data-edge-from="workspace" data-edge-to="sceneWorkspace" data-edge-label="维护" data-edge-key="2" data-edge-id="workspace-scenews">
+          <rect x="386.6" y="139.75" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="401.6" y="149.75" class="t-edge-dashed" font-size="8" text-anchor="middle">维护</text>
         </g>
-        <g data-detail="context" data-edge-from="volume" data-edge-to="chapter" data-edge-label="拆章节" data-edge-key="3" data-edge-id="volume-chapter">
-          <rect x="467.70000000000005" y="295" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="487.1" y="305" class="t-edge-default" font-size="8" text-anchor="middle">拆章节</text>
+        <g data-detail="context" data-edge-from="chapterWorkspace" data-edge-to="project" data-edge-label="章节上下文" data-edge-key="3" data-edge-id="chapterws-project">
+          <rect x="547.7" y="155.25" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="576.7" y="165.25" class="t-edge-default" font-size="8" text-anchor="middle">项目根信息</text>
         </g>
-        <g data-detail="context" data-edge-from="chapter" data-edge-to="scene" data-edge-label="拆场景" data-edge-key="4" data-edge-id="chapter-scene">
-          <rect x="450.20000000000005" y="424" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="469.6" y="434" class="t-edge-emphasis" font-size="8" text-anchor="middle">拆场景</text>
+        <g data-detail="context" data-edge-from="sceneWorkspace" data-edge-to="scene" data-edge-label="全局管理" data-edge-key="4" data-edge-id="scenews-scene">
+          <rect x="839" y="168" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="863.2" y="178" class="t-edge-dashed" font-size="8" text-anchor="middle">全局管理</text>
         </g>
-        <g data-detail="context" data-edge-from="project" data-edge-to="assets" data-edge-label="建立资产" data-edge-key="5" data-edge-id="project-assets">
-          <rect x="605.8" y="101" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="630" y="111" class="t-edge-default" font-size="8" text-anchor="middle">建立资产</text>
+        <g data-detail="context" data-edge-from="project" data-edge-to="volume" data-edge-label="拆 StoryUnit" data-edge-key="5" data-edge-id="project-volume">
+          <rect x="415.4" y="286.5" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="449.2" y="296.5" class="t-edge-default" font-size="8" text-anchor="middle">基础信息支撑</text>
         </g>
-        <g data-detail="context" data-edge-from="assets" data-edge-to="assetState" data-edge-label="关系页签" data-edge-key="6" data-edge-id="assets-state">
-          <rect x="724.4" y="175" width="58" height="14" rx="3" class="c-mask"/>
-          <text x="753.4" y="185" class="t-edge-default" font-size="8" text-anchor="middle">关系页签</text>
+        <g data-detail="context" data-edge-from="volume" data-edge-to="chapter" data-edge-label="拆章节" data-edge-key="6" data-edge-id="volume-chapter">
+          <rect x="451.00000000000006" y="405" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="470.40000000000003" y="415" class="t-edge-default" font-size="8" text-anchor="middle">拆章节</text>
         </g>
-        <g data-detail="context" data-edge-from="assetState" data-edge-to="sceneAssetRel" data-edge-label="P2 参与绑定" data-edge-key="7" data-edge-id="asset-scene-rel">
-          <rect x="738.5" y="295" width="72.4" height="14" rx="3" class="c-mask"/>
-          <text x="774.7" y="305" class="t-edge-default" font-size="8" text-anchor="middle">P2 参与绑定</text>
+        <g data-detail="context" data-edge-from="chapter" data-edge-to="chapterPlan" data-edge-label="章节计划" data-edge-key="7" data-edge-id="chapter-chapterplan">
+          <rect x="357.2" y="452" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="381.4" y="462" class="t-edge-default" font-size="8" text-anchor="middle">章节计划</text>
         </g>
-        <g data-detail="context" data-edge-from="sceneAssetRel" data-edge-to="scene" data-edge-label="参与场景" data-edge-key="8" data-edge-id="scene-rel-scene">
-          <rect x="618.8" y="466" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="643" y="476" class="t-edge-dashed" font-size="8" text-anchor="middle">参与场景</text>
+        <g data-detail="context" data-edge-from="chapter" data-edge-to="scene" data-edge-label="本章场景" data-edge-key="8" data-edge-id="chapter-scene">
+          <rect x="432.75" y="530" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="456.95" y="540" class="t-edge-emphasis" font-size="8" text-anchor="middle">本章场景</text>
         </g>
-        <g data-detail="context" data-edge-from="chapter" data-edge-to="chapterPlan" data-edge-label="章节计划" data-edge-key="9" data-edge-id="chapter-chapterplan">
-          <rect x="355.8" y="341" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="380" y="351" class="t-edge-default" font-size="8" text-anchor="middle">章节计划</text>
+        <g data-detail="context" data-edge-from="chapterPlan" data-edge-to="scenePlan" data-edge-label="拆解" data-edge-key="9" data-edge-id="chapterplan-sceneplan">
+          <rect x="226.60000000000002" y="530" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="241.60000000000002" y="540" class="t-edge-default" font-size="8" text-anchor="middle">拆解</text>
         </g>
-        <g data-detail="context" data-edge-from="chapterPlan" data-edge-to="scenePlan" data-edge-label="拆解" data-edge-key="10" data-edge-id="chapterplan-sceneplan">
-          <rect x="214" y="424" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="229" y="434" class="t-edge-default" font-size="8" text-anchor="middle">拆解</text>
+        <g data-detail="context" data-edge-from="scene" data-edge-to="scenePlan" data-edge-label="计划" data-edge-key="10" data-edge-id="scene-sceneplan">
+          <rect x="357.6" y="577" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="372.6" y="587" class="t-edge-default" font-size="8" text-anchor="middle">计划</text>
         </g>
-        <g data-detail="context" data-edge-from="scene" data-edge-to="scenePlan" data-edge-label="写前计划" data-edge-key="11" data-edge-id="scene-sceneplan">
-          <rect x="365.8" y="477" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="390" y="487" class="t-edge-default" font-size="8" text-anchor="middle">写前计划</text>
+        <g data-detail="context" data-edge-from="scene" data-edge-to="sceneVersion" data-edge-label="正文版本" data-edge-key="11" data-edge-id="scene-version">
+          <rect x="412.5" y="669.5" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="436.7" y="679.5" class="t-edge-default" font-size="8" text-anchor="middle">正文版本</text>
         </g>
-        <g data-detail="context" data-edge-from="scene" data-edge-to="sceneVersion" data-edge-label="正文版本" data-edge-key="12" data-edge-id="scene-version">
-          <rect x="452.6" y="567" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="476.8" y="577" class="t-edge-default" font-size="8" text-anchor="middle">正文版本</text>
+        <g data-detail="context" data-edge-from="sceneVersion" data-edge-to="sceneSummary" data-edge-label="摘要" data-edge-key="12" data-edge-id="version-summary">
+          <rect x="561.05" y="671" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="576.05" y="681" class="t-edge-default" font-size="8" text-anchor="middle">摘要</text>
         </g>
-        <g data-detail="context" data-edge-from="sceneVersion" data-edge-to="sceneSummary" data-edge-label="摘要" data-edge-key="13" data-edge-id="version-summary">
-          <rect x="590" y="622" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="605" y="632" class="t-edge-default" font-size="8" text-anchor="middle">摘要</text>
+        <g data-detail="context" data-edge-from="sceneSummary" data-edge-to="sceneHandoff" data-edge-label="交接" data-edge-key="13" data-edge-id="summary-handoff">
+          <rect x="759.6" y="720" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="774.6" y="730" class="t-edge-default" font-size="8" text-anchor="middle">交接</text>
         </g>
-        <g data-detail="context" data-edge-from="sceneSummary" data-edge-to="sceneHandoff" data-edge-label="交接" data-edge-key="14" data-edge-id="summary-handoff">
-          <rect x="780" y="615" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="795" y="625" class="t-edge-default" font-size="8" text-anchor="middle">交接</text>
+        <g data-detail="context" data-edge-from="sceneHandoff" data-edge-to="reader" data-edge-label="新期待" data-edge-key="14" data-edge-id="handoff-reader">
+          <rect x="861.1" y="695" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="880.5" y="705" class="t-edge-default" font-size="8" text-anchor="middle">新期待</text>
         </g>
-        <g data-detail="context" data-edge-from="sceneHandoff" data-edge-to="reader" data-edge-label="新期待" data-edge-key="15" data-edge-id="handoff-reader">
-          <rect x="870.6" y="590" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="890" y="600" class="t-edge-default" font-size="8" text-anchor="middle">新期待</text>
+        <g data-detail="context" data-edge-from="sceneVersion" data-edge-to="chapterVersion" data-edge-label="按顺序装配" data-edge-key="15" data-edge-id="sceneversion-chapterversion">
+          <rect x="402.9" y="810" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="431.9" y="820" class="t-edge-default" font-size="8" text-anchor="middle">按顺序装配</text>
         </g>
-        <g data-detail="context" data-edge-from="scene" data-edge-to="contextBuilder" data-edge-label="当前任务" data-edge-key="16" data-edge-id="scene-context">
-          <rect x="353.55" y="542" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="377.75" y="552" class="t-edge-default" font-size="8" text-anchor="middle">当前任务</text>
+        <g data-detail="context" data-edge-from="sceneSummary" data-edge-to="chapterSummary" data-edge-label="confirmed 汇总" data-edge-key="16" data-edge-id="sceneSummary-chapterSummary">
+          <rect x="588" y="810" width="77.2" height="14" rx="3" class="c-mask"/>
+          <text x="626.6" y="820" class="t-edge-default" font-size="8" text-anchor="middle">confirmed 汇总</text>
         </g>
-        <g data-detail="context" data-edge-from="sceneHandoff" data-edge-to="contextBuilder" data-edge-label="handoff" data-edge-key="17" data-edge-id="handoff-context">
-          <rect x="736.4000000000001" y="683.5" width="43.6" height="14" rx="3" class="c-mask"/>
-          <text x="758.2" y="693.5" class="t-edge-dashed" font-size="8" text-anchor="middle">handoff</text>
+        <g data-detail="context" data-edge-from="chapterVersion" data-edge-to="chapterSummary" data-edge-label="整章摘要" data-edge-key="17" data-edge-id="chapterVersion-chapterSummary">
+          <rect x="544.0999999999999" y="925" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="568.3" y="935" class="t-edge-default" font-size="8" text-anchor="middle">整章摘要</text>
         </g>
-        <g data-detail="context" data-edge-from="contextBuilder" data-edge-to="contextSnapshot" data-edge-label="sourceRefs" data-edge-key="18" data-edge-id="context-snapshot">
-          <rect x="363.5" y="781" width="58" height="14" rx="3" class="c-mask"/>
-          <text x="392.5" y="791" class="t-edge-default" font-size="8" text-anchor="middle">sourceRefs</text>
+        <g data-detail="context" data-edge-from="project" data-edge-to="assets" data-edge-label="建立资产" data-edge-key="18" data-edge-id="project-assets">
+          <rect x="573.8" y="216" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="598" y="226" class="t-edge-default" font-size="8" text-anchor="middle">扩展角色/设定</text>
         </g>
-        <g data-detail="context" data-edge-from="contextSnapshot" data-edge-to="promptRender" data-edge-label="P2" data-edge-key="19" data-edge-id="snapshot-prompt">
-          <rect x="545.625" y="708" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="560.625" y="718" class="t-edge-default" font-size="8" text-anchor="middle">P2</text>
+        <g data-detail="context" data-edge-from="assets" data-edge-to="relationships" data-edge-label="实体关系" data-edge-key="19" data-edge-id="assets-relationships">
+          <rect x="775.5999999999999" y="287.5" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="799.8" y="297.5" class="t-edge-default" font-size="8" text-anchor="middle">实体关系</text>
         </g>
-        <g data-detail="context" data-edge-from="promptRender" data-edge-to="generationTask" data-edge-label="P2" data-edge-key="20" data-edge-id="prompt-task">
-          <rect x="777.5" y="772" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="792.5" y="782" class="t-edge-default" font-size="8" text-anchor="middle">P2</text>
+        <g data-detail="context" data-edge-from="relationships" data-edge-to="sceneAssetRel" data-edge-label="P2 绑定" data-edge-key="20" data-edge-id="relationships-sceneRel">
+          <rect x="785.4000000000001" y="410" width="43.6" height="14" rx="3" class="c-mask"/>
+          <text x="807.2" y="420" class="t-edge-default" font-size="8" text-anchor="middle">P2 绑定</text>
         </g>
-        <g data-detail="context" data-edge-from="sceneSummary" data-edge-to="chapterSummary" data-edge-label="汇总摘要" data-edge-key="21" data-edge-id="summary-chapterSummary">
-          <rect x="555.5999999999999" y="845.5" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="579.8" y="855.5" class="t-edge-default" font-size="8" text-anchor="middle">汇总摘要</text>
+        <g data-detail="context" data-edge-from="sceneAssetRel" data-edge-to="scene" data-edge-label="参与场景" data-edge-key="21" data-edge-id="sceneRel-scene">
+          <rect x="644" y="566" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="668.2" y="576" class="t-edge-dashed" font-size="8" text-anchor="middle">参与场景</text>
         </g>
-        <g data-detail="context" data-edge-from="chapterSummary" data-edge-to="memoryRecord" data-edge-label="沉淀" data-edge-key="22" data-edge-id="chapterSummary-memory">
-          <rect x="635" y="912" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="650" y="922" class="t-edge-default" font-size="8" text-anchor="middle">沉淀</text>
+        <g data-detail="context" data-edge-from="assets" data-edge-to="contextBuilder" data-edge-label="必要资产" data-edge-key="22" data-edge-id="assets-context">
+          <rect x="429.6" y="153" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="453.8" y="163" class="t-edge-dashed" font-size="8" text-anchor="middle">必要资产</text>
         </g>
-        <g data-detail="context" data-edge-from="memoryRecord" data-edge-to="evidenceRef" data-edge-label="证据" data-edge-key="23" data-edge-id="memory-evidence">
-          <rect x="749" y="985" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="764" y="995" class="t-edge-default" font-size="8" text-anchor="middle">证据</text>
+        <g data-detail="context" data-edge-from="chapterWorkspace" data-edge-to="contextBuilder" data-edge-label="当前章节任务" data-edge-key="23" data-edge-id="chapterws-context">
+          <rect x="339.4" y="251" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="373.2" y="261" class="t-edge-default" font-size="8" text-anchor="middle">当前任务 / project_profile</text>
         </g>
-        <g data-detail="context" data-edge-from="memoryRecord" data-edge-to="memoryEntity" data-edge-label="关联实体" data-edge-key="24" data-edge-id="memory-entity">
-          <rect x="891.8" y="964" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="916" y="974" class="t-edge-default" font-size="8" text-anchor="middle">关联实体</text>
+        <g data-detail="context" data-edge-from="scene" data-edge-to="contextBuilder" data-edge-label="当前场景" data-edge-key="24" data-edge-id="scene-context">
+          <rect x="316.5" y="736" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="340.7" y="746" class="t-edge-default" font-size="8" text-anchor="middle">当前场景</text>
         </g>
-        <g data-detail="context" data-edge-from="retrieval" data-edge-to="contextBuilder" data-edge-label="必要记忆" data-edge-key="25" data-edge-id="retrieval-context">
-          <rect x="238.3" y="880" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="262.5" y="890" class="t-edge-default" font-size="8" text-anchor="middle">必要记忆</text>
+        <g data-detail="context" data-edge-from="sceneHandoff" data-edge-to="contextBuilder" data-edge-label="handoff" data-edge-key="25" data-edge-id="handoff-context">
+          <rect x="742.2" y="783" width="43.6" height="14" rx="3" class="c-mask"/>
+          <text x="764" y="793" class="t-edge-dashed" font-size="8" text-anchor="middle">handoff</text>
         </g>
-        <g data-detail="context" data-edge-from="boundary" data-edge-to="scene" data-edge-label="限制范围" data-edge-key="26" data-edge-id="boundary-scene">
-          <rect x="288.8" y="625" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="313" y="635" class="t-edge-security" font-size="8" text-anchor="middle">限制范围</text>
+        <g data-detail="context" data-edge-from="retrieval" data-edge-to="contextBuilder" data-edge-label="必要记忆" data-edge-key="26" data-edge-id="retrieval-context">
+          <rect x="116.35000000000001" y="1086" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="140.55" y="1096" class="t-edge-default" font-size="8" text-anchor="middle">必要记忆</text>
+        </g>
+        <g data-detail="context" data-edge-from="contextBuilder" data-edge-to="contextSnapshot" data-edge-label="sourceRefs" data-edge-key="27" data-edge-id="context-snapshot">
+          <rect x="148.1" y="952" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="177.1" y="962" class="t-edge-default" font-size="8" text-anchor="middle">sourceRefs</text>
+        </g>
+        <g data-detail="context" data-edge-from="contextSnapshot" data-edge-to="promptRender" data-edge-label="渲染" data-edge-key="28" data-edge-id="snapshot-prompt">
+          <rect x="305.4" y="1008" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="320.4" y="1018" class="t-edge-default" font-size="8" text-anchor="middle">渲染</text>
+        </g>
+
+        <g data-detail="context" data-edge-from="generationTask" data-edge-to="generatedDraft" data-edge-label="先落草稿" data-edge-key="30" data-edge-id="task-draft">
+          <rect x="681.45" y="1065" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="705.6500000000001" y="1075" class="t-edge-emphasis" font-size="8" text-anchor="middle">先落草稿</text>
+        </g>
+        <g data-detail="context" data-edge-from="generatedDraft" data-edge-to="scenePlan" data-edge-label="应用后写入" data-edge-key="31" data-edge-id="draft-sceneplan">
+          <rect x="826.8" y="941" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="855.8" y="951" class="t-edge-dashed" font-size="8" text-anchor="middle">应用后写入</text>
+        </g>
+        <g data-detail="context" data-edge-from="generatedDraft" data-edge-to="sceneVersion" data-edge-label="应用后写入" data-edge-key="32" data-edge-id="draft-sceneversion">
+          <rect x="730.6" y="955" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="759.6" y="965" class="t-edge-dashed" font-size="8" text-anchor="middle">应用后写入</text>
+        </g>
+        <g data-detail="context" data-edge-from="generatedDraft" data-edge-to="assets" data-edge-label="角色/设定草稿" data-edge-key="33" data-edge-id="draft-assets">
+          <rect x="939.25" y="882" width="72.4" height="14" rx="3" class="c-mask"/>
+          <text x="975.45" y="892" class="t-edge-dashed" font-size="8" text-anchor="middle">后续角色/设定草稿</text>
+        </g>
+        <g data-detail="context" data-edge-from="generatedDraft" data-edge-to="relationships" data-edge-label="关系建议 draft" data-edge-key="34" data-edge-id="draft-relationships">
+          <rect x="835.4" y="883" width="77.2" height="14" rx="3" class="c-mask"/>
+          <text x="874" y="893" class="t-edge-dashed" font-size="8" text-anchor="middle">关系建议 draft</text>
+        </g>
+        <g data-detail="context" data-edge-from="generatedDraft" data-edge-to="project" data-edge-label="project_profile 应用" data-edge-key="41" data-edge-id="draft-project-profile">
+          <rect x="763" y="928" width="91" height="14" rx="3" class="c-mask"/>
+          <text x="808.5" y="938" class="t-edge-dashed" font-size="8" text-anchor="middle">project_profile 应用</text>
+        </g>
+        <g data-detail="context" data-edge-from="chapterSummary" data-edge-to="memoryRecord" data-edge-label="沉淀" data-edge-key="35" data-edge-id="chapterSummary-memory">
+          <rect x="587.95" y="951" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="602.95" y="961" class="t-edge-default" font-size="8" text-anchor="middle">沉淀</text>
+        </g>
+        <g data-detail="context" data-edge-from="memoryRecord" data-edge-to="evidenceRef" data-edge-label="证据" data-edge-key="36" data-edge-id="memory-evidence">
+          <rect x="539.6" y="1131" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="554.6" y="1141" class="t-edge-default" font-size="8" text-anchor="middle">证据</text>
+        </g>
+        <g data-detail="context" data-edge-from="memoryRecord" data-edge-to="memoryEntity" data-edge-label="关联实体" data-edge-key="37" data-edge-id="memory-entity">
+          <rect x="767.3" y="1195" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="791.5" y="1205" class="t-edge-default" font-size="8" text-anchor="middle">关联实体</text>
+        </g>
+        <g data-detail="context" data-edge-from="memoryRecord" data-edge-to="retrieval" data-edge-label="检索" data-edge-key="38" data-edge-id="memory-retrieval">
+          <rect x="542.2" y="1159.5" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="557.2" y="1169.5" class="t-edge-default" font-size="8" text-anchor="middle">检索</text>
+        </g>
+        <g data-detail="context" data-edge-from="boundary" data-edge-to="generatedDraft" data-edge-label="审核极简" data-edge-key="39" data-edge-id="boundary-draft">
+          <rect x="1090.5" y="709" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="1114.7" y="719" class="t-edge-security" font-size="8" text-anchor="middle">审核极简</text>
+        </g>
+        <g data-detail="context" data-edge-from="boundary" data-edge-to="memoryRecord" data-edge-label="不自动正史化" data-edge-key="40" data-edge-id="boundary-memory">
+          <rect x="844.3000000000001" y="1081" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="878.1" y="1091" class="t-edge-security" font-size="8" text-anchor="middle">不自动正史化</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
@@ -5782,55 +5953,37 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         <!-- Legend -->
         <g data-legend="" data-legend-bridge="">
-          <text x="40" y="1116" class="t-primary" font-size="12" font-weight="650">图例</text>
-          <g data-legend-semantic-kind="frontend" data-legend-kind="frontend" data-legend-label="工作台" data-legend-x="40" data-legend-baseline="1136" data-legend-width="81">
-            <rect x="40" y="1127" width="16" height="10" rx="2.5" class="c-frontend" stroke-width="1"/>
-            <text x="62" y="1136" class="t-muted" font-size="10" font-weight="500">工作台</text>
+          <text x="40" y="1244" class="t-primary" font-size="12" font-weight="650">图例</text>
+          <g data-legend-semantic-kind="frontend" data-legend-kind="frontend" data-legend-label="工作台体验" data-legend-x="40" data-legend-baseline="1264" data-legend-width="105">
+            <rect x="40" y="1255" width="16" height="10" rx="2.5" class="c-frontend" stroke-width="1"/>
+            <text x="62" y="1264" class="t-muted" font-size="10" font-weight="500">工作台体验</text>
           </g>
-          <g data-legend-semantic-kind="backend" data-legend-kind="backend" data-legend-label="服务 / 策略" data-legend-x="143" data-legend-baseline="1136" data-legend-width="112">
-            <rect x="143" y="1127" width="16" height="10" rx="2.5" class="c-backend" stroke-width="1"/>
-            <text x="165" y="1136" class="t-muted" font-size="10" font-weight="500">服务 / 策略</text>
+          <g data-legend-semantic-kind="backend" data-legend-kind="backend" data-legend-label="服务 / 策略" data-legend-x="167" data-legend-baseline="1264" data-legend-width="112">
+            <rect x="167" y="1255" width="16" height="10" rx="2.5" class="c-backend" stroke-width="1"/>
+            <text x="189" y="1264" class="t-muted" font-size="10" font-weight="500">服务 / 策略</text>
           </g>
-          <g data-legend-semantic-kind="database" data-legend-kind="database" data-legend-label="持久实体" data-legend-x="277" data-legend-baseline="1136" data-legend-width="93">
-            <rect x="277" y="1127" width="16" height="10" rx="2.5" class="c-database" stroke-width="1"/>
-            <text x="299" y="1136" class="t-muted" font-size="10" font-weight="500">持久实体</text>
+          <g data-legend-semantic-kind="database" data-legend-kind="database" data-legend-label="持久实体" data-legend-x="301" data-legend-baseline="1264" data-legend-width="93">
+            <rect x="301" y="1255" width="16" height="10" rx="2.5" class="c-database" stroke-width="1"/>
+            <text x="323" y="1264" class="t-muted" font-size="10" font-weight="500">持久实体</text>
           </g>
-          <g data-legend-semantic-kind="cloud" data-legend-kind="cloud" data-legend-label="上下文输出" data-legend-x="392" data-legend-baseline="1136" data-legend-width="105">
-            <rect x="392" y="1127" width="16" height="10" rx="2.5" class="c-cloud" stroke-width="1"/>
-            <text x="414" y="1136" class="t-muted" font-size="10" font-weight="500">上下文输出</text>
+          <g data-legend-semantic-kind="cloud" data-legend-kind="cloud" data-legend-label="上下文输出" data-legend-x="416" data-legend-baseline="1264" data-legend-width="105">
+            <rect x="416" y="1255" width="16" height="10" rx="2.5" class="c-cloud" stroke-width="1"/>
+            <text x="438" y="1264" class="t-muted" font-size="10" font-weight="500">上下文输出</text>
           </g>
-          <g data-legend-semantic-kind="security" data-legend-kind="security" data-legend-label="边界" data-legend-x="519" data-legend-baseline="1136" data-legend-width="68">
-            <rect x="519" y="1127" width="16" height="10" rx="2.5" class="c-security" stroke-width="1"/>
-            <text x="541" y="1136" class="t-muted" font-size="10" font-weight="500">边界</text>
+          <g data-legend-semantic-kind="security" data-legend-kind="security" data-legend-label="边界" data-legend-x="543" data-legend-baseline="1264" data-legend-width="68">
+            <rect x="543" y="1255" width="16" height="10" rx="2.5" class="c-security" stroke-width="1"/>
+            <text x="565" y="1264" class="t-muted" font-size="10" font-weight="500">边界</text>
           </g>
-          <g data-legend-semantic-kind="messagebus" data-legend-kind="messagebus" data-legend-label="生成后置" data-legend-x="609" data-legend-baseline="1136" data-legend-width="93">
-            <rect x="609" y="1127" width="16" height="10" rx="2.5" class="c-messagebus" stroke-width="1"/>
-            <text x="631" y="1136" class="t-muted" font-size="10" font-weight="500">生成后置</text>
+          <g data-legend-semantic-kind="messagebus" data-legend-kind="messagebus" data-legend-label="AI 生成 / 草稿" data-legend-x="633" data-legend-baseline="1264" data-legend-width="130">
+            <rect x="633" y="1255" width="16" height="10" rx="2.5" class="c-messagebus" stroke-width="1"/>
+            <text x="655" y="1264" class="t-muted" font-size="10" font-weight="500">AI 生成 / 草稿</text>
           </g>
-          <g data-legend-semantic-kind="external" data-legend-kind="external" data-legend-label="作者 / 体验" data-legend-x="724" data-legend-baseline="1136" data-legend-width="112">
-            <rect x="724" y="1127" width="16" height="10" rx="2.5" class="c-external" stroke-width="1"/>
-            <text x="746" y="1136" class="t-muted" font-size="10" font-weight="500">作者 / 体验</text>
+          <g data-legend-semantic-kind="external" data-legend-kind="external" data-legend-label="作者 / 读者" data-legend-x="785" data-legend-baseline="1264" data-legend-width="112">
+            <rect x="785" y="1255" width="16" height="10" rx="2.5" class="c-external" stroke-width="1"/>
+            <text x="807" y="1264" class="t-muted" font-size="10" font-weight="500">作者 / 读者</text>
           </g>
         </g>
       </svg>
-
-      <section class="architecture-notes" style="margin: 18px 0 4px; padding: 16px 18px; border: 1px solid var(--panel-border); border-radius: 14px; background: var(--panel); color: var(--text); line-height: 1.7; font-size: 13px;">
-        <strong style="display:block; margin-bottom:8px; font-size:14px;">2026-11-22 设计边界补丁</strong>
-        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
-          <div><b>长篇方法论</b>：不是直接生成章节，而是先建立最低故事资产集，再按 Volume / Chapter / Scene 逐层拆解。</div>
-          <div><b>Scene</b>：不是 Chapter 子表，而是叙事结构线、故事资产线、读者体验线的交汇点。</div>
-          <div><b>ScenePlan</b>：同时记录人物目标/行动/阻碍/选择/后果，以及 readerPromise / readerProgress / readerPayoff / nextExpectation。</div>
-          <div><b>SceneHandoff</b>：下一场写作交接卡，覆盖 readerKnows、actualChanges、openQuestions、promisesOpened/Closed、nextSceneMust、riskNotes。</div>
-          <div><b>Memory P1</b>：先做 MemoryRecord、EvidenceRef、MemoryRecordEntity；ChapterSummary / SceneSummary 只是形成入口，不是长期记忆本体。</div>
-          <div><b>MemoryRecord</b>：P1 字段至少包含 projectId、memoryType、content、summary、canonStatus、confidence、importance、visibility、sourceType/sourceId 与软删除时间。</div>
-          <div><b>EvidenceRef</b>：正文证据优先指向 ChapterVersion；保留 quote、locator/paragraphIndex、start/endOffset、confidence，方便追溯。</div>
-          <div><b>MemoryRecordEntity</b>：可用多个 nullable FK，但 Service 必须校验恰好一个实体 FK、目标同 project、未软删除，并为各 FK 建索引。</div>
-          <div><b>Relationships P1</b>：关系从实体基础信息拆成独立页签；confirmed 关系只能由用户确认写入。</div>
-          <div><b>AI 关系建议</b>：AI 只能产生 draft / 建议队列，必须保留 sourceType/sourceId、证据与置信度，不能绕过 Service/API 边界。</div>
-          <div><b>边界</b>：ChapterVersion 是原始正文材料；Fact 暂作旧事实台账/兼容层；WorldRule 是规则本体，MemoryRecord 记录应用、例外、揭示或修正。</div>
-          <div><b>分期</b>：P1 不做模型接入、Beat、复杂 UI、Scene 资产关系、关系时间演化和连续性审稿；P2 再接 Scene-aware Context Builder。</div>
-        </div>
-      </section>
       <p class="intent-trace-status no-print" id="intent-trace-status" role="status" aria-live="polite" aria-atomic="true"></p>
       <div class="diagram-guide no-print" id="diagram-guide" hidden role="dialog" aria-modal="false" aria-labelledby="diagram-guide-title">
         <div class="diagram-guide-head">
@@ -6010,37 +6163,48 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <div class="card">
         <div class="card-header">
           <div class="card-dot cyan"></div>
-          <h3>总体方法论</h3>
+          <h3>日常入口收敛</h3>
         </div>
         <ul>
-          <li>不是直接生成章节，而是 Project → Volume/StoryUnit → Chapter → Scene 逐层拆解。</li>
-          <li>Scene 是叙事结构线、故事资产线、读者体验线的交汇点。</li>
-          <li>Volume 承担阶段性 StoryUnit / Arc：本卷目标、核心冲突、局部答案、结尾状态、读者承诺与新期待。</li>
+          <li>ChapterWorkspace 是作者日常写第 N 章的主入口：章节、场景、计划、正文版本、摘要、交接、装配都在章节上下文内闭环。</li>
+          <li>SceneWorkspace 不再承担日常写作主入口，只保留全局场景检索、批量维护、跨章节交接和结构健康检查。</li>
+          <li>程序结构可以仍按 Chapter / Scene / Version 拆表，但作者体验不能在章节页和场景页之间来回跳。</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot orange"></div>
+          <h3>结构工作台 → 生成闭环</h3>
+        </div>
+        <ul>
+          <li>当前转折点是从手动结构工作台，进入 AI 生成草稿 → 人审核应用的闭环。</li>
+          <li>第一条最小链：用户创意 → Context Builder generate_project_profile → LLM Provider → GeneratedDraft targetType=project_profile → 应用到 Project 基础信息。</li>
+          <li>Project 基础信息是后续角色、地点、势力、规则、章节和场景生成的创作根，不先生成一整本。</li>
         </ul>
       </div>
 
       <div class="card">
         <div class="card-header">
           <div class="card-dot emerald"></div>
-          <h3>Scene P1 五核心</h3>
+          <h3>章节到场景闭环</h3>
         </div>
         <ul>
-          <li>Scene 保存结构锚点；ScenePlan 保存写前计划；SceneVersion 保存正文版本。</li>
-          <li>SceneSummary 回答发生了什么；SceneHandoff 回答下一场必须继承什么。</li>
-          <li>P1 不做 Beat、AI 生成、模型接入、复杂 UI，也不做关系时间演化。</li>
+          <li>ChapterPlan → Scene / ScenePlan → SceneVersion → SceneSummary / SceneHandoff → assemble ChapterVersion → ChapterSummary。</li>
+          <li>Scene 是章节内故事单元，也是叙事结构线、故事资产线、读者体验线的交汇点。</li>
+          <li>ChapterVersion 是完整章节正文载体；SceneVersion 可按顺序装配，ChapterSummary P1 可手动维护或由场景摘要汇总。</li>
         </ul>
       </div>
 
       <div class="card">
         <div class="card-header">
           <div class="card-dot amber"></div>
-          <h3>故事资产线</h3>
+          <h3>AI 草稿审核原则</h3>
         </div>
         <ul>
-          <li>Character / Location / Faction / Species / WorldRule / StoryItem / Ability 是剧情发动机。</li>
-          <li>P1 使用 POV / Primary Location 等轻指针；P2 再加 SceneCharacter / SceneLocation / SceneFaction / SceneWorldRule。</li>
-          <li>Relationships P1 已拆成实体独立页签；confirmed 关系由用户确认，AI 只进入 draft / 建议队列。</li>
-          <li>Relationship 只承载弱引用、证据、呼应，不替代核心锚点和高频参与关系。</li>
+          <li>AI 可以生成项目基础信息、角色、地点、势力、规则、关系、规划、场景、正文、摘要和交接，但先进入 GeneratedDraft / Proposal。</li>
+          <li>用户审核动作保持极简：应用、编辑、丢弃、带反馈重生成；不要把创作判断拆成一堆系统状态。</li>
+          <li>关系建议不能直接写 confirmed；AI 发现的关系只进入 draft / 建议队列，由用户确认。</li>
         </ul>
       </div>
 
@@ -6051,8 +6215,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>MemoryRecord 是可确认、可追溯、可检索、可注入的长期小说记忆本体。</li>
-          <li>EvidenceRef 负责证据出处；MemoryRecordEntity 负责把记忆关联到 Character / Location / Faction / Species / WorldRule。</li>
-          <li>ChapterSummary / SceneSummary 是记忆形成入口，不是长期记忆本体；sourceType 词表必须统一。</li>
+          <li>EvidenceRef 负责证据出处；MemoryRecordEntity 负责关联 Character / Location / Faction / Species / WorldRule。</li>
+          <li>ChapterSummary / SceneSummary 是记忆形成入口，不是长期记忆本体；P1 不自动写 MemoryRecord / EvidenceRef。</li>
         </ul>
       </div>
 
@@ -6062,9 +6226,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Context Builder</h3>
         </div>
         <ul>
-          <li>按当前场景任务读取结构、计划、资产、摘要、交接和必要记忆。</li>
-          <li>不默认全量注入所有角色、所有设定、所有历史正文。</li>
-          <li>ContextSnapshot 保留 sourceRefs，P2 再接 Scene 级生成链路。</li>
+          <li>按 purpose 读取必要上下文：generate_project_profile 只读 idea、Project 基础字段、Genre/Tag、显式 draft；章节/场景任务再读计划、资产、摘要、交接和必要记忆。</li>
+          <li>PromptRender P1 要保留最终输入；ContextSnapshot 保留 payload + sourceRefs，便于追溯 AI 草稿从哪些上下文生成。</li>
+          <li>P1 先跑通自己写小说的 AI 主导、人审核工作流；复杂连续性审稿和全局队列后置。</li>
         </ul>
       </div>
     </div>
