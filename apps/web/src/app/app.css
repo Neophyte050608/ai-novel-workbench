@@ -107,6 +107,48 @@
   min-width: 0;
 }
 
+.project-create-card {
+  min-height: calc(100vh - 84px);
+  border-radius: 12px;
+}
+
+.project-create-inner {
+  width: min(100%, 1200px);
+  margin: 0 auto;
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.project-create-hero {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  margin-top: 10px;
+}
+
+.project-create-heading {
+  min-width: 0;
+}
+
+.project-create-mode-switch {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+}
+
+.project-create-form-card {
+  width: min(100%, 760px);
+  border-radius: 12px;
+  margin: 18px auto 0;
+}
+
+.project-generation-params {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 0.9fr);
+  gap: 10px;
+  align-items: start;
+}
+
 .project-workspace-card {
   min-height: calc(100vh - 84px);
   border-radius: 12px;
@@ -131,6 +173,67 @@
 .project-workspace-content {
   padding: 24px;
   min-width: 0;
+}
+
+.ai-short-diff-grid {
+  min-width: 0;
+}
+
+.ai-create-workspace {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 18px;
+  height: calc(100vh - 220px);
+  min-height: 560px;
+  overflow: hidden;
+}
+
+.ai-create-review-pane {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  min-width: 0;
+  gap: 12px;
+}
+
+.ai-story-first-section {
+  padding: 12px;
+  border: 1px solid var(--semi-color-primary-light-active);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--semi-color-primary-light-default), var(--semi-color-bg-0) 42%);
+  min-width: 0;
+}
+
+.ai-story-first-section .semi-typography,
+.ai-workspace-shell .semi-typography,
+.ai-create-workspace .semi-typography {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1180px) {
+  .ai-short-diff-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .ai-short-diff-arrow {
+    justify-self: start;
+    transform: rotate(90deg);
+  }
+}
+
+@media (max-width: 980px) {
+  .ai-workspace-shell,
+  .ai-create-workspace {
+    grid-template-columns: 1fr !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible;
+  }
+
+  .ai-create-review-pane {
+    min-height: 640px;
+  }
 }
 
 @media (max-width: 1280px) {
@@ -189,6 +292,24 @@
 
   .project-workspace-nav__items .semi-button {
     width: auto;
+  }
+
+  .project-create-hero {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .project-create-mode-switch {
+    justify-content: flex-start;
+  }
+
+  .project-create-inner {
+    padding: 16px;
+  }
+
+  .project-generation-params {
+    grid-template-columns: 1fr;
   }
 
   .project-workspace-content {

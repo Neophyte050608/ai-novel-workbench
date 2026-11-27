@@ -13,6 +13,12 @@ import {
 } from '../types/llm-provider.types';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+const MIN_TIMEOUT_MS = 1_000;
+const MAX_TIMEOUT_MS = 180_000;
+
+type MagpieProviderConfig = {
+  timeoutMs?: number;
+};
 
 @Injectable()
 export class MagpieAdapter implements LlmProviderAdapter {
@@ -25,7 +31,7 @@ export class MagpieAdapter implements LlmProviderAdapter {
       temperature: input.temperature,
       max_tokens: input.maxTokens,
       stream: false,
-    }, input.abortSignal);
+    }, { signal: input.abortSignal, timeoutMs: this.timeoutMs(input.provider.config) });
 
     const text = this.extractText(response);
     return {
@@ -45,7 +51,7 @@ export class MagpieAdapter implements LlmProviderAdapter {
       temperature: input.temperature,
       max_tokens: input.maxTokens,
       stream: true,
-    }, input.abortSignal);
+    }, { signal: input.abortSignal, timeoutMs: this.timeoutMs(input.provider.config) });
 
     const reader = response.body?.getReader();
     if (!reader) {
@@ -105,6 +111,7 @@ export class MagpieAdapter implements LlmProviderAdapter {
         messages: [{ role: 'user', content: 'Reply with exactly: OK' }],
         temperature: 0,
         maxTokens: 8,
+        abortSignal: input.timeoutMs ? AbortSignal.timeout(input.timeoutMs) : undefined,
       });
 
       return {
@@ -141,27 +148,27 @@ export class MagpieAdapter implements LlmProviderAdapter {
       }));
   }
 
-  private async requestJson(baseUrl: string | null | undefined, path: string, gatewayKey: string | null | undefined, body: unknown, abortSignal?: AbortSignal): Promise<unknown> {
+  private async requestJson(baseUrl: string | null | undefined, path: string, gatewayKey: string | null | undefined, body: unknown, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<unknown> {
     const response = await this.requestRaw(baseUrl, path, gatewayKey, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: abortSignal,
-    });
+      signal: options.signal,
+    }, options.timeoutMs);
 
     return response.json();
   }
 
-  private async requestStream(baseUrl: string | null | undefined, path: string, gatewayKey: string | null | undefined, body: unknown, abortSignal?: AbortSignal): Promise<Response> {
+  private async requestStream(baseUrl: string | null | undefined, path: string, gatewayKey: string | null | undefined, body: unknown, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Response> {
     return this.requestRaw(baseUrl, path, gatewayKey, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: abortSignal,
-    });
+      signal: options.signal,
+    }, options.timeoutMs);
   }
 
-  private async requestRaw(baseUrl: string | null | undefined, path: string, gatewayKey: string | null | undefined, init: RequestInit): Promise<Response> {
+  private async requestRaw(baseUrl: string | null | undefined, path: string, gatewayKey: string | null | undefined, init: RequestInit, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Response> {
     const url = this.buildUrl(baseUrl, path);
     const headers = new Headers(init.headers);
     if (gatewayKey) {
@@ -169,8 +176,9 @@ export class MagpieAdapter implements LlmProviderAdapter {
     }
     headers.set('User-Agent', 'ai-novel-workbench');
 
+    const effectiveTimeoutMs = this.normalizeTimeoutMs(timeoutMs);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), effectiveTimeoutMs);
 
     try {
       const response = await fetch(url, {
@@ -275,6 +283,21 @@ export class MagpieAdapter implements LlmProviderAdapter {
     const trimmed = line.trim();
     if (!trimmed || !trimmed.startsWith('data:')) return null;
     return trimmed.slice('data:'.length).trim();
+  }
+
+  private timeoutMs(config: unknown): number {
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+      return DEFAULT_TIMEOUT_MS;
+    }
+    const raw = (config as MagpieProviderConfig).timeoutMs;
+    return this.normalizeTimeoutMs(raw);
+  }
+
+  private normalizeTimeoutMs(value: unknown): number {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return DEFAULT_TIMEOUT_MS;
+    }
+    return Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, Math.round(value)));
   }
 
   private toProviderError(error: unknown): LlmProviderError {

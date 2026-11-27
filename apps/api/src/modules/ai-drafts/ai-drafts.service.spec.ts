@@ -6,7 +6,7 @@ type AnyRecord = Record<string, any>;
 
 function createPrismaStub() {
   const now = new Date('2026-11-27T00:00:00.000Z');
-  const projects: AnyRecord[] = [{ id: 'project-1', deletedAt: null }, { id: 'project-2', deletedAt: null }];
+  const projects: AnyRecord[] = [{ id: 'project-1', title: '旧标题', status: 'planning', logline: null, deletedAt: null }, { id: 'project-2', title: '旁支', status: 'planning', deletedAt: null }];
   const chapters: AnyRecord[] = [{ id: 'chapter-1', projectId: 'project-1', currentVersionId: null, deletedAt: null }];
   const scenes: AnyRecord[] = [{ id: 'scene-1', projectId: 'project-1', chapterId: 'chapter-1', currentPlanId: null, currentVersionId: null, deletedAt: null }];
   const generatedDrafts: AnyRecord[] = [];
@@ -65,7 +65,7 @@ function createPrismaStub() {
     $transaction: async (callbackOrOps: any) => typeof callbackOrOps === 'function' ? callbackOrOps(prisma) : Promise.all(callbackOrOps),
   };
 
-  return { data: { chapters, scenes, generatedDrafts, chapterVersions, scenePlans, sceneVersions, chapterSummaries }, prisma };
+  return { data: { projects, chapters, scenes, generatedDrafts, chapterVersions, scenePlans, sceneVersions, chapterSummaries }, prisma };
 }
 
 async function testCreateAndPatchOnlyPendingDraft() {
@@ -122,6 +122,85 @@ async function testApplyScenePlanAndVersionUseSceneBoundary() {
   assert.equal(data.scenes[0].currentVersionId, data.sceneVersions[0].id);
 }
 
+
+async function testApplyProjectProfileUpdatesOnlyAllowedProjectFields() {
+  const { data, prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  const draft = await service.createDraft('project-1', {
+    targetType: 'project_profile',
+    targetId: 'project-1',
+    draftType: 'update',
+    payload: {
+      title: '新标题',
+      logline: '一句话梗概',
+      estimatedChapters: 24,
+      status: 'archived',
+      deletedAt: '2026-01-01T00:00:00.000Z',
+      metadata: { unsafe: true },
+      projectId: 'project-2',
+    },
+  });
+
+  const applied = await service.applyDraft('project-1', draft.id);
+
+  assert.equal(applied.status, 'applied');
+  assert.equal(applied.appliedTargetType, 'project_profile');
+  assert.equal(applied.appliedTargetId, 'project-1');
+  assert.equal(data.projects[0].title, '新标题');
+  assert.equal(data.projects[0].logline, '一句话梗概');
+  assert.equal(data.projects[0].estimatedChapters, 24);
+  assert.equal(data.projects[0].status, 'planning');
+  assert.equal(data.projects[0].deletedAt, null);
+  assert.equal(data.projects[0].metadata, undefined);
+}
+
+async function testApplyProjectProfileMapsCompressedStoryToMainPlotWhenNeeded() {
+  const { data, prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  const draft = await service.createDraft('project-1', {
+    targetType: 'project_profile',
+    targetId: 'project-1',
+    draftType: 'update',
+    payload: {
+      compressedStory: '开端、冲突升级、中期转折、高潮、结局完整闭环。',
+      title: '新标题',
+    },
+  });
+
+  await service.applyDraft('project-1', draft.id);
+
+  assert.equal(data.projects[0].title, '新标题');
+  assert.equal(data.projects[0].mainPlot, '开端、冲突升级、中期转折、高潮、结局完整闭环。');
+  assert.equal((data.projects[0] as any).compressedStory, undefined);
+}
+
+async function testApplyProjectProfileKeepsExplicitMainPlotOverCompressedStory() {
+  const { data, prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  const draft = await service.createDraft('project-1', {
+    targetType: 'project_profile',
+    targetId: 'project-1',
+    draftType: 'update',
+    payload: {
+      compressedStory: '完整故事雏形。',
+      mainPlot: '用户明确编辑后的主线剧情。',
+      title: '新标题',
+    },
+  });
+
+  await service.applyDraft('project-1', draft.id);
+
+  assert.equal(data.projects[0].mainPlot, '用户明确编辑后的主线剧情。');
+}
+
+async function testApplyProjectProfileRequiresWritableAllowedFields() {
+  const { prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  const draft = await service.createDraft('project-1', { targetType: 'project_profile', targetId: 'project-1', draftType: 'update', payload: { status: 'archived', metadata: { unsafe: true } } });
+
+  await assert.rejects(() => service.applyDraft('project-1', draft.id), (error) => error instanceof BadRequestException && /allowed project profile field/.test(error.message));
+}
+
 async function testRegenerateSupersedesAndCreatesMockPendingDraft() {
   const { prisma } = createPrismaStub();
   const service = new AiDraftsService(prisma as any);
@@ -141,6 +220,10 @@ async function run() {
   await testProjectBoundary();
   await testApplyChapterVersionActivatesOnlyOnRequest();
   await testApplyScenePlanAndVersionUseSceneBoundary();
+  await testApplyProjectProfileUpdatesOnlyAllowedProjectFields();
+  await testApplyProjectProfileMapsCompressedStoryToMainPlotWhenNeeded();
+  await testApplyProjectProfileKeepsExplicitMainPlotOverCompressedStory();
+  await testApplyProjectProfileRequiresWritableAllowedFields();
   await testRegenerateSupersedesAndCreatesMockPendingDraft();
   console.log('ai drafts service behavior tests passed');
 }

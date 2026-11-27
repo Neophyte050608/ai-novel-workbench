@@ -9,7 +9,7 @@ type AnyRecord = Record<string, any>;
 type BuiltContext = {
   projectId: string;
   purpose: ContextPurpose;
-  targetType: 'chapter' | 'scene';
+  targetType: 'project' | 'chapter' | 'scene';
   targetId: string;
   chapterId?: string;
   sceneId?: string;
@@ -186,9 +186,20 @@ function pickDraft(draft: AnyRecord) {
   return compactRecord({ id: draft.id, targetType: draft.targetType, targetId: draft.targetId, draftType: draft.draftType, textPreview: draft.textPreview, payload: draft.payload, status: draft.status });
 }
 
+function pickGenre(projectGenre: AnyRecord) {
+  const genre = projectGenre.genre ?? projectGenre;
+  return compactRecord({ id: genre.id ?? projectGenre.genreId, name: genre.name, slug: genre.slug, isPrimary: projectGenre.isPrimary });
+}
+
+function pickTag(projectTag: AnyRecord) {
+  const tag = projectTag.tag ?? projectTag;
+  return compactRecord({ id: tag.id ?? projectTag.tagId, name: tag.name, slug: tag.slug });
+}
+
 @Injectable()
 export class ContextBuilderService {
   private readonly purposeBuilders: Partial<Record<ContextPurpose, (project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>) => Promise<BuiltContext>>> = {
+    generate_project_profile: (project, dto) => this.buildGenerateProjectProfile(project, dto),
     generate_chapter: (project, dto) => this.buildGenerateChapter(project, dto),
     generate_scene: (project, dto) => this.buildGenerateScene(project, dto),
   };
@@ -235,7 +246,7 @@ export class ContextBuilderService {
     return snapshot;
   }
 
-  private normalizeDto(dto: BuildContextDto): Required<Pick<BuildContextDto, 'purpose' | 'includeDrafts' | 'selectedDraftIds' | 'previousChapterCount'>> & Pick<BuildContextDto, 'chapterId' | 'sceneId'> {
+  private normalizeDto(dto: BuildContextDto): Required<Pick<BuildContextDto, 'purpose' | 'includeDrafts' | 'selectedDraftIds' | 'previousChapterCount'>> & Pick<BuildContextDto, 'chapterId' | 'sceneId' | 'userInput' | 'userGuidance'> {
     if (!dto || typeof dto !== 'object') throw new BadRequestException('request body is required');
     const purpose = dto.purpose;
     if (!knownPurposes.has(purpose)) throw new BadRequestException(`purpose must be one of: ${contextPurposes.join(', ')}`);
@@ -247,7 +258,35 @@ export class ContextBuilderService {
       includeDrafts: dto.includeDrafts === true,
       selectedDraftIds,
       previousChapterCount: positiveCount(dto.previousChapterCount, 3, 3),
+      userInput: typeof dto.userInput === 'string' && dto.userInput.trim().length > 0 ? dto.userInput.trim() : undefined,
+      userGuidance: typeof dto.userGuidance === 'string' && dto.userGuidance.trim().length > 0 ? dto.userGuidance.trim() : undefined,
     };
+  }
+
+  private async buildGenerateProjectProfile(project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
+    const refs: SourceRef[] = [];
+    addSourceRef(refs, 'project', project.id, project.title);
+
+    const [genres, tags, selectedDrafts] = await Promise.all([
+      this.prisma.projectGenre.findMany({ where: { projectId: project.id }, include: { genre: true }, orderBy: [{ createdAt: 'asc' }] }),
+      this.prisma.projectTag.findMany({ where: { projectId: project.id }, include: { tag: true }, orderBy: [{ createdAt: 'asc' }] }),
+      this.findSelectedDrafts(project.id, dto, ['project', project.id]),
+    ]);
+
+    genres.forEach((item: AnyRecord) => addSourceRef(refs, 'genre', item.genreId ?? item.genre?.id, item.genre?.name));
+    tags.forEach((item: AnyRecord) => addSourceRef(refs, 'tag', item.tagId ?? item.tag?.id, item.tag?.name));
+    selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
+
+    const payload = compactRecord({
+      project: pickProject(project),
+      genres: genres.map(pickGenre),
+      tags: tags.map(pickTag),
+      userInput: dto.userInput,
+      userGuidance: dto.userGuidance,
+      selectedDrafts: selectedDrafts.map(pickDraft),
+    });
+
+    return this.completeBuild(project.id, dto.purpose, 'project', project.id, undefined, undefined, payload, refs, dto);
   }
 
   private async buildGenerateChapter(project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
@@ -358,7 +397,7 @@ export class ContextBuilderService {
     return this.completeBuild(project.id, dto.purpose, 'scene', scene.id, chapter.id, scene.id, payload, refs, dto);
   }
 
-  private completeBuild(projectId: string, purpose: ContextPurpose, targetType: 'chapter' | 'scene', targetId: string, chapterId: string | undefined, sceneId: string | undefined, payload: JsonRecord, sourceRefs: SourceRef[], dto: ReturnType<ContextBuilderService['normalizeDto']>): BuiltContext {
+  private completeBuild(projectId: string, purpose: ContextPurpose, targetType: 'project' | 'chapter' | 'scene', targetId: string, chapterId: string | undefined, sceneId: string | undefined, payload: JsonRecord, sourceRefs: SourceRef[], dto: ReturnType<ContextBuilderService['normalizeDto']>): BuiltContext {
     const tokenEstimate = Math.ceil(JSON.stringify(payload).length / 4);
     return {
       projectId,
@@ -451,13 +490,12 @@ export class ContextBuilderService {
     return { characters, locations, factions, species, worldRules, worldItems, storyItems, abilities };
   }
 
-  private async findSelectedDrafts(projectId: string, dto: ReturnType<ContextBuilderService['normalizeDto']>, target: ['chapter' | 'scene', string]) {
+  private async findSelectedDrafts(projectId: string, dto: ReturnType<ContextBuilderService['normalizeDto']>, target: ['project' | 'chapter' | 'scene', string]) {
     const drafts = await this.prisma.generatedDraft.findMany({ where: { projectId, status: 'pending', deletedAt: null }, orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }] });
     const selected = new Set(dto.selectedDraftIds);
     return drafts.filter((draft: AnyRecord) => {
       if (selected.has(draft.id)) return true;
       if (!dto.includeDrafts) return false;
-      if (target[0] === 'chapter') return draft.targetId === target[1];
       return draft.targetId === target[1];
     });
   }

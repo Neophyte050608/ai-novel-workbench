@@ -22,4 +22,6 @@ export class BuildContextDto {
   includeDrafts?: boolean;
   selectedDraftIds?: string[];
   previousChapterCount?: number;
+  userInput?: string;
+  userGuidance?: string;
 }

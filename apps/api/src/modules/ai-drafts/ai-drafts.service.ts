@@ -7,13 +7,14 @@ import { ApplyAiDraftDto } from './dto/apply-ai-draft.dto';
 import { CreateAiDraftDto } from './dto/create-ai-draft.dto';
 import { RegenerateAiDraftDto } from './dto/regenerate-ai-draft.dto';
 import { UpdateAiDraftDto } from './dto/update-ai-draft.dto';
+import { buildProjectProfileProjectUpdatePayload, sanitizeProjectProfilePayload } from './project-profile-payload';
 
 type DraftListQuery = { targetType?: string; targetId?: string; status?: string };
 type JsonRecord = Record<string, unknown>;
 type TxClient = Omit<PrismaService, '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>;
 
 const draftStatuses = new Set<string>(Object.values(GeneratedDraftStatus));
-const supportedApplyTargets = new Set(['chapter_version', 'scene_version', 'scene_plan', 'chapter_summary']);
+const supportedApplyTargets = new Set(['chapter_version', 'scene_version', 'scene_plan', 'chapter_summary', 'project_profile']);
 
 function assertNonEmptyBody(dto: object | undefined) {
   if (!dto || Object.keys(dto).length === 0) throw new BadRequestException('request body cannot be empty');
@@ -167,6 +168,7 @@ export class AiDraftsService {
     if (draft.targetType === 'scene_version') return this.applySceneVersion(client, draft, dto);
     if (draft.targetType === 'scene_plan') return this.applyScenePlan(client, draft, dto);
     if (draft.targetType === 'chapter_summary') return this.applyChapterSummary(client, draft);
+    if (draft.targetType === 'project_profile') return this.applyProjectProfile(client, draft);
     throw new BadRequestException(`Applying targetType ${draft.targetType} is not supported in AI Draft P1`);
   }
 
@@ -314,6 +316,18 @@ export class AiDraftsService {
       },
     });
     return { type: 'chapter_summary', id: row.id };
+  }
+
+  private async applyProjectProfile(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) {
+    if (draft.targetId && draft.targetId !== draft.projectId) {
+      throw new BadRequestException('project_profile targetId must match projectId');
+    }
+    const data = buildProjectProfileProjectUpdatePayload(sanitizeProjectProfilePayload(jsonObject(draft.payload), { requireWritableField: true }));
+    if (Object.keys(data).length === 0) throw new BadRequestException('payload must include at least one writable project profile field');
+    const project = await client.project.findFirst({ where: { id: draft.projectId, deletedAt: null } });
+    if (!project) throw new NotFoundException(`Project ${draft.projectId} not found`);
+    await client.project.update({ where: { id: draft.projectId }, data });
+    return { type: 'project_profile', id: draft.projectId };
   }
 
   private async getPendingDraft(projectId: string, draftId: string) {

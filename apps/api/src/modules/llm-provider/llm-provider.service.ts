@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, Injectable, NotFoundException, Optional, RequestTimeoutException } from '@nestjs/common';
 import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
@@ -6,11 +6,12 @@ import { LLMProvider, LLMProviderType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { DatabaseSecretStore } from '../../infrastructure/secrets/database-secret-store.service';
 import { MagpieAdapter } from './adapters/magpie.adapter';
+import { MockAdapter } from './adapters/mock.adapter';
 import { CreateLlmProviderDto } from './dto/create-llm-provider.dto';
 import { MagpieModelsDto } from './dto/magpie-models.dto';
 import { TestMagpieConnectionDto } from './dto/test-magpie-connection.dto';
 import { UpdateLlmProviderDto } from './dto/update-llm-provider.dto';
-import { ResolvedLlmProvider } from './types/llm-provider.types';
+import { LlmMessage, LlmProviderError, ResolvedLlmProvider } from './types/llm-provider.types';
 
 const DEFAULT_MAGPIE_PORT = 3425;
 const DEFAULT_MAGPIE_GATEWAY_KEY = 'magpie-ai-novel-workbench';
@@ -27,6 +28,7 @@ export class LlmProviderService {
     private readonly prisma: PrismaService,
     private readonly magpieAdapter: MagpieAdapter,
     private readonly secretStore: DatabaseSecretStore,
+    @Optional() private readonly mockAdapter?: MockAdapter,
   ) {}
 
   async list(): Promise<LlmProviderResponse[]> {
@@ -167,8 +169,18 @@ export class LlmProviderService {
     return this.toResponse(provider);
   }
 
+  async generateText(projectId: string, input: { messages: LlmMessage[]; providerId?: string; model?: string; temperature?: number; maxTokens?: number; metadata?: Record<string, string | undefined> }) {
+    const provider = await this.resolveGenerationProvider(projectId, input.providerId, input.model);
+    return this.generateWithProvider(provider, input, { projectId });
+  }
+
+  async generateGlobalText(input: { messages: LlmMessage[]; providerId?: string; model?: string; temperature?: number; maxTokens?: number; metadata?: Record<string, string | undefined> }) {
+    const provider = await this.resolveGlobalGenerationProvider(input.providerId, input.model);
+    return this.generateWithProvider(provider, input, {});
+  }
+
   async testProvider(id: string) {
-    const provider = await this.resolveProvider(id);
+    const provider = await this.resolveProvider(id, true);
     return this.magpieAdapter.testConnection({ provider });
   }
 
@@ -247,9 +259,9 @@ export class LlmProviderService {
     return provider;
   }
 
-  private async resolveProvider(id: string): Promise<ResolvedLlmProvider> {
+  private async resolveProvider(id: string, magpieOnly = false): Promise<ResolvedLlmProvider> {
     const provider = await this.findProvider(id);
-    this.assertSupportedProviderType(provider.type);
+    if (magpieOnly) this.assertSupportedProviderType(provider.type);
     const gatewayKey = provider.secretRef ? await this.secretStore.getSecret(provider.secretRef) : null;
 
     return {
@@ -261,6 +273,85 @@ export class LlmProviderService {
       gatewayKey: gatewayKey || DEFAULT_MAGPIE_GATEWAY_KEY,
       config: provider.config,
     };
+  }
+
+  private async resolveGenerationProvider(projectId: string, providerId?: string, modelOverride?: string): Promise<ResolvedLlmProvider> {
+    const provider = providerId
+      ? await this.findProvider(providerId)
+      : await this.prisma.lLMProvider.findFirst({
+        where: { deletedAt: null, isEnabled: true, OR: [{ projectId }, { projectId: null }] },
+        orderBy: [{ projectId: 'desc' }, { isDefault: 'desc' }, { updatedAt: 'desc' }],
+      });
+    if (!provider || !provider.isEnabled) {
+      throw new BadRequestException('No enabled LLM provider is available for this project');
+    }
+    if (provider.projectId && provider.projectId !== projectId) {
+      throw new BadRequestException('LLM provider does not belong to this project');
+    }
+    const resolved = await this.resolveProvider(provider.id);
+    return { ...resolved, model: modelOverride?.trim() || resolved.model };
+  }
+
+  private async resolveGlobalGenerationProvider(providerId?: string, modelOverride?: string): Promise<ResolvedLlmProvider> {
+    const provider = providerId
+      ? await this.findProvider(providerId)
+      : await this.prisma.lLMProvider.findFirst({
+        where: { deletedAt: null, isEnabled: true, projectId: null },
+        orderBy: [{ isDefault: 'desc' }, { updatedAt: 'desc' }],
+      });
+    if (!provider || !provider.isEnabled) {
+      throw new BadRequestException('No enabled global LLM provider is available');
+    }
+    if (provider.projectId) {
+      throw new BadRequestException('Global generation can only use global LLM providers');
+    }
+    const resolved = await this.resolveProvider(provider.id);
+    return { ...resolved, model: modelOverride?.trim() || resolved.model };
+  }
+
+  private async generateWithProvider(provider: ResolvedLlmProvider, input: { messages: LlmMessage[]; temperature?: number; maxTokens?: number; metadata?: Record<string, string | undefined> }, metadata: Record<string, string | undefined>) {
+    const adapter = this.adapterFor(provider.type);
+    try {
+      const result = await adapter.generateText({
+        provider,
+        messages: input.messages,
+        temperature: input.temperature,
+        maxTokens: input.maxTokens,
+        metadata: { ...metadata, ...input.metadata },
+      });
+      return { provider, result };
+    } catch (error) {
+      throw this.toHttpProviderException(error);
+    }
+  }
+
+  private adapterFor(type: LLMProviderType) {
+    if (type === LLMProviderType.magpie) return this.magpieAdapter;
+    if (type === LLMProviderType.mock && this.mockAdapter) return this.mockAdapter;
+    throw new BadRequestException(`LLM provider type ${type} is not supported`);
+  }
+
+  private toHttpProviderException(error: unknown) {
+    const providerError = this.asProviderError(error);
+    if (!providerError) {
+      return new BadGatewayException(error instanceof Error ? error.message : 'LLM provider request failed');
+    }
+
+    const message = providerError.message || 'LLM provider request failed';
+    if (providerError.code === 'TIMEOUT') {
+      return new RequestTimeoutException(message);
+    }
+    if (providerError.code === 'AUTH_FAILED' || providerError.code === 'MODEL_NOT_FOUND' || providerError.code === 'INVALID_BASE_URL' || providerError.code === 'MISSING_GATEWAY_KEY') {
+      return new BadRequestException(message);
+    }
+    return new BadGatewayException(message);
+  }
+
+  private asProviderError(error: unknown): LlmProviderError | null {
+    if (!error || typeof error !== 'object') return null;
+    const raw = error as Partial<LlmProviderError>;
+    if (typeof raw.code !== 'string' || typeof raw.message !== 'string') return null;
+    return raw as LlmProviderError;
   }
 
   private async toResponse(provider: LLMProvider): Promise<LlmProviderResponse> {

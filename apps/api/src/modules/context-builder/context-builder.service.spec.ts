@@ -62,7 +62,12 @@ function createPrismaStub() {
   const worldItems: AnyRecord[] = [{ id: 'world-item-1', projectId: 'project-1', name: '星图', summary: '指向王座的残片', importance: 6, canonStatus: 'confirmed', deletedAt: null }];
   const storyItems: AnyRecord[] = [{ id: 'story-item-1', projectId: 'project-1', name: '骨钥', summary: '开门道具', importance: 5, canonStatus: 'confirmed', deletedAt: null }];
   const abilities: AnyRecord[] = [{ id: 'ability-1', projectId: 'project-1', name: '潮汐视', summary: '看见过去', importance: 4, canonStatus: 'confirmed', deletedAt: null }];
+  const genres: AnyRecord[] = [{ id: 'genre-1', name: '科幻', slug: 'sci-fi', isEnabled: true, deletedAt: null }];
+  const tags: AnyRecord[] = [{ id: 'tag-1', name: '废土', slug: 'wasteland', isEnabled: true, deletedAt: null }];
+  const projectGenres: AnyRecord[] = [{ projectId: 'project-1', genreId: 'genre-1', isPrimary: true, genre: genres[0], createdAt: now }];
+  const projectTags: AnyRecord[] = [{ projectId: 'project-1', tagId: 'tag-1', tag: tags[0], createdAt: now }];
   const generatedDrafts: AnyRecord[] = [
+    { id: 'draft-profile', projectId: 'project-1', targetType: 'project_profile', targetId: 'project-1', draftType: 'update', payload: { logline: '旧建议' }, textPreview: '旧建议', status: 'pending', deletedAt: null },
     { id: 'draft-1', projectId: 'project-1', targetType: 'chapter_version', targetId: 'chapter-1', draftType: 'write', payload: { content: '候选正文' }, textPreview: '候选正文', status: 'pending', deletedAt: null },
     { id: 'draft-applied', projectId: 'project-1', targetType: 'chapter_version', targetId: 'chapter-1', draftType: 'write', payload: { content: '已应用不应出现' }, textPreview: '已应用', status: 'applied', deletedAt: null },
   ];
@@ -127,6 +132,10 @@ function createPrismaStub() {
     worldItem: makeModel(worldItems, 'world-item'),
     storyItem: makeModel(storyItems, 'story-item'),
     ability: makeModel(abilities, 'ability'),
+    genre: makeModel(genres, 'genre'),
+    tag: makeModel(tags, 'tag'),
+    projectGenre: makeModel(projectGenres, 'project-genre'),
+    projectTag: makeModel(projectTags, 'project-tag'),
     generatedDraft: makeModel(generatedDrafts, 'draft'),
     contextSnapshot: makeModel(contextSnapshots, 'snapshot'),
   };
@@ -196,6 +205,42 @@ async function testGenerateScenePreviewIncludesPreviousHandoffAndRelatedAssets()
   assert(hasSourceRef(preview, 'scene_handoff', 'scene-handoff-1'));
 }
 
+
+async function testGenerateProjectProfileUsesOnlyProjectTaxonomyInputAndSelectedDrafts() {
+  const { prisma } = createPrismaStub();
+  const service = new ContextBuilderService(prisma as any);
+
+  const preview = await service.preview('project-1', {
+    purpose: 'generate_project_profile',
+    includeDrafts: true,
+    selectedDraftIds: ['draft-profile'],
+    userInput: '废土里捡到一颗会说话的星星',
+    userGuidance: '偏轻喜剧，保留史诗感',
+  } as any);
+
+  assert.equal(preview.projectId, 'project-1');
+  assert.equal(preview.purpose, 'generate_project_profile');
+  assert.equal(preview.targetType, 'project');
+  assert.equal(preview.targetId, 'project-1');
+  assert.equal(preview.chapterId, undefined);
+  assert.equal(preview.sceneId, undefined);
+  assert.equal(preview.payload.project.title, '星海遗民');
+  assert.equal(preview.payload.userInput, '废土里捡到一颗会说话的星星');
+  assert.equal(preview.payload.userGuidance, '偏轻喜剧，保留史诗感');
+  assert.deepEqual(preview.payload.genres.map((item: AnyRecord) => item.name), ['科幻']);
+  assert.deepEqual(preview.payload.tags.map((item: AnyRecord) => item.name), ['废土']);
+  assert.equal(preview.payload.selectedDrafts.length, 1);
+  assert.equal(preview.payload.selectedDrafts[0].id, 'draft-profile');
+  assert.equal(Object.prototype.hasOwnProperty.call(preview.payload, 'assets'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(preview.payload, 'chapters'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(preview.payload, 'scenes'), false);
+  assert(hasSourceRef(preview, 'project', 'project-1'));
+  assert(hasSourceRef(preview, 'genre', 'genre-1'));
+  assert(hasSourceRef(preview, 'tag', 'tag-1'));
+  assert(hasSourceRef(preview, 'generated_draft', 'draft-profile'));
+  assert.equal(hasSourceRef(preview, 'generated_draft', 'draft-1'), false);
+}
+
 async function testUnimplementedPurposeReturnsP1BoundaryErrorWithoutFallback() {
   const { prisma } = createPrismaStub();
   const service = new ContextBuilderService(prisma as any);
@@ -239,6 +284,7 @@ async function run() {
   await testGenerateChapterPreviewUsesConfirmedStructuredSources();
   await testDraftsOnlyEnterWhenExplicitlySelected();
   await testGenerateScenePreviewIncludesPreviousHandoffAndRelatedAssets();
+  await testGenerateProjectProfileUsesOnlyProjectTaxonomyInputAndSelectedDrafts();
   await testUnimplementedPurposeReturnsP1BoundaryErrorWithoutFallback();
   await testMissingSceneAndProjectBoundaryErrors();
   await testCreateSnapshotPersistsBuiltContext();

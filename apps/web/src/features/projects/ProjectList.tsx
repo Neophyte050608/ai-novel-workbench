@@ -5,6 +5,7 @@ import {
   Empty,
   Form,
   Input,
+  Modal,
   Notification,
   Popconfirm,
   Select,
@@ -22,6 +23,8 @@ import { readEntityModuleState, readInitialNovelLocation, resetToShelf, updateNo
 import { StatusTag, statusLabel, statusOptions, statusColor } from '../../shared/ui/StatusTag';
 import { listChapters } from '../chapters/api';
 import type { Chapter } from '../chapters/types';
+import { applyAiDraft, createNewProjectProfileCandidate, createProjectProfileDraft, discardAiDraft, listAiDrafts, updateAiDraft } from '../ai-drafts/api';
+import type { GeneratedDraft } from '../ai-drafts/types';
 import { ChapterWorkspace } from '../chapters/ChapterWorkspace';
 import { PlanningWorkspace } from '../planning/PlanningWorkspace';
 import { SceneWorkspace } from '../scenes/SceneWorkspace';
@@ -77,6 +80,7 @@ import {
   deleteWorldItem,
   deleteWorldRule,
   getAbilityProfile,
+  getProject,
   getFactionProfile,
   getLocationProfile,
   getSpeciesProfile,
@@ -134,6 +138,24 @@ import {
   updateWorldItem,
   updateWorldRule,
 } from './api';
+import { ProjectProfileAiCreatePanel } from './ProjectProfileAiCreatePanel';
+import { ProjectProfileAiWorkspace, aiWorkspaceFooterStyle } from './ProjectProfileAiWorkspace';
+import {
+  buildProjectCreateInputFromDraftState,
+  buildProjectProfileDraftEditorState,
+  buildProjectProfileEditablePayload,
+  buildProjectProfileGenerationGuidance,
+  buildProjectProfileSelectedPayload,
+  countSelectedProjectProfileFields,
+  getNextProjectProfileDraftIdAfterDiscard,
+  hasProjectProfileDraftSaveableContent,
+  normalizeProjectProfileGenerationScopeIds,
+  type ProjectProfileDraftDecision,
+  type ProjectProfileDraftEditorState,
+  type ProjectProfileDraftFieldKey,
+  type ProjectProfileGenerationScopeId,
+  type ProjectProfileGenerationParams,
+} from './projectProfileDraftReview';
 import type {
   Ability,
   AbilityInput,
@@ -1331,14 +1353,12 @@ export function ProjectList() {
     updateNovelLocation({ app: 'shelf', view: 'workspace', projectId: selectedProject.id, section }, { history: 'push' });
   }
 
-  async function handleCreate(selection?: Pick<CreateProjectInput, 'genreIds' | 'tagIds'>) {
-    if (!formApi) return;
-    const values = { ...(await formApi.validate() as CreateProjectInput & { idea?: string }), ...selection };
+  async function createProjectAndEnter(input: CreateProjectInput) {
     setCreating(true);
     try {
-      const created = await createProject(normalizeInput(values));
+      const created = await createProject(normalizeInput(input));
       Notification.success({ title: t('projects.createSuccess') });
-      formApi.reset();
+      formApi?.reset();
       await refresh(created.id);
       setActiveSection('info');
       setViewMode('workspace');
@@ -1350,10 +1370,25 @@ export function ProjectList() {
     }
   }
 
+  async function handleCreate(selection?: Pick<CreateProjectInput, 'genreIds' | 'tagIds'>) {
+    if (!formApi) return;
+    const values = { ...(await formApi.validate() as CreateProjectInput & { idea?: string }), ...selection };
+    await createProjectAndEnter(values);
+  }
+
+  async function handleCreateFromInput(input: CreateProjectInput) {
+    await createProjectAndEnter(input);
+  }
+
   async function handleProjectUpdate(projectId: string, input: UpdateProjectInput) {
     const updated = await updateProject(projectId, input);
     setProjects((current) => current.map((project) => (project.id === updated.id ? updated : project)));
     Notification.success({ title: t('messages.saveSuccess') });
+  }
+
+  async function handleProjectApplied(projectId: string) {
+    const updated = await getProject(projectId);
+    setProjects((current) => current.map((project) => (project.id === updated.id ? updated : project)));
   }
 
   async function handleDelete(id: string) {
@@ -1372,8 +1407,16 @@ export function ProjectList() {
   if (viewMode === 'workspace') {
     return (
       <div style={{ minHeight: 'calc(100vh - 84px)' }}>
-        <Workspace project={selectedProject} activeSection={activeSection} onSectionChange={handleSectionChange} onBack={handleBackToShelf} onProjectUpdate={handleProjectUpdate} onDelete={handleDelete} />
+        <Workspace project={selectedProject} activeSection={activeSection} onSectionChange={handleSectionChange} onBack={handleBackToShelf} onProjectUpdate={handleProjectUpdate} onProjectApplied={handleProjectApplied} onDelete={handleDelete} />
       </div>
+    );
+  }
+
+  if (viewMode === 'manual-create') {
+    return (
+      <main className="project-create-page">
+        <ManualCreate genres={genres} tags={tags} setFormApi={setFormApi} creating={creating} onBack={handleBackToShelf} onCreate={handleCreate} onCreateFromInput={handleCreateFromInput} />
+      </main>
     );
   }
 
@@ -1405,26 +1448,95 @@ export function ProjectList() {
         )}
       </aside>
       <main>
-        {viewMode === 'manual-create' && <ManualCreate genres={genres} tags={tags} setFormApi={setFormApi} creating={creating} onBack={handleBackToShelf} onCreate={handleCreate} />}
-        {viewMode === 'shelf' && <ShelfDetail project={selectedProject} onEnter={() => handleEnterWorkspace('info')} onDelete={handleDelete} />}
+        <ShelfDetail project={selectedProject} onEnter={() => handleEnterWorkspace('info')} onDelete={handleDelete} />
       </main>
     </div>
   );
 }
 
-function ManualCreate({ genres, tags, setFormApi, creating, onBack, onCreate }: { genres: TaxonomyItem[]; tags: TaxonomyItem[]; setFormApi: React.ComponentProps<typeof Form>['getFormApi']; creating: boolean; onBack: () => void; onCreate: (selection?: Pick<CreateProjectInput, 'genreIds' | 'tagIds'>) => void }) {
+function ManualCreate({ genres, tags, setFormApi, creating, onBack, onCreate, onCreateFromInput }: { genres: TaxonomyItem[]; tags: TaxonomyItem[]; setFormApi: React.ComponentProps<typeof Form>['getFormApi']; creating: boolean; onBack: () => void; onCreate: (selection?: Pick<CreateProjectInput, 'genreIds' | 'tagIds'>) => void; onCreateFromInput: (input: CreateProjectInput) => void }) {
+  const [mode, setMode] = useState<'manual' | 'ai'>('manual');
   const [genreIds, setGenreIds] = useState<string[]>([]);
   const [tagIds, setTagIds] = useState<string[]>([]);
+  const [aiIdea, setAiIdea] = useState('');
+  const [aiGuidance, setAiGuidance] = useState('');
+  const [generationParams, setGenerationParams] = useState<ProjectProfileGenerationParams>(() => ({ targetLength: '中长篇', estimatedChapters: 60, wordsPerChapter: 3000 }));
+  const [selectedGenerationScopeIds, setSelectedGenerationScopeIds] = useState<ProjectProfileGenerationScopeId[]>(() => normalizeProjectProfileGenerationScopeIds(undefined));
+  const [aiBusy, setAiBusy] = useState(false);
+  const [candidate, setCandidate] = useState<GeneratedDraft>();
+  const [draftEditorState, setDraftEditorState] = useState<ProjectProfileDraftEditorState>(() => buildProjectProfileDraftEditorState({}, undefined));
+  const selectedFieldCount = useMemo(() => countSelectedProjectProfileFields(draftEditorState), [draftEditorState]);
+  const candidateTitle = draftEditorState.values.title?.trim() ?? '';
+  const canCreateCandidate = Boolean(candidate && candidateTitle);
+  const emptyProject = useMemo(() => ({ id: 'new-project', title: '', status: 'planning', language: 'zh-CN', genres: [], tags: [], _count: { chapters: 0, characters: 0, worldItems: 0, generationTasks: 0 }, createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() } as Project), []);
+
+  useEffect(() => {
+    setDraftEditorState(buildProjectProfileDraftEditorState({}, candidate?.payload));
+  }, [candidate?.payload]);
 
   function toggleValue(values: string[], id: string) {
     return values.includes(id) ? values.filter((item) => item !== id) : [...values, id];
   }
 
+  function updateDraftValue(key: ProjectProfileDraftFieldKey, value: string) {
+    setDraftEditorState((current) => ({ ...current, values: { ...current.values, [key]: value } }));
+  }
+
+  function updateDraftDecision(key: ProjectProfileDraftFieldKey, decision: ProjectProfileDraftDecision) {
+    setDraftEditorState((current) => ({ ...current, decisions: { ...current.decisions, [key]: decision } }));
+  }
+
+  function toggleGenerationScope(id: ProjectProfileGenerationScopeId) {
+    setSelectedGenerationScopeIds((current) => {
+      if (id === 'compressedStory') return current;
+      const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+      return normalizeProjectProfileGenerationScopeIds(next.length > 0 ? next : current);
+    });
+  }
+
+  async function handleGenerateCandidate() {
+    if (!aiIdea.trim() && !aiGuidance.trim()) {
+      Notification.warning({ title: '请先填写创意或补充要求' });
+      return;
+    }
+    setAiBusy(true);
+    try {
+      const userGuidance = buildProjectProfileGenerationGuidance({ userGuidance: aiGuidance, selectedScopeIds: selectedGenerationScopeIds, params: generationParams });
+      const next = await createNewProjectProfileCandidate({ idea: aiIdea, userGuidance });
+      const now = new Date().toISOString();
+      setCandidate({ id: 'new-project-profile-candidate', projectId: 'new-project', targetId: null, status: 'pending', sourceTaskId: null, feedback: null, previousDraftId: null, appliedTargetType: null, appliedTargetId: null, appliedAt: null, discardedAt: null, supersededAt: null, deletedAt: null, createdAt: now, updatedAt: now, ...next });
+      Notification.success({ title: 'AI 基础草案已生成' });
+    } catch (error) {
+      Notification.error({ title: 'AI 生成失败', content: String((error as Error).message ?? error) });
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  function handleCreateFromCandidate() {
+    try {
+      const input = buildProjectCreateInputFromDraftState(draftEditorState, { genreIds, tagIds }) as CreateProjectInput;
+      onCreateFromInput(input);
+    } catch (error) {
+      Notification.warning({ title: '无法创建小说', content: String((error as Error).message ?? error) });
+    }
+  }
+
   return (
-    <Card style={{ minHeight: 'calc(100vh - 84px)', borderRadius: 12 }} bodyStyle={{ padding: 24 }}>
-      <Button icon={<IconArrowLeft />} onClick={onBack}>{t('projects.creation.back')}</Button>
-      <Title heading={3}>{t('projects.creation.manualTitle')}</Title>
-      <Card style={{ maxWidth: 860, borderRadius: 12 }} bodyStyle={{ padding: 20 }}>
+    <Card className="project-create-card" bodyStyle={{ padding: 0 }}>
+      <div className="project-create-inner">
+        <Button icon={<IconArrowLeft />} onClick={onBack}>{t('projects.creation.back')}</Button>
+        <div className="project-create-hero">
+          <div className="project-create-heading">
+            <Title heading={3} style={{ margin: 0 }}>新建小说</Title>
+            <Text type="tertiary">手动填写，或先让 AI 生成完整故事雏形，再提炼小说基础草案并确认创建。</Text>
+          </div>
+          <Space className="project-create-mode-switch">
+            <Button theme={mode === 'manual' ? 'solid' : 'light'} type={mode === 'manual' ? 'primary' : 'tertiary'} onClick={() => setMode('manual')}>手动创建</Button>
+            <Button theme={mode === 'ai' ? 'solid' : 'light'} type={mode === 'ai' ? 'primary' : 'tertiary'} onClick={() => setMode('ai')}>AI 生成草案</Button>
+          </Space>
+        </div>
+        {mode === 'manual' ? <Card className="project-create-form-card" bodyStyle={{ padding: 20 }}>
         <Form getFormApi={setFormApi} labelPosition="top">
           <Form.Input field="title" label={t('projects.creation.titleLabel')} placeholder={t('projects.creation.titlePlaceholder')} rules={[{ required: true, message: t('projects.creation.titleRequired') }]} />
           <TaxonomyChoiceGroup title={t('projects.creation.genreLabel')} description={t('projects.creation.genrePlaceholder')} items={genres} selectedIds={genreIds} onToggle={(id) => setGenreIds((current) => toggleValue(current, id))} />
@@ -1433,10 +1545,12 @@ function ManualCreate({ genres, tags, setFormApi, creating, onBack, onCreate }: 
           <Form.TextArea field="writingStyle" label={t('projects.creation.writingStyleLabel')} placeholder={t('projects.creation.writingStylePlaceholder')} autosize={{ minRows: 2, maxRows: 4 }} />
         </Form>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}><Button theme="solid" type="primary" loading={creating} onClick={() => onCreate({ genreIds, tagIds })}>{t('projects.creation.submit')}</Button></div>
-      </Card>
+        </Card> : <ProjectProfileAiCreatePanel aiIdea={aiIdea} aiGuidance={aiGuidance} generationParams={generationParams} selectedScopeIds={selectedGenerationScopeIds} busy={aiBusy} creating={creating} selectedFieldCount={selectedFieldCount} candidate={candidate} candidateTitle={candidateTitle} canCreateCandidate={canCreateCandidate} emptyProject={emptyProject} editorState={draftEditorState} taxonomyControls={<><TaxonomyChoiceGroup title={t('projects.creation.genreLabel')} description={t('projects.creation.genrePlaceholder')} items={genres} selectedIds={genreIds} onToggle={(id) => setGenreIds((current) => toggleValue(current, id))} /><TaxonomyChoiceGroup title={t('projects.creation.tagsLabel')} description={t('projects.creation.tagsPlaceholder')} items={tags} selectedIds={tagIds} onToggle={(id) => setTagIds((current) => toggleValue(current, id))} /></>} onIdeaChange={setAiIdea} onGuidanceChange={setAiGuidance} onGenerationParamsChange={setGenerationParams} onScopeToggle={toggleGenerationScope} onGenerate={handleGenerateCandidate} onCreate={handleCreateFromCandidate} onDraftValueChange={updateDraftValue} onDraftDecisionChange={updateDraftDecision} />}
+      </div>
     </Card>
   );
 }
+
 
 function TaxonomyChoiceGroup({ title, description, items, selectedIds, onToggle }: { title: string; description: string; items: TaxonomyItem[]; selectedIds: string[]; onToggle: (id: string) => void }) {
   return (
@@ -1459,7 +1573,7 @@ function ShelfDetail({ project, onEnter, onDelete }: { project?: Project; onEnte
 
 type WorkspaceJumpPatch = { chapterId?: string; sceneId?: string; chapterTab?: 'flow' | 'body' | 'summaries' | 'versions' | 'overview'; sceneTab?: 'plan' | 'version' | 'summary' | 'handoff' };
 
-function Workspace({ project, activeSection, onSectionChange, onBack, onProjectUpdate, onDelete }: { project?: Project; activeSection: WorkspaceSection; onSectionChange: (section: WorkspaceSection, patch?: WorkspaceJumpPatch) => void; onBack: () => void; onProjectUpdate: (projectId: string, input: UpdateProjectInput) => Promise<void>; onDelete: (id: string) => void }) {
+function Workspace({ project, activeSection, onSectionChange, onBack, onProjectUpdate, onProjectApplied, onDelete }: { project?: Project; activeSection: WorkspaceSection; onSectionChange: (section: WorkspaceSection, patch?: WorkspaceJumpPatch) => void; onBack: () => void; onProjectUpdate: (projectId: string, input: UpdateProjectInput) => Promise<void>; onProjectApplied: (projectId: string) => Promise<void>; onDelete: (id: string) => void }) {
   if (!project) return <ShelfDetail project={project} onEnter={() => undefined} onDelete={onDelete} />;
   return (
     <Card className="project-workspace-card" bodyStyle={{ padding: 0 }}>
@@ -1477,7 +1591,7 @@ function Workspace({ project, activeSection, onSectionChange, onBack, onProjectU
           </Space>
         </aside>
         <main className="project-workspace-content">
-          {activeSection === 'info' ? <ProjectInfoPanel project={project} onSave={(input) => onProjectUpdate(project.id, input)} onDelete={onDelete} /> : activeSection === 'planning' ? <PlanningWorkspace projectId={project.id} /> : activeSection === 'chapters' ? <ChapterWorkspace projectId={project.id} /> : activeSection === 'scenes' ? <SceneWorkspace projectId={project.id} onOpenChapter={(chapterId, sceneId) => onSectionChange('chapters', { chapterId, sceneId, chapterTab: 'flow', sceneTab: 'version' })} /> : activeSection === 'assets' ? <AssetsModule projectId={project.id} /> : <EntityModule key={`${project.id}:${activeSection}`} projectId={project.id} config={moduleConfigs[activeSection]} />}
+          {activeSection === 'info' ? <ProjectInfoPanel project={project} onSave={(input) => onProjectUpdate(project.id, input)} onProjectApplied={() => onProjectApplied(project.id)} onDelete={onDelete} /> : activeSection === 'planning' ? <PlanningWorkspace projectId={project.id} /> : activeSection === 'chapters' ? <ChapterWorkspace projectId={project.id} /> : activeSection === 'scenes' ? <SceneWorkspace projectId={project.id} onOpenChapter={(chapterId, sceneId) => onSectionChange('chapters', { chapterId, sceneId, chapterTab: 'flow', sceneTab: 'version' })} /> : activeSection === 'assets' ? <AssetsModule projectId={project.id} /> : <EntityModule key={`${project.id}:${activeSection}`} projectId={project.id} config={moduleConfigs[activeSection]} />}
         </main>
       </div>
     </Card>
@@ -1498,14 +1612,157 @@ function ProjectShelfSummary({ project, genre }: { project: Project; genre?: Tax
   return <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 280px', gap: 20, marginTop: 18 }}><div style={{ display: 'grid', gap: 12 }}><section style={{ padding: 16, border: '1px solid var(--semi-color-border)', borderRadius: 12, background: 'var(--semi-color-bg-0)' }}><Title heading={5} style={{ margin: '0 0 8px' }}>{t('projects.detail.intro')}</Title><Paragraph type={project.summary ? undefined : 'tertiary'} style={{ whiteSpace: 'pre-wrap', margin: 0, lineHeight: 1.7 }}>{displayText(project.summary)}</Paragraph></section><section style={{ padding: 16, border: '1px solid var(--semi-color-border)', borderRadius: 12, background: 'var(--semi-color-bg-0)' }}><Title heading={5} style={{ margin: '0 0 8px' }}>{t('projects.detail.writingStyle')}</Title><Paragraph type={project.writingStyle ? undefined : 'tertiary'} style={{ whiteSpace: 'pre-wrap', margin: 0, lineHeight: 1.7 }}>{displayText(project.writingStyle)}</Paragraph></section></div><aside style={{ display: 'grid', gap: 10, alignContent: 'start' }}>{metaItems.map((item) => <div key={item.label} style={{ padding: '10px 12px', border: '1px solid var(--semi-color-border)', borderRadius: 10, background: 'var(--semi-color-fill-0)' }}><Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 4 }}>{item.label}</Text><Text strong={item.label === t('projects.creation.genreLabel')}>{item.value}</Text></div>)}</aside></div>;
 }
 
-function ProjectInfoPanel({ project, onSave, onDelete }: { project: Project; onSave: (input: UpdateProjectInput) => Promise<void>; onDelete: (id: string) => void }) {
+function ProjectInfoPanel({ project, onSave, onProjectApplied, onDelete }: { project: Project; onSave: (input: UpdateProjectInput) => Promise<void>; onProjectApplied: () => Promise<void>; onDelete: (id: string) => void }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formApi, setFormApi] = useState<FormApi>();
+  const [aiWorkspaceVisible, setAiWorkspaceVisible] = useState(false);
+  const [aiIdea, setAiIdea] = useState('');
+  const [aiGuidance, setAiGuidance] = useState('');
+  const [generationParams, setGenerationParams] = useState<ProjectProfileGenerationParams>(() => ({
+    targetLength: project.targetLength || '中长篇',
+    estimatedChapters: project.estimatedChapters || 60,
+    wordsPerChapter: project.wordsPerChapter || 3000,
+  }));
+  const [selectedGenerationScopeIds, setSelectedGenerationScopeIds] = useState<ProjectProfileGenerationScopeId[]>(() => normalizeProjectProfileGenerationScopeIds(undefined));
+  const [aiFeedback, setAiFeedback] = useState('');
+  const [aiDrafts, setAiDrafts] = useState<GeneratedDraft[]>([]);
+  const [activeAiDraftId, setActiveAiDraftId] = useState<string>();
+  const [draftEditorState, setDraftEditorState] = useState<ProjectProfileDraftEditorState>(() => buildProjectProfileDraftEditorState(project, undefined));
+  const [aiBusy, setAiBusy] = useState(false);
   const unsavedGuard = useUnsavedChangesGuard();
+
+  const activeAiDraft = useMemo(() => aiDrafts.find((draft) => draft.id === activeAiDraftId) ?? aiDrafts[0], [activeAiDraftId, aiDrafts]);
+  const selectedFieldCount = useMemo(() => countSelectedProjectProfileFields(draftEditorState), [draftEditorState]);
+  const canSaveDraftEdit = Boolean(activeAiDraft) && hasProjectProfileDraftSaveableContent(draftEditorState);
+  const canApplyDraft = Boolean(activeAiDraft) && selectedFieldCount > 0;
+  const canRegenerateDraft = Boolean(activeAiDraft) && aiFeedback.trim().length > 0;
+
+  useEffect(() => {
+    if (!aiWorkspaceVisible) return;
+    let canceled = false;
+    listAiDrafts(project.id, { targetType: 'project_profile', targetId: project.id, status: 'pending' })
+      .then((drafts) => {
+        if (canceled) return;
+        setAiDrafts(drafts);
+        setActiveAiDraftId((current) => current && drafts.some((draft) => draft.id === current) ? current : drafts[0]?.id);
+      })
+      .catch((error) => Notification.error({ title: 'AI 草稿加载失败', content: String((error as Error).message ?? error) }));
+    return () => { canceled = true; };
+  }, [aiWorkspaceVisible, project.id]);
+
+  useEffect(() => {
+    setDraftEditorState(buildProjectProfileDraftEditorState(project, activeAiDraft?.payload));
+  }, [activeAiDraft?.payload, project]);
 
   function cancelEdit() {
     unsavedGuard.guard('project-info', () => setEditing(false));
+  }
+
+  async function refreshAiDrafts(preferredDraftId?: string) {
+    const drafts = await listAiDrafts(project.id, { targetType: 'project_profile', targetId: project.id, status: 'pending' });
+    setAiDrafts(drafts);
+    setActiveAiDraftId((current) => preferredDraftId && drafts.some((draft) => draft.id === preferredDraftId) ? preferredDraftId : current && drafts.some((draft) => draft.id === current) ? current : drafts[0]?.id);
+    return drafts;
+  }
+
+  async function handleGenerateProjectProfile() {
+    if (!aiIdea.trim() && !aiGuidance.trim() && !aiFeedback.trim()) {
+      Notification.warning({ title: '请先填写创意、补充要求或反馈' });
+      return;
+    }
+    setAiBusy(true);
+    try {
+      const userGuidance = buildProjectProfileGenerationGuidance({ userGuidance: aiGuidance, feedback: aiFeedback, selectedScopeIds: selectedGenerationScopeIds, params: generationParams });
+      const draft = await createProjectProfileDraft(project.id, { idea: aiIdea, userGuidance, selectedDraftIds: activeAiDraft ? [activeAiDraft.id] : undefined });
+      setAiFeedback('');
+      await refreshAiDrafts(draft.id);
+      Notification.success({ title: 'AI 基础草案已生成' });
+    } catch (error) {
+      Notification.error({ title: 'AI 生成失败', content: String((error as Error).message ?? error) });
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function handleSaveDraftEdit() {
+    if (!activeAiDraft) return;
+    setAiBusy(true);
+    try {
+      const updated = await updateAiDraft(project.id, activeAiDraft.id, { payload: buildProjectProfileEditablePayload(draftEditorState), feedback: aiFeedback.trim() || activeAiDraft.feedback });
+      setAiDrafts((current) => current.map((draft) => draft.id === updated.id ? updated : draft));
+      setActiveAiDraftId(updated.id);
+      Notification.success({ title: 'AI 草稿编辑已保存' });
+    } catch (error) {
+      Notification.error({ title: 'AI 草稿保存失败', content: String((error as Error).message ?? error) });
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function handleApplyDraft() {
+    if (!activeAiDraft) return;
+    if (selectedFieldCount === 0) {
+      Notification.warning({ title: '请至少采用一个字段' });
+      return;
+    }
+    setAiBusy(true);
+    try {
+      await updateAiDraft(project.id, activeAiDraft.id, { payload: buildProjectProfileSelectedPayload(draftEditorState) });
+      await applyAiDraft(project.id, activeAiDraft.id, { activate: true });
+      await onProjectApplied();
+      await refreshAiDrafts();
+      Notification.success({ title: 'AI 建议已应用到项目' });
+      setAiWorkspaceVisible(false);
+    } catch (error) {
+      Notification.error({ title: '应用 AI 草稿失败', content: String((error as Error).message ?? error) });
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function handleDiscardDraft() {
+    if (!activeAiDraft) return;
+    setAiBusy(true);
+    try {
+      const nextId = getNextProjectProfileDraftIdAfterDiscard(aiDrafts, activeAiDraft.id);
+      await discardAiDraft(project.id, activeAiDraft.id);
+      const drafts = await refreshAiDrafts(nextId);
+      setActiveAiDraftId(nextId && drafts.some((draft) => draft.id === nextId) ? nextId : drafts[0]?.id);
+      Notification.success({ title: 'AI 草稿已丢弃' });
+    } catch (error) {
+      Notification.error({ title: '丢弃 AI 草稿失败', content: String((error as Error).message ?? error) });
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function handleRegenerateDraft() {
+    if (!activeAiDraft) {
+      Notification.warning({ title: '请先选择基础草案', content: '下一步：先生成或选择一条待处理草案，再填写反馈。' });
+      return;
+    }
+    if (!aiFeedback.trim()) {
+      Notification.warning({ title: '请先填写反馈', content: '下一步：说明这版草案哪里需要调整。' });
+      return;
+    }
+    return handleGenerateProjectProfile();
+  }
+
+  function updateDraftValue(key: ProjectProfileDraftFieldKey, value: string) {
+    setDraftEditorState((current) => ({ ...current, values: { ...current.values, [key]: value } }));
+  }
+
+  function updateDraftDecision(key: ProjectProfileDraftFieldKey, decision: ProjectProfileDraftDecision) {
+    setDraftEditorState((current) => ({ ...current, decisions: { ...current.decisions, [key]: decision } }));
+  }
+
+  function toggleGenerationScope(id: ProjectProfileGenerationScopeId) {
+    setSelectedGenerationScopeIds((current) => {
+      if (id === 'compressedStory') return current;
+      const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+      return normalizeProjectProfileGenerationScopeIds(next.length > 0 ? next : current);
+    });
   }
 
   async function handleSave() {
@@ -1532,8 +1789,11 @@ function ProjectInfoPanel({ project, onSave, onDelete }: { project: Project; onS
     }
   }
 
-  return <ModuleShell title={t('projects.workspace.nav.info')} description={t('projects.workspace.info.description')} action={!editing ? <Space><Button icon={<IconEdit />} onClick={() => setEditing(true)}>{t('actions.edit')}</Button><Popconfirm title={t('projects.detail.deleteTitle')} content={t('projects.detail.deleteContent')} onConfirm={() => onDelete(project.id)}><Button icon={<IconDelete />} type="danger" theme="borderless">{t('actions.delete')}</Button></Popconfirm></Space> : <Space><Button onClick={cancelEdit}>{t('actions.cancel')}</Button><Button theme="solid" type="primary" loading={saving} onClick={handleSave}>{t('actions.save')}</Button></Space>}>
+  return <ModuleShell title={t('projects.workspace.nav.info')} description={t('projects.workspace.info.description')} action={!editing ? <Space><Button onClick={() => setAiWorkspaceVisible(true)}>AI 生成/补全故事雏形与基础草案</Button><Button icon={<IconEdit />} onClick={() => setEditing(true)}>{t('actions.edit')}</Button><Popconfirm title={t('projects.detail.deleteTitle')} content={t('projects.detail.deleteContent')} onConfirm={() => onDelete(project.id)}><Button icon={<IconDelete />} type="danger" theme="borderless">{t('actions.delete')}</Button></Popconfirm></Space> : <Space><Button onClick={cancelEdit}>{t('actions.cancel')}</Button><Button theme="solid" type="primary" loading={saving} onClick={handleSave}>{t('actions.save')}</Button></Space>}>
     {editing ? <Form key={project.id} initValues={project} getFormApi={setFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('project-info')}><GroupedForm groups={projectInfoGroups} longFields={projectLongFields} /></Form> : <GroupedDetails groups={projectInfoGroups} values={project as unknown as Record<string, unknown>} />}
+    <Modal title="AI 故事雏形与基础草案工作区" visible={aiWorkspaceVisible} onCancel={() => setAiWorkspaceVisible(false)} width="92vw" bodyStyle={{ padding: 0, height: 'calc(88vh - 116px)', overflow: 'hidden' }} footer={<div style={aiWorkspaceFooterStyle}><Text type="tertiary" size="small">已选择 {selectedFieldCount} 个字段应用 AI 建议</Text><Space wrap><Button onClick={() => setAiWorkspaceVisible(false)}>{t('actions.cancel')}</Button><Button loading={aiBusy} onClick={handleSaveDraftEdit} disabled={!canSaveDraftEdit} title={!activeAiDraft ? '请先选择基础草案' : !canSaveDraftEdit ? '没有可保存内容' : undefined}>保存编辑</Button><Popconfirm title="丢弃这个基础草案？" content="此操作不会影响当前项目，丢弃后会自动切换到下一条待处理草案。" onConfirm={handleDiscardDraft} disabled={!activeAiDraft}><Button loading={aiBusy} disabled={!activeAiDraft}>丢弃草稿</Button></Popconfirm><Button theme="solid" type="primary" loading={aiBusy} onClick={handleApplyDraft} disabled={!canApplyDraft} title={!activeAiDraft ? '请先选择基础草案' : selectedFieldCount === 0 ? '请至少采用一个字段' : undefined}>应用选中字段到项目</Button></Space></div>}>
+      <ProjectProfileAiWorkspace aiIdea={aiIdea} aiGuidance={aiGuidance} aiFeedback={aiFeedback} selectedScopeIds={selectedGenerationScopeIds} activeDraft={activeAiDraft} generationParams={generationParams} busy={aiBusy} canRegenerate={canRegenerateDraft} onIdeaChange={setAiIdea} onGuidanceChange={setAiGuidance} onGenerationParamsChange={setGenerationParams} onFeedbackChange={setAiFeedback} onScopeToggle={toggleGenerationScope} onGenerate={handleGenerateProjectProfile} onRegenerate={handleRegenerateDraft} project={project} editorState={draftEditorState} onValueChange={updateDraftValue} onDecisionChange={updateDraftDecision} drafts={aiDrafts} activeDraftId={activeAiDraft?.id} onSelect={setActiveAiDraftId} />
+    </Modal>
   </ModuleShell>;
 }
 

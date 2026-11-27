@@ -70,6 +70,10 @@ export function createProject(input: CreateProjectInput) {
   return apiPost<Project>('/projects', input);
 }
 
+export function getProject(id: string) {
+  return apiGet<Project>(`/projects/${id}`);
+}
+
 export function updateProject(id: string, input: UpdateProjectInput) {
   return apiPatch<Project>(`/projects/${id}`, input);
 }

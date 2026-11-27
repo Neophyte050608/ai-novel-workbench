@@ -52,3 +52,20 @@ export interface ApplyAiDraftInput {
 export interface RegenerateAiDraftInput {
   feedback?: string;
 }
+
+export interface GeneratedProjectProfileCandidate {
+  targetType: 'project_profile';
+  draftType: 'create';
+  payload: unknown;
+  textPreview: string;
+}
+
+export interface CreateProjectProfileDraftInput {
+  idea?: string;
+  userGuidance?: string;
+  selectedDraftIds?: string[];
+  includeDrafts?: boolean;
+  providerId?: string;
+  model?: string;
+  temperature?: number;
+}
