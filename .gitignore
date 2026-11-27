@@ -9,6 +9,7 @@ coverage/
 .pnpm-store/
 apps/api/prisma/migrations/dev.db
 .alma-snapshots
+.alma/
 .local/
 apps/api/.local/
 # Generated architecture diagram working files
