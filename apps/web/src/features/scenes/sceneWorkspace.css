@@ -1,0 +1,111 @@
+/* Book spirit second batch: function-first creation and quiet writing. */
+/* Keep both creation modes and their existing input/review structure intact. */
+.project-create-page .spirit-create-desk {
+  background: var(--spirit-canvas) !important;
+}
+.project-create-page .ai-create-workspace {
+  grid-template-columns: minmax(320px, 0.85fr) minmax(0, 1.35fr);
+  margin-top: 0;
+  padding: 16px;
+  background: var(--spirit-canvas);
+}
+.spirit-project-ai-workspace {
+  background: var(--spirit-canvas) !important;
+}
+:is(.project-create-page .ai-create-workspace > section, .spirit-project-ai-workspace > section) {
+  background: var(--spirit-surface) !important;
+  box-shadow: var(--spirit-shadow-sm) !important;
+}
+:is(.project-create-page, .spirit-project-ai-workspace) .spirit-project-ai-workspace__review-header {
+  background: var(--spirit-surface) !important;
+  box-shadow: var(--spirit-shadow-sm);
+}
+/* The new-novel panel currently has no ritual. Bound it here too if reused. */
+:is(.project-create-page, .spirit-project-ai-workspace__console) .spirit-ritual-stage {
+  grid-template-columns: 140px minmax(0, 1fr);
+  min-height: 0;
+  padding: 12px 14px 28px;
+  background: linear-gradient(135deg, var(--spirit-lilac-soft), transparent 64%), var(--spirit-surface);
+}
+:is(.project-create-page, .spirit-project-ai-workspace__console) .spirit-ritual-orb {
+  width: 140px;
+  height: 140px;
+}
+:is(.project-create-page, .spirit-project-ai-workspace__console) .spirit-ritual-character {
+  width: 128px;
+  height: 140px;
+  object-fit: contain;
+  object-position: center;
+  box-shadow: none;
+}
+:is(.project-create-page, .spirit-project-ai-workspace__console) .spirit-ink-drop {
+  left: calc(50% - 4px);
+}
+
+/* SceneWorkspace has no root class today. Its direct chapter selector card
+   distinguishes it from ModuleShell/entity/relationship roots without touching
+   their source or their visuals. Keep the named hook for a future scene root. */
+:is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) :is(.semi-card, .spirit-sheen-card, .spirit-chapter-tab, .spirit-scene-slip, .spirit-memory-slip) {
+  transform: none;
+  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+:is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) :is(.semi-card, .spirit-sheen-card, .spirit-chapter-tab, .spirit-scene-slip, .spirit-memory-slip):hover {
+  transform: none;
+}
+:is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) .spirit-sheen-card::before {
+  display: none;
+}
+:is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) :is(.book-spirit-empty__art, .book-spirit-hero-art, .spirit-ritual-motes, .spirit-ritual-halo, .spirit-ink-drop) {
+  display: none;
+}
+:is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) .book-spirit-empty {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+}
+:is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) .book-spirit-avatar {
+  max-width: 34px;
+  max-height: 34px;
+  animation: none;
+}
+:is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) .spirit-ritual-stage {
+  grid-template-columns: 34px minmax(0, 1fr);
+  min-height: 0;
+  background: var(--spirit-surface);
+  box-shadow: none;
+}
+:is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) :is(.spirit-ritual-orb, .spirit-ritual-character) {
+  width: 34px;
+  height: 34px;
+  box-shadow: none;
+}
+:is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) .spirit-flow-line {
+  animation: none;
+}
+:is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) .spirit-lantern__dot {
+  box-shadow: none;
+}
+:is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) .book-spirit-inline-empty__halo {
+  background: none;
+}
+:is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) .spirit-veil-card {
+  background: var(--spirit-surface);
+  box-shadow: var(--spirit-shadow-sm);
+}
+
+@media (max-width: 900px) {
+  .project-create-page .ai-create-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    overflow: visible;
+  }
+}
+@media (max-width: 480px) {
+  :is(.project-create-page, .spirit-project-ai-workspace__console) .spirit-ritual-stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.project-create-page, .spirit-project-ai-workspace, .spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select)) :is(.spirit-ritual-motes span, .spirit-ritual-halo, .spirit-ink-drop, .spirit-flow-line, .book-spirit-avatar, .spirit-draft-slip) {
+    animation: none !important;
+  }
+}

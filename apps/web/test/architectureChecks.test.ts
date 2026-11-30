@@ -25,3 +25,9 @@ describe('frontend architecture checks', () => {
     assert.match(output, /Architecture checks passed/);
   });
 });
+
+it('keeps global app.css below the global-style budget', () => {
+  const source = readFileSync(`${root}/apps/web/src/app/app.css`, 'utf8');
+  const lineCount = source.split('\n').length;
+  assert.ok(lineCount <= 900, `app.css should stay below 900 lines after style ownership split, got ${lineCount}`);
+});
