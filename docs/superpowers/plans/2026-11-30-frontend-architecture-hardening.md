@@ -897,3 +897,7 @@ After Task 7, report:
 - Whether real browser visual smoke was performed.
 - Any remaining local untracked files, especially `.swp`.
 - Whether changes were pushed; do not push unless the user explicitly asks.
+
+## Execution Status
+
+Implemented in separate commits through Task 7. Query cache adoption established provider, scoped keys, and project/taxonomy reads first; editor-local state remains outside cache.

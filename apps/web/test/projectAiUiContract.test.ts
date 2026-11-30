@@ -7,7 +7,7 @@ const dossier = readFileSync(new URL('../src/features/projects/dossier/ProjectDo
 const createPage = readFileSync(new URL('../src/features/projects/create/ProjectCreatePage.tsx', import.meta.url), 'utf8');
 const aiWorkspace = readFileSync(new URL('../src/features/projects/ProjectProfileAiWorkspace.tsx', import.meta.url), 'utf8');
 const aiCreatePanel = readFileSync(new URL('../src/features/projects/ProjectProfileAiCreatePanel.tsx', import.meta.url), 'utf8');
-const appCss = readFileSync(new URL('../src/app/app.css', import.meta.url), 'utf8');
+const appCss = readFileSync(new URL('../src/app/app.css', import.meta.url), 'utf8') + readFileSync(new URL('../src/features/projects/projectSurfaces.css', import.meta.url), 'utf8');
 
 test('AI story draft workspace uses extracted review surfaces instead of legacy drawer or JSON review', () => {
   assert.match(projectPage, /<ProjectCreatePage\b/);

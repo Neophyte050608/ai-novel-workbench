@@ -59,3 +59,7 @@ Web 包的 `lint` 不再使用占位命令。接入 ESLint，覆盖 TypeScript�
 - `pnpm build` 通过。
 - `git diff --check` 通过。
 - 未提交 `.swp`、`.env`、credentials 或本地上下文文件。
+
+## 执行状态
+
+本轮已按独立提交完成 lint/架构检查、章节工作台拆分、场景与规划请求 Hook 提取、跨 feature 边界检查、样式职责拆分、查询缓存地基及首批项目目录读取接入。其它领域读取后续迁移时沿用同一 Query key 和本地编辑隔离规则。

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 function source(path: string) {
   return readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 }
-const css = source('app/app.css');
+const css = source('app/app.css') + source('features/projects/projectSurfaces.css') + source('features/entities/entitySurfaces.css') + source('features/scenes/sceneWorkspace.css');
 const overrides = css.split('/* Book spirit second batch: function-first creation and quiet writing. */')[1] ?? '';
 const writingScope = ':is(.spirit-chapter-workspace, .spirit-scene-studio, .spirit-workbench-content > div:not([class]):has(> .semi-card .semi-select))';
 const creationScope = ':is(.project-create-page, .spirit-project-ai-workspace__console)';

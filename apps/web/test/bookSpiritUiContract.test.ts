@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const appCss = readFileSync(new URL('../src/app/designTokens.css', import.meta.url), 'utf8') + readFileSync(new URL('../src/app/app.css', import.meta.url), 'utf8');
+const appCss = readFileSync(new URL('../src/app/designTokens.css', import.meta.url), 'utf8')
+  + readFileSync(new URL('../src/app/app.css', import.meta.url), 'utf8')
+  + readFileSync(new URL('../src/shared/ui/workbench/workbenchShell.css', import.meta.url), 'utf8')
+  + readFileSync(new URL('../src/features/projects/projectSurfaces.css', import.meta.url), 'utf8')
+  + readFileSync(new URL('../src/features/entities/entitySurfaces.css', import.meta.url), 'utf8')
+  + readFileSync(new URL('../src/features/scenes/sceneWorkspace.css', import.meta.url), 'utf8');
 const app = readFileSync(new URL('../src/app/App.tsx', import.meta.url), 'utf8');
 const i18n = readFileSync(new URL('../src/shared/i18n/zh-CN.ts', import.meta.url), 'utf8');
 function readSources(...paths: string[]) {
@@ -19,7 +24,7 @@ const projectPage = readSources('pages/NovelWorkspacePage.tsx');
 const _aiCreatePanel = readFileSync(new URL('../src/features/projects/ProjectProfileAiCreatePanel.tsx', import.meta.url), 'utf8');
 const aiWorkspace = readFileSync(new URL('../src/features/projects/ProjectProfileAiWorkspace.tsx', import.meta.url), 'utf8');
 const planningWorkspace = readFileSync(new URL('../src/features/planning/PlanningWorkspace.tsx', import.meta.url), 'utf8');
-const chapterWorkspace = readFileSync(new URL('../src/features/chapters/ChapterWorkspace.tsx', import.meta.url), 'utf8');
+const chapterWorkspace = readSources('features/chapters/ChapterWorkspace.tsx', 'features/chapters/ChapterFlowPanel.tsx', 'features/chapters/ChapterContextPanel.tsx');
 const sceneWorkspace = readFileSync(new URL('../src/features/scenes/SceneWorkspace.tsx', import.meta.url), 'utf8');
 const settingsPage = readFileSync(new URL('../src/features/settings/SettingsPage.tsx', import.meta.url), 'utf8');
 const llmProviderSettings = readFileSync(new URL('../src/features/llm-provider/LlmProviderSettings.tsx', import.meta.url), 'utf8');
