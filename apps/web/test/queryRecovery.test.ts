@@ -117,3 +117,10 @@ test('keeps PlanningWorkspace delegated to a domain hook', () => {
   const source = readFileSync('/Users/bytedance/bits/My/ai-novel-workbench/apps/web/src/features/planning/PlanningWorkspace.tsx', 'utf8');
   assert.match(source, /usePlanningWorkspace/);
 });
+
+test('scopes query keys by project and resource kind', async () => {
+  const { queryKeys } = await import('../src/shared/query/keys');
+  assert.notDeepEqual(queryKeys.chapters('project-a'), queryKeys.chapters('project-b'));
+  assert.notDeepEqual(queryKeys.entities('project-a', 'characters'), queryKeys.entities('project-a', 'locations'));
+  assert.deepEqual(queryKeys.relationships('project-a'), ['projects', 'project-a', 'relationships']);
+});

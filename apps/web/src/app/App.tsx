@@ -6,6 +6,7 @@ import { useProjectNavigation } from '../features/projects/workspace/useProjectN
 import { NovelWorkspacePage } from '../pages/NovelWorkspacePage';
 import { SettingsRoutePage } from '../pages/SettingsRoutePage';
 import { t } from '../shared/i18n';
+import { AppQueryProvider } from '../shared/query/client';
 
 const { Header, Content } = Layout;
 const { Text } = Typography;
@@ -22,6 +23,7 @@ export function App() {
   }
 
   return (
+    <AppQueryProvider>
     <Layout className="book-spirit-app" data-spirit-theme={theme} style={{ minHeight: '100vh' }}>
       <a
         href="#app-main-content"
@@ -61,5 +63,6 @@ export function App() {
         </main>
       </Content>
     </Layout>
+    </AppQueryProvider>
   );
 }
