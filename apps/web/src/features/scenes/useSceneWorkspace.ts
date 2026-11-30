@@ -1,0 +1,258 @@
+import { Notification } from '@douyinfe/semi-ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { requestWorkspaceDetailChange } from '../../shared/navigation/workspaceNavigationEvents';
+import { readInitialNovelLocation } from '../../shared/navigation/workspaceLocation';
+import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
+import { listChapters } from '../chapters/api';
+import type { Chapter } from '../chapters/types';
+import { listCharacters, listLocations } from '../entities/api';
+import type { Character, Location } from '../entities/types';
+import { createScene, deleteScene, getSceneProfile, listScenes, updateScene } from './api';
+import type { Scene, SceneInput, SceneProfile } from './types';
+import { itemsFromResponse } from '../chapters/writingModels';
+
+type FormApi = { validate: () => Promise<unknown> };
+type SelectOption = { label: string; value: string };
+export type EditingSceneState = { mode: 'create'; chapterId: string } | { mode: 'edit'; chapterId: string; scene: Scene };
+
+type UseSceneWorkspaceOptions = {
+  projectId: string;
+  formApi?: FormApi;
+  normalizeSceneInput: (values: Record<string, unknown>) => SceneInput;
+};
+
+export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: UseSceneWorkspaceOptions) {
+  const initialLocation = useMemo(() => readInitialNovelLocation(), [projectId]);
+  const initialMatchesProject = initialLocation.projectId === projectId;
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [chaptersLoading, setChaptersLoading] = useState(false);
+  const [chaptersLoaded, setChaptersLoaded] = useState(false);
+  const [appliedChapterId, setAppliedChapterId] = useState(() => initialMatchesProject ? initialLocation.chapterId ?? '' : '');
+  const [scenes, setScenes] = useState<Scene[]>([]);
+  const [characters, setCharacters] = useState<Character[]>([]);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [selectedId, setSelectedId] = useState<string | undefined>(() => initialMatchesProject ? initialLocation.sceneId : undefined);
+  const [profile, setProfile] = useState<SceneProfile>();
+  const [loading, setLoading] = useState(false);
+  const [profileError, setProfileError] = useState<string>();
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [editingScene, setEditingScene] = useState<EditingSceneState>();
+  const [saving, setSaving] = useState(false);
+  const chaptersRequestSeq = useRef(0);
+  const scenesRequestSeq = useRef(0);
+  const profileRequestSeq = useRef(0);
+  const appliedChapterIdRef = useRef(initialMatchesProject ? initialLocation.chapterId ?? '' : '');
+  const selectedIdRef = useRef<string | undefined>(initialMatchesProject ? initialLocation.sceneId : undefined);
+  const profileRef = useRef<SceneProfile>();
+  const unsavedGuard = useUnsavedChangesGuard();
+
+  useEffect(() => () => { chaptersRequestSeq.current++; scenesRequestSeq.current++; profileRequestSeq.current++; selectedIdRef.current = undefined; }, [projectId]);
+
+  const setSelectedSceneId = useCallback((id?: string) => {
+    if (selectedIdRef.current !== id) {
+      if (!requestWorkspaceDetailChange({ sceneId: id })) return;
+      setEditingScene(undefined);
+      setSaving(false);
+      profileRequestSeq.current += 1;
+      profileRef.current = undefined;
+      setProfile(undefined);
+      setProfileError(undefined);
+      setProfileLoading(false);
+    }
+    selectedIdRef.current = id;
+    setSelectedId(id);
+  }, []);
+
+  const setCurrentProfile = useCallback((nextProfile?: SceneProfile) => {
+    profileRef.current = nextProfile;
+    setProfile(nextProfile);
+  }, []);
+
+  const refreshChapters = useCallback(async () => {
+    const request = ++chaptersRequestSeq.current;
+    setChaptersLoading(true);
+    try {
+      const next = await listChapters(projectId);
+      if (request !== chaptersRequestSeq.current) return;
+      setChapters(next);
+      setChaptersLoaded(true);
+      const currentChapterId = appliedChapterIdRef.current.trim();
+      if (!currentChapterId && next[0]) {
+        if (!requestWorkspaceDetailChange({ chapterId: next[0].id })) return;
+        appliedChapterIdRef.current = next[0].id;
+        setAppliedChapterId(next[0].id);
+      } else if (currentChapterId && !next.some((chapter) => chapter.id === currentChapterId)) {
+        scenesRequestSeq.current += 1;
+        profileRequestSeq.current += 1;
+        appliedChapterIdRef.current = '';
+        setAppliedChapterId('');
+        setScenes([]);
+        setSelectedSceneId(undefined);
+        setCurrentProfile(undefined);
+      }
+    } catch (error) {
+      if (request !== chaptersRequestSeq.current) return;
+      setChaptersLoaded(true);
+      Notification.error({ title: '章节加载失败', content: String((error as Error).message ?? error) });
+    } finally {
+      if (request === chaptersRequestSeq.current) setChaptersLoading(false);
+    }
+  }, [projectId, setCurrentProfile, setSelectedSceneId]);
+
+  useEffect(() => { refreshChapters(); }, [refreshChapters]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([listCharacters(projectId), listLocations(projectId)])
+      .then(([characterData, locationData]) => {
+        if (cancelled) return;
+        setCharacters(itemsFromResponse<Character>(characterData));
+        setLocations(itemsFromResponse<Location>(locationData));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setCharacters([]);
+        setLocations([]);
+      });
+    return () => { cancelled = true; };
+  }, [projectId]);
+
+  const selectedScene = useMemo(() => scenes.find((scene) => scene.id === selectedId), [scenes, selectedId]);
+  const selectedChapter = useMemo(() => chapters.find((chapter) => chapter.id === appliedChapterId), [chapters, appliedChapterId]);
+  const sceneLookupOptions = useMemo<Record<string, SelectOption[]>>(() => ({
+    povCharacterId: characters.map((character) => ({ value: character.id, label: character.name })),
+    primaryLocationId: locations.map((location) => ({ value: location.id, label: location.name })),
+  }), [characters, locations]);
+
+  const refreshScenes = useCallback(async (preferredId?: string) => {
+    const chapterForRequest = appliedChapterIdRef.current.trim();
+    if (!chapterForRequest) return;
+    const selectionAtStart = selectedIdRef.current;
+    const requestId = ++scenesRequestSeq.current;
+    setLoading(true);
+    try {
+      const next = await listScenes(projectId, chapterForRequest);
+      if (requestId !== scenesRequestSeq.current || chapterForRequest !== appliedChapterIdRef.current.trim()) return;
+      setScenes(next);
+      if (selectedIdRef.current && profileRef.current?.scene.id === selectedIdRef.current && profileRef.current.scene.chapterId !== chapterForRequest) {
+        profileRequestSeq.current += 1;
+        setCurrentProfile(undefined);
+        setProfileLoading(false);
+      }
+      const currentSelectedId = selectedIdRef.current;
+      setSelectedSceneId((currentSelectedId === selectionAtStart ? preferredId : undefined) ?? (currentSelectedId && next.some((scene) => scene.id === currentSelectedId) ? currentSelectedId : next[0]?.id));
+    } catch (error) {
+      if (requestId !== scenesRequestSeq.current || chapterForRequest !== appliedChapterIdRef.current.trim()) return;
+      setScenes([]);
+      setSelectedSceneId(undefined);
+      setCurrentProfile(undefined);
+      Notification.error({ title: '场景加载失败', content: String((error as Error).message ?? error) });
+    } finally {
+      if (requestId === scenesRequestSeq.current && chapterForRequest === appliedChapterIdRef.current.trim()) setLoading(false);
+    }
+  }, [projectId, setCurrentProfile, setSelectedSceneId]);
+
+  useEffect(() => { refreshScenes(); }, [appliedChapterId, refreshScenes]);
+
+  const refreshProfile = useCallback(async () => {
+    const sceneIdForRequest = selectedIdRef.current;
+    if (!sceneIdForRequest) {
+      profileRequestSeq.current += 1;
+      setCurrentProfile(undefined);
+      return;
+    }
+    const requestId = ++profileRequestSeq.current;
+    setProfileLoading(true);
+    try {
+      const nextProfile = await getSceneProfile(projectId, sceneIdForRequest);
+      if (requestId !== profileRequestSeq.current || sceneIdForRequest !== selectedIdRef.current || nextProfile.scene.chapterId !== appliedChapterIdRef.current.trim()) return;
+      setCurrentProfile(nextProfile);
+      setProfileError(undefined);
+    } catch (error) {
+      if (requestId !== profileRequestSeq.current || sceneIdForRequest !== selectedIdRef.current) return;
+      setProfileError(String((error as Error).message ?? error));
+      Notification.error({ title: '场景详情加载失败', content: String((error as Error).message ?? error) });
+    } finally {
+      if (requestId === profileRequestSeq.current && sceneIdForRequest === selectedIdRef.current) setProfileLoading(false);
+    }
+  }, [projectId, setCurrentProfile]);
+
+  useEffect(() => { refreshProfile(); }, [selectedId, refreshProfile]);
+
+  function selectChapter(nextChapterId: string) {
+    const id = nextChapterId.trim();
+    if (!id) return;
+    if (!requestWorkspaceDetailChange({ chapterId: id, sceneId: undefined })) return;
+    const isSameChapter = id === appliedChapterIdRef.current.trim();
+    scenesRequestSeq.current += 1;
+    profileRequestSeq.current += 1;
+    appliedChapterIdRef.current = id;
+    setAppliedChapterId(id);
+    setScenes([]);
+    setSelectedSceneId(undefined);
+    setCurrentProfile(undefined);
+    if (isSameChapter) void refreshScenes();
+  }
+
+  function openCreateScene() {
+    const currentChapterId = appliedChapterIdRef.current.trim();
+    if (!currentChapterId) {
+      Notification.warning({ title: '请先选择章节' });
+      return;
+    }
+    setEditingScene({ mode: 'create', chapterId: currentChapterId });
+  }
+
+  function openEditScene(scene: Scene) {
+    setEditingScene({ mode: 'edit', chapterId: appliedChapterIdRef.current.trim(), scene });
+  }
+
+  async function saveScene() {
+    if (!formApi || !editingScene) return;
+    if (editingScene.chapterId !== appliedChapterIdRef.current.trim()) {
+      Notification.warning({ title: '章节已切换', content: '请重新打开编辑抽屉后再保存。' });
+      setEditingScene(undefined);
+      return;
+    }
+    if (editingScene.mode === 'edit' && editingScene.scene.id !== selectedIdRef.current) {
+      Notification.warning({ title: '场景已切换', content: '请重新打开编辑抽屉后再保存。' });
+      setEditingScene(undefined);
+      return;
+    }
+    const submitted = editingScene;
+    const chapterAtStart = appliedChapterIdRef.current;
+    const sceneAtStart = selectedIdRef.current;
+    setSaving(true);
+    try {
+      const values = await formApi.validate() as Record<string, unknown>;
+      const input = normalizeSceneInput(values);
+      const saved = editingScene.mode === 'create'
+        ? await createScene(projectId, editingScene.chapterId, input)
+        : await updateScene(projectId, editingScene.scene.id, input);
+      Notification.success({ title: '场景已保存' });
+      if (chapterAtStart !== appliedChapterIdRef.current || sceneAtStart !== selectedIdRef.current) return;
+      setEditingScene((current) => {
+        if (current !== submitted) return current;
+        unsavedGuard.resetDirty('scene');
+        return undefined;
+      });
+      if (chapterAtStart === appliedChapterIdRef.current) await refreshScenes(sceneAtStart === selectedIdRef.current ? saved.id : undefined);
+    } catch (error) {
+      Notification.error({ title: '场景保存失败', content: String((error as Error).message ?? error) });
+    } finally {
+      if (chapterAtStart === appliedChapterIdRef.current && sceneAtStart === selectedIdRef.current) setSaving(false);
+    }
+  }
+
+  async function handleDeleteScene(scene: Scene) {
+    try {
+      await deleteScene(projectId, scene.id);
+      Notification.success({ title: '场景已删除' });
+      await refreshScenes();
+    } catch (error) {
+      Notification.error({ title: '场景删除失败', content: String((error as Error).message ?? error) });
+    }
+  }
+
+  return { chapters, chaptersLoading, chaptersLoaded, appliedChapterId, scenes, selectedId, selectedScene, selectedChapter, profile, loading, profileError, profileLoading, editingScene, setEditingScene, saving, unsavedGuard, sceneLookupOptions, selectedIdRef, selectChapter, setSelectedSceneId, openCreateScene, openEditScene, saveScene, handleDeleteScene, refreshProfile, refreshScenes };
+}

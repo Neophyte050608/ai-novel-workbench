@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { createPlanningQueryScope } from '../src/features/planning/planningQueryScope';
 import { createEntityQuery } from '../src/features/entities/entityQuery';
 import { loadAllRelationships } from '../src/features/entities/relationshipQuery';
@@ -103,4 +104,16 @@ test('relationship pagination stops cancelled scope before loading the next page
   });
   assert.equal(result, null);
   assert.equal(calls, 1);
+});
+
+test('keeps SceneWorkspace free of direct request orchestration', () => {
+  const source = readFileSync('/Users/bytedance/bits/My/ai-novel-workbench/apps/web/src/features/scenes/SceneWorkspace.tsx', 'utf8');
+  assert.ok(source.split('\n').length <= 720, `SceneWorkspace should be reduced after extracting request orchestration, got ${source.split('\n').length}`);
+  assert.doesNotMatch(source, /Promise\.all|requestVersion|scopeEpoch/);
+  assert.match(source, /useSceneWorkspace/);
+});
+
+test('keeps PlanningWorkspace delegated to a domain hook', () => {
+  const source = readFileSync('/Users/bytedance/bits/My/ai-novel-workbench/apps/web/src/features/planning/PlanningWorkspace.tsx', 'utf8');
+  assert.match(source, /usePlanningWorkspace/);
 });
