@@ -364,7 +364,7 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
 
   function handleSuggestionAction(item: NextSuggestion) {
     if (item.kind === 'createScene') {
-      selectedChapter && setEditingScene({ mode: 'create', chapterId: selectedChapter.id });
+      if (selectedChapter) setEditingScene({ mode: 'create', chapterId: selectedChapter.id });
       return;
     }
     if (item.kind === 'assembleChapter') {
@@ -466,11 +466,11 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
             summaries={sceneSummaries}
             handoffs={sceneHandoffs}
             onSelectScene={selectScene}
-            onCreateScene={() => selectedChapter && setEditingScene({ mode: 'create', chapterId: selectedChapter.id })}
+            onCreateScene={() => { if (selectedChapter) setEditingScene({ mode: 'create', chapterId: selectedChapter.id }); }}
             onEditScene={(scene) => setEditingScene({ mode: 'edit', scene, chapterId: scene.chapterId })}
             onDeleteScene={handleDeleteScene}
-            onCreateResource={(kind) => { setResourceSaveError(undefined); selectedScene && setEditingSceneResource({ kind, mode: 'create', sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId }); }}
-            onEditResource={(kind, item) => { setResourceSaveError(undefined); selectedScene && setEditingSceneResource({ kind, mode: 'edit', item, sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId }); }}
+            onCreateResource={(kind) => { setResourceSaveError(undefined); if (selectedScene) setEditingSceneResource({ kind, mode: 'create', sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId }); }}
+            onEditResource={(kind, item) => { setResourceSaveError(undefined); if (selectedScene) setEditingSceneResource({ kind, mode: 'edit', item, sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId }); }}
             onDeleteResource={handleResourceDelete}
             onActivateResource={handleActivateSceneResource}
             onLifecycle={handleResourceLifecycle}
