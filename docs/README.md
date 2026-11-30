@@ -2,4 +2,30 @@
 
 这个目录记录架构、模块边界、数据库变更、Prompt 版本和 API 契约。
 
+## 当前入口
+
+如果要了解当前项目主线、优先级、已有计划分别记在哪里，先看：
+
+```text
+docs/development/architecture-priorities-2026-12-01.md
+```
+
+它会导航到：
+
+- 当前项目状态与后续路线
+- Chapter Workspace / Scene / AI Draft / Context Builder / Generation / Memory 等模块文档
+- 外部调研和历史计划
+- P0 / P1 / P2 / P3 优先级
+
+## 目录分工
+
+```text
+docs/modules/       模块设计与边界
+docs/development/   阶段计划、代码状态、执行记录
+docs/research/      外部项目/相邻项目调研
+docs/design/        交互原型与产品参考
+docs/adr/           架构决策记录
+docs/superpowers/   较重的实施计划/规格草稿归档
+```
+
 规则：重要代码改动必须同步更新对应文档。
