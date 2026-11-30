@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="archify 3.2.0">
   <meta name="archify-reader-contract" content="declared-wide-v1">
-  <title>AI 小说工作台：结构工作台 / 生成闭环 / Memory 主干架构</title>
+  <title>AI 小说工作台：结构工作台 / 生成闭环 / Memory 主干架构（无手动刷新）</title>
   <script>
     // Resolve the theme before first paint so light-preference users don't
     // see a dark flash. The toolbar script below re-applies with UI state.
@@ -5196,7 +5196,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <div class="pulse-dot"></div>
         <h1>AI 小说工作台：结构工作台 / 生成闭环 / Memory 主干架构</h1>
       </div>
-      <p class="subtitle">ChapterWorkspace 成为日常写作主入口；Scene 保留为结构单元；AI 产物先进草稿审核，再应用到正式领域表</p>
+      <p class="subtitle">ChapterWorkspace 成为日常写作主入口；Scene 保留为结构单元；AI 主导生成、用户极简审核后再应用；页面不再提供手动刷新按钮，数据同步交给进入页面、保存/删除后的自动重拉或浏览器刷新</p>
     </div>
 
 
@@ -5206,7 +5206,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
          data-preset-badge-editorial-plate="ARCHIFY / 图版 04">
       <svg viewBox="0 0 1240 1280" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="editorial" data-quality-profile="showcase" data-node-ui="" data-diagram-type="architecture" data-reader-fit="authored-height">
         <title id="archify-diagram-title">AI 小说工作台：结构工作台 / 生成闭环 / Memory 主干架构</title>
-        <desc id="archify-diagram-description">结构工作台沉淀项目基础信息；AI 生成先经 Context Builder / PromptRender / GeneratedDraft，再由用户审核应用到 Project、Scene 或故事资产</desc>
+        <desc id="archify-diagram-description">结构工作台沉淀项目基础信息；AI 生成先经 Context Builder / PromptRender / GeneratedDraft，再由用户以应用、编辑、丢弃、反馈重生成审核后应用到 Project、Scene 或故事资产；页面交互去掉手动刷新入口，依赖进入页面、保存/删除后的自动重拉或浏览器刷新</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -6174,13 +6174,25 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
       <div class="card">
         <div class="card-header">
+          <div class="card-dot emerald"></div>
+          <h3>无手动刷新交互</h3>
+        </div>
+        <ul>
+          <li>前端不再给作者暴露“刷新 / 刷新模型列表”这类主动刷新按钮，避免把数据一致性责任丢给用户。</li>
+          <li>页面重新取数只发生在自然入口：进入页面、保存/删除/应用草稿后的内部自动更新，或用户使用浏览器刷新。</li>
+          <li>后续新增工作台功能时，刷新能力应留在 service/query invalidation 层，不进入主要操作区。</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
           <div class="card-dot orange"></div>
           <h3>结构工作台 → 生成闭环</h3>
         </div>
         <ul>
-          <li>当前转折点是从手动结构工作台，进入 AI 生成草稿 → 人审核应用的闭环。</li>
+          <li>当前转折点是从手动结构工作台，进入 AI 主导生成草稿 → 人极简审核 → 应用到正式领域表的闭环。</li>
           <li>第一条最小链：用户创意 → Context Builder generate_project_profile → LLM Provider → GeneratedDraft targetType=project_profile → 应用到 Project 基础信息。</li>
-          <li>Project 基础信息是后续角色、地点、势力、规则、章节和场景生成的创作根，不先生成一整本。</li>
+          <li>Project 基础信息是后续角色、地点、势力、规则、章节和场景生成的创作根，不先生成一整本；P1 先服务个人写作闭环，不急着做通用团队化流程。</li>
         </ul>
       </div>
 
@@ -6203,8 +6215,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>AI 可以生成项目基础信息、角色、地点、势力、规则、关系、规划、场景、正文、摘要和交接，但先进入 GeneratedDraft / Proposal。</li>
-          <li>用户审核动作保持极简：应用、编辑、丢弃、带反馈重生成；不要把创作判断拆成一堆系统状态。</li>
-          <li>关系建议不能直接写 confirmed；AI 发现的关系只进入 draft / 建议队列，由用户确认。</li>
+          <li>用户审核动作保持极简：应用、编辑、丢弃、带反馈重生成；创作方向、结构取舍、文风调整放进自然语言反馈，不拆成一堆系统状态。</li>
+          <li>关系建议不能直接写 confirmed；AI 发现的关系只进入 draft / 建议队列，由用户确认；全局待审核队列后置，P1 先做模块内草稿入口。</li>
         </ul>
       </div>
 
@@ -6226,9 +6238,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Context Builder</h3>
         </div>
         <ul>
-          <li>按 purpose 读取必要上下文：generate_project_profile 只读 idea、Project 基础字段、Genre/Tag、显式 draft；章节/场景任务再读计划、资产、摘要、交接和必要记忆。</li>
+          <li>按 purpose 读取必要上下文：generate_project_profile 只读 idea、Project 基础字段、Genre/Tag、显式 draft；章节/场景任务再读计划、资产、摘要、交接和必要记忆，未确认草稿默认不进入上下文。</li>
           <li>PromptRender P1 要保留最终输入；ContextSnapshot 保留 payload + sourceRefs，便于追溯 AI 草稿从哪些上下文生成。</li>
-          <li>P1 先跑通自己写小说的 AI 主导、人审核工作流；复杂连续性审稿和全局队列后置。</li>
+          <li>P1 先跑通自己写小说的 AI 主导、人审核工作流；复杂连续性审稿、全局队列、团队协作和过细枚举后置。</li>
         </ul>
       </div>
     </div>

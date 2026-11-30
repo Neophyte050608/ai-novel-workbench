@@ -1,0 +1,325 @@
+import './setupDom.ts';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { readFileSync } from 'node:fs';
+import test, { afterEach, mock } from 'node:test';
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { Chapter, ChapterProfile } from '../src/features/chapters/types';
+
+// Node does not apply Vite's stylesheet handling or import.meta.env transform.
+const hooks = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === '@douyinfe/semi-illustrations') {
+      return { url: 'data:text/javascript,export const IllustrationNoContent = () => null, IllustrationNoContentDark = () => null;', shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url.endsWith('.css')) return { format: 'module', source: '', shortCircuit: true };
+    if (/\.(png|jpg|webp)$/.test(url)) return { format: 'module', source: 'export default "test-image";', shortCircuit: true };
+    // Node 24 validates chained synchronous load hooks before accepting the
+    // null source used by its CommonJS loader. Return bytes for those modules.
+    if (url.startsWith('file:') && (url.endsWith('.js') || url.endsWith('.cjs'))) {
+      const file = new URL(url);
+      const raw = readFileSync(file, 'utf8');
+      const source = file.pathname.endsWith('/utils/date-fns-extra.js')
+        ? raw.replace(/import \{.*?\} from 'date-fns-tz';/, `import tz from 'date-fns-tz';
+const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zonedTimeToUtc: dateFnsZonedTimeToUtc } = tz;`) : raw;
+      const format = /(^|\n)\s*(?:import\s|export\s)/.test(source) ? 'module' : 'commonjs';
+      return { format, source, shortCircuit: true };
+    }
+    const result = nextLoad(url, context);
+    if (url.endsWith('/utils/date-fns-extra.js')) {
+      return { ...result, source: String(result.source).replace(/import \{.*?\} from 'date-fns-tz';/, `import tz from 'date-fns-tz';
+const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zonedTimeToUtc: dateFnsZonedTimeToUtc } = tz;`) };
+    }
+    if (!new URL(url).pathname.endsWith('/shared/api/client.ts')) return result;
+    return { ...result, source: String(result.source).replace('import.meta.env.VITE_API_BASE', 'undefined') };
+  },
+});
+Object.assign(window, {
+  requestAnimationFrame: (callback: FrameRequestCallback) => window.setTimeout(() => callback(performance.now()), 0),
+  cancelAnimationFrame: (id: number) => window.clearTimeout(id),
+});
+Object.assign(window.Range.prototype, {
+  getBoundingClientRect: () => new window.DOMRect(),
+  getClientRects: () => [],
+});
+Object.assign(globalThis, {
+  requestAnimationFrame: window.requestAnimationFrame,
+  cancelAnimationFrame: window.cancelAnimationFrame,
+  getComputedStyle: window.getComputedStyle.bind(window),
+  ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  React,
+});
+const canvas = mock.method(window.HTMLCanvasElement.prototype, 'getContext', () => ({ fillRect() {} }));
+const { ChapterWorkspace } = await import('../src/features/chapters/ChapterWorkspace');
+const { SceneWorkspace } = await import('../src/features/scenes/SceneWorkspace');
+const { useProjectNavigation } = await import('../src/features/projects/workspace/useProjectNavigation');
+canvas.mock.restore();
+hooks.deregister();
+
+afterEach(() => {
+  cleanup();
+  mock.restoreAll();
+  window.localStorage.clear();
+});
+
+const projectId = 'novel';
+const chapters: Chapter[] = ['a', 'b'].map((id, orderIndex) => ({
+  id, projectId, title: `Chapter ${id.toUpperCase()}`, orderIndex, status: 'draft', createdAt: '', updatedAt: '',
+}));
+const updatedAt = '2026-01-01T00:00:00.000Z';
+function profile(chapter: Chapter, content = `Server ${chapter.id.toUpperCase()}`): ChapterProfile {
+  const version = { id: `version-${chapter.id}`, chapterId: chapter.id, content, source: 'user', createdAt: updatedAt, updatedAt };
+  return { chapter, currentVersion: version, versions: [version], scenes: [], summaries: [],
+    stats: { currentWordCount: 1, versionCount: 1, sceneCount: 0, summaryCount: 0 },
+    readiness: { hasCurrentVersion: true, canAssembleFromScenes: false } };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => { resolve = res; });
+  return { promise, resolve };
+}
+
+const base = `/api/projects/${projectId}`;
+const scene = { id: 'scene-a', projectId, chapterId: 'a', title: 'Scene A', orderIndex: 0, status: 'planned', createdAt: updatedAt, updatedAt };
+const draft = { id: 'plan-draft', projectId, targetType: 'scene_plan', targetId: scene.id, draftType: 'create',
+  payload: { goal: 'New scene goal' }, status: 'pending', createdAt: updatedAt, updatedAt };
+
+function setup(options: {
+  getProfile?: (chapter: Chapter) => ChapterProfile | Promise<ChapterProfile>;
+  save?: Promise<unknown>;
+  withDraft?: boolean;
+  withNavigation?: boolean;
+  secondScene?: boolean;
+  sceneProfile?: () => unknown | Promise<unknown>;
+} = {}) {
+  window.history.replaceState(null, '', `/?view=workspace&projectId=${projectId}&section=chapters&chapterId=a&chapterTab=body`);
+  const calls: { path: string; method: string; body?: unknown }[] = [];
+  let applied = false;
+  const originalFetch = globalThis.fetch;
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const path = input.slice(base.length);
+    const method = init?.method ?? 'GET';
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    calls.push({ path, method, body });
+    const chapter = chapters.find(({ id }) => path.startsWith(`/chapters/${id}/`));
+    let data: unknown = [];
+    if (path === '/chapters') data = chapters;
+    else if (chapter && path.endsWith('/profile')) data = await (options.getProfile?.(chapter) ?? profile(chapter, applied ? 'Refreshed server body' : undefined));
+    else if (chapter && path.endsWith('/versions') && method === 'POST') data = options.save ? await options.save : { id: 'saved' };
+    else if (chapter && path.endsWith('/activate')) data = chapter;
+    else if (path === '/chapters/a/scenes' && options.withDraft) data = options.secondScene ? [scene, { ...scene, id: 'scene-b', title: 'Scene B', orderIndex: 1 }] : [scene];
+    else if (path === '/scenes/scene-b/profile') data = { scene: { ...scene, id: 'scene-b', title: 'Scene B' } };
+    else if (path === '/scenes/scene-a/profile') data = options.sceneProfile ? await options.sceneProfile() : { scene, currentPlan: applied ? { id: 'applied-plan', goal: 'New scene goal' } : null };
+    else if (path === '/ai-drafts?status=pending' && options.withDraft && !applied) data = [draft];
+    else if (path === '/ai-drafts/plan-draft/apply') { applied = true; data = draft; }
+    if (!input.startsWith(base)) return originalFetch(input, init);
+    return Response.json(data);
+  });
+  function NavigationHarness() {
+    const navigation = useProjectNavigation();
+    return <>
+      <button onClick={() => navigation.openSection('info')}>Other module</button>
+      <button onClick={() => navigation.openShelf(projectId)}>Shelf</button>
+      {navigation.location.section === 'chapters' ? <ChapterWorkspace key={navigation.chapterHistoryKey} projectId={projectId} /> : null}
+    </>;
+  }
+  render(options.withNavigation ? <NavigationHarness /> : <ChapterWorkspace projectId={projectId} />);
+  return calls;
+}
+
+const body = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: '章节正文' });
+const notes = () => screen.getByRole<HTMLInputElement>('textbox', { name: '版本说明（可选）' });
+const save = () => fireEvent.click(screen.getByRole('button', { name: '保存为新章节版本' }));
+const switchToB = () => fireEvent.click(screen.getByRole('button', { name: /Chapter B/ }));
+const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+
+test('a late A profile cannot replace B’s editor or be saved into B', async () => {
+  const lateA = deferred<ChapterProfile>();
+  const calls = setup({ getProfile: (chapter) => chapter.id === 'a' ? lateA.promise : profile(chapter) });
+  await screen.findByRole('button', { name: /Chapter B/ });
+  switchToB();
+  await waitFor(() => assert.equal(body().value, 'Server B'));
+  await act(async () => { lateA.resolve(profile(chapters[0])); });
+  assert.equal(body().value, 'Server B');
+  save();
+  await waitFor(() => assert.deepEqual(calls.find(({ method }) => method === 'POST'), {
+    path: '/chapters/b/versions', method: 'POST', body: { content: 'Server B', source: 'user' },
+  }));
+});
+
+test('applying a scene plan draft refreshes server data without replacing unsaved chapter fields', async () => {
+  const calls = setup({ withDraft: true });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  fireEvent.change(body(), { target: { value: 'Local body' } });
+  fireEvent.change(notes(), { target: { value: 'Local notes' } });
+  tab('写作流');
+  fireEvent.click(await screen.findByRole('button', { name: '查看草稿' }));
+  await act(async () => { fireEvent.click(await screen.findByRole('button', { name: '应用' })); });
+  assert.ok(calls.some(({ path, method }) => path === '/ai-drafts/plan-draft/apply' && method === 'POST'));
+  tab('章节正文');
+  assert.equal(body().value, 'Local body');
+  assert.equal(notes().value, 'Local notes');
+});
+
+test('canceling a chapter switch keeps selection and unsaved fields', async () => {
+  setup({ withNavigation: true });
+  const confirm = mock.method(window, 'confirm', () => false);
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  fireEvent.change(body(), { target: { value: 'Local body' } });
+  fireEvent.change(notes(), { target: { value: 'Local notes' } });
+  await act(async () => { switchToB(); });
+  assert.equal(confirm.mock.callCount(), 1);
+  assert.equal(new URLSearchParams(window.location.search).get('chapterId'), 'a');
+  assert.equal(body().value, 'Local body');
+  assert.equal(notes().value, 'Local notes');
+});
+
+test('canceling module navigation, shelf return, or browser back keeps the chapter draft', async () => {
+  setup({ withNavigation: true });
+  const confirm = mock.method(window, 'confirm', () => false);
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  fireEvent.change(notes(), { target: { value: 'Unsaved notes' } });
+  for (const name of ['Other module', 'Shelf']) {
+    fireEvent.click(screen.getByRole('button', { name }));
+    assert.equal(notes().value, 'Unsaved notes');
+  }
+  const before = window.location.href;
+  window.history.replaceState(null, '', `/?view=workspace&projectId=${projectId}&section=info`);
+  act(() => { window.dispatchEvent(new window.PopStateEvent('popstate')); });
+  assert.equal(confirm.mock.callCount(), 3);
+  assert.equal(window.location.href, before);
+  assert.equal(notes().value, 'Unsaved notes');
+});
+
+test('save completion preserves and continues guarding edits made after submission', async () => {
+  const pending = deferred<unknown>();
+  const calls = setup({ save: pending.promise, withNavigation: true });
+  const confirm = mock.method(window, 'confirm', () => false);
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  fireEvent.change(body(), { target: { value: 'Submitted body' } });
+  save();
+  fireEvent.change(body(), { target: { value: 'Newer body' } });
+  fireEvent.change(notes(), { target: { value: 'Newer notes' } });
+  await act(async () => { pending.resolve({ id: 'saved' }); });
+  assert.deepEqual(calls.find(({ method }) => method === 'POST')?.body, { content: 'Submitted body', source: 'user' });
+  assert.equal(body().value, 'Newer body');
+  assert.equal(notes().value, 'Newer notes');
+  switchToB();
+  assert.equal(confirm.mock.callCount(), 1);
+  assert.equal(body().value, 'Newer body');
+});
+
+
+test('a coordinator cancellation leaves chapter URL and local selection unchanged', async () => {
+  setup();
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  const cancel = (event: Event) => { (event as CustomEvent).detail.accepted = false; };
+  window.addEventListener('ai-novel:workspace-detail-change', cancel);
+  try {
+    switchToB();
+    assert.equal(body().value, 'Server A');
+    assert.equal(new URL(window.location.href).searchParams.get('chapterId'), 'a');
+  } finally { window.removeEventListener('ai-novel:workspace-detail-change', cancel); }
+});
+
+test('scene profile failures are unknown, are retryable, and never imply hard missing-body blockers', async () => {
+  let failing = true;
+  setup({ withDraft: true, sceneProfile: () => {
+    if (failing) throw new Error('Scene connection failed');
+    return { scene, currentVersion: { id: 'scene-version', content: 'Scene body' } };
+  } });
+  await screen.findByRole('button', { name: '重试场景进度' });
+  tab('写作流');
+  await screen.findByText('正文未知');
+  assert.equal(screen.queryByText(/当前正文版本不可用/), null);
+  assert.equal(screen.queryByText(/缺少当前正文/), null);
+  tab('章节正文');
+  failing = false;
+  fireEvent.click(screen.getByRole('button', { name: '重试场景进度' }));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
+  assert.equal(screen.queryByRole('button', { name: '重试场景进度' }), null);
+});
+
+test('late body save for A never selects A again or clears B edits', async () => {
+  const pending = deferred<unknown>();
+  setup({ save: pending.promise });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  fireEvent.change(body(), { target: { value: 'Submitted A' } });
+  save();
+  mock.method(window, 'confirm', () => true);
+  switchToB();
+  await waitFor(() => assert.equal(body().value, 'Server B'));
+  fireEvent.change(body(), { target: { value: 'Unsaved B' } });
+  await act(async () => { pending.resolve({ id: 'saved-a' }); });
+  assert.equal(body().value, 'Unsaved B');
+});
+
+
+function setupSceneProfiles(load: (id: string) => unknown | Promise<unknown>) {
+  window.history.replaceState(null, '', `/?view=workspace&projectId=${projectId}&section=scenes&chapterId=a&sceneId=scene-a`);
+  const second = { ...scene, id: 'scene-b', title: 'Scene B', orderIndex: 1 };
+  mock.method(globalThis, 'fetch', async (input: string) => {
+    const path = input.slice(base.length);
+    let data: unknown = [];
+    if (path === '/chapters') data = chapters;
+    else if (path === '/chapters/a/scenes') data = [scene, second];
+    else if (path.endsWith('/profile')) data = await load(path.includes('scene-b') ? 'scene-b' : 'scene-a');
+    return Response.json(data);
+  });
+  render(<SceneWorkspace projectId={projectId} />);
+  return second;
+}
+
+test('standalone scene detail failure preserves unknown state and exposes retry', async () => {
+  let failing = true;
+  setupSceneProfiles((id) => {
+    if (failing) throw new Error('Offline scene');
+    return { scene: { ...scene, id }, currentVersion: { id: 'v', content: 'Recovered scene' } };
+  });
+  await screen.findByRole('button', { name: '重试场景详情' });
+  failing = false;
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '重试场景详情' }));
+    await new Promise(resolve => setTimeout(resolve, 100));
+  });
+  assert.equal(screen.queryByRole('button', { name: '重试场景详情' }), null);
+});
+
+test('standalone scene selection is cancellable before clearing its known profile', async () => {
+  setupSceneProfiles((id) => ({ scene: { ...scene, id } }));
+  await screen.findByRole('button', { name: /Scene B/ });
+  const cancel = (event: Event) => { (event as CustomEvent).detail.accepted = false; };
+  window.addEventListener('ai-novel:workspace-detail-change', cancel);
+  try {
+    fireEvent.click(screen.getByRole('button', { name: /Scene B/ }));
+    assert.equal(screen.getByRole('heading', { name: 'Scene A' }).textContent, 'Scene A');
+  } finally { window.removeEventListener('ai-novel:workspace-detail-change', cancel); }
+});
+
+
+test('chapter scene navigation preserves chapter draft guarding and prompts only for displaced resources', async () => {
+  setup({ withDraft: true, secondScene: true, withNavigation: true });
+  const confirm = mock.method(window, 'confirm', () => true);
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  fireEvent.change(body(), { target: { value: 'Keep chapter draft' } });
+  tab('写作流');
+  fireEvent.click((await screen.findAllByRole('button', { name: /#1 Scene B/ })).find(button => button.classList.contains('spirit-scene-slip'))!);
+  assert.equal(confirm.mock.callCount(), 0, 'same-chapter scene switch must not discard chapter body');
+  fireEvent.click(screen.getByRole('button', { name: /新增计划/  }));
+  const goal = await screen.findByRole('textbox', { name: '目标' });
+  fireEvent.change(goal, { target: { value: 'Local scene plan' } });
+  fireEvent.click(screen.getAllByRole('button', { name: /#0 Scene A/ }).find(button => button.classList.contains('spirit-scene-slip'))!);
+  assert.equal(confirm.mock.callCount(), 1, 'only scene resource gets one prompt, not two');
+  tab('章节正文');
+  assert.equal(body().value, 'Keep chapter draft');
+  confirm.mock.restore();
+  const cancel = mock.method(window, 'confirm', () => false);
+  fireEvent.click(screen.getByRole('button', { name: 'Other module' }));
+  assert.equal(cancel.mock.callCount(), 1, 'chapter body remains globally guarded after scene discard');
+  assert.equal(body().value, 'Keep chapter draft');
+});

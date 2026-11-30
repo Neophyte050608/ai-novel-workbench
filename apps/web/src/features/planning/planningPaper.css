@@ -1,0 +1,16 @@
+/* Static gold chapter thread; selection carries meaning, not perpetual movement. */
+.spirit-planning-workspace .planning-workspace__grid{grid-template-columns:minmax(180px,220px) minmax(230px,300px) minmax(0,1fr);align-items:start}
+.spirit-planning-workspace .planning-workspace__card{min-width:0;border-radius:3px;background:var(--spirit-surface)!important;transform:none!important;box-shadow:var(--spirit-shadow-sm)}
+.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row){font:inherit;color:var(--spirit-ink);border-radius:2px!important;background:var(--spirit-surface)!important;border-color:var(--spirit-border)!important;transform:none!important;overflow-wrap:anywhere}
+.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row)[aria-pressed=true]{border-color:var(--spirit-gold)!important;background:var(--spirit-canvas-soft)!important;border-left-width:3px!important}
+.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row):hover,.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row):focus-visible{border-color:var(--spirit-gold)!important;outline-offset:3px}
+.spirit-planning-workspace .spirit-plan-axis::before{width:1px;background:var(--spirit-gold);opacity:.65}
+.spirit-planning-workspace .spirit-plan-axis>*::before{width:7px;height:7px;border-width:1px;left:-16px}
+.spirit-plan-detail{min-width:0;color:var(--spirit-ink)}
+.spirit-plan-detail>div:first-child{flex-wrap:wrap}
+.spirit-plan-detail h4{font-family:var(--spirit-font-serif);font-size:24px}
+.spirit-plan-detail .spirit-plan-info{border-radius:2px!important;border:0!important;border-bottom:1px solid var(--spirit-border)!important;background:var(--spirit-surface)!important;padding:12px 0!important}
+.spirit-plan-detail .spirit-plan-info .semi-typography-paragraph{font-family:var(--spirit-font-serif);line-height:1.9}
+@media(max-width:1250px){.spirit-planning-workspace .planning-workspace__grid{grid-template-columns:minmax(180px,220px) minmax(0,1fr)}.spirit-planning-workspace .planning-workspace__grid>.planning-workspace__card:first-child{grid-column:auto}.spirit-planning-workspace .planning-workspace__grid>.planning-workspace__card:last-child{grid-column:1/-1}}
+@media(max-width:700px){.spirit-planning-workspace .planning-workspace__grid{grid-template-columns:1fr}.spirit-planning-workspace .planning-workspace__grid>.planning-workspace__card{grid-column:1!important}.spirit-planning-workspace .app-page-hero{flex-wrap:wrap}.spirit-planning-workspace .app-page-actions{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){.spirit-planning-workspace *{animation:none!important;transition:none!important}}

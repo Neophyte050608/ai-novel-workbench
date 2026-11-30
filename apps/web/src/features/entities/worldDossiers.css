@@ -1,0 +1,17 @@
+/* World dossiers: paper records, not a dashboard of floating cards. */
+.spirit-world-directory .spirit-entity-layout{grid-template-columns:minmax(240px,300px) minmax(0,1fr);align-items:start}
+.spirit-world-directory :is(.spirit-entity-list,.spirit-entity-detail,.spirit-entity-filter){background:var(--spirit-surface);border-radius:3px;transform:none!important;box-shadow:var(--spirit-shadow-sm)}
+.spirit-world-directory :is(.spirit-entity-list,.spirit-entity-detail,.spirit-entity-filter)::before{display:none}
+.spirit-world-directory .spirit-entity-row{border-radius:2px!important;padding:10px 12px!important;background:var(--spirit-surface)!important;border-color:var(--spirit-border)!important;color:var(--spirit-ink);transform:none!important}
+.spirit-world-directory .spirit-entity-row[aria-pressed=true]{border-color:var(--spirit-gold)!important;border-left-width:3px!important;background:var(--spirit-canvas-soft)!important}
+.spirit-world-directory .spirit-entity-row:hover,.spirit-world-directory .spirit-entity-row:focus-visible{border-color:var(--spirit-gold)!important;outline-offset:3px}
+.spirit-world-directory .spirit-entity-row .semi-space{flex-wrap:wrap}
+.spirit-world-directory .spirit-dossier-heading{flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--spirit-border)}
+.spirit-world-directory .spirit-dossier-heading h4{font-family:var(--spirit-font-serif);font-size:25px}
+.spirit-world-directory .spirit-grouped-details{margin-bottom:20px}
+.spirit-world-directory .spirit-character-missing{font-size:12px;color:var(--spirit-ink-3);line-height:1.8}
+.spirit-world-directory .spirit-character-missing summary{cursor:pointer;padding:8px 0;color:var(--spirit-ink-2)}
+:is(.spirit-world-directory,.spirit-character-directory) .spirit-subresource-record{border-radius:3px!important;background:var(--spirit-canvas-soft)!important;border-color:var(--spirit-border)!important}
+@media(max-width:1080px){.spirit-world-directory .spirit-entity-layout{grid-template-columns:1fr}}
+@media(max-width:600px){.spirit-world-directory .spirit-entity-filter :is(.semi-input-wrapper,.semi-select){max-width:100%}.spirit-world-directory .spirit-subresource-record{grid-template-columns:1fr!important}.spirit-world-directory .spirit-entity-detail{padding:14px}}
+@media(prefers-reduced-motion:reduce){.spirit-world-directory *{animation:none!important;transition:none!important}}

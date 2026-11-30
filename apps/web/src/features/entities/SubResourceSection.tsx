@@ -1,0 +1,156 @@
+import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, Form, Notification, Popconfirm, Select, Skeleton, Space, Tag, Typography } from '@douyinfe/semi-ui';
+import { IconDelete, IconEdit, IconPlus } from '@douyinfe/semi-icons';
+import { t } from '../../shared/i18n';
+import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
+import { displayLookupValue, formatDate, isPersistedEntityId, type SelectOption, type SubResourceConfig, type SubResourceRecord } from './model';
+import { createEntityQuery } from './entityQuery';
+import { deleteSubResource, listSubResources, loadSubResourceLookupOptions, saveSubResource } from './subResourceEffects';
+
+const { Title, Text, Paragraph } = Typography;
+type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
+
+export function SubResourceSections({ projectId, parentId, configs }: { projectId: string; parentId: string; configs: SubResourceConfig[] }) {
+  if (!isPersistedEntityId(parentId) || configs.length === 0) return null;
+  return <div style={{ display: 'grid', gap: 'var(--spirit-section-gap)' }}>{configs.map((config) => <SubResourceSection key={JSON.stringify([projectId, parentId, config.kind])} projectId={projectId} parentId={parentId} config={config} />)}</div>;
+}
+
+function SubResourceSection({ projectId, parentId, config }: { projectId: string; parentId: string; config: SubResourceConfig }) {
+  const [items, setItems] = useState<SubResourceRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [sheetVisible, setSheetVisible] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editingItem, setEditingItem] = useState<SubResourceRecord>();
+  const [formApi, setFormApi] = useState<FormApi>();
+  const [lookupOptions, setLookupOptions] = useState<Record<string, SelectOption[]>>({});
+  const unsavedGuard = useUnsavedChangesGuard();
+  const [loadError, setLoadError] = useState<string>();
+  const [lookupError, setLookupError] = useState<string>();
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const itemQuery = useRef(createEntityQuery()).current;
+  const lookupQuery = useRef(createEntityQuery()).current;
+
+  const refresh = useCallback(async () => {
+    if (!isPersistedEntityId(parentId)) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
+    await itemQuery.run(() => listSubResources(projectId, parentId, config), {
+      loading: setLoading, error: setLoadError, data: setItems,
+    });
+  }, [config, parentId, projectId, itemQuery]);
+
+  useEffect(() => {
+    refresh();
+    return () => itemQuery.invalidate();
+  }, [refresh, itemQuery]);
+
+  const refreshLookups = useCallback(async () => {
+    await lookupQuery.run(() => loadSubResourceLookupOptions(projectId), {
+      loading: setLookupLoading, error: setLookupError, data: setLookupOptions,
+    });
+  }, [projectId, lookupQuery]);
+
+  useEffect(() => {
+    refreshLookups();
+    return () => lookupQuery.invalidate();
+  }, [refreshLookups, lookupQuery]);
+
+  function openCreate() {
+    setEditingItem({ id: `local-${Date.now()}`, title: config.title, fields: { ...(config.defaults ?? {}) } });
+    setSheetVisible(true);
+  }
+
+  function openEdit(item: SubResourceRecord) {
+    setEditingItem(item);
+    setSheetVisible(true);
+  }
+
+  function closeSheet() {
+    unsavedGuard.guard(config.kind, () => {
+      setSheetVisible(false);
+      setEditingItem(undefined);
+    });
+  }
+
+  function closeSheetAfterSave() {
+    unsavedGuard.resetDirty(config.kind);
+    setSheetVisible(false);
+    setEditingItem(undefined);
+  }
+
+  async function handleSave() {
+    if (!formApi) return;
+    let values: Record<string, unknown>;
+    try {
+      values = await formApi.validate() as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await saveSubResource(projectId, parentId, config, editingItem, values);
+      setItems((current) => current.some((item) => item.id === saved.id) ? current.map((item) => item.id === saved.id ? saved : item) : [saved, ...current]);
+      Notification.success({ title: t('messages.saveSuccess') });
+      closeSheetAfterSave();
+      refresh();
+    } catch (error) {
+      Notification.error({ title: t('messages.updateFailed'), content: String((error as Error).message ?? error) });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(item: SubResourceRecord) {
+    try {
+      await deleteSubResource(projectId, parentId, config, item.id);
+      setItems((current) => current.filter((currentItem) => currentItem.id !== item.id));
+      Notification.success({ title: t('messages.deleteSuccess') });
+    } catch (error) {
+      Notification.error({ title: t('messages.deleteFailed'), content: String((error as Error).message ?? error) });
+    }
+  }
+
+  return <section className="spirit-subresource-section" style={{ width: '100%', padding: 'var(--spirit-space-1) 0 var(--spirit-space-4)', borderBottom: '1px solid var(--semi-color-border)' }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--spirit-space-3)', marginBottom: 'var(--spirit-space-3)' }}>
+      <Title heading={5} style={{ margin: '0' }}>{config.title}</Title>
+      <Button size="small" theme="light" type="primary" icon={<IconPlus />} onClick={openCreate}>{config.addLabel}</Button>
+    </div>
+    {loadError ? <div role="alert"><Text type="danger">{config.title}加载失败：{loadError}</Text><Button onClick={() => refresh()}>重试</Button></div> : null}
+    {lookupError ? <div role="alert"><Text type="danger">关联对象加载失败：{lookupError}</Text><Button loading={lookupLoading} onClick={() => refreshLookups()}>重试对象加载</Button></div> : null}
+    {loading && items.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={3} />} loading /> : items.length === 0 ? <Text type="tertiary">暂无{config.title}</Text> : <div style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
+      {items.map((item) => <div key={item.id} className="spirit-subresource-record" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 'var(--spirit-space-3)', alignItems: 'start', padding: 'var(--spirit-space-3)', border: '1px solid var(--semi-color-border)', borderRadius: 10, background: 'var(--semi-color-bg-0)' }}>
+        <div style={{ minWidth: 0 }}>
+          <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
+            <Text strong>{displayLookupValue(config.titleField, item.title, lookupOptions)}</Text>
+            {item.meta ? <Tag size="small">{item.meta}</Tag> : null}
+            {item.updatedAt ? <Tag size="small">{formatDate(item.updatedAt)}</Tag> : null}
+          </Space>
+          {item.summary ? <Paragraph ellipsis={{ rows: 2, showTooltip: true }} style={{ margin: 'var(--spirit-space-2) 0 0', whiteSpace: 'pre-wrap' }}>{item.summary}</Paragraph> : null}
+        </div>
+        <Space>
+          <Button icon={<IconEdit />} theme="borderless" aria-label={`编辑${config.title} ${displayLookupValue(config.titleField, item.title, lookupOptions)}`} onClick={() => openEdit(item)} />
+          <Popconfirm title={t('modules.deleteTitle')} content={t('modules.deleteContent')} onConfirm={() => handleDelete(item)}><Button icon={<IconDelete />} type="danger" theme="borderless" aria-label={`删除${config.title} ${displayLookupValue(config.titleField, item.title, lookupOptions)}`} /></Popconfirm>
+        </Space>
+      </div>)}
+    </div>}
+    <EditorDialog title={editingItem?.id.startsWith('local-') ? config.addLabel : `编辑${config.title}`} visible={sheetVisible} onCancel={closeSheet} size="standard" footer={<div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--spirit-space-2)' }}><Button onClick={closeSheet}>{t('actions.cancel')}</Button><Button theme="solid" type="primary" loading={saving} onClick={handleSave}>{t('actions.save')}</Button></div>}>
+      {editingItem ? <Form key={editingItem.id} initValues={editingItem.fields} getFormApi={setFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty(config.kind)}><SubResourceForm config={config} lookupOptions={lookupOptions} /></Form> : null}
+    </EditorDialog>
+  </section>;
+}
+
+function SubResourceForm({ config, lookupOptions }: { config: SubResourceConfig; lookupOptions: Record<string, SelectOption[]> }) {
+  return <div className="spirit-form-grid">
+    {config.fields.map((field) => {
+      const rules = config.requiredFields?.includes(field.key) ? [{ required: true, message: `请填写${field.label}` }] : undefined;
+      if (config.booleanFields?.includes(field.key)) return <Form.Switch key={field.key} field={field.key} label={field.label} />;
+      if (config.numberFields?.includes(field.key)) return <Form.InputNumber key={field.key} field={field.key} label={field.label} style={{ width: '100%' }} rules={rules} />;
+      if (lookupOptions[field.key]) return <Form.Select key={field.key} field={field.key} label={field.label} placeholder="请选择" showClear style={{ width: '100%' }} rules={rules}>{lookupOptions[field.key].map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>;
+      if (field.long || config.longFields?.includes(field.key)) return <Form.TextArea key={field.key} field={field.key} label={field.label} autosize={{ minRows: 3, maxRows: 8 }} style={{ gridColumn: '1 / -1' }} rules={rules} />;
+      return <Form.Input key={field.key} field={field.key} label={field.label} rules={rules} />;
+    })}
+  </div>;
+}

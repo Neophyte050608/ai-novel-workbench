@@ -1,0 +1,13 @@
+import { confirmUnsavedNavigation } from '../../shared/hooks/unsavedChangesRegistry';
+import { useState } from 'react';
+import { Button, Space } from '@douyinfe/semi-ui';
+import { t } from '../../shared/i18n';
+import { SheenCard } from '../../shared/ui/book-spirit';
+import { moduleConfigs } from './config';
+import { EntityModule } from './EntityModule';
+
+export function AssetsModule({ projectId }: { projectId: string }) {
+  const [kind, setKind] = useState<'storyItems' | 'abilities'>('storyItems');
+  function switchKind(next: typeof kind) { if (next !== kind && confirmUnsavedNavigation()) setKind(next); }
+  return <div className="spirit-assets-module"><SheenCard className="spirit-entity-filter"><Space><Button theme={kind === 'storyItems' ? 'solid' : 'light'} type={kind === 'storyItems' ? 'primary' : 'tertiary'} onClick={() => switchKind('storyItems')}>{t('modules.storyItems.switchLabel')}</Button><Button theme={kind === 'abilities' ? 'solid' : 'light'} type={kind === 'abilities' ? 'primary' : 'tertiary'} onClick={() => switchKind('abilities')}>{t('modules.abilities.switchLabel')}</Button></Space></SheenCard><EntityModule key={`${projectId}:${kind}`} projectId={projectId} config={moduleConfigs[kind]} /></div>;
+}

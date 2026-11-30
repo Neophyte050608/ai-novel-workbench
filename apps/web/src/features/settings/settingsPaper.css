@@ -1,0 +1,93 @@
+/* Settings are quiet paper sheets; shared tokens follow 素纸 / 松烟 themes. */
+.spirit-settings-layout {
+  grid-template-columns: minmax(160px, 200px) minmax(0, 1fr);
+  align-items: start;
+  color: var(--spirit-ink);
+  gap: 20px;
+}
+.spirit-settings-layout .spirit-settings-main,
+.spirit-settings-layout .spirit-provider-gateway,
+.spirit-settings-layout .spirit-provider-grid > *,
+.spirit-settings-layout .semi-spin,
+.spirit-settings-layout .semi-spin-children { min-width: 0; }
+.spirit-settings-layout .spirit-settings-paper,
+.spirit-settings-layout .spirit-provider-gateway__head {
+  border-radius: 3px;
+  border: 1px solid var(--spirit-border);
+  background: var(--spirit-surface);
+  box-shadow: var(--spirit-shadow-sm);
+  transform: none !important;
+}
+.spirit-settings-layout .spirit-settings-paper > .semi-card-body { padding: 20px; }
+.spirit-settings-layout .spirit-provider-form > .semi-card-body { padding: 24px; }
+.spirit-settings-layout .spirit-settings-index__title { margin-bottom: 18px; }
+.spirit-settings-layout .spirit-settings-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--spirit-border);
+  border-left: 3px solid var(--spirit-gold);
+  border-radius: 2px;
+  background: var(--spirit-canvas-soft);
+  color: var(--spirit-ink);
+}
+.spirit-settings-layout .spirit-settings-index .spirit-settings-current { justify-content: flex-start; }
+.spirit-settings-layout .spirit-settings-heading { margin-bottom: 20px; }
+.spirit-settings-layout .spirit-settings-note {
+  display: block;
+  margin: 8px 0 0;
+  color: var(--spirit-ink-2);
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.spirit-settings-layout .spirit-provider-grid {
+  display: grid;
+  grid-template-columns: minmax(150px, 180px) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.spirit-settings-layout .spirit-provider-form__head,
+.spirit-settings-layout .spirit-provider-gateway__head { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.spirit-settings-layout .spirit-provider-form__head > div { flex: 1 1 240px; min-width: 0; }
+.spirit-settings-layout .spirit-provider-gateway__head > div { flex: 1 1 240px; min-width: 0; }
+.spirit-settings-layout .spirit-provider-fields { display: grid; gap: 20px; max-width: 760px; margin-top: 24px; }
+.spirit-settings-layout .spirit-provider-fields section { min-width: 0; }
+.spirit-settings-layout .spirit-provider-fields label { display: block; margin-bottom: 8px; }
+.spirit-settings-layout .spirit-provider-fields .semi-input-wrapper {
+  border-radius: 2px;
+  border-color: var(--spirit-border);
+  background: var(--spirit-canvas-soft);
+  color: var(--spirit-ink);
+}
+.spirit-settings-layout .spirit-provider-fields .semi-input { color: var(--spirit-ink); }
+.spirit-settings-layout .spirit-provider-fields .semi-input::placeholder { color: var(--spirit-ink-2); opacity: 1; }
+.spirit-settings-layout .spirit-provider-fields .semi-input-suffix { color: var(--spirit-ink-2); }
+.spirit-settings-layout .spirit-provider-timeout { max-width: 240px; }
+.spirit-settings-layout .spirit-provider-actions { border-top: 1px solid var(--spirit-border); padding-top: 16px; }
+.spirit-settings-layout .spirit-settings-feedback {
+  padding: 14px 16px;
+  border: 1px solid var(--spirit-border);
+  border-left-width: 3px;
+  border-radius: 2px;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+  color: var(--spirit-ink);
+}
+.spirit-settings-layout .spirit-settings-feedback--error { border-left-color: var(--spirit-cinnabar); background: var(--spirit-cinnabar-soft); }
+.spirit-settings-layout .spirit-settings-feedback--success { border-left-color: var(--spirit-jade); background: var(--spirit-jade-soft); }
+.spirit-settings-layout .semi-button:focus-visible,
+.spirit-settings-layout .semi-input:focus-visible { outline: 2px solid var(--spirit-gold); outline-offset: 3px; }
+@media (max-width: 1100px) {
+  .spirit-settings-layout .spirit-provider-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .spirit-settings-layout { grid-template-columns: 1fr; gap: 16px; }
+  .spirit-settings-layout .spirit-settings-paper > .semi-card-body { padding: 16px; }
+  .spirit-settings-layout .spirit-provider-gateway__head { padding: 16px; }
+  .spirit-settings-layout .spirit-provider-form__head > .semi-button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spirit-settings-layout *, .spirit-settings-layout *::before, .spirit-settings-layout *::after { animation: none !important; transition: none !important; }
+}

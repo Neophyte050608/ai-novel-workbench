@@ -28,17 +28,6 @@ export interface MagpieDiscoverResult {
   message: string;
 }
 
-export interface MagpieModelItem {
-  id: string;
-  object?: string;
-  ownedBy?: string;
-}
-
-export interface MagpieModelsResult {
-  baseUrl: string;
-  models: MagpieModelItem[];
-  count: number;
-}
 
 export interface TestConnectionResult {
   ok: boolean;

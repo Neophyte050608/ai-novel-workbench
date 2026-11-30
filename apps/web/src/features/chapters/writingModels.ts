@@ -1,0 +1,223 @@
+import type { GeneratedDraft } from '../ai-drafts/types';
+import type { Scene, SceneHandoff, SceneInput, ScenePlan, SceneProfile, SceneSummary, SceneVersion } from '../scenes/types';
+import type { Chapter, ChapterInput, ChapterProfile, ChapterSummary, ChapterSummaryInput } from './types';
+
+
+export type EditingSummaryState = { mode: 'create'; chapterId: string; currentVersionId?: string | null } | { mode: 'edit'; chapterId: string; currentVersionId?: string | null; summary: ChapterSummary };
+export type EditingAiDraftState = { draft: GeneratedDraft; payloadText: string; textPreview: string; feedback: string };
+export type DraftActionBusy = { draftId: string; action: 'apply' | 'discard' | 'regenerate' | 'edit' };
+export type DetailTab = 'flow' | 'body' | 'summaries' | 'versions' | 'overview';
+export type SceneDetailTab = 'plan' | 'version' | 'summary' | 'handoff';
+export type SceneResourceKind = 'plan' | 'version' | 'summary' | 'handoff';
+export type SceneResourceItem = ScenePlan | SceneVersion | SceneSummary | SceneHandoff;
+export type EditingSceneResourceState = ({ kind: SceneResourceKind; mode: 'create' } | { kind: SceneResourceKind; mode: 'edit'; item: SceneResourceItem }) & { sceneId: string; currentVersionId?: string | null };
+export type SceneProgress = {
+  scenes: Scene[];
+  profiles: Record<string, SceneProfile | undefined>;
+  sceneCount: number;
+  currentVersionCount: number;
+  confirmedSummaryCount: number;
+  confirmedHandoffCount: number;
+  unknownSceneIds: string[];
+  hardBlockers: WritingIssue[];
+  softWarnings: WritingIssue[];
+};
+export type WritingIssue = { key: string; message: string; sceneId?: string; target: DetailTab | SceneDetailTab };
+
+export type NextSuggestion =
+  | { kind: 'createScene'; label: string }
+  | { kind: 'sceneTask'; label: string; sceneId: string; sceneTab: SceneDetailTab }
+  | { kind: 'assembleChapter'; label: string }
+  | { kind: 'rollupSummary'; label: string }
+  | { kind: 'chapterComplete'; label: string };
+
+
+export function buildSceneProgress(scenes: Scene[], profiles: Record<string, SceneProfile | undefined>, hasChapterSummary: boolean): SceneProgress {
+  const hardBlockers: WritingIssue[] = [];
+  const softWarnings: WritingIssue[] = [];
+  if (scenes.length === 0) hardBlockers.push({ key: 'no-scenes', message: '本章还没有场景', target: 'flow' });
+  scenes.forEach((scene) => {
+    const profile = profiles[scene.id];
+    if (!profile) return;
+    if (!scene.currentVersionId) hardBlockers.push({ key: `${scene.id}:missing-version`, sceneId: scene.id, target: 'version', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：缺少当前正文` });
+    else if (!profile?.currentVersion) hardBlockers.push({ key: `${scene.id}:invalid-version`, sceneId: scene.id, target: 'version', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：当前正文版本不可用` });
+    if (!profile?.latestSummary) softWarnings.push({ key: `${scene.id}:summary`, sceneId: scene.id, target: 'summary', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：摘要未 confirmed` });
+    if (!profile?.latestHandoff) softWarnings.push({ key: `${scene.id}:handoff`, sceneId: scene.id, target: 'handoff', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：缺少交接` });
+  });
+  if (!hasChapterSummary) softWarnings.push({ key: 'chapter-summary', target: 'summaries', message: '本章还没有已确认章节摘要' });
+  return {
+    scenes,
+    profiles,
+    sceneCount: scenes.length,
+    currentVersionCount: scenes.filter((scene) => scene.currentVersionId && profiles[scene.id]?.currentVersion).length,
+    confirmedSummaryCount: scenes.filter((scene) => profiles[scene.id]?.latestSummary).length,
+    confirmedHandoffCount: scenes.filter((scene) => profiles[scene.id]?.latestHandoff).length,
+    unknownSceneIds: scenes.filter((scene) => !profiles[scene.id]).map((scene) => scene.id),
+    hardBlockers,
+    softWarnings,
+  };
+}
+
+export function filterScenes(scenes: Scene[], profiles: Record<string, SceneProfile | undefined>, filter: 'all' | 'blocked' | 'no-body' | 'no-summary' | 'no-handoff') {
+  if (filter === 'all') return scenes;
+  return scenes.filter((scene) => {
+    const profile = profiles[scene.id];
+    if (!profile) return false;
+    if (filter === 'blocked' || filter === 'no-body') return !scene.currentVersionId || !profile?.currentVersion;
+    if (filter === 'no-summary') return !profile?.latestSummary;
+    if (filter === 'no-handoff') return !profile?.latestHandoff;
+    return true;
+  });
+}
+
+export function normalizeChapterInput(values: Record<string, unknown>, isCreate: boolean): ChapterInput {
+  const input: ChapterInput = { title: normalizeString(values.title) ?? undefined, plannedTitle: normalizeString(values.plannedTitle), goal: normalizeString(values.goal), orderIndex: typeof values.orderIndex === 'number' ? values.orderIndex : undefined, status: normalizeString(values.status) ?? undefined };
+  if (!input.title) throw new Error('请填写章节标题');
+  if (isCreate) {
+    if (input.plannedTitle === null) delete input.plannedTitle;
+    if (input.goal === null) delete input.goal;
+  }
+  if (input.orderIndex === undefined || input.orderIndex === null) delete input.orderIndex;
+  return input;
+}
+
+export function normalizeSceneInput(values: Record<string, unknown>): SceneInput {
+  const input: SceneInput = {
+    title: normalizeString(values.title),
+    goal: normalizeString(values.goal),
+    orderIndex: typeof values.orderIndex === 'number' ? values.orderIndex : undefined,
+    status: normalizeString(values.status) ?? undefined,
+    storyTimeLabel: normalizeString(values.storyTimeLabel),
+    povCharacterId: normalizeString(values.povCharacterId),
+    primaryLocationId: normalizeString(values.primaryLocationId),
+  };
+  if (input.orderIndex === undefined || input.orderIndex === null) delete input.orderIndex;
+  return input;
+}
+
+export function normalizeSummaryInput(values: Record<string, unknown>): ChapterSummaryInput {
+  const summary = normalizeString(values.summary);
+  if (!summary) throw new Error('请填写章节摘要');
+  const input: ChapterSummaryInput = { summary, chapterVersionId: normalizeString(values.chapterVersionId), keyEvents: parseStructuredField(values.keyEventsText), characterChanges: parseStructuredField(values.characterChangesText), newFacts: parseStructuredField(values.newFactsText), createdBy: 'user' };
+  stripUndefined(input);
+  return input;
+}
+
+export function summaryInitialValues(editing: EditingSummaryState, currentVersionId?: string | null) {
+  if (editing.mode === 'create') return { chapterVersionId: currentVersionId ?? undefined };
+  return { summary: editing.summary.summary, chapterVersionId: editing.summary.chapterVersionId ?? undefined, keyEventsText: jsonText(editing.summary.keyEvents), characterChangesText: jsonText(editing.summary.characterChanges), newFactsText: jsonText(editing.summary.newFacts) };
+}
+
+export function resourceInitialValues(editing: EditingSceneResourceState, currentVersionId?: string | null) {
+  if (editing.mode === 'create') return editing.kind === 'version' ? { source: 'user' } : editing.kind === 'summary' || editing.kind === 'handoff' ? { sceneVersionId: currentVersionId ?? undefined } : {};
+  const item = editing.item;
+  if (editing.kind === 'summary') {
+    const summary = item as SceneSummary;
+    return { sceneVersionId: summary.sceneVersionId ?? currentVersionId ?? undefined, summary: summary.summary, keyEventsText: displayValue(summary.keyEvents), characterChangesText: displayValue(summary.characterChanges), newFactsText: displayValue(summary.newFacts) };
+  }
+  if (editing.kind === 'handoff') {
+    const handoff = item as SceneHandoff;
+    return { sceneVersionId: handoff.sceneVersionId ?? currentVersionId ?? undefined, nextSceneId: handoff.nextSceneId ?? undefined, readerKnowsText: displayValue(handoff.readerKnows), actualChangesText: displayValue(handoff.actualChanges), openQuestionsText: displayValue(handoff.openQuestions), nextSceneMustText: displayValue(handoff.nextSceneMust), riskNotesText: displayValue(handoff.riskNotes) };
+  }
+  return item;
+}
+
+export function nextSuggestions(chapter?: Chapter, profile?: ChapterProfile, progress?: SceneProgress): NextSuggestion[] {
+  if (!chapter) return [{ kind: 'createScene', label: '新增章节' }];
+  if (!progress || progress.sceneCount === 0) return [{ kind: 'createScene', label: '添加场景' }];
+  if (progress.unknownSceneIds.length) return [];
+  const missingPlan = progress.scenes.find((scene) => !scene.currentPlanId);
+  if (missingPlan) return [{ kind: 'sceneTask', label: `补场景计划：#${missingPlan.orderIndex}`, sceneId: missingPlan.id, sceneTab: 'plan' }];
+  const missingBody = progress.scenes.find((scene) => !scene.currentVersionId || !progress.profiles[scene.id]?.currentVersion);
+  if (missingBody) return [{ kind: 'sceneTask', label: `写正文：#${missingBody.orderIndex}`, sceneId: missingBody.id, sceneTab: 'version' }];
+  const missingSummary = progress.scenes.find((scene) => !progress.profiles[scene.id]?.latestSummary);
+  if (missingSummary) return [{ kind: 'sceneTask', label: `确认摘要：#${missingSummary.orderIndex}`, sceneId: missingSummary.id, sceneTab: 'summary' }];
+  const missingHandoff = progress.scenes.find((scene) => !progress.profiles[scene.id]?.latestHandoff);
+  if (missingHandoff) return [{ kind: 'sceneTask', label: `补交接：#${missingHandoff.orderIndex}`, sceneId: missingHandoff.id, sceneTab: 'handoff' }];
+  if (!chapter.currentVersionId) return [{ kind: 'assembleChapter', label: '装配章节正文' }];
+  if (!profile?.currentSummary) return [{ kind: 'rollupSummary', label: '汇总章节摘要' }];
+  return [{ kind: 'chapterComplete', label: '本章完成，进入下一章' }];
+}
+
+export function normalizeNullableFields(values: Record<string, unknown>, fields: string[]) {
+  return Object.fromEntries(fields.map((field) => [field, normalizeString(values[field])])) as Record<string, string | null | undefined>;
+}
+
+export function normalizeString(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string') return String(value);
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+export function parseStructuredField(value: unknown) {
+  const text = normalizeString(value);
+  if (!text) return undefined;
+  try { return JSON.parse(text); } catch { return text; }
+}
+
+export function stripUndefined<T extends object>(record: T) {
+  Object.keys(record).forEach((key) => { if ((record as Record<string, unknown>)[key] === undefined) delete (record as Record<string, unknown>)[key]; });
+}
+
+export function jsonText(value: unknown) {
+  if (value === undefined || value === null) return undefined;
+  return JSON.stringify(value, null, 2);
+}
+
+export function itemsFromResponse<T>(response: unknown): T[] {
+  if (Array.isArray(response)) return response as T[];
+  if (!response || typeof response !== 'object') return [];
+  const record = response as Record<string, unknown>;
+  if (Array.isArray(record.items)) return record.items as T[];
+  if (Array.isArray(record.data)) return record.data as T[];
+  return [];
+}
+
+export function displayValue(value: unknown): string {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) return value.map(displayValue).filter(Boolean).join('、');
+  if (typeof value === 'object') return Object.entries(value as Record<string, unknown>).filter(([, entry]) => displayValue(entry)).map(([key, entry]) => `${key}：${displayValue(entry)}`).join('\n');
+  return String(value);
+}
+
+export function filterRelevantDrafts(drafts: GeneratedDraft[], chapterId?: string, sceneId?: string) {
+  return drafts.filter((draft) => {
+    if (draft.status !== 'pending') return false;
+    if (draft.targetType === 'chapter_version' || draft.targetType === 'chapter_summary') return Boolean(chapterId && draft.targetId === chapterId);
+    if (draft.targetType === 'scene_version' || draft.targetType === 'scene_plan') return Boolean(sceneId && draft.targetId === sceneId);
+    return false;
+  });
+}
+
+export function parseJsonObject(text: string) {
+  const parsed = JSON.parse(text);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Payload 必须是 JSON object');
+  return parsed;
+}
+
+export function safeStringify(value: unknown) {
+  try {
+    return JSON.stringify(value ?? {}, null, 2);
+  } catch {
+    return '{}';
+  }
+}
+
+export function draftPayloadPreview(value: unknown) {
+  if (!value || typeof value !== 'object') return '';
+  const record = value as Record<string, unknown>;
+  const content = typeof record.content === 'string' ? record.content : typeof record.summary === 'string' ? record.summary : '';
+  return content || safeStringify(value);
+}
+
+export function draftTargetLabel(targetType: string) {
+  if (targetType === 'chapter_version') return '章节正文';
+  if (targetType === 'scene_version') return '场景正文';
+  if (targetType === 'scene_plan') return '场景计划';
+  if (targetType === 'chapter_summary') return '章节摘要';
+  return targetType;
+}

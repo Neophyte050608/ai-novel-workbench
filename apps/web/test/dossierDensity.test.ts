@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { partitionProjectDossierDisplay, getFilledProjectDossierItems, formatProjectDossierItem } from '../src/features/projects/dossier/projectDossierModel';
+import type { Project } from '../src/features/projects/types';
+test('dossier partitions by field meaning without losing fields or zero', () => {
+ const items=getFilledProjectDossierItems({title:'纸上灯',subtitle:'副标题',status:'active',language:'zh-CN',estimatedChapters:0,wordsPerChapter:2000,targetLength:'二十万字',tone:'语调说明'.repeat(100),pov:'第三人称',protagonist:'长主角说明'.repeat(100),summary:'长故事'.repeat(100)} as Project);
+ const display=partitionProjectDossierDisplay(items);
+ assert.deepEqual(display.headline.map(x=>x.key),['title','subtitle']);
+ assert.deepEqual(display.metadata.map(x=>x.key),['status','estimatedChapters','wordsPerChapter','language']);
+ assert.ok(display.narrative.some(x=>x.key==='tone'));
+ assert.ok(display.narrative.some(x=>x.key==='targetLength'));
+ assert.equal(new Set([...display.headline,...display.metadata,...display.narrative].map(x=>x.key)).size,items.length);
+ assert.equal(formatProjectDossierItem(items.find(x=>x.key==='language')!),'简体中文');
+ assert.equal(formatProjectDossierItem(items.find(x=>x.key==='estimatedChapters')!),'0');
+ assert.equal(formatProjectDossierItem({...items[0],key:'language',value:'custom-language'}),'custom-language');
+});
+test('density uses a definition list and complete reading sections, with shared responsive forms',()=>{
+ const read=(p:string)=>readFileSync(new URL(`../src/${p}`,import.meta.url),'utf8');
+ const source=read('features/projects/dossier/ProjectDossier.tsx');
+ assert.match(source,/<dl className="spirit-dossier__metadata"/);
+ assert.match(source,/display.narrative.map/);
+ assert.match(source,/className="spirit-form-grid"/);
+ const css=read('app/businessLayout.css');
+ assert.match(css,/\.spirit-form-grid/);
+ assert.match(css,/grid-template-columns:1fr/);
+ const paragraphRule=css.match(/\.spirit-dossier__reading \.semi-typography-paragraph\{([^}]*)\}/)![1];
+ assert.match(paragraphRule,/max-width:none/);
+ assert.match(paragraphRule,/width:100%/);
+ assert.match(read('main.tsx'),/businessLayout.css/);
+});

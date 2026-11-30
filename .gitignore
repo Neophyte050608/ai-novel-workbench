@@ -21,3 +21,7 @@ docs/modules/*.finalize-summary.json
 
 # TypeScript incremental build cache
 *.tsbuildinfo
+
+# Local visual brainstorming and Playwright captures
+.superpowers/
+.playwright-mcp/

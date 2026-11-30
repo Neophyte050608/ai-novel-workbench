@@ -6,20 +6,11 @@
 
 > 因果织机：把 Project 当作织机框架，把 Chapter 当作经线，把 Scene 当作纬线，把 Summary / Handoff 当作当前结点，并为 MemoryRecord〔规划〕 正史结点预留路径，把 AI 生成当作穿梭器。作者不是在管理表格，而是在编织一张不会断线的长篇叙事。
 
-## 已落地原型
+## 历史参考状态
 
-路径：`design-prototypes/causal-loom/`
+本文保留因果织机原型的历史设计说明，不是当前产品规范或可运行入口。原 `design-prototypes/causal-loom/` 已从当前工作树移除，因此不再提供本地启动命令，也不增加兼容入口。
 
-可直接打开：`design-prototypes/causal-loom/index.html`
-
-本地预览方式：
-
-```bash
-cd design-prototypes/causal-loom
-python3 -m http.server 5177
-```
-
-然后访问：`http://127.0.0.1:5177`
+以下页面结构、动效和 Semi 迁移建议描述当时的探索，不代表当前功能均已接线。当前产品交互以 [interaction-principles.md](../development/interaction-principles.md) 为准；编辑表单使用 [统一居中编辑窗口](../development/centered-editor-dialogs.md)，不沿用下文历史 Drawer 建议。
 
 ## 覆盖的已有功能链路
 

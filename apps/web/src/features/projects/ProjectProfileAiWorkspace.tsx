@@ -17,18 +17,19 @@ import {
   type ProjectProfileGenerationScopeId,
 } from './projectProfileDraftReview';
 import type { Project } from './types';
+import { BookSpiritRitualStage, SpiritSealTag, SpiritStamp } from '../../shared/ui/book-spirit';
 
 const { Title, Text, Paragraph } = Typography;
 
 export const aiWorkspaceShellStyle: CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: '280px minmax(0, 1fr) 260px',
-  gap: 12,
+  gridTemplateColumns: 'minmax(300px, 0.82fr) minmax(0, 1.35fr) minmax(260px, 0.7fr)',
+  gap: 'var(--spirit-section-gap)',
   height: '100%',
   minHeight: 0,
-  padding: 12,
+  padding: 'var(--spirit-panel-padding)',
   overflow: 'hidden',
-  background: 'linear-gradient(180deg, var(--semi-color-fill-0), var(--semi-color-bg-1))',
+  background: 'linear-gradient(135deg, rgba(250, 248, 243, 0.98), rgba(255, 253, 249, 0.86))',
 };
 
 export const aiWorkspaceColumnStyle: CSSProperties = {
@@ -36,11 +37,11 @@ export const aiWorkspaceColumnStyle: CSSProperties = {
   minHeight: 0,
   overflowY: 'auto',
   overflowX: 'hidden',
-  border: '1px solid var(--semi-color-border)',
-  borderRadius: 14,
-  background: 'var(--semi-color-bg-0)',
-  padding: 14,
-  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.04)',
+  border: '1px solid var(--spirit-border, var(--semi-color-border))',
+  borderRadius: 20,
+  background: 'rgba(255, 253, 249, 0.9)',
+  padding: 'var(--spirit-panel-padding)',
+  boxShadow: '0 18px 48px rgba(58, 46, 34, 0.08)',
 };
 
 export const aiWorkspaceFooterStyle: CSSProperties = {
@@ -48,7 +49,7 @@ export const aiWorkspaceFooterStyle: CSSProperties = {
   justifyContent: 'space-between',
   alignItems: 'center',
   flexWrap: 'wrap',
-  gap: 12,
+  gap: 'var(--spirit-space-3)',
   width: '100%',
 };
 
@@ -58,7 +59,7 @@ export const aiTextareaStyle: CSSProperties = {
   boxSizing: 'border-box',
   border: '1px solid var(--semi-color-border)',
   borderRadius: 8,
-  padding: '8px 10px',
+  padding: 'var(--spirit-space-2) var(--spirit-space-3)',
   resize: 'vertical',
   color: 'var(--semi-color-text-0)',
   background: 'var(--semi-color-bg-0)',
@@ -84,35 +85,35 @@ const aiChangeBlockHeaderStyle: CSSProperties = {
   display: 'flex',
   justifyContent: 'space-between',
   alignItems: 'flex-start',
-  gap: 12,
-  padding: '14px 16px',
+  gap: 'var(--spirit-space-3)',
+  padding: 'var(--spirit-space-4) var(--spirit-space-4)',
   borderBottom: '1px solid var(--semi-color-border)',
   background: 'linear-gradient(180deg, var(--semi-color-fill-0), var(--semi-color-bg-0))',
 };
 
 const aiLongDiffGridStyle: CSSProperties = {
   display: 'grid',
-  gap: 10,
-  padding: 14,
+  gap: 'var(--spirit-space-3)',
+  padding: 'var(--spirit-panel-padding)',
 };
 
 const aiShortDiffGridStyle: CSSProperties = {
   display: 'grid',
   gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
-  gap: 10,
+  gap: 'var(--spirit-space-3)',
   alignItems: 'stretch',
-  padding: 14,
+  padding: 'var(--spirit-panel-padding)',
 };
 
 const aiDiffPanelBaseStyle: CSSProperties = {
   minWidth: 0,
   border: '1px solid var(--semi-color-border)',
   borderRadius: 10,
-  padding: 12,
+  padding: 'var(--spirit-space-3)',
 };
 
 const aiDiffTextStyle: CSSProperties = {
-  margin: '8px 0 0',
+  margin: 'var(--spirit-space-2) 0 0',
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
   lineHeight: 1.7,
@@ -124,7 +125,7 @@ const aiLongDiffTextStyle: CSSProperties = {
 };
 
 const aiEditAreaStyle: CSSProperties = {
-  padding: '0 14px 14px',
+  padding: '0 var(--spirit-space-4) var(--spirit-space-4)',
 };
 
 const aiSuggestionEditStyle: CSSProperties = {
@@ -202,7 +203,7 @@ export function ProjectProfileAiWorkspace({
   activeDraftId,
   onSelect,
 }: ProjectProfileAiWorkspaceProps) {
-  return <div className="ai-workspace-shell" style={aiWorkspaceShellStyle}>
+  return <div className="ai-workspace-shell spirit-project-ai-workspace" style={aiWorkspaceShellStyle}>
     <ProjectProfileDraftInputColumn aiIdea={aiIdea} aiGuidance={aiGuidance} aiFeedback={aiFeedback} selectedScopeIds={selectedScopeIds} activeDraft={activeDraft} generationParams={generationParams} busy={busy} canRegenerate={canRegenerate} onIdeaChange={onIdeaChange} onGuidanceChange={onGuidanceChange} onGenerationParamsChange={onGenerationParamsChange} onFeedbackChange={onFeedbackChange} onScopeToggle={onScopeToggle} onGenerate={onGenerate} onRegenerate={onRegenerate} />
     <ProjectProfileDraftReviewColumn project={project} activeDraft={activeDraft} editorState={editorState} selectedScopeIds={selectedScopeIds} onValueChange={onValueChange} onDecisionChange={onDecisionChange} />
     <ProjectProfileDraftPicker drafts={drafts} activeDraftId={activeDraftId} onSelect={onSelect} />
@@ -214,20 +215,20 @@ export function GenerationParamFields({ params, onChange }: GenerationParamField
     onChange({ ...params, [key]: value });
   }
 
-  return <div style={{ width: '100%', marginTop: 12 }}>
-    <Text strong style={{ display: 'block', marginBottom: 4 }}>生成参数</Text>
-    <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 10 }}>这些会作为 AI 生成的硬参考，也会写入目标篇幅、预计章节数、单章字数。</Text>
+  return <div style={{ width: '100%', marginTop: 'var(--spirit-space-3)' }}>
+    <Text strong style={{ display: 'block', marginBottom: 'var(--spirit-space-1)' }}>生成参数</Text>
+    <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 'var(--spirit-space-3)' }}>这些会作为 AI 生成的硬参考，也会写入目标篇幅、预计章节数、单章字数。</Text>
     <div className="project-generation-params">
       <label>
-        <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 6 }}>目标篇幅</Text>
+        <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>目标篇幅</Text>
         <Input value={params.targetLength ?? ''} placeholder="中长篇" onChange={(value) => update('targetLength', value)} />
       </label>
       <label>
-        <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 6 }}>预计章节数</Text>
+        <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>预计章节数</Text>
         <Input value={String(params.estimatedChapters ?? '')} placeholder="60" onChange={(value) => update('estimatedChapters', value)} />
       </label>
       <label>
-        <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 6 }}>单章字数</Text>
+        <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>单章字数</Text>
         <Input value={String(params.wordsPerChapter ?? '')} placeholder="3000" onChange={(value) => update('wordsPerChapter', value)} />
       </label>
     </div>
@@ -235,37 +236,46 @@ export function GenerationParamFields({ params, onChange }: GenerationParamField
 }
 
 export function GenerationScopeChoice({ selectedIds, onToggle }: GenerationScopeChoiceProps) {
-  return <div style={{ width: '100%', marginTop: 12 }}>
-    <Text strong style={{ display: 'block', marginBottom: 4 }}>生成范围</Text>
-    <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 10 }}>完整故事雏形默认必生成；其他范围只影响基础草案提炼重点，不拆分生成流程。</Text>
-    <Space wrap spacing={8} style={{ rowGap: 8 }}>
+  return <div style={{ width: '100%', marginTop: 'var(--spirit-space-3)' }}>
+    <Text strong style={{ display: 'block', marginBottom: 'var(--spirit-space-1)' }}>生成范围</Text>
+    <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 'var(--spirit-space-3)' }}>完整故事雏形默认必生成；其他范围只影响基础草案提炼重点，不拆分生成流程。</Text>
+    <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
       {projectProfileGenerationScopeOptions.map((option) => {
         const selected = selectedIds.includes(option.id);
         return <Button key={option.id} theme={selected ? 'solid' : 'light'} type={selected ? 'primary' : 'tertiary'} disabled={option.id === 'compressedStory'} onClick={() => onToggle(option.id)}>{option.label}{option.id === 'compressedStory' ? '（必生成）' : ''}</Button>;
       })}
     </Space>
-    <div style={{ display: 'grid', gap: 4, marginTop: 10 }}>
+    <div style={{ display: 'grid', gap: 'var(--spirit-space-1)', marginTop: 'var(--spirit-space-3)' }}>
       {projectProfileGenerationScopeOptions.map((option) => <Text key={option.id} type={selectedIds.includes(option.id) ? 'secondary' : 'tertiary'} size="small">{option.label}：{option.description}{selectedIds.includes(option.id) ? '' : '（本次未重点生成）'}</Text>)}
     </div>
   </div>;
 }
 
 export function ProjectProfileDraftInputColumn({ aiIdea, aiGuidance, aiFeedback, selectedScopeIds, activeDraft, generationParams, busy, canRegenerate, onIdeaChange, onGuidanceChange, onGenerationParamsChange, onFeedbackChange, onScopeToggle, onGenerate, onRegenerate }: ProjectProfileDraftInputColumnProps) {
-  return <section style={aiWorkspaceColumnStyle} aria-label="生成输入">
-    <Title heading={5} style={{ margin: '0 0 10px' }}>生成输入</Title>
-    <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 12 }}>基于当前小说信息生成/补全故事雏形与基础草案；一次生成后在中间先审故事、再审字段。</Text>
-    <Space vertical align="start" spacing={12} style={{ width: '100%' }}>
-      <label style={{ width: '100%' }}><Text strong style={{ display: 'block', marginBottom: 6 }}>小说创意</Text><textarea value={aiIdea} onChange={(event) => onIdeaChange(event.currentTarget.value)} placeholder="例如：废土里捡到一颗会说话的星星" rows={6} aria-label="小说创意" style={aiTextareaStyle} /></label>
-      <GenerationParamFields params={generationParams} onChange={onGenerationParamsChange} />
-      <GenerationScopeChoice selectedIds={selectedScopeIds} onToggle={onScopeToggle} />
-      <label style={{ width: '100%' }}><Text strong style={{ display: 'block', marginBottom: 6 }}>补充要求</Text><textarea value={aiGuidance} onChange={(event) => onGuidanceChange(event.currentTarget.value)} placeholder="例如：偏轻喜剧，保留史诗感；不要超过 60 章" rows={6} aria-label="补充要求" style={aiTextareaStyle} /></label>
+  return <section className="spirit-project-ai-workspace__console" style={aiWorkspaceColumnStyle} aria-label="生成输入">
+    <BookSpiritRitualStage active={busy} title={busy ? '书灵正在重整卷宗' : activeDraft ? '继续修订草案' : '唤灵补全卷宗'} description={activeDraft ? '这份草案仍在审核态，应用选中字段后才写入正式卷宗。' : '填写创意、范围和补充要求，生成可逐项审核的基础草案。'} />
+    <div className="spirit-project-ai-workspace__console-title">
+      <SpiritStamp>{activeDraft ? '修订' : '生成'}</SpiritStamp>
+      <div>
+        <Title heading={5} style={{ margin: '0' }}>生成控制台</Title>
+        <Text type="tertiary" size="small" style={{ display: 'block', marginTop: 'var(--spirit-space-1)' }}>基于当前小说信息生成/补全故事雏形与基础草案；一次生成后在中间先审故事、再审字段。</Text>
+      </div>
+    </div>
+    <div className="spirit-project-ai-workspace__field-stack">
+      <label style={{ width: '100%' }}><Text strong style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>小说创意</Text><textarea value={aiIdea} onChange={(event) => onIdeaChange(event.currentTarget.value)} placeholder="例如：废土里捡到一颗会说话的星星" rows={5} aria-label="小说创意" style={aiTextareaStyle} /></label>
+      <details className="spirit-project-ai-workspace__fold" open>
+        <summary>生成参数与范围</summary>
+        <GenerationParamFields params={generationParams} onChange={onGenerationParamsChange} />
+        <GenerationScopeChoice selectedIds={selectedScopeIds} onToggle={onScopeToggle} />
+      </details>
+      <label style={{ width: '100%' }}><Text strong style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>补充要求</Text><textarea value={aiGuidance} onChange={(event) => onGuidanceChange(event.currentTarget.value)} placeholder="例如：偏轻喜剧，保留史诗感；不要超过 60 章" rows={5} aria-label="补充要求" style={aiTextareaStyle} /></label>
       <Button block theme="solid" type="primary" loading={busy} onClick={onGenerate}>生成/补全故事雏形与基础草案</Button>
-      {activeDraft ? <Card style={{ width: '100%', borderRadius: 10 }} bodyStyle={{ padding: 12 }}>
-        <Text strong style={{ display: 'block', marginBottom: 6 }}>对当前草稿的反馈</Text>
-        <textarea value={aiFeedback} onChange={(event) => onFeedbackChange(event.currentTarget.value)} placeholder="例如：标题更悬疑；简介缩短；主角动机更明确" rows={5} aria-label="重生成反馈" style={aiTextareaStyle} />
-        <Button style={{ marginTop: 10 }} block loading={busy} disabled={!canRegenerate} title={!aiFeedback.trim() ? '请先填写反馈' : undefined} onClick={onRegenerate}>带反馈生成新草稿</Button>
+      {activeDraft ? <Card style={{ width: '100%', borderRadius: 14 }} bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
+        <Text strong style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>对当前草稿的反馈</Text>
+        <textarea value={aiFeedback} onChange={(event) => onFeedbackChange(event.currentTarget.value)} placeholder="例如：标题更悬疑；简介缩短；主角动机更明确" rows={4} aria-label="重生成反馈" style={aiTextareaStyle} />
+        <Button style={{ marginTop: 'var(--spirit-space-3)' }} block loading={busy} disabled={!canRegenerate} title={!aiFeedback.trim() ? '请先填写反馈' : undefined} onClick={onRegenerate}>带反馈生成新草稿</Button>
       </Card> : <Text type="tertiary">生成草稿后，可在这里填写反馈并派生新版本。</Text>}
-    </Space>
+    </div>
   </section>;
 }
 
@@ -287,26 +297,27 @@ export function ProjectProfileDraftReviewColumn({ project, activeDraft, editorSt
     for (const field of allFields) onDecisionChange(field.key, 'keep_current');
   }
 
-  return <section style={aiWorkspaceReviewColumnStyle} aria-label="变更审查">
-    <div style={{ position: 'sticky', top: -12, zIndex: 2, margin: '-12px -12px 14px', padding: 12, borderBottom: '1px solid var(--semi-color-border)', background: 'var(--semi-color-bg-0)' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+  return <section className="spirit-project-ai-workspace__review" style={aiWorkspaceReviewColumnStyle} aria-label="变更审查">
+    <div className="spirit-project-ai-workspace__review-header" style={{ position: 'sticky', top: 'calc(-1 * var(--spirit-panel-padding))', zIndex: 2, margin: 'calc(-1 * var(--spirit-panel-padding)) calc(-1 * var(--spirit-panel-padding)) var(--spirit-space-4)', padding: 'var(--spirit-panel-padding)', borderBottom: '1px solid var(--spirit-border, var(--semi-color-border))', background: 'rgba(255, 253, 249, 0.96)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--spirit-space-3)', alignItems: 'flex-start', flexWrap: 'wrap' }}>
         <div style={{ minWidth: 0 }}>
-          <Text type="tertiary" size="small">同一份基础草案</Text>
-          <Title heading={5} ellipsis={{ rows: 2, showTooltip: true }} style={{ margin: '2px 0 0' }}>{activeDraft ? projectProfileDraftTitle(activeDraft) : '暂无基础草案'}</Title>
+          <div className="spirit-project-ai-workspace__review-eyebrow"><SpiritSealTag tone="gold">草案审稿台</SpiritSealTag><Text type="tertiary" size="small">同一份基础草案</Text></div>
+          <Title heading={4} ellipsis={{ rows: 2, showTooltip: true }} style={{ margin: 'var(--spirit-space-2) 0 0' }}>{activeDraft ? projectProfileDraftTitle(activeDraft) : '暂无基础草案'}</Title>
+          <Text type="tertiary" size="small" style={{ display: 'block', marginTop: 'var(--spirit-space-1)' }}>AI 建议先停留在待审状态，只会应用你选中的字段。</Text>
         </div>
-        <Space wrap spacing={8}>
+        <Space wrap style={{ gap: 'var(--spirit-space-2)' }}>
           <Tag color="blue">已选择 {selectedCount} 个</Tag>
           <Button size="small" disabled={!activeDraft} onClick={adoptAllChangedFields}>全部采用</Button>
           <Button size="small" disabled={!activeDraft} onClick={skipAllFields}>全部跳过</Button>
         </Space>
       </div>
     </div>
-    {!activeDraft ? <Empty image={<IllustrationNoContent style={{ width: 120, height: 120 }} />} darkModeImage={<IllustrationNoContentDark style={{ width: 120, height: 120 }} />} title="暂无基础草案" description="下一步：在左侧填写创意或补充要求，生成同一份小说基础草案。" /> : <div style={{ display: 'grid', gap: 18 }}>
+    {!activeDraft ? <Empty image={<IllustrationNoContent style={{ width: 120, height: 120 }} />} darkModeImage={<IllustrationNoContentDark style={{ width: 120, height: 120 }} />} title="暂无基础草案" description="下一步：在左侧填写创意或补充要求，生成同一份小说基础草案。" /> : <div style={{ display: 'grid', gap: 'var(--spirit-space-5)' }}>
       {projectProfileDraftFieldGroups.map((group) => {
         const isEmphasized = group.fields.some((field) => emphasizedFieldKeys.has(field.key));
         const isStoryGroup = group.fields.some((field) => field.key === 'compressedStory');
-        return <section key={group.title} className={isStoryGroup ? 'ai-story-first-section' : undefined} style={{ display: 'grid', gap: 10 }}>
-        <div style={{ paddingTop: isStoryGroup ? 0 : 2, borderTop: isStoryGroup ? 0 : '1px solid var(--semi-color-border)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><Text strong>{isStoryGroup ? '完整故事雏形' : group.title}</Text>{isStoryGroup ? <Tag color="blue">先审故事</Tag> : null}{!isEmphasized ? <Tag color="grey">本次未重点生成</Tag> : null}</div>
+        return <section key={group.title} className={isStoryGroup ? 'ai-story-first-section' : undefined} style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
+        <div style={{ paddingTop: isStoryGroup ? '0' : 'var(--spirit-space-1)', borderTop: isStoryGroup ? 0 : '1px solid var(--semi-color-border)', display: 'flex', alignItems: 'center', gap: 'var(--spirit-space-2)', flexWrap: 'wrap' }}><Text strong>{isStoryGroup ? '完整故事雏形' : group.title}</Text>{isStoryGroup ? <Tag color="blue">先审故事</Tag> : null}{!isEmphasized ? <Tag color="grey">本次未重点生成</Tag> : null}</div>
         {(group.fields as readonly ProjectProfileDraftField[]).map((field) => {
           const status = getProjectProfileDraftFieldStatus(editorState, field.key);
           const isLongField = Boolean(field.long);
@@ -319,13 +330,13 @@ export function ProjectProfileDraftReviewColumn({ project, activeDraft, editorSt
           return <div key={field.key} style={changeBlockStyle}>
             <div style={aiChangeBlockHeaderStyle}>
               <div style={{ minWidth: 0 }}>
-                <Space spacing={8} wrap style={{ rowGap: 4 }}>
+                <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-1)' }}>
                   <Text strong>{field.label}</Text>
                   <Text type="tertiary" size="small">{field.key}</Text>
                   {statusTag}
                 </Space>
               </div>
-              <Space wrap spacing={6} style={{ justifyContent: 'flex-end' }}>
+              <Space wrap style={{ gap: 'var(--spirit-space-2)', justifyContent: 'flex-end' }}>
                 <Button size="small" theme={status === 'apply' ? 'solid' : 'light'} type={status === 'apply' ? 'primary' : 'tertiary'} disabled={status === 'unchanged' || !suggestionValue.trim()} onClick={() => onDecisionChange(field.key, 'use_ai')}>应用此建议</Button>
                 <Button size="small" theme={status === 'skipped' ? 'solid' : 'light'} type="tertiary" onClick={() => onDecisionChange(field.key, 'keep_current')}>跳过</Button>
                 <Button size="small" onClick={() => setEditingKey(isEditing ? undefined : field.key)}>{isEditing ? '完成编辑' : '编辑'}</Button>
@@ -334,7 +345,7 @@ export function ProjectProfileDraftReviewColumn({ project, activeDraft, editorSt
             {isLongField ? <LongChangeDiff currentValue={currentValue} suggestionValue={suggestionValue} /> : <ShortChangeDiff currentValue={currentValue} suggestionValue={suggestionValue} />}
             {isEditing ? <div style={aiEditAreaStyle}>
               <label style={{ display: 'block' }}>
-                <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 6 }}>编辑 AI 建议</Text>
+                <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>编辑 AI 建议</Text>
                 {isLongField ? <textarea value={suggestionValue} onChange={(event) => onValueChange(field.key, event.currentTarget.value)} rows={field.key === 'compressedStory' ? 10 : 6} aria-label={`${field.label} AI 建议编辑`} style={aiSuggestionEditStyle} /> : <input value={suggestionValue} inputMode={isNumericField ? 'numeric' : undefined} onChange={(event) => onValueChange(field.key, event.currentTarget.value)} aria-label={`${field.label} AI 建议编辑`} style={{ ...aiTextareaStyle, resize: 'none' }} />}
               </label>
             </div> : null}
@@ -372,17 +383,21 @@ export function DiffPanel({ title, tone, value, emptyText, long = false }: { tit
 }
 
 export function ProjectProfileDraftPicker({ drafts, activeDraftId, onSelect }: ProjectProfileDraftPickerProps) {
-  return <section style={aiWorkspaceColumnStyle} aria-label="待处理基础草案">
-    <Title heading={5} style={{ margin: '0 0 10px' }}>待处理基础草案</Title>
-    {drafts.length === 0 ? <Empty image={<IllustrationNoContent style={{ width: 96, height: 96 }} />} darkModeImage={<IllustrationNoContentDark style={{ width: 96, height: 96 }} />} title="没有待处理草稿" description="下一步：生成新草稿，或应用/丢弃当前草稿后回到这里。" /> : <div style={{ display: 'grid', gap: 8, width: '100%', minWidth: 0 }}>
+  return <section className="spirit-project-ai-workspace__queue" style={aiWorkspaceColumnStyle} aria-label="待处理基础草案">
+    <div className="spirit-project-ai-workspace__queue-head">
+      <SpiritSealTag tone="default">草稿队列</SpiritSealTag>
+      <Title heading={5} style={{ margin: 'var(--spirit-space-2) 0 var(--spirit-space-1)' }}>待处理基础草案</Title>
+      <Text type="tertiary" size="small">保留待审核版本，方便切换、应用或丢弃。</Text>
+    </div>
+    {drafts.length === 0 ? <Empty image={<IllustrationNoContent style={{ width: 96, height: 96 }} />} darkModeImage={<IllustrationNoContentDark style={{ width: 96, height: 96 }} />} title="没有待处理草稿" description="下一步：生成新草稿，或应用/丢弃当前草稿后回到这里。" /> : <div style={{ display: 'grid', gap: 'var(--spirit-space-2)', width: '100%', minWidth: 0 }}>
       {drafts.map((draft) => {
         const selected = draft.id === activeDraftId;
-        return <button key={draft.id} type="button" onClick={() => onSelect(draft.id)} aria-pressed={selected} style={{ width: '100%', minWidth: 0, textAlign: 'left', padding: '10px 12px', border: `1px solid ${selected ? 'var(--semi-color-primary)' : 'var(--semi-color-border)'}`, borderRadius: 10, background: selected ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', color: 'var(--semi-color-text-0)', cursor: 'pointer', overflow: 'hidden' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        return <button key={draft.id} type="button" onClick={() => onSelect(draft.id)} aria-pressed={selected} style={{ width: '100%', minWidth: 0, textAlign: 'left', padding: 'var(--spirit-space-3) var(--spirit-space-3)', border: `1px solid ${selected ? 'var(--semi-color-primary)' : 'var(--semi-color-border)'}`, borderRadius: 10, background: selected ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', color: 'var(--semi-color-text-0)', cursor: 'pointer', overflow: 'hidden' }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--spirit-space-2)', minWidth: 0 }}>
             <Text strong ellipsis={{ showTooltip: true }} style={{ minWidth: 0, flex: 1 }}>{projectProfileDraftTitle(draft)}</Text>
           </span>
-          <Text type="tertiary" size="small" style={{ display: 'block', marginTop: 4 }}>{formatDate(draft.updatedAt)}</Text>
-          <Text type="tertiary" size="small" ellipsis={{ rows: 3, showTooltip: true }} style={{ display: 'block', marginTop: 6, lineHeight: 1.45, overflowWrap: 'anywhere' }}>{projectProfileDraftPreview(draft)}</Text>
+          <Text type="tertiary" size="small" style={{ display: 'block', marginTop: 'var(--spirit-space-1)' }}>{formatDate(draft.updatedAt)}</Text>
+          <Text type="tertiary" size="small" ellipsis={{ rows: 3, showTooltip: true }} style={{ display: 'block', marginTop: 'var(--spirit-space-2)', lineHeight: 1.45, overflowWrap: 'anywhere' }}>{projectProfileDraftPreview(draft)}</Text>
         </button>;
       })}
     </div>}

@@ -1,0 +1,118 @@
+{
+  "date": "2026-11-28",
+  "goal": "收集开源 AI 生成小说项目、本地相邻项目，结合当前项目规划与代码，形成后续制作计划、注意点、思路点，并记录成文档供审查。",
+  "status": "ready_for_user_review",
+  "artifacts": [
+    {
+      "path": "docs/research/ai-novel-open-source-landscape-2026-11-28.md",
+      "purpose": "开源 / source-available AI 小说生成与写作工作台项目调研",
+      "covers": [
+        "open_source_ai_novel_projects",
+        "project_links",
+        "core_capabilities",
+        "inspiration_points",
+        "risks_and_non_copyable_parts",
+        "capability_matrix"
+      ],
+      "notable_projects": [
+        "NovelGenerator",
+        "NovelClaw",
+        "AIStoryWriter",
+        "StoryCraftr",
+        "OpenWrite",
+        "Plot Bunni",
+        "MythPen",
+        "Morpheus",
+        "graphify-novel",
+        "scrivener-mcp",
+        "ai-novel-studio",
+        "Novel-Claude",
+        "novel-copilot",
+        "AI-Web-Novel-Assistant",
+        "novel_writer_agent",
+        "NovelForge",
+        "NOVA",
+        "The Novelist’s Atelier"
+      ]
+    },
+    {
+      "path": "docs/research/local-ai-novel-generator-analysis-2026-11-28.md",
+      "purpose": "分析 My 目录下的本地相邻 AI 小说项目",
+      "covers": [
+        "local_sibling_project",
+        "AI_NovelGenerator_path",
+        "architecture_comparison",
+        "DAG_workflow",
+        "context_trimming",
+        "candidate_confirmation",
+        "continuity_check",
+        "entity_graph",
+        "assistant_agent"
+      ],
+      "local_project_path": "/Users/bytedance/bits/My/AI_NovelGenerator"
+    },
+    {
+      "path": "docs/development/ai-novel-workbench-current-state-2026-11-28.md",
+      "purpose": "当前 ai-novel-workbench 代码与规划状态分析",
+      "covers": [
+        "current_codebase",
+        "tech_stack",
+        "implemented_modules",
+        "planning_gap",
+        "chapter_workspace",
+        "scene_workflow",
+        "relationships",
+        "GeneratedDraft",
+        "ContextBuilder",
+        "LLMProvider",
+        "GenerationTask_gap",
+        "engineering_risks"
+      ]
+    },
+    {
+      "path": "docs/development/ai-novel-production-plan-review-2026-11-28.md",
+      "purpose": "后续制作计划、注意点、审查标准",
+      "covers": [
+        "production_plan",
+        "scene_generation_minimal_loop",
+        "PromptRender",
+        "GeneratedDraft_policy",
+        "MemoryRecord_EvidenceRef",
+        "relationship_panel",
+        "creative_dashboard",
+        "continuity_review",
+        "export_plan",
+        "review_questions"
+      ],
+      "recommended_next_step": "Scene generation 最小闭环"
+    },
+    {
+      "path": "docs/development/ai-novel-research-and-plan-index-2026-11-28.md",
+      "purpose": "总索引、覆盖矩阵、用户审查入口",
+      "covers": [
+        "artifact_index",
+        "coverage_matrix",
+        "recommended_judgement",
+        "six_review_points",
+        "review_order"
+      ]
+    }
+  ],
+  "review_points": [
+    "下一阶段是否优先做 Scene generation 最小闭环",
+    "AI 输出是否必须先进入 GeneratedDraft",
+    "Prompt 是否必须版本化并落 PromptRender",
+    "小说记忆是否新增 MemoryRecord / EvidenceRef",
+    "是否暂缓 DAG 画布、多 Agent、向量 RAG",
+    "是否先修 Draft apply 事务风险"
+  ],
+  "recommended_decision": {
+    "next_step": "Scene generation 最小闭环",
+    "rationale": [
+      "当前已有 Context Builder、LLM Provider、GeneratedDraft、SceneVersion 地基",
+      "GenerationTask / PromptRender / GenerationEvent 尚未真正串起来",
+      "场景正文生成是章节工作台进入 AI 工作流的最小可验证入口",
+      "跑通后可复用到摘要、交接、记忆抽取、审稿"
+    ]
+  }
+}

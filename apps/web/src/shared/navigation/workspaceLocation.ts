@@ -1,11 +1,11 @@
 type AppView = 'shelf' | 'settings';
 type ProjectViewMode = 'shelf' | 'manual-create' | 'workspace';
-type WorkspaceSection = 'info' | 'planning' | 'chapters' | 'scenes' | 'characters' | 'locations' | 'factions' | 'species' | 'rules' | 'worldItems' | 'assets';
+export type WorkspaceSection = 'info' | 'planning' | 'chapters' | 'scenes' | 'characters' | 'locations' | 'factions' | 'species' | 'rules' | 'worldItems' | 'assets' | 'relationships';
 type ChapterTab = 'flow' | 'body' | 'summaries' | 'versions' | 'overview';
 type SceneTab = 'plan' | 'version' | 'summary' | 'handoff';
-type EntityDetailTab = 'overview' | 'relations';
+type EntityDetailTab = 'overview' | 'relations' | 'identities' | 'states';
 
-type FilterState = { type?: string; status?: string; importance?: string };
+type FilterState = { type?: string; status?: string; importance?: string; canonStatus?: string };
 
 export type NovelLocationState = {
   app?: AppView;
@@ -32,16 +32,16 @@ const locationStorageKey = 'ai-novel-workbench.location.v1';
 const entityStoragePrefix = 'ai-novel-workbench.entity-module.v1';
 const projectViewModes: ProjectViewMode[] = ['shelf', 'manual-create', 'workspace'];
 const appViews: AppView[] = ['shelf', 'settings'];
-const workspaceSections: WorkspaceSection[] = ['info', 'planning', 'chapters', 'scenes', 'characters', 'locations', 'factions', 'species', 'rules', 'worldItems', 'assets'];
+const workspaceSections: WorkspaceSection[] = ['info', 'planning', 'chapters', 'scenes', 'characters', 'locations', 'factions', 'species', 'rules', 'worldItems', 'assets', 'relationships'];
 const chapterTabs: ChapterTab[] = ['flow', 'body', 'summaries', 'versions', 'overview'];
 const sceneTabs: SceneTab[] = ['plan', 'version', 'summary', 'handoff'];
-const entityDetailTabs: EntityDetailTab[] = ['overview', 'relations'];
+const entityDetailTabs: EntityDetailTab[] = ['overview', 'relations', 'identities', 'states'];
 
 function canUseBrowserStorage() {
   return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
 }
 
-function readStoredLocation(): NovelLocationState {
+export function readStoredLocation(): NovelLocationState {
   if (!canUseBrowserStorage()) return {};
   try {
     const raw = window.localStorage.getItem(locationStorageKey);
@@ -85,7 +85,7 @@ function normalizeLocation(value: NovelLocationState): NovelLocationState {
   };
 }
 
-function readUrlLocation(): NovelLocationState {
+export function readUrlLocation(): NovelLocationState {
   if (typeof window === 'undefined') return {};
   const params = new URLSearchParams(window.location.search);
   const app = pickAllowed(params.get('app'), appViews);
@@ -145,18 +145,14 @@ export function readInitialNovelLocation(): NovelLocationState {
   return normalizeLocation({ ...stored, ...url });
 }
 
-export function updateNovelLocation(patch: NovelLocationState, options: { history?: 'push' | 'replace' } = {}) {
-  const next = normalizeLocation({ ...readStoredLocation(), ...patch });
+export function commitNovelLocation(value: NovelLocationState, history: 'push' | 'replace' = 'replace') {
+  const next = normalizeLocation(value);
   writeStoredLocation(next);
-  writeUrlLocation(next, options.history ?? 'replace');
+  writeUrlLocation(next, history);
 }
 
-export function resetToShelf(projectId?: string) {
-  updateNovelLocation({ app: 'shelf', view: 'shelf', projectId, section: undefined, chapterId: undefined, chapterTab: undefined, sceneId: undefined, sceneTab: undefined, volumeId: undefined, planId: undefined, includeArchived: undefined });
-}
-
-export function resetToSettings() {
-  updateNovelLocation({ app: 'settings', view: undefined, projectId: undefined, section: undefined, chapterId: undefined, chapterTab: undefined, sceneId: undefined, sceneTab: undefined, volumeId: undefined, planId: undefined, includeArchived: undefined });
+export function updateNovelLocation(patch: NovelLocationState, options: { history?: 'push' | 'replace' } = {}) {
+  commitNovelLocation({ ...readStoredLocation(), ...patch }, options.history);
 }
 
 function entityStorageKey(projectId: string, kind: string) {
@@ -176,6 +172,7 @@ export function readEntityModuleState(projectId: string, kind: string): EntityMo
         type: normalizeString(parsed.filter.type),
         status: normalizeString(parsed.filter.status),
         importance: normalizeString(parsed.filter.importance),
+        canonStatus: normalizeString(parsed.filter.canonStatus),
       } : {},
       detailTab: pickAllowed(parsed.detailTab, entityDetailTabs),
     };

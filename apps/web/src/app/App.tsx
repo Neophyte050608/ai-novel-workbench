@@ -1,26 +1,28 @@
 import { Button, Layout, Typography } from '@douyinfe/semi-ui';
-import { IconBook, IconSetting } from '@douyinfe/semi-icons';
-import { useEffect, useState } from 'react';
-import { ProjectList } from '../features/projects/ProjectList';
-import { SettingsPage } from '../features/settings/SettingsPage';
+import { IconSetting } from '@douyinfe/semi-icons';
+import { useState } from 'react';
+import { useSystemTheme } from '../shared/hooks/useSystemTheme';
+import { useProjectNavigation } from '../features/projects/workspace/useProjectNavigation';
+import { NovelWorkspacePage } from '../pages/NovelWorkspacePage';
+import { SettingsRoutePage } from '../pages/SettingsRoutePage';
 import { t } from '../shared/i18n';
-import { readInitialNovelLocation, resetToSettings, updateNovelLocation } from '../shared/navigation/workspaceLocation';
 
 const { Header, Content } = Layout;
 const { Text } = Typography;
-type AppView = 'shelf' | 'settings';
 
 export function App() {
-  const [view, setView] = useState<AppView>(() => readInitialNovelLocation().app === 'settings' ? 'settings' : 'shelf');
+  const navigation = useProjectNavigation();
+  const theme = useSystemTheme();
+  const inSettings = navigation.location.app === 'settings';
   const [skipLinkFocused, setSkipLinkFocused] = useState(false);
 
-  useEffect(() => {
-    if (view === 'settings') resetToSettings();
-    else updateNovelLocation({ app: 'shelf' });
-  }, [view]);
+  function toggleSettings() {
+    if (inSettings) navigation.openShelf();
+    else navigation.navigate({ app: 'settings', view: 'shelf', projectId: undefined }, 'replace');
+  }
 
   return (
-    <Layout style={{ minHeight: '100vh', background: 'var(--semi-color-fill-0)' }}>
+    <Layout className="book-spirit-app" data-spirit-theme={theme} style={{ minHeight: '100vh' }}>
       <a
         href="#app-main-content"
         onFocus={() => setSkipLinkFocused(true)}
@@ -39,46 +41,23 @@ export function App() {
       >
         跳到主内容
       </a>
-      <Header
-        style={{
-          height: 52,
-          padding: '0 16px',
-          background: 'var(--semi-color-bg-0)',
-          borderBottom: '1px solid var(--semi-color-border)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setView('shelf')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            border: 0,
-            background: 'transparent',
-            padding: 0,
-            cursor: 'pointer',
-            color: 'var(--semi-color-text-0)',
-          }}
-        >
-          <IconBook />
-          <Text strong>{t('app.name')}</Text>
+      <Header className="book-spirit-header">
+        <button type="button" onClick={() => { if (inSettings) navigation.openShelf(); }} className="book-spirit-brand">
+          <span className="book-spirit-brand__seal">灵</span>
+          <Text strong className="book-spirit-brand__name">{t('app.name')}</Text>
         </button>
         <Button
           icon={<IconSetting />}
-          theme={view === 'settings' ? 'light' : 'borderless'}
+          theme={inSettings ? 'light' : 'borderless'}
           aria-label={t('actions.settings')}
-          onClick={() => setView((current) => (current === 'settings' ? 'shelf' : 'settings'))}
+          onClick={toggleSettings}
         >
           {t('actions.settings')}
         </Button>
       </Header>
-      <Content style={{ padding: 16 }}>
+      <Content className="book-spirit-content">
         <main id="app-main-content" role="main" tabIndex={-1}>
-          {view === 'settings' ? <SettingsPage /> : <ProjectList />}
+          {inSettings ? <SettingsRoutePage /> : <NovelWorkspacePage {...navigation} />}
         </main>
       </Content>
     </Layout>

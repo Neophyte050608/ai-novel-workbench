@@ -1,80 +1,32 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Card, Checkbox, Empty, Form, Notification, Popconfirm, Select, SideSheet, Skeleton, Space, Tag, Typography } from '@douyinfe/semi-ui';
-import { IllustrationNoContent, IllustrationNoContentDark } from '@douyinfe/semi-illustrations';
-import { IconDelete, IconEdit, IconPlus, IconRefresh } from '@douyinfe/semi-icons';
+import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
+import { loadSceneProfiles } from './sceneResourceOperations';
+import { useChapterSceneResources } from './hooks/useChapterSceneResources';
+import { useChapterSummarySession } from './hooks/useChapterSummarySession';
+import { requestWorkspaceDetailChange } from '../../shared/navigation/workspaceNavigationEvents';
+import { useChapterBodySession, chapterBodyKey } from './hooks/useChapterBodySession';
+import { useWritingDraftReview } from './hooks/useWritingDraftReview';
+import { buildSceneProgress, filterScenes, normalizeChapterInput, normalizeSceneInput, summaryInitialValues, resourceInitialValues, nextSuggestions, itemsFromResponse, displayValue, filterRelevantDrafts, safeStringify, draftPayloadPreview, draftTargetLabel } from './writingModels';
+import type { DraftActionBusy, DetailTab, SceneDetailTab, SceneResourceKind, SceneResourceItem, EditingSceneResourceState, SceneProgress, WritingIssue, NextSuggestion } from './writingModels';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button, Card, Checkbox, Form, Notification, Popconfirm, Select, Skeleton, Space, Tag, Typography } from '@douyinfe/semi-ui';
+import { IconDelete, IconEdit, IconPlus } from '@douyinfe/semi-icons';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
-import { readInitialNovelLocation, updateNovelLocation } from '../../shared/navigation/workspaceLocation';
+import { readInitialNovelLocation } from '../../shared/navigation/workspaceLocation';
 import { StatusTag, statusOptions } from '../../shared/ui/StatusTag';
-import { applyAiDraft, discardAiDraft, listAiDrafts, regenerateAiDraft, updateAiDraft } from '../ai-drafts/api';
+import { BookSpiritAvatar, BookSpiritInlineEmpty, SpiritLantern, SpiritPrimaryButton, SpiritSealTag, SpiritVeilCard } from '../../shared/ui/book-spirit';
+
 import type { GeneratedDraft } from '../ai-drafts/types';
-import { listCharacters, listLocations } from '../projects/api';
-import type { Character, Location } from '../projects/types';
-import {
-  activateScenePlan,
-  activateSceneVersion,
-  archiveSceneHandoff,
-  archiveSceneSummary,
-  confirmSceneHandoff,
-  confirmSceneSummary,
-  createScene,
-  createSceneHandoff,
-  createScenePlan,
-  createSceneSummary,
-  createSceneVersion,
-  deleteScene,
-  deleteSceneHandoff,
-  deleteScenePlan,
-  deleteSceneSummary,
-  deleteSceneVersion,
-  getSceneProfile,
-  listSceneHandoffs,
-  listScenePlans,
-  listScenes,
-  listSceneSummaries,
-  listSceneVersions,
-  restoreSceneHandoff,
-  restoreSceneSummary,
-  updateScene,
-  updateSceneHandoff,
-  updateScenePlan,
-  updateSceneSummary,
-  updateSceneVersion,
-} from '../scenes/api';
-import type { Scene, SceneHandoff, SceneHandoffInput, SceneInput, ScenePlan, ScenePlanInput, SceneProfile, SceneSummary, SceneSummaryInput, SceneVersion, SceneVersionInput } from '../scenes/types';
-import { activateChapterVersion, archiveChapterSummary, assembleChapterFromScenes, confirmChapterSummary, createChapter, createChapterSummary, createChapterVersion, deleteChapter, deleteChapterSummary, getChapterProfile, listChapters, restoreChapterSummary, rollupChapterSummaryFromScenes, updateChapter, updateChapterSummary } from './api';
-import type { AssembleChapterInput, Chapter, ChapterInput, ChapterProfile, ChapterSummary, ChapterSummaryInput, ChapterVersion } from './types';
+import { listCharacters, listLocations } from '../entities/api';
+import type { Character, Location } from '../entities/types';
+import { createScene, deleteScene, listScenes, updateScene } from '../scenes/api';
+import type { Scene, SceneHandoff, ScenePlan, SceneProfile, SceneSummary, SceneVersion } from '../scenes/types';
+import { createChapter, deleteChapter, getChapterProfile, listChapters, updateChapter } from './api';
+import type { Chapter, ChapterProfile, ChapterSummary, ChapterVersion } from './types';
 
 const { Title, Text, Paragraph } = Typography;
 type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
 type EditingChapterState = { mode: 'create' } | { mode: 'edit'; chapter: Chapter };
-type EditingSceneState = { mode: 'create' } | { mode: 'edit'; scene: Scene };
-type EditingSummaryState = { mode: 'create' } | { mode: 'edit'; summary: ChapterSummary };
-type EditingAiDraftState = { draft: GeneratedDraft; payloadText: string; textPreview: string; feedback: string };
-type DraftActionBusy = { draftId: string; action: 'apply' | 'discard' | 'regenerate' | 'edit' };
-type DetailTab = 'flow' | 'body' | 'summaries' | 'versions' | 'overview';
-type SceneDetailTab = 'plan' | 'version' | 'summary' | 'handoff';
-type SceneResourceKind = 'plan' | 'version' | 'summary' | 'handoff';
-type SceneResourceItem = ScenePlan | SceneVersion | SceneSummary | SceneHandoff;
-type EditingSceneResourceState = { kind: SceneResourceKind; mode: 'create' } | { kind: SceneResourceKind; mode: 'edit'; item: SceneResourceItem };
-type SceneProgress = {
-  scenes: Scene[];
-  profiles: Record<string, SceneProfile | undefined>;
-  sceneCount: number;
-  currentVersionCount: number;
-  confirmedSummaryCount: number;
-  confirmedHandoffCount: number;
-  hardBlockers: WritingIssue[];
-  softWarnings: WritingIssue[];
-};
-type WritingIssue = { key: string; message: string; sceneId?: string; target: DetailTab | SceneDetailTab };
-
-type NextSuggestion =
-  | { kind: 'createScene'; label: string }
-  | { kind: 'sceneTask'; label: string; sceneId: string; sceneTab: SceneDetailTab }
-  | { kind: 'assembleChapter'; label: string }
-  | { kind: 'rollupSummary'; label: string }
-  | { kind: 'chapterComplete'; label: string };
-
+type EditingSceneState = { mode: 'create'; chapterId: string } | { mode: 'edit'; chapterId: string; scene: Scene };
 type SelectOption = { label: string; value: string };
 
 const chapterStatusOptions = statusOptions(['draft', 'generating', 'reviewing', 'done', 'archived'] as const);
@@ -88,61 +40,95 @@ const detailTabs: DetailTab[] = ['flow', 'body', 'summaries', 'versions', 'overv
 const sceneTabs: SceneDetailTab[] = ['plan', 'version', 'summary', 'handoff'];
 const resourceTitle: Record<SceneResourceKind, string> = { plan: '场景计划', version: '场景正文版本', summary: '场景摘要', handoff: '场景交接' };
 
+
 export function ChapterWorkspace({ projectId }: { projectId: string }) {
   const initialLocation = useMemo(() => readInitialNovelLocation(), []);
   const initialMatchesProject = initialLocation.projectId === projectId;
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [selectedChapterId, setSelectedChapterId] = useState<string | undefined>(() => initialMatchesProject ? initialLocation.chapterId : undefined);
-  const [profile, setProfile] = useState<ChapterProfile>();
-  const [activeTab, setActiveTab] = useState<DetailTab>(() => initialMatchesProject ? initialLocation.chapterTab ?? 'flow' : 'flow');
-  const [sceneTab, setSceneTab] = useState<SceneDetailTab>(() => initialMatchesProject ? initialLocation.sceneTab ?? 'plan' : 'plan');
+  const [loadedProfile, setProfile] = useState<ChapterProfile>();
+  const profile = loadedProfile?.chapter.id === selectedChapterId ? loadedProfile : undefined;
+  const selectionScope = useMemo(() => ({ id: selectedChapterId }), [projectId, selectedChapterId]);
+  const chapterScope = useRef<typeof selectionScope>({ id: undefined });
+  const chapterListRequest = useRef(0);
+  const projectLifetime = useMemo(() => ({ projectId }), [projectId]);
+  const mountedProject = useRef<typeof projectLifetime>();
+  useLayoutEffect(() => { mountedProject.current = projectLifetime; return () => { mountedProject.current = undefined; }; }, [projectLifetime]);
+  const profileRequest = useRef(0);
+  const chapterScenesRequest = useRef(0);
+  const [activeTab, setActiveTabLocal] = useState<DetailTab>(() => initialMatchesProject ? initialLocation.chapterTab ?? 'flow' : 'flow');
+  const [sceneTab, setSceneTabLocal] = useState<SceneDetailTab>(() => initialMatchesProject ? initialLocation.sceneTab ?? 'plan' : 'plan');
+  function setActiveTab(tab: DetailTab) {
+    if (requestWorkspaceDetailChange({ chapterTab: tab })) setActiveTabLocal(tab);
+  }
+  function setSceneTab(tab: SceneDetailTab) {
+    if (requestWorkspaceDetailChange({ sceneTab: tab })) setSceneTabLocal(tab);
+  }
+  function selectScene(id: string) {
+    if (id === selectedSceneId) return;
+    if (!unsavedGuard.confirmDiscard('scene-resource')) return;
+    if (!requestWorkspaceDetailChange({ sceneId: id })) return;
+    unsavedGuard.resetDirty('scene-resource');
+    setSelectedSceneId(id);
+  }
+  function selectChapter(id: string) {
+    if (id === selectedChapterId) return;
+    if (!requestWorkspaceDetailChange({ chapterId: id, sceneId: undefined })) return;
+    setSelectedChapterId(id);
+    setSelectedSceneId(undefined);
+  }
   const [loading, setLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
   const [progressLoading, setProgressLoading] = useState(false);
   const [chapterProgress, setChapterProgress] = useState<Record<string, SceneProgress>>({});
   const [chapterScenes, setChapterScenes] = useState<Scene[]>([]);
   const [selectedSceneId, setSelectedSceneId] = useState<string | undefined>(() => initialMatchesProject ? initialLocation.sceneId : undefined);
-  const [selectedSceneProfile, setSelectedSceneProfile] = useState<SceneProfile>();
+  const [sceneLoadErrors, setSceneLoadErrors] = useState<Record<string, string>>({});
   const [sceneProfiles, setSceneProfiles] = useState<Record<string, SceneProfile | undefined>>({});
-  const [scenePlans, setScenePlans] = useState<ScenePlan[]>([]);
-  const [sceneVersions, setSceneVersions] = useState<SceneVersion[]>([]);
-  const [sceneSummaries, setSceneSummaries] = useState<SceneSummary[]>([]);
-  const [sceneHandoffs, setSceneHandoffs] = useState<SceneHandoff[]>([]);
+  const knownSceneProfiles = useRef(sceneProfiles);
+  knownSceneProfiles.current = sceneProfiles;
   const [characters, setCharacters] = useState<Character[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [editingChapter, setEditingChapter] = useState<EditingChapterState>();
   const [editingScene, setEditingScene] = useState<EditingSceneState>();
-  const [editingSceneResource, setEditingSceneResource] = useState<EditingSceneResourceState>();
-  const [editingSummary, setEditingSummary] = useState<EditingSummaryState>();
-  const [aiDrafts, setAiDrafts] = useState<GeneratedDraft[]>([]);
-  const [aiDraftsLoading, setAiDraftsLoading] = useState(false);
-  const [draftSheetOpen, setDraftSheetOpen] = useState(false);
-  const [editingAiDraft, setEditingAiDraft] = useState<EditingAiDraftState>();
-  const [draftActionBusy, setDraftActionBusy] = useState<DraftActionBusy>();
-  const [applyDraftActivate, setApplyDraftActivate] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formApi, setFormApi] = useState<FormApi>();
   const [sceneFormApi, setSceneFormApi] = useState<FormApi>();
-  const [resourceFormApi, setResourceFormApi] = useState<FormApi>();
-  const [summarySaving, setSummarySaving] = useState(false);
-  const [summaryFormApi, setSummaryFormApi] = useState<FormApi>();
-  const [rollingUpSummary, setRollingUpSummary] = useState(false);
-  const [draftContent, setDraftContent] = useState('');
-  const [draftSummary, setDraftSummary] = useState('');
-  const [saveAndActivate, setSaveAndActivate] = useState(true);
-  const [savingVersion, setSavingVersion] = useState(false);
-  const [includeSceneTitles, setIncludeSceneTitles] = useState(false);
-  const [assembleActivate, setAssembleActivate] = useState(true);
-  const [assembling, setAssembling] = useState(false);
+  // Server profiles supply the default text; editing creates a separate snapshot.
+  const selectedSceneRef = useRef<string>();
   const [sceneFilter, setSceneFilter] = useState<'all' | 'blocked' | 'no-body' | 'no-summary' | 'no-handoff'>('all');
   const [inlineError, setInlineError] = useState<{ title: string; message: string }>();
-  const [resourceSaveError, setResourceSaveError] = useState<{ title: string; message: string }>();
   const unsavedGuard = useUnsavedChangesGuard();
+  const { confirmDiscard, resetDirty } = unsavedGuard;
+  const { aiDrafts, aiDraftsLoading, draftSheetOpen, setDraftSheetOpen, editingAiDraft, setEditingAiDraft, draftActionBusy, applyDraftActivate, setApplyDraftActivate, refreshAiDrafts, handleApplyAiDraft, handleDiscardAiDraft, saveAiDraftEdit, handleRegenerateAiDraft } = useWritingDraftReview(projectId, unsavedGuard, refreshAfterDraftApply);
 
   const selectedChapter = useMemo(() => chapters.find((chapter) => chapter.id === selectedChapterId), [chapters, selectedChapterId]);
-  const selectedScene = useMemo(() => chapterScenes.find((scene) => scene.id === selectedSceneId), [chapterScenes, selectedSceneId]);
   const currentVersion = profile?.currentVersion;
   const currentProgress = selectedChapterId ? chapterProgress[selectedChapterId] : undefined;
+  const { draftContent, draftSummary, editBody, latestBody, replaceBody, saveAndActivate, setSaveAndActivate, savingVersion, setSavingVersion, includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, setAssembling, handleSaveVersion, handleActivateVersion, handlePreviewVersion, handleAssembleFromScenes } = useChapterBodySession({ projectId, selectedChapter, profile, profileLoading, chapterScope, currentProgress, unsavedGuard, refreshChapters, refreshProfile, setActiveTab, clearInlineError, keepInlineError });
+
+  const { editingSummary, setEditingSummary, summarySaving, setSummaryFormApi, rollingUpSummary, saveSummary, handleSummaryAction, handleRollupSummaryFromScenes } = useChapterSummarySession({ projectId, selectedChapter, chapterScope, unsavedGuard, clearInlineError, keepInlineError, refreshProfile, setActiveTab });
+  const selectedScene = useMemo(() => chapterScenes.find((scene) => scene.id === selectedSceneId), [chapterScenes, selectedSceneId]);
+  const { selectedSceneProfile, sceneDetailError, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, editingSceneResource, setEditingSceneResource, setResourceFormApi, resourceSaveError, setResourceSaveError, refreshSelectedSceneDetail, saveSceneResource, handleResourceDelete, handleResourceLifecycle, handleActivateSceneResource } = useChapterSceneResources({ projectId, selectedChapterId, selectedSceneId, selectedScene, chapterScope, selectedSceneRef, unsavedGuard, setSaving, onProfileLoaded: (id, profile) => setSceneProfiles((current) => ({ ...current, [id]: profile })), refreshAfterSceneChange });
+  useLayoutEffect(() => {
+    chapterScope.current = selectionScope;
+    replaceBody();
+    resetDirty(chapterBodyKey);
+    setSavingVersion(false);
+    setAssembling(false);
+    setInlineError(undefined);
+    setProfile(undefined);
+    setProfileLoading(Boolean(selectionScope.id));
+    setChapterScenes([]);
+    setSceneProfiles({});
+    setSceneLoadErrors({});
+    setEditingScene(undefined);
+    setEditingChapter(undefined);
+    setSaving(false);
+    return () => { chapterScope.current = { id: undefined }; };
+  }, [selectionScope, replaceBody, resetDirty]);
+
+
   const nextOrderIndex = useMemo(() => chapters.reduce((max, chapter) => Math.max(max, chapter.orderIndex), -1) + 1, [chapters]);
   const nextSceneOrderIndex = useMemo(() => chapterScenes.reduce((max, scene) => Math.max(max, scene.orderIndex), -1) + 1, [chapterScenes]);
   const sceneOptions = useMemo(() => chapterScenes.map((scene) => ({ value: scene.id, label: scene.title || `场景 #${scene.orderIndex}` })), [chapterScenes]);
@@ -150,89 +136,93 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
   const locationOptions = useMemo(() => locations.map((location) => ({ value: location.id, label: location.name })), [locations]);
   const relevantAiDrafts = useMemo(() => filterRelevantDrafts(aiDrafts, selectedChapterId, selectedSceneId), [aiDrafts, selectedChapterId, selectedSceneId]);
 
-  const refreshChapters = useCallback(async () => {
+  async function refreshChapters() {
+    const lifetime = mountedProject.current;
+    const request = ++chapterListRequest.current;
+    const isCurrent = () => mountedProject.current === lifetime && chapterListRequest.current === request;
     setLoading(true);
     try {
       const items = await listChapters(projectId);
-      setChapters(items);
-      setSelectedChapterId((current) => current && items.some((chapter) => chapter.id === current) ? current : items[0]?.id);
+      if (!isCurrent()) return;
+      // An independent refresh must not implicitly discard the active draft.
+      const current = chapterScope.current.id;
+      const keepDraft = latestBody.current?.dirty;
+      setChapters((previous) => {
+        const active = keepDraft && previous.find((chapter) => chapter.id === current);
+        return active && !items.some((chapter) => chapter.id === current) ? [...items, active] : items;
+      });
+      const nextId = current && ((keepDraft && current) || items.some((chapter) => chapter.id === current)) ? current : items[0]?.id;
+      if (nextId !== current && requestWorkspaceDetailChange({ chapterId: nextId, sceneId: undefined })) setSelectedChapterId(nextId);
       void refreshAllChapterProgress(items);
     } catch (error) {
-      setChapters([]);
-      setSelectedChapterId(undefined);
+      if (!isCurrent()) return;
       Notification.error({ title: '章节加载失败', content: String((error as Error).message ?? error) });
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [projectId]);
+  }
 
-  const refreshProfile = useCallback(async (chapterId: string) => {
+  async function refreshProfile(chapterId: string) {
+    const scope = chapterScope.current;
+    if (scope.id !== chapterId) return;
+    const request = ++profileRequest.current;
+    const isCurrent = () => chapterScope.current === scope && profileRequest.current === request;
     setProfileLoading(true);
     try {
       const nextProfile = await getChapterProfile(projectId, chapterId);
-      setProfile(nextProfile);
-      setDraftContent(nextProfile.currentVersion?.content ?? '');
-      setDraftSummary('');
+      if (isCurrent() && nextProfile.chapter.id === chapterId) setProfile(nextProfile);
     } catch (error) {
-      setProfile(undefined);
-      Notification.error({ title: '章节详情加载失败', content: String((error as Error).message ?? error) });
+      if (isCurrent()) Notification.error({ title: '章节详情加载失败', content: String((error as Error).message ?? error) });
     } finally {
-      setProfileLoading(false);
+      if (isCurrent()) setProfileLoading(false);
     }
-  }, [projectId]);
+  }
 
   const refreshSelectedChapterScenes = useCallback(async (chapterId: string, preferredSceneId?: string) => {
+    const scope = chapterScope.current;
+    if (scope.id !== chapterId) return;
+    const request = ++chapterScenesRequest.current;
+    const isCurrent = () => chapterScope.current === scope && chapterScenesRequest.current === request;
+    const sceneAtStart = selectedSceneRef.current;
     setProgressLoading(true);
     try {
       const scenes = await listScenes(projectId, chapterId);
-      const profiles = await loadSceneProfiles(projectId, scenes);
+      const { profiles, errors } = await loadSceneProfiles(projectId, scenes, knownSceneProfiles.current);
+      if (!isCurrent()) return;
       const nextProgress = buildSceneProgress(scenes, profiles, Boolean(profile?.currentSummary));
       setChapterScenes(scenes);
       setSceneProfiles(profiles);
+      setSceneLoadErrors(errors);
       setChapterProgress((current) => ({ ...current, [chapterId]: nextProgress }));
-      const nextSelected = preferredSceneId && scenes.some((scene) => scene.id === preferredSceneId)
-        ? preferredSceneId
-        : selectedSceneId && scenes.some((scene) => scene.id === selectedSceneId)
-          ? selectedSceneId
-          : scenes[0]?.id;
-      setSelectedSceneId(nextSelected);
+      const selection = selectedSceneRef.current;
+      const preferred = selection === sceneAtStart ? preferredSceneId : undefined;
+      const nextId = [preferred, selection].find((id) => scenes.some((scene) => scene.id === id)) ?? scenes[0]?.id;
+      if (nextId !== selection && requestWorkspaceDetailChange({ sceneId: nextId })) setSelectedSceneId(nextId);
     } catch (error) {
-      setChapterScenes([]);
-      setSceneProfiles({});
-      setSelectedSceneId(undefined);
+      if (!isCurrent()) return;
+      setSceneLoadErrors({ list: String((error as Error).message ?? error) });
       Notification.error({ title: '本章场景加载失败', content: String((error as Error).message ?? error) });
     } finally {
-      setProgressLoading(false);
+      if (isCurrent()) setProgressLoading(false);
     }
-  }, [profile?.currentSummary, projectId, selectedSceneId]);
+  }, [profile?.currentSummary, projectId]);
 
   async function refreshAllChapterProgress(items = chapters) {
+    const scope = chapterScope.current;
     try {
       const entries = await Promise.all(items.map(async (chapter) => {
-        const [chapterProfile, scenes] = await Promise.all([getChapterProfile(projectId, chapter.id).catch(() => undefined), listScenes(projectId, chapter.id).catch(() => [])]);
-        const profiles = await loadSceneProfiles(projectId, scenes);
+        const [chapterProfile, scenes] = await Promise.all([getChapterProfile(projectId, chapter.id), listScenes(projectId, chapter.id)]);
+        const { profiles } = await loadSceneProfiles(projectId, scenes, chapterProgress[chapter.id]?.profiles);
         return [chapter.id, buildSceneProgress(scenes, profiles, Boolean(chapterProfile?.currentSummary))] as const;
       }));
-      setChapterProgress(Object.fromEntries(entries));
+      if (chapterScope.current === scope) setChapterProgress((current) => ({ ...Object.fromEntries(entries), ...(scope.id && current[scope.id] ? { [scope.id]: current[scope.id] } : {}) }));
     } catch {
       // 单章详情会展示具体错误；左侧进度失败时保持已有数据。
     }
   }
 
-  useEffect(() => {
-    updateNovelLocation({
-      app: 'shelf',
-      view: 'workspace',
-      projectId,
-      section: 'chapters',
-      chapterId: selectedChapterId,
-      chapterTab: activeTab,
-      sceneId: selectedSceneId,
-      sceneTab,
-    });
-  }, [activeTab, projectId, sceneTab, selectedChapterId, selectedSceneId]);
 
-  useEffect(() => { refreshChapters(); }, [refreshChapters]);
+  useEffect(() => { refreshChapters(); }, [projectId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -255,62 +245,10 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
       refreshProfile(selectedChapterId);
       refreshSelectedChapterScenes(selectedChapterId);
     } else {
-      setProfile(undefined);
-      setDraftContent('');
-      setChapterScenes([]);
       setSelectedSceneId(undefined);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshProfile, selectedChapterId]);
-
-  useEffect(() => {
-    if (!selectedSceneId) {
-      setSelectedSceneProfile(undefined);
-      setScenePlans([]);
-      setSceneVersions([]);
-      setSceneSummaries([]);
-      setSceneHandoffs([]);
-      return;
-    }
-    refreshSelectedSceneDetail(selectedSceneId);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSceneId]);
-
-  async function refreshSelectedSceneDetail(sceneId = selectedSceneId) {
-    if (!sceneId) return;
-    try {
-      const [sceneProfile, plans, versions, summaries, handoffs] = await Promise.all([
-        getSceneProfile(projectId, sceneId),
-        listScenePlans(projectId, sceneId),
-        listSceneVersions(projectId, sceneId),
-        listSceneSummaries(projectId, sceneId),
-        listSceneHandoffs(projectId, sceneId),
-      ]);
-      setSelectedSceneProfile(sceneProfile);
-      setScenePlans(plans);
-      setSceneVersions(versions);
-      setSceneSummaries(summaries);
-      setSceneHandoffs(handoffs);
-      setSceneProfiles((current) => ({ ...current, [sceneId]: sceneProfile }));
-    } catch (error) {
-      Notification.error({ title: '场景详情加载失败', content: String((error as Error).message ?? error) });
-    }
-  }
-
-  const refreshAiDrafts = useCallback(async () => {
-    setAiDraftsLoading(true);
-    try {
-      const drafts = await listAiDrafts(projectId, { status: 'pending' });
-      setAiDrafts(drafts);
-    } catch (error) {
-      setAiDrafts([]);
-      Notification.error({ title: 'AI 草稿加载失败', content: String((error as Error).message ?? error) });
-    } finally {
-      setAiDraftsLoading(false);
-    }
-  }, [projectId]);
-
-  useEffect(() => { refreshAiDrafts(); }, [refreshAiDrafts]);
+  }, [projectId, selectedChapterId]);
 
   async function refreshAfterSceneChange(preferredSceneId?: string) {
     if (!selectedChapter) return;
@@ -320,28 +258,37 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
 
   async function saveChapter() {
     if (!formApi || !editingChapter) return;
+    const scope = chapterScope.current;
+    const submitted = editingChapter;
     setSaving(true);
     try {
       const values = await formApi.validate() as Record<string, unknown>;
       const input = normalizeChapterInput(values, editingChapter.mode === 'create');
       const saved = await (editingChapter.mode === 'create' ? createChapter(projectId, input) : updateChapter(projectId, editingChapter.chapter.id, input));
       Notification.success({ title: '章节已保存' });
-      unsavedGuard.resetDirty('chapter');
-      setEditingChapter(undefined);
-      setSelectedChapterId(saved.id);
+      if (chapterScope.current !== scope) return;
+      setEditingChapter((current) => {
+        if (current !== submitted) return current;
+        unsavedGuard.resetDirty('chapter');
+        return undefined;
+      });
+      if (chapterScope.current === scope && !latestBody.current?.dirty && requestWorkspaceDetailChange({ chapterId: saved.id })) setSelectedChapterId(saved.id);
       await refreshChapters();
     } catch (error) {
       Notification.error({ title: '章节保存失败', content: String((error as Error).message ?? error) });
     } finally {
-      setSaving(false);
+      if (chapterScope.current === scope) setSaving(false);
     }
   }
 
   async function handleDeleteChapter(chapter: Chapter) {
+    if (!confirmDiscard(chapterBodyKey)) return;
+    const scope = chapterScope.current;
+    const startingBuffer = latestBody.current;
     try {
       await deleteChapter(projectId, chapter.id);
       Notification.success({ title: '章节已删除' });
-      if (selectedChapterId === chapter.id) setSelectedChapterId(undefined);
+      if (chapterScope.current === scope && latestBody.current === startingBuffer) setSelectedChapterId(undefined);
       await refreshChapters();
     } catch (error) {
       Notification.error({ title: '章节删除失败', content: String((error as Error).message ?? error) });
@@ -350,19 +297,26 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
 
   async function saveScene() {
     if (!sceneFormApi || !editingScene || !selectedChapter) return;
+    const scope = chapterScope.current;
+    const sceneAtStart = selectedSceneRef.current;
+    const submitted = editingScene;
     setSaving(true);
     try {
       const values = await sceneFormApi.validate() as Record<string, unknown>;
       const input = normalizeSceneInput(values);
-      const saved = editingScene.mode === 'create' ? await createScene(projectId, selectedChapter.id, input) : await updateScene(projectId, editingScene.scene.id, input);
+      const saved = editingScene.mode === 'create' ? await createScene(projectId, editingScene.chapterId, input) : await updateScene(projectId, editingScene.scene.id, input);
       Notification.success({ title: '场景已保存' });
-      unsavedGuard.resetDirty('scene');
-      setEditingScene(undefined);
-      await refreshAfterSceneChange(saved.id);
+      if (chapterScope.current !== scope) return;
+      setEditingScene((current) => {
+        if (current !== submitted) return current;
+        unsavedGuard.resetDirty('scene');
+        return undefined;
+      });
+      await refreshAfterSceneChange(selectedSceneRef.current === sceneAtStart ? saved.id : undefined);
     } catch (error) {
       Notification.error({ title: '场景保存失败', content: String((error as Error).message ?? error) });
     } finally {
-      setSaving(false);
+      if (chapterScope.current === scope) setSaving(false);
     }
   }
 
@@ -376,188 +330,13 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
     }
   }
 
-  async function saveSceneResource() {
-    if (!resourceFormApi || !editingSceneResource || !selectedScene) return;
-    setSaving(true);
-    setResourceSaveError(undefined);
-    try {
-      const values = await resourceFormApi.validate() as Record<string, unknown>;
-      const result = await saveResource(projectId, selectedScene.id, editingSceneResource, values, selectedSceneProfile?.scene.currentVersionId);
-      if ((editingSceneResource.kind === 'plan' || editingSceneResource.kind === 'version') && editingSceneResource.mode === 'create') {
-        if (editingSceneResource.kind === 'plan') await activateScenePlan(projectId, selectedScene.id, result.id);
-        if (editingSceneResource.kind === 'version') await activateSceneVersion(projectId, selectedScene.id, result.id);
-      }
-      Notification.success({ title: `${resourceTitle[editingSceneResource.kind]}已保存` });
-      unsavedGuard.resetDirty('scene-resource');
-      setEditingSceneResource(undefined);
-      await refreshAfterSceneChange(selectedScene.id);
-    } catch (error) {
-      const message = String((error as Error).message ?? error);
-      const title = '场景资料保存失败';
-      setResourceSaveError({ title, message });
-      Notification.error({ title, content: message });
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleResourceDelete(kind: SceneResourceKind, item: SceneResourceItem) {
-    try {
-      if (kind === 'plan') await deleteScenePlan(projectId, item.id);
-      if (kind === 'version') await deleteSceneVersion(projectId, item.id);
-      if (kind === 'summary') await deleteSceneSummary(projectId, item.id);
-      if (kind === 'handoff') await deleteSceneHandoff(projectId, item.id);
-      Notification.success({ title: `${resourceTitle[kind]}已删除` });
-      await refreshAfterSceneChange(selectedScene?.id);
-    } catch (error) {
-      Notification.error({ title: '删除失败', content: String((error as Error).message ?? error) });
-    }
-  }
-
-  async function handleResourceLifecycle(kind: 'summary' | 'handoff', item: SceneSummary | SceneHandoff, action: 'confirm' | 'archive' | 'restore') {
-    try {
-      if (kind === 'summary' && action === 'confirm') await confirmSceneSummary(projectId, item.id);
-      if (kind === 'summary' && action === 'archive') await archiveSceneSummary(projectId, item.id);
-      if (kind === 'summary' && action === 'restore') await restoreSceneSummary(projectId, item.id);
-      if (kind === 'handoff' && action === 'confirm') await confirmSceneHandoff(projectId, item.id);
-      if (kind === 'handoff' && action === 'archive') await archiveSceneHandoff(projectId, item.id);
-      if (kind === 'handoff' && action === 'restore') await restoreSceneHandoff(projectId, item.id);
-      Notification.success({ title: `${resourceTitle[kind]}已${actionLabel(action)}` });
-      await refreshAfterSceneChange(selectedScene?.id);
-    } catch (error) {
-      Notification.error({ title: '状态操作失败', content: String((error as Error).message ?? error) });
-    }
-  }
-
-  async function handleActivateSceneResource(kind: 'plan' | 'version', item: ScenePlan | SceneVersion) {
-    if (!selectedScene) return;
-    try {
-      if (kind === 'plan') await activateScenePlan(projectId, selectedScene.id, item.id);
-      if (kind === 'version') await activateSceneVersion(projectId, selectedScene.id, item.id);
-      Notification.success({ title: `${resourceTitle[kind]}已设为当前` });
-      await refreshAfterSceneChange(selectedScene.id);
-    } catch (error) {
-      Notification.error({ title: '设为当前失败', content: String((error as Error).message ?? error) });
-    }
-  }
-
-  async function handleSaveVersion(activate: boolean) {
-    if (!selectedChapter) return;
-    if (!draftContent.trim()) {
-      Notification.warning({ title: '正文不能为空' });
-      return;
-    }
-    setSavingVersion(true);
-    clearInlineError();
-    try {
-      const version = await createChapterVersion(projectId, selectedChapter.id, { content: draftContent, changeSummary: draftSummary.trim() || undefined, source: 'user' });
-      if (activate) await activateChapterVersion(projectId, selectedChapter.id, version.id);
-      Notification.success({ title: activate ? '章节正文版本已保存并设为当前' : '章节正文版本已保存' });
-      await Promise.all([refreshChapters(), refreshProfile(selectedChapter.id)]);
-    } catch (error) {
-      keepInlineError('章节正文保存失败', error);
-    } finally {
-      setSavingVersion(false);
-    }
-  }
-
-  async function handleActivateVersion(version: ChapterVersion) {
-    if (!selectedChapter) return;
-    try {
-      await activateChapterVersion(projectId, selectedChapter.id, version.id);
-      Notification.success({ title: '当前章节正文已更新' });
-      await Promise.all([refreshChapters(), refreshProfile(selectedChapter.id)]);
-    } catch (error) {
-      Notification.error({ title: '版本激活失败', content: String((error as Error).message ?? error) });
-    }
-  }
-
-  async function handlePreviewVersion(version: ChapterVersion) {
-    setDraftContent(version.content);
-    setDraftSummary(version.changeSummary ?? '');
-    setActiveTab('body');
-  }
-
-  async function handleAssembleFromScenes() {
-    if (!selectedChapter) return;
-    const blockers = currentProgress?.hardBlockers ?? [];
-    if (blockers.length > 0) {
-      Notification.warning({ title: '仍有硬阻塞，暂不能装配', content: blockers.map((item) => item.message).join('；') });
-      return;
-    }
-    setAssembling(true);
-    clearInlineError();
-    try {
-      const input: AssembleChapterInput = { includeSceneTitles, activate: assembleActivate };
-      const version = await assembleChapterFromScenes(projectId, selectedChapter.id, input);
-      Notification.success({ title: assembleActivate ? '已从场景装配并设为当前章节正文' : '已从场景装配为新版本' });
-      await Promise.all([refreshChapters(), refreshProfile(selectedChapter.id)]);
-      setDraftContent(version.content);
-      setActiveTab('body');
-    } catch (error) {
-      keepInlineError('从场景装配失败', error);
-    } finally {
-      setAssembling(false);
-    }
-  }
-
-  async function saveSummary() {
-    if (!selectedChapter || !editingSummary || !summaryFormApi) return;
-    setSummarySaving(true);
-    clearInlineError();
-    try {
-      const values = await summaryFormApi.validate() as Record<string, unknown>;
-      const input = normalizeSummaryInput(values);
-      await (editingSummary.mode === 'create' ? createChapterSummary(projectId, selectedChapter.id, input) : updateChapterSummary(projectId, editingSummary.summary.id, input));
-      Notification.success({ title: '章节摘要已保存' });
-      unsavedGuard.resetDirty('summary');
-      setEditingSummary(undefined);
-      await refreshProfile(selectedChapter.id);
-      setActiveTab('summaries');
-    } catch (error) {
-      keepInlineError('章节摘要保存失败', error);
-    } finally {
-      setSummarySaving(false);
-    }
-  }
-
-  async function handleSummaryAction(summary: ChapterSummary, action: 'confirm' | 'archive' | 'restore' | 'delete') {
-    if (!selectedChapter) return;
-    try {
-      if (action === 'confirm') await confirmChapterSummary(projectId, summary.id);
-      if (action === 'archive') await archiveChapterSummary(projectId, summary.id);
-      if (action === 'restore') await restoreChapterSummary(projectId, summary.id);
-      if (action === 'delete') await deleteChapterSummary(projectId, summary.id);
-      Notification.success({ title: summaryActionLabel(action) });
-      await refreshProfile(selectedChapter.id);
-    } catch (error) {
-      Notification.error({ title: '摘要操作失败', content: String((error as Error).message ?? error) });
-    }
-  }
-
-  async function handleRollupSummaryFromScenes() {
-    if (!selectedChapter) return;
-    setRollingUpSummary(true);
-    clearInlineError();
-    try {
-      await rollupChapterSummaryFromScenes(projectId, selectedChapter.id);
-      Notification.success({ title: '已从已确认场景摘要汇总章节摘要' });
-      await refreshProfile(selectedChapter.id);
-      setActiveTab('summaries');
-    } catch (error) {
-      keepInlineError('摘要汇总失败', error);
-    } finally {
-      setRollingUpSummary(false);
-    }
-  }
-
   function focusIssue(issue: WritingIssue) {
     if (issue.target === 'summaries') {
       setActiveTab('summaries');
       return;
     }
     setActiveTab('flow');
-    if (issue.sceneId) setSelectedSceneId(issue.sceneId);
+    if (issue.sceneId) selectScene(issue.sceneId);
     if (sceneTabs.includes(issue.target as SceneDetailTab)) setSceneTab(issue.target as SceneDetailTab);
   }
 
@@ -578,80 +357,14 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
   }
 
   async function refreshAfterDraftApply(draft: GeneratedDraft) {
-    await refreshAiDrafts();
     if (!selectedChapter) return;
     await Promise.all([refreshChapters(), refreshProfile(selectedChapter.id), refreshSelectedChapterScenes(selectedChapter.id, selectedSceneId)]);
     if (selectedSceneId && (draft.targetType === 'scene_version' || draft.targetType === 'scene_plan')) await refreshSelectedSceneDetail(selectedSceneId);
   }
 
-  async function handleApplyAiDraft(draft: GeneratedDraft, activate: boolean) {
-    setDraftActionBusy({ draftId: draft.id, action: 'apply' });
-    try {
-      await applyAiDraft(projectId, draft.id, { activate });
-      Notification.success({ title: activate ? 'AI 草稿已应用并设为当前' : 'AI 草稿已应用' });
-      await refreshAfterDraftApply(draft);
-    } catch (error) {
-      Notification.error({ title: 'AI 草稿应用失败', content: String((error as Error).message ?? error) });
-    } finally {
-      setDraftActionBusy(undefined);
-    }
-  }
-
-  async function handleDiscardAiDraft(draft: GeneratedDraft) {
-    setDraftActionBusy({ draftId: draft.id, action: 'discard' });
-    try {
-      await discardAiDraft(projectId, draft.id);
-      Notification.success({ title: 'AI 草稿已丢弃' });
-      await refreshAiDrafts();
-    } catch (error) {
-      Notification.error({ title: 'AI 草稿丢弃失败', content: String((error as Error).message ?? error) });
-    } finally {
-      setDraftActionBusy(undefined);
-    }
-  }
-
-  async function saveAiDraftEdit() {
-    if (!editingAiDraft) return;
-    setDraftActionBusy({ draftId: editingAiDraft.draft.id, action: 'edit' });
-    try {
-      await updateAiDraft(projectId, editingAiDraft.draft.id, {
-        payload: parseJsonObject(editingAiDraft.payloadText),
-        textPreview: editingAiDraft.textPreview,
-        feedback: editingAiDraft.feedback,
-      });
-      Notification.success({ title: 'AI 草稿已更新' });
-      unsavedGuard.resetDirty('ai-draft');
-      setEditingAiDraft(undefined);
-      await refreshAiDrafts();
-    } catch (error) {
-      Notification.error({ title: 'AI 草稿编辑失败', content: String((error as Error).message ?? error) });
-    } finally {
-      setDraftActionBusy(undefined);
-    }
-  }
-
-  async function handleRegenerateAiDraft(draft: GeneratedDraft) {
-    const feedback = window.prompt('写下你希望新草稿怎么改。P1 会基于反馈创建一个新的 pending 草稿 mock，不会调用 AI。', draft.feedback ?? '');
-    if (feedback === null) return;
-    if (!feedback.trim()) {
-      Notification.warning({ title: '请先填写反馈' });
-      return;
-    }
-    setDraftActionBusy({ draftId: draft.id, action: 'regenerate' });
-    try {
-      await regenerateAiDraft(projectId, draft.id, { feedback });
-      Notification.success({ title: '已基于反馈创建新草稿（P1 mock，未调用 AI）' });
-      await refreshAiDrafts();
-    } catch (error) {
-      Notification.error({ title: '反馈重生成失败', content: String((error as Error).message ?? error) });
-    } finally {
-      setDraftActionBusy(undefined);
-    }
-  }
-
   function handleSuggestionAction(item: NextSuggestion) {
     if (item.kind === 'createScene') {
-      setEditingScene({ mode: 'create' });
+      selectedChapter && setEditingScene({ mode: 'create', chapterId: selectedChapter.id });
       return;
     }
     if (item.kind === 'assembleChapter') {
@@ -663,20 +376,19 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
       return;
     }
     if (item.kind === 'chapterComplete') return;
-    if (item.sceneId) setSelectedSceneId(item.sceneId);
+    if (item.sceneId) selectScene(item.sceneId);
     setActiveTab('flow');
     setSceneTab(item.sceneTab);
   }
 
-  return <div className="chapter-workspace">
-    <section className="app-page-hero">
+  return <div className="chapter-workspace spirit-chapter-workspace">
+    <section className="app-page-hero spirit-chapter-hero">
       <div>
-        <Title heading={3} style={{ margin: 0 }}>章节写作</Title>
+        <Title heading={3} className="spirit-serif-heading" style={{ margin: 0 }}>章节写作</Title>
         <Text type="tertiary" style={{ display: 'block', marginTop: 6 }}>在第 N 章内完成场景计划、场景正文、摘要交接、章节装配和章节摘要闭环。</Text>
       </div>
       <Space className="app-page-actions">
-        <Button icon={<IconRefresh />} onClick={() => selectedChapterId ? Promise.all([refreshChapters(), refreshProfile(selectedChapterId), refreshSelectedChapterScenes(selectedChapterId)]) : refreshChapters()}>刷新</Button>
-        <Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</Button>
+        <SpiritPrimaryButton icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</SpiritPrimaryButton>
       </Space>
     </section>
 
@@ -685,32 +397,37 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
       <Paragraph style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{inlineError.message}</Paragraph>
     </div> : null}
 
+    {Object.keys(sceneLoadErrors).length > 0 ? <div role="alert"><Text type="danger">场景进度加载失败，未能确认的资料保持未知，不代表缺少正文。</Text><Button onClick={() => selectedChapterId && refreshSelectedChapterScenes(selectedChapterId)}>重试场景进度</Button></div> : null}
+    {sceneDetailError ? <div role="alert"><Text type="danger">场景详情加载失败：{sceneDetailError}</Text><Button onClick={() => selectedSceneId && refreshSelectedSceneDetail(selectedSceneId)}>重试场景详情</Button></div> : null}
+
     <div className="chapter-workspace__layout">
       <Card title="章节切换" className="chapter-workspace__chapters" bodyStyle={{ padding: 12 }}>
         {loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={8} />} loading /> : chapters.length === 0 ? <EmptyState title="暂无章节" description="先创建章节。创建后可以直接在这里添加本章场景并开始写作。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</Button>} /> : <div className="chapter-switcher">
           {chapters.map((chapter) => {
             const selected = chapter.id === selectedChapterId;
             const progress = chapterProgress[chapter.id];
-            return <button type="button" key={chapter.id} className="chapter-switcher__item" onClick={() => setSelectedChapterId(chapter.id)} style={{ textAlign: 'left', font: 'inherit', cursor: 'pointer', display: 'grid', gap: 8, padding: 12, border: `1px solid ${selected ? 'var(--semi-color-primary)' : 'var(--semi-color-border)'}`, borderRadius: 12, background: selected ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', color: 'var(--semi-color-text-0)' }}>
+            const sceneCount = progress?.sceneCount ?? 0;
+            const hasBlockers = (progress?.hardBlockers.length ?? 0) > 0;
+            return <button type="button" key={chapter.id} className={`chapter-switcher__item spirit-chapter-tab ${selected ? 'is-active' : ''} ${hasBlockers ? 'is-blocked' : ''}`} onClick={() => { if (!selected) selectChapter(chapter.id); }}>
               <Space wrap spacing={6} style={{ rowGap: 6 }}>
-                <Text strong>{chapter.title}</Text>
-                <Tag size="small">#{chapter.orderIndex}</Tag>
+                <Text strong className="spirit-chapter-tab__title">{chapter.title}</Text>
+                <SpiritSealTag tone="gold">#{chapter.orderIndex}</SpiritSealTag>
                 <StatusTag status={chapter.status} />
               </Space>
               <Text type={chapter.goal ? undefined : 'tertiary'} ellipsis={{ showTooltip: true }} style={{ display: 'block', whiteSpace: 'pre-wrap' }}>{chapter.goal || '未填写章节目标'}</Text>
-              <Space wrap spacing={8}>
-                <Tag size="small">场景 {progress?.currentVersionCount ?? 0}/{progress?.sceneCount ?? 0} 有正文</Tag>
-                <Tag size="small">摘要 {progress?.confirmedSummaryCount ?? 0}/{progress?.sceneCount ?? 0}</Tag>
-                <Tag size="small">交接 {progress?.confirmedHandoffCount ?? 0}/{progress?.sceneCount ?? 0}</Tag>
-                {chapter.currentVersionId ? <Tag size="small" color="green">当前正文：有</Tag> : <Tag size="small">当前正文：无</Tag>}
-              </Space>
+              <div className="spirit-lantern-row">
+                <SpiritLantern state={sceneCount > 0 && (progress?.currentVersionCount ?? 0) === sceneCount ? 'canon' : (progress?.currentVersionCount ?? 0) > 0 ? 'draft' : 'empty'} label={`场景 ${progress?.currentVersionCount ?? 0}/${sceneCount} 有正文`} />
+                <SpiritLantern state={sceneCount > 0 && (progress?.confirmedSummaryCount ?? 0) === sceneCount ? 'canon' : (progress?.confirmedSummaryCount ?? 0) > 0 ? 'draft' : 'empty'} label={`摘要 ${progress?.confirmedSummaryCount ?? 0}/${sceneCount}`} />
+                <SpiritLantern state={sceneCount > 0 && (progress?.confirmedHandoffCount ?? 0) === sceneCount ? 'canon' : (progress?.confirmedHandoffCount ?? 0) > 0 ? 'draft' : 'empty'} label={`交接 ${progress?.confirmedHandoffCount ?? 0}/${sceneCount}`} />
+                <SpiritLantern state={chapter.currentVersionId ? 'canon' : 'empty'} label={chapter.currentVersionId ? '当前正文：有' : '当前正文：无'} />
+              </div>
             </button>;
           })}
         </div>}
       </Card>
 
       <Card className="chapter-workspace__main" bodyStyle={{ padding: 16 }}>
-        {!selectedChapter ? <EmptyState title="未选择章节" description="从上方章节切换条选择章节，或新增章节。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</Button>} /> : profileLoading ? <Skeleton placeholder={<Skeleton.Paragraph rows={10} />} loading /> : <div>
+        {!selectedChapter ? <EmptyState title="未选择章节" description="从上方章节切换条选择章节，或新增章节。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</Button>} /> : profileLoading && !profile ? <Skeleton placeholder={<Skeleton.Paragraph rows={10} />} loading /> : <div>
           <section style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
             <div style={{ minWidth: 0 }}>
               <Space wrap spacing={8} style={{ rowGap: 8 }}>
@@ -748,18 +465,18 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
             versions={sceneVersions}
             summaries={sceneSummaries}
             handoffs={sceneHandoffs}
-            onSelectScene={setSelectedSceneId}
-            onCreateScene={() => setEditingScene({ mode: 'create' })}
-            onEditScene={(scene) => setEditingScene({ mode: 'edit', scene })}
+            onSelectScene={selectScene}
+            onCreateScene={() => selectedChapter && setEditingScene({ mode: 'create', chapterId: selectedChapter.id })}
+            onEditScene={(scene) => setEditingScene({ mode: 'edit', scene, chapterId: scene.chapterId })}
             onDeleteScene={handleDeleteScene}
-            onCreateResource={(kind) => { setResourceSaveError(undefined); setEditingSceneResource({ kind, mode: 'create' }); }}
-            onEditResource={(kind, item) => { setResourceSaveError(undefined); setEditingSceneResource({ kind, mode: 'edit', item }); }}
+            onCreateResource={(kind) => { setResourceSaveError(undefined); selectedScene && setEditingSceneResource({ kind, mode: 'create', sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId }); }}
+            onEditResource={(kind, item) => { setResourceSaveError(undefined); selectedScene && setEditingSceneResource({ kind, mode: 'edit', item, sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId }); }}
             onDeleteResource={handleResourceDelete}
             onActivateResource={handleActivateSceneResource}
             onLifecycle={handleResourceLifecycle}
           /> : null}
-          {activeTab === 'body' ? <BodyPanel content={draftContent} setContent={setDraftContent} changeSummary={draftSummary} setChangeSummary={setDraftSummary} saveAndActivate={saveAndActivate} setSaveAndActivate={setSaveAndActivate} saving={savingVersion} onSave={() => handleSaveVersion(saveAndActivate)} currentVersion={currentVersion} includeSceneTitles={includeSceneTitles} setIncludeSceneTitles={setIncludeSceneTitles} assembleActivate={assembleActivate} setAssembleActivate={setAssembleActivate} assembling={assembling} onAssemble={handleAssembleFromScenes} hardBlockerCount={currentProgress?.hardBlockers.length ?? 0} /> : null}
-          {activeTab === 'summaries' ? <SummariesPanel summaries={profile?.summaries ?? []} currentSummary={profile?.currentSummary} currentVersionId={profile?.chapter.currentVersionId ?? selectedChapter.currentVersionId} rollingUp={rollingUpSummary} onCreate={() => setEditingSummary({ mode: 'create' })} onEdit={(summary) => setEditingSummary({ mode: 'edit', summary })} onAction={handleSummaryAction} onRollup={handleRollupSummaryFromScenes} /> : null}
+          {activeTab === 'body' ? <BodyPanel content={draftContent} setContent={(content) => editBody({ content })} changeSummary={draftSummary} setChangeSummary={(summary) => editBody({ summary })} saveAndActivate={saveAndActivate} setSaveAndActivate={setSaveAndActivate} saving={savingVersion} onSave={() => handleSaveVersion(saveAndActivate)} currentVersion={currentVersion} includeSceneTitles={includeSceneTitles} setIncludeSceneTitles={setIncludeSceneTitles} assembleActivate={assembleActivate} setAssembleActivate={setAssembleActivate} assembling={assembling} onAssemble={handleAssembleFromScenes} hardBlockerCount={currentProgress?.hardBlockers.length ?? 0} /> : null}
+          {activeTab === 'summaries' ? <SummariesPanel summaries={profile?.summaries ?? []} currentSummary={profile?.currentSummary} currentVersionId={profile?.chapter.currentVersionId ?? selectedChapter.currentVersionId} rollingUp={rollingUpSummary} onCreate={() => setEditingSummary({ mode: 'create', chapterId: selectedChapter.id, currentVersionId: selectedChapter.currentVersionId })} onEdit={(summary) => setEditingSummary({ mode: 'edit', summary, chapterId: selectedChapter.id })} onAction={handleSummaryAction} onRollup={handleRollupSummaryFromScenes} /> : null}
           {activeTab === 'versions' ? <VersionsPanel versions={profile?.versions ?? []} currentVersionId={profile?.chapter.currentVersionId ?? selectedChapter.currentVersionId} onPreview={handlePreviewVersion} onActivate={handleActivateVersion} /> : null}
           {activeTab === 'overview' ? <OverviewPanel chapter={selectedChapter} profile={profile} progress={currentProgress} onAssemble={handleAssembleFromScenes} includeSceneTitles={includeSceneTitles} setIncludeSceneTitles={setIncludeSceneTitles} assembleActivate={assembleActivate} setAssembleActivate={setAssembleActivate} assembling={assembling} /> : null}
           </div>
@@ -772,7 +489,7 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
       </div>
     </div>
 
-    <SideSheet title={editingChapter?.mode === 'create' ? '新增章节' : '编辑章节'} visible={Boolean(editingChapter)} onCancel={() => closeSheet('chapter', () => setEditingChapter(undefined))} width={560} footer={<SheetFooter onCancel={() => closeSheet('chapter', () => setEditingChapter(undefined))} onSave={saveChapter} saving={saving} />}>
+    <EditorDialog title={editingChapter?.mode === 'create' ? '新增章节' : '编辑章节'} visible={Boolean(editingChapter)} onCancel={() => closeSheet('chapter', () => setEditingChapter(undefined))} size="standard" footer={<SheetFooter onCancel={() => closeSheet('chapter', () => setEditingChapter(undefined))} onSave={saveChapter} saving={saving} />}>
       {editingChapter ? <Form key={editingChapter.mode === 'create' ? 'new-chapter' : editingChapter.chapter.id} initValues={editingChapter.mode === 'create' ? { status: 'draft', orderIndex: nextOrderIndex } : editingChapter.chapter} getFormApi={setFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('chapter')}>
         <Form.Input field="title" label="章节标题" rules={[{ required: true, message: '请填写章节标题' }]} />
         <Form.Input field="plannedTitle" label="计划标题" />
@@ -782,9 +499,9 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
           <Form.Select field="status" label="状态" style={{ width: '100%' }}>{chapterStatusOptions.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>
         </div>
       </Form> : null}
-    </SideSheet>
+    </EditorDialog>
 
-    <SideSheet title={editingScene?.mode === 'create' ? '新增本章场景' : '编辑场景基础信息'} visible={Boolean(editingScene)} onCancel={() => closeSheet('scene', () => setEditingScene(undefined))} width={620} footer={<SheetFooter onCancel={() => closeSheet('scene', () => setEditingScene(undefined))} onSave={saveScene} saving={saving} />}>
+    <EditorDialog title={editingScene?.mode === 'create' ? '新增本章场景' : '编辑场景基础信息'} visible={Boolean(editingScene)} onCancel={() => closeSheet('scene', () => setEditingScene(undefined))} size="standard" footer={<SheetFooter onCancel={() => closeSheet('scene', () => setEditingScene(undefined))} onSave={saveScene} saving={saving} />}>
       {editingScene ? <Form key={editingScene.mode === 'create' ? `new-scene-${selectedChapterId}` : editingScene.scene.id} initValues={editingScene.mode === 'create' ? { status: 'planned', orderIndex: nextSceneOrderIndex } : editingScene.scene} getFormApi={setSceneFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('scene')}>
         <Form.Input field="title" label="场景标题" />
         <Form.TextArea field="goal" label="场景目标" autosize={{ minRows: 3, maxRows: 8 }} />
@@ -798,23 +515,23 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
           <Form.Select field="primaryLocationId" label="主要地点" showClear style={{ width: '100%' }}>{locationOptions.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>
         </div>
       </Form> : null}
-    </SideSheet>
+    </EditorDialog>
 
-    <SideSheet title={editingSceneResource ? `${editingSceneResource.mode === 'create' ? '新增' : '编辑'}${resourceTitle[editingSceneResource.kind]}` : ''} visible={Boolean(editingSceneResource)} onCancel={() => closeSheet('scene-resource', () => setEditingSceneResource(undefined))} width={editingSceneResource?.kind === 'version' ? 'min(80vw, 900px)' : 'min(72vw, 820px)'} footer={<SheetFooter onCancel={() => closeSheet('scene-resource', () => setEditingSceneResource(undefined))} onSave={saveSceneResource} saving={saving} />}>
+    <EditorDialog title={editingSceneResource ? `${editingSceneResource.mode === 'create' ? '新增' : '编辑'}${resourceTitle[editingSceneResource.kind]}` : ''} visible={Boolean(editingSceneResource)} onCancel={() => closeSheet('scene-resource', () => setEditingSceneResource(undefined))} size={editingSceneResource?.kind === 'version' ? 'reading' : 'wide'} footer={<SheetFooter onCancel={() => closeSheet('scene-resource', () => setEditingSceneResource(undefined))} onSave={saveSceneResource} saving={saving} />}>
       {editingSceneResource ? <>
         {resourceSaveError ? <div role="alert" style={{ marginBottom: 12, padding: 12, border: '1px solid var(--semi-color-danger)', borderRadius: 10, background: 'var(--semi-color-danger-light-default)' }}>
           <Text strong type="danger">{resourceSaveError.title}</Text>
           <Paragraph style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{resourceSaveError.message}</Paragraph>
         </div> : null}
-        <SceneResourceForm editing={editingSceneResource} formApiSetter={setResourceFormApi} currentVersionId={selectedSceneProfile?.scene.currentVersionId} sceneVersionOptions={sceneVersions.map((version) => ({ value: version.id, label: versionLabel(version) }))} sceneOptions={sceneOptions} onDirty={() => { setResourceSaveError(undefined); unsavedGuard.markDirty('scene-resource'); }} />
+        <SceneResourceForm editing={editingSceneResource} formApiSetter={setResourceFormApi} currentVersionId={editingSceneResource.currentVersionId} sceneVersionOptions={sceneVersions.map((version) => ({ value: version.id, label: versionLabel(version) }))} sceneOptions={sceneOptions} onDirty={() => { setResourceSaveError(undefined); unsavedGuard.markDirty('scene-resource'); }} />
       </> : null}
-    </SideSheet>
+    </EditorDialog>
 
-    <SideSheet title="AI 草稿/建议" visible={draftSheetOpen} onCancel={() => setDraftSheetOpen(false)} width="min(82vw, 920px)">
+    <EditorDialog title="AI 草稿/建议" visible={draftSheetOpen} onCancel={() => setDraftSheetOpen(false)} size="reading">
       <AiDraftPanel drafts={relevantAiDrafts} loading={aiDraftsLoading} busy={draftActionBusy} activate={applyDraftActivate} setActivate={setApplyDraftActivate} onApply={handleApplyAiDraft} onEdit={(draft) => setEditingAiDraft({ draft, payloadText: safeStringify(draft.payload), textPreview: draft.textPreview ?? '', feedback: draft.feedback ?? '' })} onDiscard={handleDiscardAiDraft} onRegenerate={handleRegenerateAiDraft} />
-    </SideSheet>
+    </EditorDialog>
 
-    <SideSheet title="编辑 AI 草稿/建议" visible={Boolean(editingAiDraft)} onCancel={() => closeSheet('ai-draft', () => setEditingAiDraft(undefined))} width="min(82vw, 920px)" footer={<SheetFooter onCancel={() => closeSheet('ai-draft', () => setEditingAiDraft(undefined))} onSave={saveAiDraftEdit} saving={Boolean(draftActionBusy && editingAiDraft?.draft.id === draftActionBusy.draftId && draftActionBusy.action === 'edit')} />}>
+    <EditorDialog title="编辑 AI 草稿/建议" visible={Boolean(editingAiDraft)} onCancel={() => closeSheet('ai-draft', () => setEditingAiDraft(undefined))} size="reading" footer={<SheetFooter onCancel={() => closeSheet('ai-draft', () => setEditingAiDraft(undefined))} onSave={saveAiDraftEdit} saving={Boolean(draftActionBusy && editingAiDraft?.draft.id === draftActionBusy.draftId && draftActionBusy.action === 'edit')} />}>
       {editingAiDraft ? <div style={{ display: 'grid', gap: 14 }}>
         <Text type="tertiary">只能编辑 pending 草稿的 payload、展示预览和反馈；状态、归属和应用目标由系统控制。</Text>
         <div>
@@ -831,10 +548,10 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
           <textarea id="ai-draft-feedback" value={editingAiDraft.feedback} onChange={(event) => { setEditingAiDraft({ ...editingAiDraft, feedback: event.target.value }); unsavedGuard.markDirty('ai-draft'); }} style={textareaStyle('16vh')} />
         </div>
       </div> : null}
-    </SideSheet>
+    </EditorDialog>
 
-    <SideSheet title={editingSummary?.mode === 'create' ? '新增章节摘要' : '编辑章节摘要'} visible={Boolean(editingSummary)} onCancel={() => closeSheet('summary', () => setEditingSummary(undefined))} width={680} footer={<SheetFooter onCancel={() => closeSheet('summary', () => setEditingSummary(undefined))} onSave={saveSummary} saving={summarySaving} />}>
-      {editingSummary ? <Form key={editingSummary.mode === 'create' ? 'new-summary' : editingSummary.summary.id} initValues={summaryInitialValues(editingSummary, profile?.chapter.currentVersionId)} getFormApi={setSummaryFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('summary')}>
+    <EditorDialog title={editingSummary?.mode === 'create' ? '新增章节摘要' : '编辑章节摘要'} visible={Boolean(editingSummary)} onCancel={() => closeSheet('summary', () => setEditingSummary(undefined))} size="wide" footer={<SheetFooter onCancel={() => closeSheet('summary', () => setEditingSummary(undefined))} onSave={saveSummary} saving={summarySaving} />}>
+      {editingSummary ? <Form key={editingSummary.mode === 'create' ? 'new-summary' : editingSummary.summary.id} initValues={summaryInitialValues(editingSummary, editingSummary.currentVersionId)} getFormApi={setSummaryFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('summary')}>
         <Form.TextArea field="summary" label="章节摘要" rules={[{ required: true, message: '请填写章节摘要' }]} autosize={{ minRows: 5, maxRows: 12 }} />
         <Form.Input field="chapterVersionId" label="关联章节正文版本（可选）" />
         <Form.TextArea field="keyEventsText" label="关键事件（可选）" placeholder={'例如：主角离开故乡'} extraText="可以每行写一条，也可以粘贴 JSON。" autosize={{ minRows: 3, maxRows: 8 }} />
@@ -842,7 +559,7 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
         <Form.TextArea field="newFactsText" label="新增事实（可选）" extraText="可以每行写一条，也可以粘贴 JSON。" autosize={{ minRows: 3, maxRows: 8 }} />
         <Text type="tertiary" size="small">章节摘要只供人工维护和场景摘要汇总，不会触发 AI 自动总结，也不会写入长期 MemoryRecord。</Text>
       </Form> : null}
-    </SideSheet>
+    </EditorDialog>
   </div>;
 }
 
@@ -881,7 +598,7 @@ function WritingFlowPanel({ loading, scenes, allScenes, profiles, selectedScene,
         <Button size="small" theme={sceneFilter === 'no-handoff' ? 'solid' : 'light'} type="primary" onClick={() => setSceneFilter('no-handoff')}>缺交接</Button>
       </Space>
       <Button icon={<IconPlus />} theme="solid" type="primary" block onClick={onCreateScene} style={{ marginBottom: 12 }}>新增场景</Button>
-      {loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : allScenes.length === 0 ? <EmptyState title="暂无场景" description="添加第一个场景后，就可以在章节页内写计划、正文、摘要和交接。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={onCreateScene}>新增场景</Button>} /> : scenes.length === 0 ? <EmptyState title="当前筛选无结果" description="切回全部场景继续查看。" action={<Button theme="light" type="primary" onClick={() => setSceneFilter('all')}>查看全部场景</Button>} /> : <div style={{ display: 'grid', gap: 8 }}>
+      {loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : allScenes.length === 0 ? <EmptyState title="暂无场景" description="添加第一个场景后，就可以在章节页内写计划、正文、摘要和交接。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={onCreateScene}>新增场景</Button>} /> : scenes.length === 0 ? <EmptyState title="当前筛选无结果" description="切回全部场景继续查看。" action={<Button theme="light" type="primary" onClick={() => setSceneFilter('all')}>查看全部场景</Button>} /> : <div className="spirit-scene-slip-list">
         {scenes.map((scene) => <SceneCard key={scene.id} scene={scene} selected={scene.id === selectedScene?.id} profile={profiles[scene.id]} onClick={() => onSelectScene(scene.id)} />)}
       </div>}
     </Card>
@@ -931,17 +648,22 @@ function WritingFlowPanel({ loading, scenes, allScenes, profiles, selectedScene,
 }
 
 function SceneCard({ scene, profile, selected, onClick }: { scene: Scene; profile?: SceneProfile; selected: boolean; onClick: () => void }) {
-  const summaryState = profile?.latestSummary ? '摘要已确认' : '摘要待确认';
-  const handoffState = profile?.latestHandoff ? '有交接' : '缺交接';
-  return <button type="button" onClick={onClick} style={{ textAlign: 'left', padding: 12, borderRadius: 10, border: `1px solid ${selected ? 'var(--semi-color-primary)' : 'var(--semi-color-border)'}`, background: selected ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
+  const hasBody = Boolean(scene.currentVersionId && profile?.currentVersion);
+  const hasSummary = Boolean(profile?.latestSummary);
+  const hasHandoff = Boolean(profile?.latestHandoff);
+  const unknown = !profile;
+  const summaryState = unknown ? '摘要未知' : hasSummary ? '摘要已确认' : '摘要待确认';
+  const handoffState = unknown ? '交接未知' : hasHandoff ? '有交接' : '缺交接';
+  const slipStatus = unknown ? 'is-draft' : !hasBody ? 'is-blocked' : hasSummary && hasHandoff ? 'is-canon' : 'is-draft';
+  return <button type="button" onClick={onClick} className={`spirit-scene-slip ${slipStatus} ${selected ? 'is-active' : ''}`}>
     <Text strong ellipsis={{ showTooltip: true }} style={{ display: 'block' }}>#{scene.orderIndex} {scene.title || '未命名场景'}</Text>
     <Text type="tertiary" size="small" ellipsis={{ showTooltip: true }} style={{ display: 'block', marginTop: 4 }}>目标：{scene.goal || '未填写'}</Text>
-    <Space spacing={4} wrap style={{ marginTop: 8 }}>
-      {scene.currentPlanId ? <Tag size="small" color="green">有计划</Tag> : <Tag size="small">缺计划</Tag>}
-      {scene.currentVersionId && profile?.currentVersion ? <Tag size="small" color="green">有正文</Tag> : <Tag size="small">缺正文</Tag>}
-      <Tag size="small" color={profile?.latestSummary ? 'green' : 'orange'}>{summaryState}</Tag>
-      <Tag size="small" color={profile?.latestHandoff ? 'green' : 'orange'}>{handoffState}</Tag>
-    </Space>
+    <div className="spirit-lantern-row" style={{ marginTop: 8 }}>
+      <SpiritLantern state={scene.currentPlanId ? 'canon' : 'empty'} label={scene.currentPlanId ? '有计划' : '缺计划'} />
+      <SpiritLantern state={unknown ? 'draft' : hasBody ? 'canon' : 'blocked'} label={unknown ? '正文未知' : hasBody ? '有正文' : '缺正文'} />
+      <SpiritLantern state={hasSummary ? 'canon' : 'draft'} label={summaryState} />
+      <SpiritLantern state={hasHandoff ? 'canon' : 'draft'} label={handoffState} />
+    </div>
   </button>;
 }
 
@@ -981,9 +703,10 @@ function ResourcePanel({ title, empty, onCreate, createLabel, children }: { titl
 }
 
 function ResourceItem({ title, summary, tags, extra, onEdit, onDelete }: { title: string; summary?: string | null; tags: string[]; extra?: React.ReactNode; onEdit: () => void; onDelete: () => void }) {
-  return <article style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 12, padding: 12, border: '1px solid var(--semi-color-border)', borderRadius: 10 }}>
+  const isCanon = tags.some((tag) => tag.includes('当前') || tag.includes('confirmed') || tag.includes('可靠'));
+  return <article className={`spirit-memory-slip ${isCanon ? 'is-canon' : 'is-draft'}`}>
     <div style={{ minWidth: 0 }}>
-      <Space wrap spacing={6}>{tags.map((tag) => <Tag key={tag} size="small" color={tag.includes('当前') || tag.includes('confirmed') || tag.includes('可靠') ? 'green' : undefined}>{tag}</Tag>)}</Space>
+      <Space wrap spacing={6}>{tags.map((tag) => <SpiritSealTag key={tag} tone={tag.includes('当前') || tag.includes('confirmed') || tag.includes('可靠') ? 'jade' : 'gold'}>{tag}</SpiritSealTag>)}</Space>
       <Text strong style={{ display: 'block', marginTop: 8 }}>{title}</Text>
       {summary ? <Paragraph ellipsis={{ rows: 3, showTooltip: true }} style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{summary}</Paragraph> : null}
     </div>
@@ -1020,37 +743,43 @@ function BodyPanel({ content, setContent, changeSummary, setChangeSummary, saveA
   onAssemble: () => void;
   hardBlockerCount: number;
 }) {
-  return <div style={{ display: 'grid', gap: 14 }}>
-    <Card title="从场景装配章节正文" bodyStyle={{ padding: 16 }}>
-      <Text type="tertiary" style={{ display: 'block', marginBottom: 12 }}>按场景顺序读取每个场景的当前正文，拼接为新的章节正文版本。软提醒不阻止装配，硬阻塞会禁用装配。</Text>
-      <Space wrap spacing={16} style={{ marginBottom: 12 }}>
+  return <div style={{ display: 'grid', gap: 16 }}>
+    <section className="spirit-assemble-strip">
+      <div className="spirit-assemble-strip__head">
+        <div>
+          <Text strong>从场景装配章节正文</Text>
+          <Text type="tertiary" size="small" style={{ display: 'block', marginTop: 4 }}>按场景顺序读取每个场景的当前正文，拼接为新的章节正文版本。软提醒不阻止装配，硬阻塞会禁用装配。</Text>
+        </div>
+        <Button theme="solid" type="primary" loading={assembling} disabled={hardBlockerCount > 0} aria-describedby={hardBlockerCount > 0 ? 'chapter-assemble-disabled-reason' : undefined} onClick={onAssemble}>装配章节正文</Button>
+      </div>
+      <Space wrap spacing={16} style={{ marginTop: 10 }}>
         <Checkbox checked={includeSceneTitles} onChange={(event) => setIncludeSceneTitles(Boolean(event.target.checked))}>包含场景标题</Checkbox>
         <Checkbox checked={assembleActivate} onChange={(event) => setAssembleActivate(Boolean(event.target.checked))}>装配后设为当前章节正文</Checkbox>
+        {hardBlockerCount > 0 ? <Text id="chapter-assemble-disabled-reason" type="warning">还有 {hardBlockerCount} 个硬阻塞未处理，处理后才能装配。</Text> : null}
       </Space>
-      <Button theme="solid" type="primary" loading={assembling} disabled={hardBlockerCount > 0} aria-describedby={hardBlockerCount > 0 ? 'chapter-assemble-disabled-reason' : undefined} onClick={onAssemble}>装配章节正文</Button>
-      {hardBlockerCount > 0 ? <Text id="chapter-assemble-disabled-reason" type="warning" style={{ marginLeft: 12 }}>还有 {hardBlockerCount} 个硬阻塞未处理，处理后才能装配。</Text> : null}
-    </Card>
-    <div style={{ display: 'grid', gap: 12 }}>
-      <Space wrap spacing={8}>
-        <Tag color="blue">字数 {countWords(content)}</Tag>
-        {currentVersion ? <Text type="tertiary">当前章节正文：{shortId(currentVersion.id)} · {formatDate(currentVersion.updatedAt || currentVersion.createdAt)}</Text> : <Text type="tertiary">暂无当前章节正文，可直接编辑并保存为版本。</Text>}
-      </Space>
-      <Text type="tertiary">这里是写作优先的大编辑区。保存会生成新的章节正文版本，不会覆盖历史版本。</Text>
-      <div>
+    </section>
+    <section className="spirit-manuscript-sheet">
+      <div className="spirit-manuscript-sheet__meta">
+        <SpiritSealTag tone="gold">字数 {countWords(content)}</SpiritSealTag>
+        {currentVersion ? <Text type="tertiary" size="small">当前章节正文：{shortId(currentVersion.id)} · {formatDate(currentVersion.updatedAt || currentVersion.createdAt)}</Text> : <Text type="tertiary" size="small">暂无当前章节正文，可直接编辑并保存为版本。</Text>}
+      </div>
+      <div className="spirit-manuscript-sheet__editor">
         <label htmlFor="chapter-body-content" style={fieldLabelStyle}>章节正文</label>
-        <Text id="chapter-body-content-help" type="tertiary" size="small" style={{ display: 'block', marginBottom: 6 }}>这里是读者最终看到的章节正文。保存会生成新的章节版本，不会覆盖历史版本。</Text>
-        <textarea id="chapter-body-content" value={content} onChange={(event) => setContent(event.target.value)} aria-describedby="chapter-body-content-help" style={textareaStyle('50vh')} />
+        <Text id="chapter-body-content-help" type="tertiary" size="small" style={{ display: 'block', marginBottom: 8 }}>这里是读者最终看到的章节正文。保存会生成新的章节版本，不会覆盖历史版本。</Text>
+        <textarea id="chapter-body-content" className="spirit-manuscript-textarea" value={content} onChange={(event) => setContent(event.target.value)} aria-describedby="chapter-body-content-help" style={textareaStyle('52vh')} />
       </div>
-      <div>
-        <label htmlFor="chapter-version-summary" style={fieldLabelStyle}>版本说明（可选）</label>
-        <Text id="chapter-version-summary-help" type="tertiary" size="small" style={{ display: 'block', marginBottom: 6 }}>简要说明这次保存的改动，便于之后区分版本。</Text>
-        <input id="chapter-version-summary" value={changeSummary} onChange={(event) => setChangeSummary(event.target.value)} aria-describedby="chapter-version-summary-help" style={inputStyle} />
+      <div className="spirit-inkstone-bar">
+        <div className="spirit-inkstone-bar__summary">
+          <label htmlFor="chapter-version-summary" style={fieldLabelStyle}>版本说明（可选）</label>
+          <Text id="chapter-version-summary-help" type="tertiary" size="small" style={{ display: 'block', marginBottom: 6 }}>简要说明这次保存的改动，便于之后区分版本。</Text>
+          <input id="chapter-version-summary" value={changeSummary} onChange={(event) => setChangeSummary(event.target.value)} aria-describedby="chapter-version-summary-help" style={inputStyle} />
+        </div>
+        <div className="spirit-inkstone-bar__actions">
+          <Checkbox checked={saveAndActivate} onChange={(event) => setSaveAndActivate(Boolean(event.target.checked))}>保存后设为当前章节正文</Checkbox>
+          <SpiritPrimaryButton loading={saving} onClick={onSave}>保存为新章节版本</SpiritPrimaryButton>
+        </div>
       </div>
-      <Space style={{ justifyContent: 'space-between' }}>
-        <Checkbox checked={saveAndActivate} onChange={(event) => setSaveAndActivate(Boolean(event.target.checked))}>保存后设为当前章节正文</Checkbox>
-        <Button theme="solid" type="primary" loading={saving} onClick={onSave}>保存为新章节版本</Button>
-      </Space>
-    </div>
+    </section>
   </div>;
 }
 
@@ -1160,15 +889,18 @@ function SummariesPanel({ summaries, currentSummary, currentVersionId, rollingUp
 
 function AiDraftEntry({ drafts, loading, onOpen }: { drafts: GeneratedDraft[]; loading: boolean; onOpen: () => void }) {
   if (!loading && drafts.length === 0) return null;
-  return <Card className="ai-draft-entry" bodyStyle={{ padding: 12 }}>
-    <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-      <Space spacing={8}>
-        <Tag color={drafts.length > 0 ? 'blue' : undefined}>AI 草稿 {drafts.length}</Tag>
-        <Text type="tertiary" size="small">辅助候选，不占用写作上下文</Text>
-      </Space>
+  return <SpiritVeilCard className="ai-draft-entry">
+    <div className="spirit-ai-draft-entry__inner">
+      <div className="spirit-ai-draft-entry__head">
+        <BookSpiritAvatar size="sm" mood={loading ? 'writing' : 'draft'} />
+        <div style={{ minWidth: 0 }}>
+          <SpiritSealTag tone="lilac">书灵新笺 · {drafts.length}</SpiritSealTag>
+          <Text type="tertiary" size="small" style={{ display: 'block', marginTop: 4 }}>辅助候选，不占用写作上下文</Text>
+        </div>
+      </div>
       <Button size="small" loading={loading} disabled={drafts.length === 0} onClick={onOpen}>查看草稿</Button>
-    </Space>
-  </Card>;
+    </div>
+  </SpiritVeilCard>;
 }
 
 function AiDraftPanel({ drafts, loading, busy, activate, setActivate, onApply, onEdit, onDiscard, onRegenerate }: {
@@ -1189,7 +921,7 @@ function AiDraftPanel({ drafts, loading, busy, activate, setActivate, onApply, o
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
       <div>
         <Text strong>待处理草稿 {drafts.length}</Text>
-        <Text type="tertiary" size="small" style={{ display: 'block', marginTop: 4 }}>只显示当前章节和当前场景相关的 pending 草稿。P1 反馈重生成会创建新草稿 mock，不调用 AI。</Text>
+        <Text type="tertiary" size="small" style={{ display: 'block', marginTop: 4 }}>这里收纳当前章节与场景的待审草稿。反馈操作只创建附带意见的草稿，不会调用 AI。</Text>
       </div>
       <Checkbox checked={activate} onChange={(event) => setActivate(Boolean(event.target.checked))}>应用版本类草稿后设为当前</Checkbox>
     </div>
@@ -1223,7 +955,7 @@ function AiDraftPanel({ drafts, loading, busy, activate, setActivate, onApply, o
 
 function ContextPanel({ chapter, profile, progress, onIssueClick, onSuggestionClick }: { chapter?: Chapter; profile?: ChapterProfile; progress?: SceneProgress; onIssueClick: (issue: WritingIssue) => void; onSuggestionClick: (item: NextSuggestion) => void }) {
   const next = nextSuggestions(chapter, profile, progress);
-  return <Card title="上下文 / 下一步" className="chapter-workspace__context" bodyStyle={{ padding: 12 }}>
+  return <Card title="书灵旁注" className="chapter-workspace__context" bodyStyle={{ padding: 12 }}>
     {!chapter ? <EmptyState title="未选择章节" description="选择章节后查看目标、阻塞和下一步。" /> : <div style={{ display: 'grid', gap: 14 }}>
       <section>
         <Text strong>本章目标</Text>
@@ -1231,7 +963,7 @@ function ContextPanel({ chapter, profile, progress, onIssueClick, onSuggestionCl
       </section>
       <section>
         <Text strong>装配硬阻塞</Text>
-        <IssueList empty="暂无硬阻塞，可以装配章节正文。" issues={progress?.hardBlockers ?? []} onClick={onIssueClick} color="red" />
+        <IssueList empty={progress?.unknownSceneIds.length ? '部分场景资料未知，请重试加载后确认进度。' : '暂无硬阻塞，可以装配章节正文。'} issues={progress?.hardBlockers ?? []} onClick={onIssueClick} color="red" />
       </section>
       <section>
         <Text strong>软提醒</Text>
@@ -1250,7 +982,10 @@ function ContextPanel({ chapter, profile, progress, onIssueClick, onSuggestionCl
 function IssueList({ issues, empty, onClick, color }: { issues: WritingIssue[]; empty: string; onClick: (issue: WritingIssue) => void; color: 'red' | 'orange' }) {
   if (issues.length === 0) return <Text type="tertiary" style={{ display: 'block', marginTop: 8 }}>{empty}</Text>;
   return <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
-    {issues.map((issue) => <button key={issue.key} type="button" onClick={() => onClick(issue)} style={{ textAlign: 'left', border: '1px solid var(--semi-color-border)', borderRadius: 8, padding: 10, background: 'var(--semi-color-bg-0)', cursor: 'pointer' }}><Tag size="small" color={color}>{color === 'red' ? '阻塞' : '提醒'}</Tag><Text style={{ marginLeft: 8 }}>{issue.message}</Text></button>)}
+    {issues.map((issue) => <button key={issue.key} type="button" onClick={() => onClick(issue)} className={`spirit-issue-slip spirit-issue-slip--${color}`}>
+      <SpiritSealTag tone={color === 'red' ? 'cinnabar' : 'gold'}>{color === 'red' ? '阻塞' : '提醒'}</SpiritSealTag>
+      <Text style={{ marginLeft: 8 }}>{issue.message}</Text>
+    </button>)}
   </div>;
 }
 
@@ -1303,247 +1038,11 @@ function SheetFooter({ onCancel, onSave, saving }: { onCancel: () => void; onSav
 }
 
 function EmptyState({ title, description, action }: { title: string; description: string; action?: React.ReactNode }) {
-  return <div style={{ display: 'grid', justifyItems: 'center', gap: 12 }}>
-    <Empty title={title} description={description} image={<IllustrationNoContent style={{ width: 120, height: 120 }} />} darkModeImage={<IllustrationNoContentDark style={{ width: 120, height: 120 }} />} />
-    {action}
-  </div>;
+  return <BookSpiritInlineEmpty title={title} description={description} action={action} />;
 }
 
 function InfoTag({ label, value }: { label: string; value: unknown }) {
   return <Tag>{label}：{displayValue(value) || '未填写'}</Tag>;
-}
-
-async function loadSceneProfiles(projectId: string, scenes: Scene[]) {
-  const entries = await Promise.all(scenes.map(async (scene) => [scene.id, await getSceneProfile(projectId, scene.id).catch(() => undefined)] as const));
-  return Object.fromEntries(entries) as Record<string, SceneProfile | undefined>;
-}
-
-function buildSceneProgress(scenes: Scene[], profiles: Record<string, SceneProfile | undefined>, hasChapterSummary: boolean): SceneProgress {
-  const hardBlockers: WritingIssue[] = [];
-  const softWarnings: WritingIssue[] = [];
-  if (scenes.length === 0) hardBlockers.push({ key: 'no-scenes', message: '本章还没有场景', target: 'flow' });
-  scenes.forEach((scene) => {
-    const profile = profiles[scene.id];
-    if (!scene.currentVersionId) hardBlockers.push({ key: `${scene.id}:missing-version`, sceneId: scene.id, target: 'version', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：缺少当前正文` });
-    else if (!profile?.currentVersion) hardBlockers.push({ key: `${scene.id}:invalid-version`, sceneId: scene.id, target: 'version', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：当前正文版本不可用` });
-    if (!profile?.latestSummary) softWarnings.push({ key: `${scene.id}:summary`, sceneId: scene.id, target: 'summary', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：摘要未 confirmed` });
-    if (!profile?.latestHandoff) softWarnings.push({ key: `${scene.id}:handoff`, sceneId: scene.id, target: 'handoff', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：缺少交接` });
-  });
-  if (!hasChapterSummary) softWarnings.push({ key: 'chapter-summary', target: 'summaries', message: '本章还没有已确认章节摘要' });
-  return {
-    scenes,
-    profiles,
-    sceneCount: scenes.length,
-    currentVersionCount: scenes.filter((scene) => scene.currentVersionId && profiles[scene.id]?.currentVersion).length,
-    confirmedSummaryCount: scenes.filter((scene) => profiles[scene.id]?.latestSummary).length,
-    confirmedHandoffCount: scenes.filter((scene) => profiles[scene.id]?.latestHandoff).length,
-    hardBlockers,
-    softWarnings,
-  };
-}
-
-function filterScenes(scenes: Scene[], profiles: Record<string, SceneProfile | undefined>, filter: 'all' | 'blocked' | 'no-body' | 'no-summary' | 'no-handoff') {
-  if (filter === 'all') return scenes;
-  return scenes.filter((scene) => {
-    const profile = profiles[scene.id];
-    if (filter === 'blocked' || filter === 'no-body') return !scene.currentVersionId || !profile?.currentVersion;
-    if (filter === 'no-summary') return !profile?.latestSummary;
-    if (filter === 'no-handoff') return !profile?.latestHandoff;
-    return true;
-  });
-}
-
-function saveResource(projectId: string, sceneId: string, editing: EditingSceneResourceState, values: Record<string, unknown>, currentVersionId?: string | null) {
-  if (editing.kind === 'plan') {
-    const input: ScenePlanInput = normalizeNullableFields(values, ['title', 'goal', 'outline', 'conflict', 'choice', 'consequence', 'readerPromise', 'readerPayoff', 'nextHook']);
-    return editing.mode === 'create' ? createScenePlan(projectId, sceneId, input) : updateScenePlan(projectId, editing.item.id, input);
-  }
-  if (editing.kind === 'version') {
-    const content = normalizeString(values.content);
-    if (!content) throw new Error('请填写正文');
-    const source = normalizeString(values.source) ?? 'user';
-    if (!['user', 'imported', 'ai'].includes(source)) throw new Error('来源只能选择“手动记录、导入内容、智能辅助”。');
-    const wordCount = typeof values.wordCount === 'number' ? values.wordCount : undefined;
-    const input: SceneVersionInput = { content, source, wordCount, changeSummary: normalizeString(values.changeSummary), basedOnVersionId: normalizeString(values.basedOnVersionId) };
-    return editing.mode === 'create' ? createSceneVersion(projectId, sceneId, input) : updateSceneVersion(projectId, editing.item.id, input);
-  }
-  if (editing.kind === 'summary') {
-    const summary = normalizeString(values.summary);
-    if (!summary) throw new Error('请填写摘要');
-    const input: SceneSummaryInput = {
-      sceneVersionId: normalizeString(values.sceneVersionId) ?? currentVersionId ?? undefined,
-      summary,
-      keyEvents: parseStructuredField(values.keyEventsText),
-      characterChanges: parseStructuredField(values.characterChangesText),
-      newFacts: parseStructuredField(values.newFactsText),
-      createdBy: 'user',
-    };
-    stripUndefined(input);
-    return editing.mode === 'create' ? createSceneSummary(projectId, sceneId, input) : updateSceneSummary(projectId, editing.item.id, input);
-  }
-  const input: SceneHandoffInput = {
-    sceneVersionId: normalizeString(values.sceneVersionId) ?? currentVersionId ?? undefined,
-    nextSceneId: normalizeString(values.nextSceneId),
-    readerKnows: parseStructuredField(values.readerKnowsText),
-    actualChanges: parseStructuredField(values.actualChangesText),
-    openQuestions: parseStructuredField(values.openQuestionsText),
-    nextSceneMust: parseStructuredField(values.nextSceneMustText),
-    riskNotes: parseStructuredField(values.riskNotesText),
-    createdBy: 'user',
-  };
-  stripUndefined(input);
-  return editing.mode === 'create' ? createSceneHandoff(projectId, sceneId, input) : updateSceneHandoff(projectId, editing.item.id, input);
-}
-
-function normalizeChapterInput(values: Record<string, unknown>, isCreate: boolean): ChapterInput {
-  const input: ChapterInput = { title: normalizeString(values.title) ?? undefined, plannedTitle: normalizeString(values.plannedTitle), goal: normalizeString(values.goal), orderIndex: typeof values.orderIndex === 'number' ? values.orderIndex : undefined, status: normalizeString(values.status) ?? undefined };
-  if (!input.title) throw new Error('请填写章节标题');
-  if (isCreate) {
-    if (input.plannedTitle === null) delete input.plannedTitle;
-    if (input.goal === null) delete input.goal;
-  }
-  if (input.orderIndex === undefined || input.orderIndex === null) delete input.orderIndex;
-  return input;
-}
-
-function normalizeSceneInput(values: Record<string, unknown>): SceneInput {
-  const input: SceneInput = {
-    title: normalizeString(values.title),
-    goal: normalizeString(values.goal),
-    orderIndex: typeof values.orderIndex === 'number' ? values.orderIndex : undefined,
-    status: normalizeString(values.status) ?? undefined,
-    storyTimeLabel: normalizeString(values.storyTimeLabel),
-    povCharacterId: normalizeString(values.povCharacterId),
-    primaryLocationId: normalizeString(values.primaryLocationId),
-  };
-  if (input.orderIndex === undefined || input.orderIndex === null) delete input.orderIndex;
-  return input;
-}
-
-function normalizeSummaryInput(values: Record<string, unknown>): ChapterSummaryInput {
-  const summary = normalizeString(values.summary);
-  if (!summary) throw new Error('请填写章节摘要');
-  const input: ChapterSummaryInput = { summary, chapterVersionId: normalizeString(values.chapterVersionId), keyEvents: parseStructuredField(values.keyEventsText), characterChanges: parseStructuredField(values.characterChangesText), newFacts: parseStructuredField(values.newFactsText), createdBy: 'user' };
-  stripUndefined(input);
-  return input;
-}
-
-function summaryInitialValues(editing: EditingSummaryState, currentVersionId?: string | null) {
-  if (editing.mode === 'create') return { chapterVersionId: currentVersionId ?? undefined };
-  return { summary: editing.summary.summary, chapterVersionId: editing.summary.chapterVersionId ?? undefined, keyEventsText: jsonText(editing.summary.keyEvents), characterChangesText: jsonText(editing.summary.characterChanges), newFactsText: jsonText(editing.summary.newFacts) };
-}
-
-function resourceInitialValues(editing: EditingSceneResourceState, currentVersionId?: string | null) {
-  if (editing.mode === 'create') return editing.kind === 'version' ? { source: 'user' } : editing.kind === 'summary' || editing.kind === 'handoff' ? { sceneVersionId: currentVersionId ?? undefined } : {};
-  const item = editing.item;
-  if (editing.kind === 'summary') {
-    const summary = item as SceneSummary;
-    return { sceneVersionId: summary.sceneVersionId ?? currentVersionId ?? undefined, summary: summary.summary, keyEventsText: displayValue(summary.keyEvents), characterChangesText: displayValue(summary.characterChanges), newFactsText: displayValue(summary.newFacts) };
-  }
-  if (editing.kind === 'handoff') {
-    const handoff = item as SceneHandoff;
-    return { sceneVersionId: handoff.sceneVersionId ?? currentVersionId ?? undefined, nextSceneId: handoff.nextSceneId ?? undefined, readerKnowsText: displayValue(handoff.readerKnows), actualChangesText: displayValue(handoff.actualChanges), openQuestionsText: displayValue(handoff.openQuestions), nextSceneMustText: displayValue(handoff.nextSceneMust), riskNotesText: displayValue(handoff.riskNotes) };
-  }
-  return item;
-}
-
-function nextSuggestions(chapter?: Chapter, profile?: ChapterProfile, progress?: SceneProgress): NextSuggestion[] {
-  if (!chapter) return [{ kind: 'createScene', label: '新增章节' }];
-  if (!progress || progress.sceneCount === 0) return [{ kind: 'createScene', label: '添加场景' }];
-  const missingPlan = progress.scenes.find((scene) => !scene.currentPlanId);
-  if (missingPlan) return [{ kind: 'sceneTask', label: `补场景计划：#${missingPlan.orderIndex}`, sceneId: missingPlan.id, sceneTab: 'plan' }];
-  const missingBody = progress.scenes.find((scene) => !scene.currentVersionId || !progress.profiles[scene.id]?.currentVersion);
-  if (missingBody) return [{ kind: 'sceneTask', label: `写正文：#${missingBody.orderIndex}`, sceneId: missingBody.id, sceneTab: 'version' }];
-  const missingSummary = progress.scenes.find((scene) => !progress.profiles[scene.id]?.latestSummary);
-  if (missingSummary) return [{ kind: 'sceneTask', label: `确认摘要：#${missingSummary.orderIndex}`, sceneId: missingSummary.id, sceneTab: 'summary' }];
-  const missingHandoff = progress.scenes.find((scene) => !progress.profiles[scene.id]?.latestHandoff);
-  if (missingHandoff) return [{ kind: 'sceneTask', label: `补交接：#${missingHandoff.orderIndex}`, sceneId: missingHandoff.id, sceneTab: 'handoff' }];
-  if (!chapter.currentVersionId) return [{ kind: 'assembleChapter', label: '装配章节正文' }];
-  if (!profile?.currentSummary) return [{ kind: 'rollupSummary', label: '汇总章节摘要' }];
-  return [{ kind: 'chapterComplete', label: '本章完成，进入下一章' }];
-}
-
-function normalizeNullableFields(values: Record<string, unknown>, fields: string[]) {
-  return Object.fromEntries(fields.map((field) => [field, normalizeString(values[field])])) as Record<string, string | null | undefined>;
-}
-
-function normalizeString(value: unknown): string | null | undefined {
-  if (value === undefined) return undefined;
-  if (value === null) return null;
-  if (typeof value !== 'string') return String(value);
-  const trimmed = value.trim();
-  return trimmed ? trimmed : null;
-}
-
-function parseStructuredField(value: unknown) {
-  const text = normalizeString(value);
-  if (!text) return undefined;
-  try { return JSON.parse(text); } catch { return text; }
-}
-
-function stripUndefined<T extends object>(record: T) {
-  Object.keys(record).forEach((key) => { if ((record as Record<string, unknown>)[key] === undefined) delete (record as Record<string, unknown>)[key]; });
-}
-
-function jsonText(value: unknown) {
-  if (value === undefined || value === null) return undefined;
-  return JSON.stringify(value, null, 2);
-}
-
-function itemsFromResponse<T>(response: unknown): T[] {
-  if (Array.isArray(response)) return response as T[];
-  if (!response || typeof response !== 'object') return [];
-  const record = response as Record<string, unknown>;
-  if (Array.isArray(record.items)) return record.items as T[];
-  if (Array.isArray(record.data)) return record.data as T[];
-  return [];
-}
-
-function displayValue(value: unknown): string {
-  if (value === undefined || value === null || value === '') return '';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) return value.map(displayValue).filter(Boolean).join('、');
-  if (typeof value === 'object') return Object.entries(value as Record<string, unknown>).filter(([, entry]) => displayValue(entry)).map(([key, entry]) => `${key}：${displayValue(entry)}`).join('\n');
-  return String(value);
-}
-
-function filterRelevantDrafts(drafts: GeneratedDraft[], chapterId?: string, sceneId?: string) {
-  return drafts.filter((draft) => {
-    if (draft.status !== 'pending') return false;
-    if (draft.targetType === 'chapter_version' || draft.targetType === 'chapter_summary') return Boolean(chapterId && draft.targetId === chapterId);
-    if (draft.targetType === 'scene_version' || draft.targetType === 'scene_plan') return Boolean(sceneId && draft.targetId === sceneId);
-    return false;
-  });
-}
-
-function parseJsonObject(text: string) {
-  const parsed = JSON.parse(text);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Payload 必须是 JSON object');
-  return parsed;
-}
-
-function safeStringify(value: unknown) {
-  try {
-    return JSON.stringify(value ?? {}, null, 2);
-  } catch {
-    return '{}';
-  }
-}
-
-function draftPayloadPreview(value: unknown) {
-  if (!value || typeof value !== 'object') return '';
-  const record = value as Record<string, unknown>;
-  const content = typeof record.content === 'string' ? record.content : typeof record.summary === 'string' ? record.summary : '';
-  return content || safeStringify(value);
-}
-
-function draftTargetLabel(targetType: string) {
-  if (targetType === 'chapter_version') return '章节正文';
-  if (targetType === 'scene_version') return '场景正文';
-  if (targetType === 'scene_plan') return '场景计划';
-  if (targetType === 'chapter_summary') return '章节摘要';
-  return targetType;
 }
 
 function entityLabel(entity: Record<string, unknown> | null | undefined, fallback?: string | null) {
@@ -1588,29 +1087,16 @@ function sceneTabLabel(tab: SceneDetailTab) {
   return '交接';
 }
 
-function summaryActionLabel(action: 'confirm' | 'archive' | 'restore' | 'delete') {
-  if (action === 'confirm') return '章节摘要已确认';
-  if (action === 'archive') return '章节摘要已归档';
-  if (action === 'restore') return '章节摘要已恢复';
-  return '章节摘要已删除';
-}
-
-function actionLabel(action: 'confirm' | 'archive' | 'restore') {
-  if (action === 'confirm') return '确认';
-  if (action === 'archive') return '归档';
-  return '恢复';
-}
-
 function countWords(content: string) {
   return content.replace(/\s+/g, '').length;
 }
 
 function textareaStyle(minHeight: number | string): React.CSSProperties {
-  return { width: '100%', boxSizing: 'border-box', minHeight, resize: 'vertical', padding: 14, border: '1px solid var(--semi-color-border)', borderRadius: 10, color: 'var(--semi-color-text-0)', background: 'var(--semi-color-bg-0)', lineHeight: 1.8, fontSize: 15 };
+  return { width: '100%', boxSizing: 'border-box', minHeight, resize: 'vertical', padding: '18px 20px', border: '1px solid var(--spirit-border, var(--semi-color-border))', borderRadius: 12, color: 'var(--spirit-ink, var(--semi-color-text-0))', background: 'var(--spirit-surface, var(--semi-color-bg-0))', lineHeight: 1.9, fontSize: 15.5 };
 }
 
-const writingTextareaStyle: React.CSSProperties = { minHeight: '52vh', lineHeight: 1.8, fontSize: 15 };
-const longTextareaStyle: React.CSSProperties = { minHeight: 140, lineHeight: 1.7 };
+const writingTextareaStyle: React.CSSProperties = { minHeight: '52vh', lineHeight: 1.9, fontSize: 15.5 };
+const longTextareaStyle: React.CSSProperties = { minHeight: 140, lineHeight: 1.75 };
 
-const fieldLabelStyle: React.CSSProperties = { display: 'block', marginBottom: 4, fontWeight: 600, color: 'var(--semi-color-text-0)' };
-const inputStyle: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: 10, border: '1px solid var(--semi-color-border)', borderRadius: 8, color: 'var(--semi-color-text-0)', background: 'var(--semi-color-bg-0)' };
+const fieldLabelStyle: React.CSSProperties = { display: 'block', marginBottom: 4, fontWeight: 600, color: 'var(--spirit-ink, var(--semi-color-text-0))' };
+const inputStyle: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: '1px solid var(--spirit-border, var(--semi-color-border))', borderRadius: 10, color: 'var(--spirit-ink, var(--semi-color-text-0))', background: 'var(--spirit-surface, var(--semi-color-bg-0))' };

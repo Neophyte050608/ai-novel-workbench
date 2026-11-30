@@ -1,0 +1,100 @@
+.book-spirit-app,.book-spirit-app[data-spirit-theme=dark]{background:var(--spirit-canvas)!important;color:var(--spirit-ink);font-family:'Noto Sans SC','PingFang SC',sans-serif}
+.book-spirit-app .spirit-shelf-orbit{display:none}
+.book-spirit-app .book-spirit-content{max-width:none;margin:0;width:100%;box-sizing:border-box;padding:var(--spirit-page-padding-block) var(--spirit-page-gutter)}
+.book-spirit-app .book-spirit-header{background:var(--spirit-surface);height:64px}
+.book-spirit-app .spirit-primary-button.semi-button-primary{background:var(--spirit-lilac);border-color:var(--spirit-lilac);box-shadow:none}
+.book-spirit-app :is(.spirit-workbench-shell,.project-shelf-sidebar){border-radius:var(--spirit-radius);box-shadow:var(--spirit-shadow-sm)}
+.book-spirit-app .spirit-workbench-shell{background:var(--spirit-surface)}
+.book-spirit-app .spirit-workbench-content{background:var(--spirit-paper)}
+.book-spirit-app :is(.spirit-shelf-hero,.spirit-shelf-bento__card){border-radius:var(--spirit-radius);background:var(--spirit-paper);border-color:var(--spirit-border)}
+.book-spirit-app .spirit-shelf-hero{box-shadow:var(--spirit-shadow-sm);transform:none!important}
+.book-spirit-app .spirit-shelf-hero::before{display:none}
+.book-spirit-app .spirit-shelf-hero__art img{object-fit:contain;mask-image:none;-webkit-mask-image:none}
+.book-spirit-app .spirit-shelf-hero__art::after{display:none}
+.book-spirit-app .spirit-shelf-hero__copy{padding:32px}
+.book-spirit-app .spirit-shelf-whisper{background:var(--spirit-surface);border-radius:3px}
+@media(max-width:600px){.book-spirit-app .spirit-shelf-hero__copy{padding:var(--spirit-panel-padding)}.book-spirit-app .spirit-shelf-hero__art{min-height:240px}}
+/* Same approved shelf hierarchy: welcome / books / selected front page. */
+.spirit-library-welcome{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:var(--spirit-section-gap);align-items:center;margin-bottom:var(--spirit-space-6)}
+.spirit-library-eyebrow{font-size:11px;letter-spacing:2px;color:var(--spirit-lilac)}
+.spirit-library-welcome h1{font:600 clamp(32px,4vw,52px)/1.3 var(--spirit-font-serif);margin:18px 0;color:var(--spirit-ink)}
+.spirit-library-welcome p{font-size:14px;line-height:1.9;color:var(--spirit-ink-2);max-width:30em;margin-bottom:24px}
+.spirit-library-welcome-art img{display:block;width:100%;aspect-ratio:1.77;object-fit:cover;border-radius:6px}
+.book-spirit-app .spirit-library .project-shelf-layout{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:var(--spirit-section-gap);align-items:start}
+.book-spirit-app .spirit-library .project-shelf-sidebar{border:0;border-radius:0;background:transparent;padding:0;min-height:0;box-shadow:none}
+.spirit-library .spirit-sidebar-current{display:none}
+.spirit-library .spirit-project-list{flex-direction:row;align-items:end;gap:12px;overflow-x:auto;padding:var(--spirit-panel-padding) 10px 12px;min-height:285px;border-bottom:10px solid var(--spirit-surface)}
+.book-spirit-app .spirit-library .spirit-project-pill{display:flex;flex:0 0 105px;height:235px;position:relative;border-radius:2px 5px 5px 2px;background:#696189;color:#fff5e9;border:1px solid var(--spirit-gold-border);box-shadow:inset 7px 0 5px -5px #302d42,4px 4px 0 var(--spirit-paper);padding:12px;justify-content:center;align-items:center}
+.book-spirit-app .spirit-library .spirit-project-pill:nth-child(3n+2){background:#466f71;height:215px}
+.book-spirit-app .spirit-library .spirit-project-pill:nth-child(3n){background:#9d7585;height:250px}
+.book-spirit-app .spirit-library .spirit-project-pill.is-active{outline:2px solid var(--spirit-gold);outline-offset:4px;transform:translateY(-6px)}
+.spirit-library .spirit-project-pill__cover{width:auto;height:auto;border:0;box-shadow:none;background:none;color:inherit;overflow:visible}
+.spirit-library .spirit-project-pill__spine{display:none}
+.spirit-book-spine-title{writing-mode:vertical-rl;font:600 20px/1.5 var(--spirit-font-serif);letter-spacing:4px;max-height:190px;overflow:hidden}
+.spirit-library .spirit-project-pill__body{display:none}
+.spirit-library-frontpage{border:1px solid var(--spirit-border);padding:var(--spirit-panel-padding);background:var(--spirit-paper);box-shadow:var(--spirit-shadow-sm);gap:16px}
+.book-spirit-app .spirit-library-frontpage .spirit-shelf-hero{display:block;min-height:0;border:0;box-shadow:none;background:transparent}
+.book-spirit-app .spirit-library-frontpage .spirit-shelf-hero__copy{padding:0}
+.spirit-library-frontpage .spirit-shelf-hero__art{display:none}
+.spirit-library-frontpage .spirit-shelf-hero h1{font-size:24px}
+.spirit-library-frontpage .spirit-shelf-bento{grid-template-columns:1fr;gap:12px}
+.book-spirit-app .spirit-library-frontpage .spirit-shelf-bento__card{padding:12px 0;border:0;border-top:1px solid var(--spirit-border);box-shadow:none;background:transparent;grid-column:auto}
+.spirit-library-frontpage .spirit-shelf-whisper{padding:10px;margin-top:16px}
+@media(max-width:980px){.book-spirit-app .spirit-library .project-shelf-layout{grid-template-columns:1fr}.spirit-library-welcome{grid-template-columns:1fr}.spirit-library-welcome-art{order:-1}.spirit-library-welcome h1{font-size:34px}.spirit-library-welcome{gap:16px}}
+/* A working novel needs the screen, not the bookshelf's narrow display width. */
+
+.book-spirit-app .spirit-workbench-shell{min-height:calc(100vh - 112px)}
+.spirit-dossier__missing{padding:var(--spirit-panel-padding);border:1px dashed var(--spirit-border-strong);background:var(--spirit-surface);color:var(--spirit-ink-2);border-radius:3px}
+.spirit-dossier__missing summary{cursor:pointer;font-size:14px;line-height:1.8}
+.spirit-dossier__missing-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--spirit-space-4);margin-top:var(--spirit-space-4)}
+.spirit-dossier__missing-grid>div{display:grid;gap:6px;padding-block:10px;border-top:1px solid var(--spirit-border)}
+@media(max-width:600px){.spirit-dossier__missing-grid{grid-template-columns:1fr}}
+/* Shared prototype rhythm. Body tokens also cover Semi portals outside App. */
+:root,body{--semi-font-family:'Noto Sans SC','PingFang SC',sans-serif;--semi-color-default:var(--spirit-surface);--semi-color-default-hover:var(--spirit-lilac-soft);--semi-color-default-active:var(--spirit-lilac-soft);--semi-color-tertiary:var(--spirit-ink-2);--semi-color-tertiary-hover:var(--spirit-ink);--semi-color-tertiary-light-default:var(--spirit-surface);--semi-color-tertiary-light-hover:var(--spirit-lilac-soft);--semi-color-tertiary-light-active:var(--spirit-lilac-soft)}
+.book-spirit-app .semi-card{border-radius:var(--spirit-radius);transform:none!important}
+.book-spirit-app .semi-card:hover{transform:none!important}
+.book-spirit-app .semi-button{border-radius:5px;font-weight:500}
+.book-spirit-app :is(.semi-input-wrapper,.semi-select,.semi-input-textarea-wrapper){border:1px solid var(--spirit-border);border-radius:var(--spirit-radius);background:var(--spirit-paper)}
+.book-spirit-app :is(.semi-input,.semi-input-textarea){color:var(--spirit-ink);font-family:var(--semi-font-family);line-height:1.7}
+.book-spirit-app .semi-input-textarea-wrapper{padding:8px 12px}
+.book-spirit-app .spirit-workbench-topbar{background:var(--spirit-surface);backdrop-filter:none}
+.book-spirit-app .spirit-workbench-rail{background:var(--spirit-surface);gap:12px}
+.book-spirit-app .spirit-workbench-focus-card{border-radius:var(--spirit-radius);box-shadow:none}
+.book-spirit-app .spirit-workbench-nav__item{border-radius:5px;padding:9px 10px;box-shadow:none}
+.book-spirit-app .spirit-workbench-nav__item.is-active{background:var(--spirit-lilac-soft);border-color:transparent;color:var(--spirit-lilac);box-shadow:none}
+.book-spirit-app .spirit-workbench-nav__item.is-active .spirit-workbench-nav__glyph{background:var(--spirit-lilac);border-color:var(--spirit-lilac);color:var(--spirit-paper)}
+.book-spirit-app .spirit-workbench-thread{background:var(--spirit-border);opacity:.6}
+.book-spirit-app .spirit-workbench-nav__left strong{font-weight:500}
+.book-spirit-app :is(.spirit-entity-list,.spirit-entity-detail,.spirit-entity-filter,.planning-workspace__card,.spirit-dossier__banner){background:var(--spirit-paper)!important;box-shadow:none;border-radius:var(--spirit-radius)}
+.book-spirit-app :is(.spirit-entity-list,.spirit-entity-detail,.spirit-entity-filter)::before{display:none}
+.book-spirit-app .spirit-dossier__banner{border:0;border-bottom:1px solid var(--spirit-border);padding:var(--spirit-space-2) 0 var(--spirit-space-5)}
+.book-spirit-app .spirit-dossier__banner h2{font-size:20px;margin-block:12px 8px}
+.book-spirit-app .project-create-page{border:0;background:transparent!important;box-shadow:none}
+.book-spirit-app .project-create-form-card{background:var(--spirit-paper)!important;border-radius:var(--spirit-radius)}
+.book-spirit-app :is(.ai-create-workspace>section,.spirit-project-ai-workspace__console,.spirit-project-ai-workspace__review,.spirit-project-ai-workspace__queue){background:var(--spirit-paper)!important;border-radius:var(--spirit-radius)!important;box-shadow:none}
+.spirit-project-ai-workspace__review-header{background:var(--spirit-surface)!important;border-color:var(--spirit-border)!important}
+.semi-modal-content{background:var(--spirit-paper)!important;color:var(--spirit-ink);border-radius:var(--spirit-radius)}
+.semi-modal-header,.semi-modal-footer{background:var(--spirit-surface);border-color:var(--spirit-border)}
+.book-spirit-app .spirit-relation-board,.book-spirit-app .spirit-relation-detail{background:var(--spirit-paper)}
+.book-spirit-app .spirit-settings-layout .spirit-settings-paper{background:var(--spirit-paper)!important;box-shadow:none}
+@media(max-width:700px){.book-spirit-app .spirit-workbench-content{padding:var(--spirit-panel-padding)}}
+/* Modal children are portalled to body, outside .book-spirit-app. */
+.spirit-project-ai-workspace__review{background:var(--spirit-paper)!important;border-radius:var(--spirit-radius)!important}
+.spirit-project-ai-workspace__console,.spirit-project-ai-workspace__queue{background:var(--spirit-surface)!important;border-radius:var(--spirit-radius)!important}
+.spirit-project-ai-workspace__review :is(.semi-input-wrapper,.semi-input-textarea-wrapper){background:var(--spirit-paper)!important;border:1px solid var(--spirit-border);border-radius:var(--spirit-radius)}
+.spirit-project-ai-workspace__review .semi-input-textarea{color:var(--spirit-ink)}
+.spirit-project-ai-workspace > .spirit-project-ai-workspace__review{background:var(--spirit-paper)!important;box-shadow:none!important}
+.spirit-project-ai-workspace > .spirit-project-ai-workspace__console,.spirit-project-ai-workspace > .spirit-project-ai-workspace__queue{background:var(--spirit-surface)!important;box-shadow:none!important}
+.ai-workspace-shell.spirit-project-ai-workspace > .spirit-project-ai-workspace__review{background:var(--spirit-paper)!important;box-shadow:none!important}
+
+.book-spirit-app .book-spirit-header{padding-inline:var(--spirit-page-gutter)}
+.book-spirit-app .project-create-page{width:100%;margin:0}
+.book-spirit-app .spirit-library-frontpage .spirit-shelf-hero p{max-width:none}
+.book-spirit-app .spirit-library-frontpage{min-width:0}
+
+/* One action-linked paper reveal, not staggered animations in the editor. */
+.spirit-library-frontpage{animation:spirit-page-land var(--spirit-motion-page) var(--spirit-motion-ease)}
+.book-spirit-app .spirit-library .spirit-project-pill{transition:transform var(--spirit-motion-fast) var(--spirit-motion-ease),outline-color var(--spirit-motion-fast)}
+.book-spirit-app .spirit-library .spirit-project-pill:not(.is-active):hover{transform:translateY(-4px)}
+@keyframes spirit-page-land{from{opacity:.5;transform:translateY(-7px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.spirit-library-frontpage{animation:none}.book-spirit-app .spirit-library .spirit-project-pill{transition:none}.book-spirit-app .spirit-library .spirit-project-pill:not(.is-active):hover{transform:none}}

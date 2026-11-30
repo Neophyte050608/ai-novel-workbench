@@ -1,3 +1,5 @@
+import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
+import { requestWorkspaceDetailChange } from '../../shared/navigation/workspaceNavigationEvents';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
@@ -7,7 +9,6 @@ import {
   Notification,
   Popconfirm,
   Select,
-  SideSheet,
   Skeleton,
   Space,
   Tag,
@@ -16,12 +17,12 @@ import {
 import { IllustrationNoContent, IllustrationNoContentDark } from '@douyinfe/semi-illustrations';
 import { IconDelete, IconEdit, IconPlus } from '@douyinfe/semi-icons';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
-import { readInitialNovelLocation, updateNovelLocation } from '../../shared/navigation/workspaceLocation';
+import { readInitialNovelLocation } from '../../shared/navigation/workspaceLocation';
 import { StatusTag, statusLabel, statusOptions } from '../../shared/ui/StatusTag';
 import { listChapters } from '../chapters/api';
 import type { Chapter } from '../chapters/types';
-import { listCharacters, listLocations } from '../projects/api';
-import type { Character, Location } from '../projects/types';
+import { listCharacters, listLocations } from '../entities/api';
+import type { Character, Location } from '../entities/types';
 import {
   activateScenePlan,
   activateSceneVersion,
@@ -202,10 +203,12 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
   const [selectedId, setSelectedId] = useState<string | undefined>(() => initialMatchesProject ? initialLocation.sceneId : undefined);
   const [profile, setProfile] = useState<SceneProfile>();
   const [loading, setLoading] = useState(false);
+  const [profileError, setProfileError] = useState<string>();
   const [profileLoading, setProfileLoading] = useState(false);
   const [editingScene, setEditingScene] = useState<EditingSceneState>();
   const [saving, setSaving] = useState(false);
   const [formApi, setFormApi] = useState<FormApi>();
+  const chaptersRequestSeq = useRef(0);
   const scenesRequestSeq = useRef(0);
   const profileRequestSeq = useRef(0);
   const appliedChapterIdRef = useRef(initialMatchesProject ? initialLocation.chapterId ?? '' : '');
@@ -213,11 +216,17 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
   const profileRef = useRef<SceneProfile>();
   const unsavedGuard = useUnsavedChangesGuard();
 
+  useEffect(() => () => { chaptersRequestSeq.current++; scenesRequestSeq.current++; profileRequestSeq.current++; selectedIdRef.current = undefined; }, [projectId]);
+
   const setSelectedSceneId = useCallback((id?: string) => {
     if (selectedIdRef.current !== id) {
+      if (!requestWorkspaceDetailChange({ sceneId: id })) return;
+      setEditingScene(undefined);
+      setSaving(false);
       profileRequestSeq.current += 1;
       profileRef.current = undefined;
       setProfile(undefined);
+      setProfileError(undefined);
       setProfileLoading(false);
     }
     selectedIdRef.current = id;
@@ -230,13 +239,16 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
   }, []);
 
   const refreshChapters = useCallback(async () => {
+    const request = ++chaptersRequestSeq.current;
     setChaptersLoading(true);
     try {
       const next = await listChapters(projectId);
+      if (request !== chaptersRequestSeq.current) return;
       setChapters(next);
       setChaptersLoaded(true);
       const currentChapterId = appliedChapterIdRef.current.trim();
       if (!currentChapterId && next[0]) {
+        if (!requestWorkspaceDetailChange({ chapterId: next[0].id })) return;
         appliedChapterIdRef.current = next[0].id;
         setAppliedChapterId(next[0].id);
       } else if (currentChapterId && !next.some((chapter) => chapter.id === currentChapterId)) {
@@ -249,24 +261,13 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
         setCurrentProfile(undefined);
       }
     } catch (error) {
-      setChapters([]);
+      if (request !== chaptersRequestSeq.current) return;
       setChaptersLoaded(true);
       Notification.error({ title: '章节加载失败', content: String((error as Error).message ?? error) });
     } finally {
-      setChaptersLoading(false);
+      if (request === chaptersRequestSeq.current) setChaptersLoading(false);
     }
   }, [projectId, setCurrentProfile, setSelectedSceneId]);
-
-  useEffect(() => {
-    updateNovelLocation({
-      app: 'shelf',
-      view: 'workspace',
-      projectId,
-      section: 'scenes',
-      chapterId: appliedChapterId || undefined,
-      sceneId: selectedId,
-    });
-  }, [appliedChapterId, projectId, selectedId]);
 
   useEffect(() => {
     refreshChapters();
@@ -298,6 +299,7 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
   const refreshScenes = useCallback(async (preferredId?: string) => {
     const chapterForRequest = appliedChapterIdRef.current.trim();
     if (!chapterForRequest) return;
+    const selectionAtStart = selectedIdRef.current;
     const requestId = ++scenesRequestSeq.current;
     setLoading(true);
     try {
@@ -310,7 +312,7 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
         setProfileLoading(false);
       }
       const currentSelectedId = selectedIdRef.current;
-      setSelectedSceneId(preferredId ?? (currentSelectedId && next.some((scene) => scene.id === currentSelectedId) ? currentSelectedId : next[0]?.id));
+      setSelectedSceneId((currentSelectedId === selectionAtStart ? preferredId : undefined) ?? (currentSelectedId && next.some((scene) => scene.id === currentSelectedId) ? currentSelectedId : next[0]?.id));
     } catch (error) {
       if (requestId !== scenesRequestSeq.current || chapterForRequest !== appliedChapterIdRef.current.trim()) return;
       setScenes([]);
@@ -339,9 +341,10 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
       const nextProfile = await getSceneProfile(projectId, sceneIdForRequest);
       if (requestId !== profileRequestSeq.current || sceneIdForRequest !== selectedIdRef.current || nextProfile.scene.chapterId !== appliedChapterIdRef.current.trim()) return;
       setCurrentProfile(nextProfile);
+      setProfileError(undefined);
     } catch (error) {
       if (requestId !== profileRequestSeq.current || sceneIdForRequest !== selectedIdRef.current) return;
-      setCurrentProfile(undefined);
+      setProfileError(String((error as Error).message ?? error));
       Notification.error({ title: '场景详情加载失败', content: String((error as Error).message ?? error) });
     } finally {
       if (requestId === profileRequestSeq.current && sceneIdForRequest === selectedIdRef.current) setProfileLoading(false);
@@ -355,6 +358,7 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
   function selectChapter(nextChapterId: string) {
     const id = nextChapterId.trim();
     if (!id) return;
+    if (!requestWorkspaceDetailChange({ chapterId: id, sceneId: undefined })) return;
     const isSameChapter = id === appliedChapterIdRef.current.trim();
     scenesRequestSeq.current += 1;
     profileRequestSeq.current += 1;
@@ -391,21 +395,28 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
       setEditingScene(undefined);
       return;
     }
-    const values = await formApi.validate() as Record<string, unknown>;
-    const input = normalizeSceneInput(values);
+    const submitted = editingScene;
+    const chapterAtStart = appliedChapterIdRef.current;
+    const sceneAtStart = selectedIdRef.current;
     setSaving(true);
     try {
+      const values = await formApi.validate() as Record<string, unknown>;
+      const input = normalizeSceneInput(values);
       const saved = editingScene.mode === 'create'
         ? await createScene(projectId, editingScene.chapterId, input)
         : await updateScene(projectId, editingScene.scene.id, input);
       Notification.success({ title: '场景已保存' });
-      unsavedGuard.resetDirty('scene');
-      setEditingScene(undefined);
-      await refreshScenes(saved.id);
+      if (chapterAtStart !== appliedChapterIdRef.current || sceneAtStart !== selectedIdRef.current) return;
+      setEditingScene((current) => {
+        if (current !== submitted) return current;
+        unsavedGuard.resetDirty('scene');
+        return undefined;
+      });
+      if (chapterAtStart === appliedChapterIdRef.current) await refreshScenes(sceneAtStart === selectedIdRef.current ? saved.id : undefined);
     } catch (error) {
       Notification.error({ title: '场景保存失败', content: String((error as Error).message ?? error) });
     } finally {
-      setSaving(false);
+      if (chapterAtStart === appliedChapterIdRef.current && sceneAtStart === selectedIdRef.current) setSaving(false);
     }
   }
 
@@ -419,11 +430,13 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
     }
   }
 
-  return <div>
-    <section style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24, marginBottom: 16 }}>
+  return <div className="spirit-scene-studio">
+    {profileError ? <div role="alert"><Text type="danger">场景详情加载失败：{profileError}</Text><Button onClick={refreshProfile}>重试场景详情</Button></div> : null}
+
+    <section style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--spirit-space-5)', marginBottom: 'var(--spirit-space-4)' }}>
       <div>
-        <Title heading={3} style={{ margin: 0 }}>场景库</Title>
-        <Text type="tertiary" style={{ display: 'block', marginTop: 6 }}>跨章节检索与批量维护场景；日常写作请从“章节写作”进入，在章节上下文内完成场景写作闭环。</Text>
+        <Title heading={3} style={{ margin: '0' }}>场景库</Title>
+        <Text type="tertiary" style={{ display: 'block', marginTop: 'var(--spirit-space-2)' }}>跨章节检索与批量维护场景；日常写作请从“章节写作”进入，在章节上下文内完成场景写作闭环。</Text>
       </div>
       <Space>
         <Button onClick={() => onOpenChapter?.(appliedChapterId, selectedId)} disabled={!appliedChapterId}>去章节写作继续写本章</Button>
@@ -431,8 +444,8 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
       </Space>
     </section>
 
-    <Card style={{ borderRadius: 12, marginBottom: 16 }} bodyStyle={{ padding: 12 }}>
-      <Space wrap spacing={8} style={{ width: '100%', rowGap: 8 }}>
+    <Card style={{ borderRadius: 12, marginBottom: 'var(--spirit-space-4)' }} bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
+      <Space wrap style={{ gap: 'var(--spirit-space-2)', width: '100%', rowGap: 'var(--spirit-space-2)' }}>
         <Select value={appliedChapterId || undefined} onChange={(value) => selectChapter(String(value))} placeholder={chaptersLoading ? '章节加载中…' : '选择章节'} loading={chaptersLoading} disabled={chaptersLoading || chapters.length === 0} style={{ width: 360 }}>
           {chapters.map((chapter) => <Select.Option key={chapter.id} value={chapter.id}>{chapterLabel(chapter)}</Select.Option>)}
         </Select>
@@ -440,13 +453,13 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
       </Space>
     </Card>
 
-    <div style={{ display: 'grid', gridTemplateColumns: '320px minmax(0, 1fr)', gap: 16 }}>
-      <Card style={{ borderRadius: 12, minHeight: 560 }} bodyStyle={{ padding: 12 }}>
-        {!appliedChapterId ? <EmptyState title="未选择章节" description={chaptersLoaded && chapters.length === 0 ? '暂无章节，请先到“章节”工作台创建章节。' : '请先从上方选择章节。'} /> : loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : scenes.length === 0 ? <EmptyState title="暂无场景" description="点击右上角新增场景。" /> : <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {scenes.map((scene) => <button key={scene.id} type="button" onClick={() => setSelectedSceneId(scene.id)} style={{ textAlign: 'left', padding: 12, borderRadius: 10, border: `1px solid ${scene.id === selectedId ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: scene.id === selectedId ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: '320px minmax(0, 1fr)', gap: 'var(--spirit-section-gap)' }}>
+      <Card style={{ borderRadius: 12, minHeight: 560 }} bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
+        {!appliedChapterId ? <EmptyState title="未选择章节" description={chaptersLoaded && chapters.length === 0 ? '暂无章节，请先到“章节”工作台创建章节。' : '请先从上方选择章节。'} /> : loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : scenes.length === 0 ? <EmptyState title="暂无场景" description="点击右上角新增场景。" /> : <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spirit-space-2)' }}>
+          {scenes.map((scene) => <button key={scene.id} type="button" onClick={() => setSelectedSceneId(scene.id)} style={{ textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 10, border: `1px solid ${scene.id === selectedId ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: scene.id === selectedId ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
             <Text strong ellipsis={{ showTooltip: true }} style={{ display: 'block' }}>{scene.title || `场景 #${scene.orderIndex}`}</Text>
-            <Text type="tertiary" size="small" ellipsis={{ showTooltip: true }} style={{ display: 'block', marginTop: 4 }}>{scene.goal || scene.storyTimeLabel || '未填写场景目标'}</Text>
-            <Space spacing={4} style={{ marginTop: 8 }}>
+            <Text type="tertiary" size="small" ellipsis={{ showTooltip: true }} style={{ display: 'block', marginTop: 'var(--spirit-space-1)' }}>{scene.goal || scene.storyTimeLabel || '未填写场景目标'}</Text>
+            <Space style={{ gap: 'var(--spirit-space-1)', marginTop: 'var(--spirit-space-2)' }}>
               <Tag size="small">#{scene.orderIndex}</Tag>
               <StatusTag status={scene.status} label={sceneStatusLabel(scene.status)} />
               {scene.canonStatus ? <StatusTag status={scene.canonStatus} label={canonStatusLabel(scene.canonStatus)} /> : null}
@@ -455,11 +468,11 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
         </div>}
       </Card>
 
-      <Card style={{ borderRadius: 12, minHeight: 560 }} bodyStyle={{ padding: 20 }}>
+      <Card style={{ borderRadius: 12, minHeight: 560 }} bodyStyle={{ padding: 'var(--spirit-panel-padding)' }}>
         {!selectedScene ? <EmptyState title="未选择场景" description="从左侧选择场景，或新增一条。" /> : <>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--spirit-space-4)', marginBottom: 'var(--spirit-space-4)' }}>
             <div>
-              <Title heading={4} style={{ margin: 0 }}>{selectedScene.title || `场景 #${selectedScene.orderIndex}`}</Title>
+              <Title heading={4} style={{ margin: '0' }}>{selectedScene.title || `场景 #${selectedScene.orderIndex}`}</Title>
               <Text type="tertiary">{selectedScene.goal || selectedScene.storyTimeLabel || '未填写场景目标'}</Text>
             </div>
             <Space>
@@ -468,16 +481,16 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
             </Space>
           </div>
           <SceneProfilePanel profile={profile} loading={profileLoading} fallbackScene={selectedScene} />
-          <div style={{ marginTop: 18, display: 'grid', gap: 16 }}>
-            {(Object.keys(childConfigs) as SceneChildKind[]).map((kind) => <SceneChildSection key={`${selectedScene.id}:${kind}`} projectId={projectId} sceneId={selectedScene.id} scenes={scenes} config={childConfigs[kind]} profile={profile} onChanged={() => { refreshProfile(); refreshScenes(selectedScene.id); }} />)}
+          <div style={{ marginTop: 'var(--spirit-section-gap)', display: 'grid', gap: 'var(--spirit-section-gap)' }}>
+            {(Object.keys(childConfigs) as SceneChildKind[]).map((kind) => <SceneChildSection key={`${selectedScene.id}:${kind}`} projectId={projectId} sceneId={selectedScene.id} scenes={scenes} config={childConfigs[kind]} profile={profile} onChanged={() => { if (selectedIdRef.current !== selectedScene.id) return; refreshProfile(); refreshScenes(selectedScene.id); }} />)}
           </div>
         </>}
       </Card>
     </div>
 
-    <SideSheet title={editingScene?.mode === 'create' ? '新增场景' : '编辑场景'} visible={Boolean(editingScene)} onCancel={() => unsavedGuard.guard('scene', () => setEditingScene(undefined))} width={560} footer={<div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}><Button onClick={() => unsavedGuard.guard('scene', () => setEditingScene(undefined))}>取消</Button><Button theme="solid" type="primary" loading={saving} onClick={saveScene}>保存</Button></div>}>
+    <EditorDialog title={editingScene?.mode === 'create' ? '新增场景' : '编辑场景'} visible={Boolean(editingScene)} onCancel={() => unsavedGuard.guard('scene', () => setEditingScene(undefined))} size="standard" footer={<div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--spirit-space-2)' }}><Button onClick={() => unsavedGuard.guard('scene', () => setEditingScene(undefined))}>取消</Button><Button theme="solid" type="primary" loading={saving} onClick={saveScene}>保存</Button></div>}>
       {editingScene ? <Form key={editingScene.mode === 'create' ? `new:${editingScene.chapterId}` : editingScene.scene.id} initValues={editingScene.mode === 'create' ? { status: 'planned', orderIndex: nextSceneOrderIndex(scenes) } : editingScene.scene} getFormApi={setFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('scene')}><SceneFieldsForm fields={sceneFields} requiredFields={[]} jsonFields={[]} lookupOptions={sceneLookupOptions} /></Form> : null}
-    </SideSheet>
+    </EditorDialog>
   </div>;
 }
 
@@ -487,12 +500,12 @@ function SceneProfilePanel({ profile, loading, fallbackScene }: { profile?: Scen
   const readiness = profile?.readiness;
   const readinessWarnings = readiness?.warnings.map(readinessWarningLabel) ?? [];
   const needsConfirmationAbility = readiness?.warnings.some((message) => message === 'Scene has no confirmed summary available for context.' || message === 'Scene has no confirmed handoff available for context.') ?? false;
-  return <section style={{ padding: 14, border: '1px solid var(--semi-color-border)', borderRadius: 12, background: 'var(--semi-color-fill-0)' }}>
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginBottom: 10 }}>
-      <Title heading={5} style={{ margin: 0 }}>场景准备度</Title>
+  return <section style={{ padding: 'var(--spirit-space-4)', border: '1px solid var(--semi-color-border)', borderRadius: 12, background: 'var(--semi-color-fill-0)' }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--spirit-space-3)', alignItems: 'center', marginBottom: 'var(--spirit-space-3)' }}>
+      <Title heading={5} style={{ margin: '0' }}>场景准备度</Title>
       {readiness ? <Tag color={readiness.ready ? 'green' : 'orange'}>{readiness.score}/{readiness.total}</Tag> : <Tag>未加载</Tag>}
     </div>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--spirit-space-3)' }}>
       <InfoCell label="状态" value={sceneStatusLabel(scene.status)} />
       <InfoCell label="目标" value={scene.goal} />
       <InfoCell label="故事时间" value={scene.storyTimeLabel} />
@@ -503,7 +516,7 @@ function SceneProfilePanel({ profile, loading, fallbackScene }: { profile?: Scen
       <InfoCell label="最新摘要" value={profile?.latestSummary?.summary} />
       <InfoCell label="最新交接" value={profile?.latestHandoff ? childConfigs.handoffs.getSummary?.(profile.latestHandoff) : undefined} />
     </div>
-    {readiness ? <div style={{ marginTop: 12 }}><Space wrap spacing={6} style={{ rowGap: 6 }}>{readiness.items.map((item) => <Tag key={item.key} color={item.ready ? 'green' : 'orange'}>{readinessItemLabel(item)}</Tag>)}</Space>{readinessWarnings.length > 0 ? <Paragraph type="tertiary" style={{ margin: '8px 0 0', whiteSpace: 'pre-wrap' }}>{readinessWarnings.join('\n')}</Paragraph> : null}{needsConfirmationAbility ? <Paragraph type="tertiary" style={{ margin: '8px 0 0' }}>补充并确认摘要、交接后，场景准备度会更完整。</Paragraph> : null}</div> : null}
+    {readiness ? <div style={{ marginTop: 'var(--spirit-space-3)' }}><Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>{readiness.items.map((item) => <Tag key={item.key} color={item.ready ? 'green' : 'orange'}>{readinessItemLabel(item)}</Tag>)}</Space>{readinessWarnings.length > 0 ? <Paragraph type="tertiary" style={{ margin: 'var(--spirit-space-2) 0 0', whiteSpace: 'pre-wrap' }}>{readinessWarnings.join('\n')}</Paragraph> : null}{needsConfirmationAbility ? <Paragraph type="tertiary" style={{ margin: 'var(--spirit-space-2) 0 0' }}>补充并确认摘要、交接后，场景准备度会更完整。</Paragraph> : null}</div> : null}
   </section>;
 }
 
@@ -530,20 +543,31 @@ function SceneChildSection({ projectId, sceneId, scenes, config, profile, onChan
     };
   }, [config.kind, items, sceneId, scenes, versionOptions]);
 
+  const resourceSession = useMemo(() => ({ projectId, sceneId, kind: config.kind }), [projectId, sceneId, config.kind]);
+  const mountedResourceSession = useRef<typeof resourceSession>();
+  useEffect(() => { mountedResourceSession.current = resourceSession; return () => { mountedResourceSession.current = undefined; }; }, [resourceSession]);
+  const resourceRequest = useRef(0);
+  const [loadError, setLoadError] = useState<string>();
   const refresh = useCallback(async () => {
+    const request = ++resourceRequest.current;
     setLoading(true);
     try {
-      setItems(await listChildren(projectId, sceneId, config.kind));
+      const next = await listChildren(projectId, sceneId, config.kind);
+      if (request !== resourceRequest.current) return;
+      setItems(next);
+      setLoadError(undefined);
     } catch (error) {
-      setItems([]);
+      if (request !== resourceRequest.current) return;
+      setLoadError(String((error as Error).message ?? error));
       Notification.error({ title: `${config.title} 加载失败`, content: String((error as Error).message ?? error) });
     } finally {
-      setLoading(false);
+      if (request === resourceRequest.current) setLoading(false);
     }
   }, [config.kind, config.title, projectId, sceneId]);
 
   useEffect(() => {
     refresh();
+    return () => { resourceRequest.current++; };
   }, [refresh]);
 
   useEffect(() => {
@@ -561,6 +585,8 @@ function SceneChildSection({ projectId, sceneId, scenes, config, profile, onChan
 
   async function saveItem() {
     if (!formApi || !editingItem) return;
+    const session = mountedResourceSession.current;
+    const submitted = editingItem;
     if (editingItem.projectId !== projectId || editingItem.sceneId !== sceneId || editingItem.kind !== config.kind) {
       Notification.warning({ title: `${config.title} 上下文已变化`, content: '请重新打开编辑抽屉后再保存。' });
       setEditingItem(undefined);
@@ -579,19 +605,24 @@ function SceneChildSection({ projectId, sceneId, scenes, config, profile, onChan
     setSaveError(undefined);
     try {
       await saveChild(projectId, editingItem.sceneId, config.kind, editingItem.item, input);
+      if (mountedResourceSession.current !== session) return;
       Notification.success({ title: `${config.title} 已保存` });
-      unsavedGuard.resetDirty(config.kind);
-      setEditingItem(undefined);
-      setChangedFields(new Set());
+      setEditingItem((current) => {
+        if (current !== submitted) return current;
+        unsavedGuard.resetDirty(config.kind);
+        setChangedFields(new Set());
+        return undefined;
+      });
       await refresh();
-      onChanged();
+      if (mountedResourceSession.current === session) onChanged();
     } catch (error) {
+      if (mountedResourceSession.current !== session) return;
       const message = String((error as Error).message ?? error);
       const title = `${config.title} 保存失败`;
       setSaveError({ title, message });
       Notification.error({ title, content: message });
     } finally {
-      setSaving(false);
+      if (mountedResourceSession.current === session) setSaving(false);
     }
   }
 
@@ -617,21 +648,22 @@ function SceneChildSection({ projectId, sceneId, scenes, config, profile, onChan
     }
   }
 
-  return <section style={{ width: '100%', padding: '2px 0 14px', borderBottom: '1px solid var(--semi-color-border)' }}>
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
-      <Title heading={5} style={{ margin: 0 }}>{config.title}</Title>
+  return <section style={{ width: '100%', padding: 'var(--spirit-space-1) 0 var(--spirit-space-4)', borderBottom: '1px solid var(--semi-color-border)' }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--spirit-space-3)', marginBottom: 'var(--spirit-space-3)' }}>
+      <Title heading={5} style={{ margin: '0' }}>{config.title}</Title>
       <Button size="small" theme="light" type="primary" icon={<IconPlus />} onClick={() => { setSaveError(undefined); setChangedFields(new Set()); setEditingItem({ item: { id: `local-${Date.now()}`, fields: { ...(config.defaults ?? {}) } }, projectId, sceneId, kind: config.kind }); }}>{config.addLabel}</Button>
     </div>
-    {loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={3} />} loading /> : items.length === 0 ? <Text type="tertiary">暂无 {config.title}</Text> : <div style={{ display: 'grid', gap: 10 }}>
-      {items.map((item) => <div key={item.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 12, alignItems: 'start', padding: 12, border: '1px solid var(--semi-color-border)', borderRadius: 10, background: 'var(--semi-color-bg-0)' }}>
+    {loadError ? <div role="alert"><Text type="danger">{loadError}</Text><Button onClick={refresh}>重试{config.title}</Button></div> : null}
+    {loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={3} />} loading /> : items.length === 0 ? <Text type="tertiary">暂无 {config.title}</Text> : <div style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
+      {items.map((item) => <div key={item.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 'var(--spirit-space-3)', alignItems: 'start', padding: 'var(--spirit-space-3)', border: '1px solid var(--semi-color-border)', borderRadius: 10, background: 'var(--semi-color-bg-0)' }}>
         <div style={{ minWidth: 0 }}>
-          <Space wrap spacing={6} style={{ rowGap: 6 }}>
+          <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
             <Text strong>{config.getTitle(item)}</Text>
             {activeId === item.id ? <Tag color="green">当前</Tag> : null}
             {'canonStatus' in item && item.canonStatus ? <StatusTag status={item.canonStatus} label={canonStatusLabel(item.canonStatus)} /> : null}
             <Tag size="small">{formatDate(item.updatedAt)}</Tag>
           </Space>
-          {config.getSummary?.(item) ? <Paragraph ellipsis={{ rows: 2, showTooltip: true }} style={{ margin: '8px 0 0', whiteSpace: 'pre-wrap' }}>{config.getSummary?.(item)}</Paragraph> : null}
+          {config.getSummary?.(item) ? <Paragraph ellipsis={{ rows: 2, showTooltip: true }} style={{ margin: 'var(--spirit-space-2) 0 0', whiteSpace: 'pre-wrap' }}>{config.getSummary?.(item)}</Paragraph> : null}
         </div>
         <Space>
           {config.canActivate ? <Button size="small" theme={activeId === item.id ? 'solid' : 'light'} type="primary" onClick={() => activateItem(item)} disabled={activeId === item.id}>设为当前</Button> : null}
@@ -640,20 +672,20 @@ function SceneChildSection({ projectId, sceneId, scenes, config, profile, onChan
         </Space>
       </div>)}
     </div>}
-    <SideSheet title={editingItem && isDraft(editingItem.item) ? config.addLabel : `编辑 ${config.title}`} visible={Boolean(editingItem)} onCancel={() => unsavedGuard.guard(config.kind, () => { setEditingItem(undefined); setChangedFields(new Set()); })} width={childSheetWidth(config.kind)} footer={<div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}><Button onClick={() => unsavedGuard.guard(config.kind, () => { setEditingItem(undefined); setChangedFields(new Set()); })}>取消</Button><Button theme="solid" type="primary" loading={saving} onClick={saveItem}>保存</Button></div>}>
+    <EditorDialog title={editingItem && isDraft(editingItem.item) ? config.addLabel : `编辑 ${config.title}`} visible={Boolean(editingItem)} onCancel={() => unsavedGuard.guard(config.kind, () => { setEditingItem(undefined); setChangedFields(new Set()); })} size={config.kind === 'versions' ? 'reading' : 'wide'} footer={<div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--spirit-space-2)' }}><Button onClick={() => unsavedGuard.guard(config.kind, () => { setEditingItem(undefined); setChangedFields(new Set()); })}>取消</Button><Button theme="solid" type="primary" loading={saving} onClick={saveItem}>保存</Button></div>}>
       {editingItem ? <>
-        {saveError ? <div role="alert" style={{ marginBottom: 12, padding: 12, border: '1px solid var(--semi-color-danger)', borderRadius: 10, background: 'var(--semi-color-danger-light-default)' }}>
+        {saveError ? <div role="alert" style={{ marginBottom: 'var(--spirit-space-3)', padding: 'var(--spirit-space-3)', border: '1px solid var(--semi-color-danger)', borderRadius: 10, background: 'var(--semi-color-danger-light-default)' }}>
           <Text strong type="danger">{saveError.title}</Text>
-          <Paragraph style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{saveError.message}</Paragraph>
+          <Paragraph style={{ margin: 'var(--spirit-space-2) 0 0', whiteSpace: 'pre-wrap' }}>{saveError.message}</Paragraph>
         </div> : null}
         <Form key={editingItem.item.id} initValues={formValues(isDraft(editingItem.item) ? editingItem.item.fields : editingItem.item, config)} getFormApi={setFormApi} labelPosition="top" onValueChange={(_, changedValue) => { setSaveError(undefined); unsavedGuard.markDirty(config.kind); setChangedFields((current) => new Set([...current, ...Object.keys(changedValue)])); }}><SceneFieldsForm fields={config.fields} requiredFields={config.requiredFields ?? []} jsonFields={config.jsonFields ?? []} lookupOptions={childLookupOptions} /></Form>
       </> : null}
-    </SideSheet>
+    </EditorDialog>
   </section>;
 }
 
 function SceneFieldsForm({ fields, requiredFields, jsonFields, lookupOptions = {} }: { fields: SceneField[]; requiredFields: string[]; jsonFields: string[]; lookupOptions?: Record<string, SelectOption[]> }) {
-  return <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 16, rowGap: 2 }}>
+  return <div className="spirit-form-grid">
     {fields.map((field) => {
       const rules = requiredFields.includes(field.key) ? [{ required: true, message: `请填写${field.label}` }] : undefined;
       const long = field.long;
@@ -668,9 +700,6 @@ function SceneFieldsForm({ fields, requiredFields, jsonFields, lookupOptions = {
   </div>;
 }
 
-function childSheetWidth(kind: SceneChildKind) {
-  return kind === 'versions' ? 'min(80vw, 900px)' : 'min(72vw, 820px)';
-}
 
 const writingTextareaStyle: React.CSSProperties = {
   minHeight: '52vh',
@@ -684,7 +713,7 @@ const longTextareaStyle: React.CSSProperties = {
 };
 
 function InfoCell({ label, value }: { label: string; value: unknown }) {
-  return <div style={{ minWidth: 0 }}><Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 4 }}>{label}</Text><Paragraph type={isEmpty(value) ? 'tertiary' : undefined} ellipsis={{ rows: 2, showTooltip: true }} style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{displayValue(value) || '未填写'}</Paragraph></div>;
+  return <div style={{ minWidth: 0 }}><Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 'var(--spirit-space-1)' }}>{label}</Text><Paragraph type={isEmpty(value) ? 'tertiary' : undefined} ellipsis={{ rows: 2, showTooltip: true }} style={{ margin: '0', whiteSpace: 'pre-wrap' }}>{displayValue(value) || '未填写'}</Paragraph></div>;
 }
 
 function EmptyState({ title, description }: { title: string; description: string }) {
@@ -935,3 +964,5 @@ function formatDate(value?: string) {
   if (!value) return '';
   return new Date(value).toLocaleString('zh-CN', { hour12: false });
 }
+
+/* spirit-scene-studio */
