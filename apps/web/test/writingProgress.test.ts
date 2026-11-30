@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { buildSceneProgress, filterScenes, nextSuggestions, normalizeChapterInput, normalizeSummaryInput, resourceInitialValues } from '../src/features/chapters/writingModels';
 import type { Chapter } from '../src/features/chapters/types';
 import type { Scene, SceneProfile } from '../src/features/scenes/types';
@@ -41,4 +42,14 @@ test('conversion preserves clearing semantics without promoting summaries to can
   assert.equal(input.keyEvents, 'free form');
   assert.equal('canonStatus' in input, false);
   assert.deepEqual(resourceInitialValues({ mode: 'create', kind: 'summary', sceneId: 'original' }, 'original-version'), { sceneVersionId: 'original-version' });
+});
+
+test('keeps ChapterWorkspace focused as a composition container', () => {
+  const source = readFileSync('/Users/bytedance/bits/My/ai-novel-workbench/apps/web/src/features/chapters/ChapterWorkspace.tsx', 'utf8');
+  const lineCount = source.split('\n').length;
+  assert.ok(lineCount <= 850, `ChapterWorkspace should stay below 850 lines, got ${lineCount}`);
+  assert.match(source, /ChapterBodyPanel/);
+  assert.match(source, /ChapterFlowPanel|WritingFlowPanel/);
+  assert.match(source, /ChapterSummaryPanel/);
+  assert.match(source, /ChapterVersionPanel/);
 });
