@@ -1,0 +1,114 @@
+window.V = window.V || {};
+
+V.lang = `
+<div class="lang-hero paper">
+  <div class="lang-hero__copy">
+    <div class="kicker">DESIGN DIRECTION · 纸上有灵</div>
+    <h1>纸是底，墨是你，光是她，<br>印是定论，金线是因果。</h1>
+    <p class="muted">整套界面以书灵为锚：宣纸米白为底，墨黑立骨，金线织序，朱砂落定。淡紫蓝灵光只属于书灵——只有 AI 在做事、记忆被唤起时才出现。</p>
+    <div class="lang-hero__tags"><span class="tag">宣纸 · 底</span><span class="tag">墨 · 结构</span><span class="tag gold">金线 · 秩序</span><span class="tag light">灵光 · AI</span><span class="seal">朱印</span></div>
+  </div>
+  <img class="lang-hero__art" src="../../../../apps/web/src/assets/book-spirit/optimized/book-spirit-character-portrait.png" alt="">
+</div>
+
+<div class="section-title"><h2>色板 · 取自书灵本身</h2><span class="muted small">点右上角「夜读」看深色：暖墨黑底，灵光成为唯一冷光</span></div>
+<div class="swatches">
+  <div class="sw" style="--c:var(--canvas)"><b>宣纸</b><span>canvas · 袍</span></div>
+  <div class="sw" style="--c:var(--paper)"><b>纸面</b><span>paper · 正文</span></div>
+  <div class="sw dark" style="--c:var(--ink)"><b>墨</b><span>ink · 腰封</span></div>
+  <div class="sw" style="--c:var(--gold)"><b>金缮</b><span>线 · 不写正文</span></div>
+  <div class="sw" style="--c:var(--seal)"><b>朱砂</b><span>印 · 极少</span></div>
+  <div class="sw" style="--c:linear-gradient(135deg,var(--light),var(--light-2))"><b>灵光</b><span>仅 AI / 书灵</span></div>
+  <div class="sw" style="--c:var(--jade)"><b>青玉</b><span>仅系统状态</span></div>
+</div>
+
+<div class="section-title"><h2>六种材质 = 六种真实状态</h2><span class="muted small">与草稿优先流程一一对应，不为状态另造颜色</span></div>
+<div class="materials">
+  <div class="mat"><div class="light-card"><div class="serif">沈砚的目标：寻回天机之书</div><div class="small muted">AI 候选 · 尚未保存</div></div><b>灵光</b><span>GeneratedDraft.pending · AI 候选 · 选用的 candidate</span></div>
+  <div class="mat"><div class="paper pad"><div class="serif">沈砚的目标：寻回天机之书</div><div class="small muted">正式记录</div></div><b>墨</b><span>已应用记录 · 文本版本</span></div>
+  <div class="mat"><div class="paper pad wet"><div class="serif">沈砚在雾港城失去了师尊的线索</div><div class="small muted"><span class="lamp"><i></i>草稿</span></div></div><b>未干墨</b><span>CanonStatus.draft · 草稿摘要</span></div>
+  <div class="mat"><div class="paper pad"><div class="serif">沈砚在雾港城失去了师尊的线索</div><span class="seal corner-seal">正史</span></div><b>朱印</b><span>CanonStatus.confirmed</span></div>
+  <div class="mat"><div class="paper pad thread-demo"><span class="tag">第二场</span><svg viewBox="0 0 120 20"><path d="M2 10 C40 0,80 20,118 10" stroke="var(--gold)" fill="none" stroke-width="1.4"/></svg><span class="tag">第三场</span></div><b>金线</b><span>Relationship · SceneHandoff · 来源引用</span></div>
+  <div class="mat"><div class="paper pad faded"><div class="serif">旧版本：沈砚初入天机阁</div><div class="small muted">已被取代</div></div><b>褪墨</b><span>archived · discarded · superseded</span></div>
+</div>
+
+<div class="section-title"><h2>动效词汇表</h2><span class="muted small">全部由事件触发、一次播完；只有真实请求期间允许循环。点「重放」试看</span></div>
+<div class="motions">
+  <div class="mo paper"><div class="mo__stage" id="mo-settle"></div><div class="mo__meta"><b>落墨</b><span>应用 AI 候选：光收、墨显、落入正式区</span><button class="btn sm" data-replay="settle">重放</button></div></div>
+  <div class="mo paper"><div class="mo__stage" id="mo-dissipate"></div><div class="mo__meta"><b>光散</b><span>丢弃候选：化作光点淡出</span><button class="btn sm" data-replay="dissipate">重放</button></div></div>
+  <div class="mo paper"><div class="mo__stage" id="mo-stamp"></div><div class="mo__meta"><b>落印</b><span>确认正史：朱印压下、墨晕一圈</span><button class="btn sm" data-replay="stamp">重放</button></div></div>
+  <div class="mo paper"><div class="mo__stage" id="mo-lamp"></div><div class="mo__meta"><b>点灯</b><span>记录从空到有、导航选中</span><button class="btn sm" data-replay="lamp">重放</button></div></div>
+  <div class="mo paper"><div class="mo__stage" id="mo-turn"></div><div class="mo__meta"><b>翻页</b><span>切章 / 切版本：阴影扫过，不做 3D 翻书</span><button class="btn sm" data-replay="turn">重放</button></div></div>
+  <div class="mo paper"><div class="mo__stage" id="mo-condense"></div><div class="mo__meta"><b>凝墨</b><span>真实模型请求进行中（唯一循环）</span><button class="btn sm" data-replay="condense">开始 / 停止</button></div></div>
+  <div class="mo paper"><div class="mo__stage" id="mo-reveal"></div><div class="mo__meta"><b>墨字显影</b><span>候选文字逐字由模糊到清晰</span><button class="btn sm" data-replay="reveal">重放</button></div></div>
+  <div class="mo paper"><div class="mo__stage" id="mo-thread"></div><div class="mo__meta"><b>牵线</b><span>悬停引用：金线连到来源</span><button class="btn sm" data-replay="thread">重放</button></div></div>
+  <div class="mo paper"><div class="mo__stage" id="mo-snap"></div><div class="mo__meta"><b>墨断</b><span>请求失败：流线断开成朱色短线</span><button class="btn sm" data-replay="snap">重放</button></div></div>
+  <div class="mo paper"><div class="mo__stage" id="mo-riffle"></div><div class="mo__meta"><b>翻阅</b><span>构建上下文：来源纸签逐张翻出</span><button class="btn sm" data-replay="riffle">重放</button></div></div>
+</div>
+
+<div class="section-title"><h2>书灵的出场预算与情绪</h2><span class="muted small">情绪只绑定真实状态</span></div>
+<div class="moods">
+  <div class="paper pad mood"><div class="spirit-ava" data-mood="idle"><img src="../../../../apps/web/src/assets/book-spirit/optimized/book-spirit-character-avatar.png" alt=""></div><b>候笔 idle</b><span>无待审</span></div>
+  <div class="paper pad mood"><div class="spirit-ava" data-mood="draft" data-count="3"><img src="../../../../apps/web/src/assets/book-spirit/optimized/book-spirit-character-avatar.png" alt=""></div><b>有待审 draft</b><span>pending 草案数</span></div>
+  <div class="paper pad mood"><div class="spirit-ava" data-mood="writing"><img src="../../../../apps/web/src/assets/book-spirit/optimized/book-spirit-character-avatar.png" alt=""></div><b>执笔 writing</b><span>仅真实模型请求</span></div>
+  <div class="paper pad mood"><div class="spirit-ava" data-mood="alert"><img src="../../../../apps/web/src/assets/book-spirit/optimized/book-spirit-character-avatar.png" alt=""></div><b>警觉 alert</b><span>失败 / 冲突</span></div>
+  <div class="paper pad budget">
+    <b class="serif">出场预算</b>
+    <ul><li>书架欢迎区：大幅立绘（全站唯一大图位）</li><li>AI 创建 / 卷宗审阅：中幅仪式立绘</li><li>空状态：圆形头像 + 光环</li><li>工作台侧栏：小头像常驻，表达情绪</li><li><b>写作区：不出现</b>，最多一枚 16px「灵」字印</li></ul>
+  </div>
+</div>
+
+<div class="section-title"><h2>规模原则 · 内容多的时候怎么办</h2><span class="muted small">按真实数据量设计：上百人物、上百地点、近百章、20 个卷宗字段、上千条事实</span></div>
+<div class="scale-rules">
+  <div class="paper pad"><b class="serif">名录先分层，再分页</b><p class="small">人物按重要度分为核心、要角、配角、路人四层，路人默认收起。每行 48px，只放判断用的信息。千人以上用虚拟滚动，不做每页 10 条的翻页。</p></div>
+  <div class="paper pad"><b class="serif">长文折叠，不截断</b><p class="small">超过约 8 行的字段才折叠，折叠处标明总字数，可以一次全部展开。不允许只给省略号、没有展开入口。</p></div>
+  <div class="paper pad"><b class="serif">空字段原位细行</b><p class="small">卷宗里的空字段在原位显示一行“未落笔”；实体档案里的空字段收进“未填写 N 项”。不为空字段单独做卡片。</p></div>
+  <div class="paper pad"><b class="serif">层级用树和面包屑</b><p class="small">地点、势力等有上级的实体用树展示，每个节点标出下级总数。搜索时保留命中项的上级链路，档案顶部显示面包屑。</p></div>
+  <div class="paper pad"><b class="serif">关系先聚焦一人</b><p class="small">默认只看一个人的一度关系，二度最多显示 28 人。超出的部分说明还有多少人没显示，不画全量的毛线团。</p></div>
+  <div class="paper pad"><b class="serif">进度用点，不用文字</b><p class="small">每章用四个小点表示正文、摘要、交接、当前版本的状态。四种状态分别是朱、墨、空、虚，悬停时给出完整说明。章节按卷折叠，也可以输入章号直接跳到那一章。</p></div>
+</div>
+
+<div class="section-title"><h2>纸型 · 同一张纸，不同的题头</h2><span class="muted small">所有实体共用纸卡底，只用题头纹样和印字区分，不另外造配色</span></div>
+<div class="ent-grid">
+  <div class="ent paper stack"><div class="ent__band name"><span class="glyph">人</span>名帖</div><h3>沈砚</h3><div class="small muted">主角 · 人类 · 天机阁</div><p class="serif small">“我只抄书，不改书。”</p><span class="seal corner-seal">正史</span></div>
+  <div class="ent paper"><div class="ent__band map"><span class="glyph">地</span>舆图</div><h3>雾港城</h3><div class="small muted">城 · 第一卷主舞台 · 下辖 24 处</div></div>
+  <div class="ent paper"><div class="ent__band sigil"><span class="glyph">势</span>印信</div><div class="faction-seal">天机</div><h3>天机阁</h3></div>
+  <div class="ent paper"><div class="ent__band law"><span class="glyph">界</span>律令</div><h3>影随灯生</h3><div class="cost"><b>代价</b>灯灭三日，名字始褪。</div></div>
+  <div class="ent paper"><div class="ent__band lineage"><span class="glyph">物</span>谱牒</div><h3>雾裔</h3><ul class="lineage-l small"><li>特征 · 无影</li><li class="i2">能力 · 隐名</li></ul></div>
+  <div class="ent paper"><div class="ent__band item"><span class="glyph">器</span>器物签</div><div class="item-tag"><span></span>青灯</div></div>
+</div>
+
+<div class="section-title"><h2>避开的方向</h2></div>
+<div class="avoid paper pad">
+  <span>紫色铺满 / 毛玻璃 / 霓虹</span><span>祥云边框、竹简、书法正文</span><span>照片纸纹、卷边、3D 翻书</span><span>常驻粒子、鼠标追光、卡片倾斜</span><span>写作区出现立绘</span><span>mock 操作播放生成仪式</span><span>把「当前版本」画成「已确认」</span><span>米底浅金正文（对比度不足）</span><span>动画阻塞下一步操作</span>
+</div>
+`;
+
+V.shelf = `
+<div class="shelf-welcome paper">
+  <div class="shelf-welcome__copy">
+    <div class="kicker">书灵案头</div>
+    <h1>今夜，写哪一本？</h1>
+    <p class="muted">每一本书都在架上等你。书灵记得你写下的每一页，也记得那些还没收束的伏笔。</p>
+    <button class="btn light" data-action="new-book">与书灵开一本新书</button>
+  </div>
+  <div class="shelf-welcome__art"><div class="hero-glow"></div><img src="../../../../apps/web/src/assets/book-spirit/optimized/book-spirit-character-hero.png" alt=""></div>
+</div>
+
+<div class="shelf-body">
+  <div class="shelf-rack paper">
+    <div class="rack-head"><h3>书架</h3><span class="muted small">5 部 · 点书脊抽出</span></div>
+    <div class="rack" id="rack"></div>
+    <div class="rack-board"></div>
+  </div>
+  <div class="flyleaf-wrap" id="flyleaf"></div>
+</div>
+`;
+
+V.books = [
+  { id: 'wugang', title: '雾港书', sub: '天机阁旧事', genre: '仙侠', tags: ['悬疑', '群像'], chapters: 96, chars: 128, words: '34.8 万', pending: 3, color: '#3b3a40', intro: '天机阁的机枢之书失窃之夜，抄书人沈砚在雾港城醒来，手里握着一页不属于任何书的残章。师尊失踪，雾不散，而每翻过一页，城里就少一个人的名字。', status: '连载中' },
+  { id: 'qingdeng', title: '青灯录', sub: '', genre: '志怪', tags: ['单元剧'], chapters: 9, chars: 7, words: '6.2 万', pending: 0, color: '#5b6b62', intro: '一盏青灯，照见九个不肯离去的旧魂。', status: '构思中' },
+  { id: 'xingcha', title: '星槎', sub: '远航纪', genre: '科幻', tags: ['太空歌剧'], chapters: 41, chars: 26, words: '33 万', pending: 0, color: '#4a4f6b', intro: '最后一艘木制星舰，载着一座图书馆驶向银河边缘。', status: '连载中' },
+  { id: 'chunshan', title: '春山不语', sub: '', genre: '言情', tags: ['古代', '慢热'], chapters: 4, chars: 5, words: '2.1 万', pending: 1, color: '#8a5a4f', intro: '她替哑巴兄长守了三年山，直到一位画师来借宿。', status: '构思中' },
+  { id: 'empty', title: '未名', sub: '', genre: '奇幻', tags: [], chapters: 0, chars: 0, words: '0', pending: 0, color: '#9a8f7c', intro: '', status: '构思中' },
+];
