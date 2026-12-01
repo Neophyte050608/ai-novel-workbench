@@ -1,0 +1,103 @@
+/* 动效词汇：事件触发、一次播完；仅真实请求期间允许循环 */
+@keyframes view-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes thread-draw{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* 灵光候选：浮起 + 柔光 */
+.light-card{position:relative;border-radius:var(--r);padding:14px 16px;background:linear-gradient(160deg,color-mix(in srgb,var(--paper) 78%,var(--light-2)),color-mix(in srgb,var(--paper) 88%,var(--light)));border:1px solid color-mix(in srgb,var(--light) 35%,transparent);box-shadow:var(--shadow-float),0 0 0 4px var(--light-soft);transform:translateY(-3px);transition:all .45s var(--ease)}
+.light-card::after{content:"灵";position:absolute;top:8px;right:10px;font-family:var(--serif);font-size:11px;color:var(--light);opacity:.8}
+.light-card.ink-settled{background:var(--paper);border-color:var(--line);box-shadow:var(--shadow-paper);transform:none;filter:none}
+.light-card.ink-settled::after{content:"墨";color:var(--ink-3)}
+/* 落墨：光收、墨显 */
+.anim-ink-settle{animation:ink-settle .5s var(--ease) both}
+@keyframes ink-settle{0%{transform:translateY(-3px);filter:saturate(1.4) brightness(1.05)}40%{transform:translateY(2px);filter:saturate(.3) blur(.3px)}100%{transform:none;filter:none}}
+.ink-bloom{position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(circle at 50% 60%,color-mix(in srgb,var(--ink) 18%,transparent),transparent 60%);animation:ink-bloom .6s ease-out forwards}
+@keyframes ink-bloom{from{opacity:.9;transform:scale(.6)}to{opacity:0;transform:scale(1.3)}}
+
+/* 光散 */
+.anim-dissipate{animation:dissipate .55s var(--ease) forwards}
+@keyframes dissipate{to{opacity:0;transform:translateY(-10px) scale(.97);filter:blur(3px)}}
+.mote{position:absolute;width:5px;height:5px;border-radius:50%;background:var(--light-2);box-shadow:0 0 8px 2px var(--light-glow);pointer-events:none;animation:mote-fly .9s var(--ease-out) forwards}
+@keyframes mote-fly{to{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.3)}}
+
+/* 落印 */
+.anim-stamp{animation:stamp .42s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes stamp{0%{opacity:0;transform:scale(1.8) rotate(-14deg)}60%{opacity:1;transform:scale(.94) rotate(-3deg)}100%{transform:scale(1) rotate(-4deg)}}
+.stamp-ring{position:absolute;border-radius:4px;border:2px solid var(--seal);pointer-events:none;animation:stamp-ring .6s ease-out forwards}
+@keyframes stamp-ring{from{opacity:.6;transform:scale(1)}to{opacity:0;transform:scale(1.9)}}
+
+/* 点灯 */
+.anim-lamp i{animation:lamp-on .5s var(--ease-out)}
+@keyframes lamp-on{0%{transform:scale(.4);box-shadow:0 0 0 0 var(--gold-soft)}60%{transform:scale(1.5);box-shadow:0 0 16px 6px var(--gold-soft)}100%{transform:scale(1)}}
+
+/* 翻页：阴影扫过 + 轻透视 */
+.page-turn{position:relative;overflow:hidden}
+.anim-page-turn{animation:page-turn .42s var(--ease)}
+@keyframes page-turn{0%{transform:perspective(1400px) rotateY(0)}35%{transform:perspective(1400px) rotateY(-3deg) translateX(-6px);opacity:.75}100%{transform:none;opacity:1}}
+.page-sweep{position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 30%,rgba(60,40,20,.10) 48%,rgba(255,255,255,.25) 52%,transparent 70%);animation:sweep .5s var(--ease) forwards}
+[data-theme=dark] .page-sweep{background:linear-gradient(100deg,transparent 30%,rgba(0,0,0,.35) 48%,rgba(255,255,255,.06) 52%,transparent 70%)}
+@keyframes sweep{from{transform:translateX(-80%)}to{transform:translateX(90%)}}
+
+/* 凝墨：请求期间的唯一循环 */
+.condense{position:relative;width:120px;height:120px;flex:none}
+.condense .core{position:absolute;inset:34px;border-radius:50%;background:radial-gradient(circle,var(--ink) 0 22%,color-mix(in srgb,var(--light) 60%,transparent) 45%,transparent 70%);filter:blur(.5px);transform:scale(.4);opacity:0;transition:all .5s var(--ease)}
+.condense .halo{position:absolute;inset:6px;border-radius:50%;border:1px dashed var(--gold-soft)}
+.condense img{position:absolute;inset:22px;width:76px;height:76px;border-radius:50%;object-fit:cover;opacity:.95;transition:opacity .4s}
+.condense span{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:var(--light-2);box-shadow:0 0 8px 2px var(--light-glow);opacity:0}
+.condense.running .halo{animation:spin 9s linear infinite}
+.condense.running span{animation:converge 1.8s var(--ease) infinite}
+.condense.running span:nth-child(3){--a:0deg;animation-delay:0s}.condense.running span:nth-child(4){--a:72deg;animation-delay:.36s}.condense.running span:nth-child(5){--a:144deg;animation-delay:.72s}.condense.running span:nth-child(6){--a:216deg;animation-delay:1.08s}.condense.running span:nth-child(7){--a:288deg;animation-delay:1.44s}
+@keyframes converge{0%{opacity:0;transform:rotate(var(--a)) translateX(58px)}30%{opacity:1}100%{opacity:0;transform:rotate(calc(var(--a) + 70deg)) translateX(6px)}}
+.condense.running img{opacity:.55}
+.condense.running .core{opacity:1;transform:scale(1);animation:core-breathe 1.8s ease-in-out infinite}
+@keyframes core-breathe{50%{transform:scale(1.12)}}
+
+/* 流线 / 墨断 */
+.flow-line{stroke-dasharray:6 10;animation:flow 1.2s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-32}}
+.thread-path{stroke-dasharray:var(--len,600);stroke-dashoffset:var(--len,600);animation:draw .7s var(--ease-out) forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.snap-left{animation:snap-l .5s var(--ease) forwards}.snap-right{animation:snap-r .5s var(--ease) forwards}
+@keyframes snap-l{to{transform:translate(-6px,6px) rotate(-6deg);opacity:.85}}
+@keyframes snap-r{to{transform:translate(6px,10px) rotate(8deg);opacity:.5}}
+
+/* 墨字显影（候选逐字出现） */
+.ink-reveal span{opacity:0;filter:blur(3px);animation:char-in .5s var(--ease) forwards}
+@keyframes char-in{to{opacity:1;filter:none}}
+
+/* 翻阅：来源纸签逐张飞入 */
+.anim-riffle{animation:riffle .45s var(--ease-out) both}
+@keyframes riffle{from{opacity:0;transform:translate(-18px,8px) rotate(-6deg)}to{opacity:1;transform:none}}
+
+/* 装订 */
+.anim-bind{animation:bind .6s var(--ease) forwards}
+@keyframes bind{to{transform:translate(var(--tx),var(--ty)) scale(.5) rotate(var(--rot,0deg));opacity:0}}
+.anim-drop-in{animation:drop-in .5s cubic-bezier(.3,1.4,.5,1) both}
+@keyframes drop-in{from{opacity:0;transform:translateY(-24px) rotate(-2deg)}to{opacity:1;transform:none}}
+
+/* 书脊抽出 */
+.spine{transition:transform .35s var(--ease-out),box-shadow .35s}
+.spine:hover{transform:translateY(-6px)}
+.spine.on{transform:translateY(-14px);box-shadow:0 18px 26px -14px rgba(60,40,20,.45)}
+
+/* 展卷：扉页落定 */
+.anim-unfold{animation:unfold .5s var(--ease-out) both;transform-origin:left center}
+@keyframes unfold{from{opacity:0;transform:perspective(1200px) rotateY(-14deg) translateX(-12px)}to{opacity:1;transform:none}}
+
+/* 记忆碎片 漂浮（仅记忆册页边待收区，hover 时停） */
+.drift{animation:drift 6s ease-in-out infinite}
+.drift:nth-child(2n){animation-duration:7.5s;animation-delay:-2s}
+.drift:nth-child(3n){animation-duration:8.5s;animation-delay:-4s}
+.drift:hover{animation-play-state:paused}
+@keyframes drift{50%{transform:translateY(-4px) rotate(.4deg)}}
+.anim-collect{animation:collect .65s var(--ease) forwards}
+@keyframes collect{60%{transform:translate(var(--tx),var(--ty)) scale(.7);opacity:.9}100%{transform:translate(var(--tx),var(--ty)) scale(.4);opacity:0}}
+
+/* 书灵 hero 呼吸光（仅书架） */
+.hero-glow{animation:hero-glow 7s ease-in-out infinite}
+@keyframes hero-glow{50%{opacity:.75;transform:scale(1.04)}}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+body.reduce *,body.reduce *::before,body.reduce *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>书灵 · 纸上有灵</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="pages2.css">
+</head>
+<body>
+<header class="proto-top">
+  <div class="brand"><img src="../../../../apps/web/src/assets/book-spirit/optimized/book-spirit-character-avatar.png" alt="">纸上有灵 <span class="muted small">书灵 UI 方向原型 · v3 真实字段与规模</span></div>
+  <nav class="proto-tabs" id="tabs">
+    <button data-view="lang">视觉语言</button>
+    <button data-view="shelf">书架</button>
+    <button data-view="dossier">小说卷宗</button>
+    <button data-view="chapter">章节执笔</button>
+    <button data-view="chars">人物档案</button>
+    <button data-view="locs">地点风物</button>
+    <button data-view="rel">关系脉络</button>
+    <button data-view="memory">记忆册</button>
+  </nav>
+  <div class="proto-tools">
+    <button class="chip-btn" id="themeBtn">夜读</button>
+    <button class="chip-btn" id="motionBtn">减弱动效：关</button>
+  </div>
+</header>
+<main>
+  <section class="view" id="view-lang"></section>
+  <section class="view" id="view-shelf"></section>
+  <section class="view" id="view-dossier"></section>
+  <section class="view" id="view-chapter"></section>
+  <section class="view" id="view-chars"></section>
+  <section class="view" id="view-locs"></section>
+  <section class="view" id="view-rel"></section>
+  <section class="view" id="view-memory"></section>
+</main>
+<script src="data.js"></script>
+<script src="shell.js"></script>
+<script src="core.js"></script>
+<script src="views-a.js"></script>
+<script src="v-dossier.js"></script>
+<script src="v-chapter.js"></script>
+<script src="v-chars.js"></script>
+<script src="v-locs.js"></script>
+<script src="v-rel.js"></script>
+<script src="v-memory.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
