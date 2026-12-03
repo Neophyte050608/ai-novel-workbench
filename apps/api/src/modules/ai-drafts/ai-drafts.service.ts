@@ -8,6 +8,8 @@ import { CreateAiDraftDto } from './dto/create-ai-draft.dto';
 import { RegenerateAiDraftDto } from './dto/regenerate-ai-draft.dto';
 import { UpdateAiDraftDto } from './dto/update-ai-draft.dto';
 import { buildProjectProfileProjectUpdatePayload, sanitizeProjectProfilePayload } from './project-profile-payload';
+import { fields, validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { lockDraft } from '../../infrastructure/prisma/row-lock';
 
 type DraftListQuery = { targetType?: string; targetId?: string; status?: string };
 type JsonRecord = Record<string, unknown>;
@@ -51,8 +53,8 @@ function nullableStringFromPayload(payload: JsonRecord, field: string) {
 export class AiDraftsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly chaptersService?: ChaptersService,
-    private readonly scenesService?: ScenesService,
+    private readonly chaptersService: ChaptersService = new ChaptersService(prisma),
+    private readonly scenesService: ScenesService = new ScenesService(prisma),
   ) {}
 
   async listDrafts(projectId: string, query: DraftListQuery = {}) {
@@ -71,6 +73,7 @@ export class AiDraftsService {
   }
 
   async createDraft(projectId: string, dto: CreateAiDraftDto) {
+    validateWrite(dto, writeSchemas.draft);
     assertNonEmptyBody(dto);
     await this.ensureProject(projectId);
     await this.ensurePreviousDraftBoundary(projectId, dto.previousDraftId);
@@ -93,55 +96,52 @@ export class AiDraftsService {
   }
 
   async getDraft(projectId: string, draftId: string) {
+    await this.ensureProject(projectId);
     const draft = await this.prisma.generatedDraft.findFirst({ where: { id: draftId.trim(), projectId, deletedAt: null } });
     if (!draft) throw new NotFoundException(`GeneratedDraft ${draftId} not found in project ${projectId}`);
     return draft;
   }
 
   async updateDraft(projectId: string, draftId: string, dto: UpdateAiDraftDto) {
+    validateWrite(dto, writeSchemas.draftUpdate, false);
     assertNonEmptyBody(dto);
-    const draft = await this.getPendingDraft(projectId, draftId);
     const data: Prisma.GeneratedDraftUpdateInput = {};
     if (Object.prototype.hasOwnProperty.call(dto, 'payload')) data.payload = jsonObject(dto.payload) as Prisma.InputJsonValue;
     if (Object.prototype.hasOwnProperty.call(dto, 'textPreview')) data.textPreview = trimOptional(dto.textPreview);
     if (Object.prototype.hasOwnProperty.call(dto, 'feedback')) data.feedback = trimOptional(dto.feedback);
     if (Object.keys(data).length === 0) throw new BadRequestException('request body must include at least one writable field');
-    return this.prisma.generatedDraft.update({ where: { id: draft.id }, data });
+    return this.changePendingDraft(projectId, draftId, (client, draft) => client.generatedDraft.update({ where: { id: draft.id }, data }));
   }
 
   async discardDraft(projectId: string, draftId: string) {
-    const draft = await this.getPendingDraft(projectId, draftId);
-    return this.prisma.generatedDraft.update({
+    return this.changePendingDraft(projectId, draftId, (client, draft) => client.generatedDraft.update({
       where: { id: draft.id },
       data: { status: GeneratedDraftStatus.discarded, discardedAt: new Date() },
-    });
+    }));
   }
 
   async applyDraft(projectId: string, draftId: string, dto: ApplyAiDraftDto = {}) {
-    const draft = await this.getPendingDraft(projectId, draftId);
-    if (!supportedApplyTargets.has(draft.targetType)) {
-      throw new BadRequestException(`Applying targetType ${draft.targetType} is not supported in AI Draft P1`);
-    }
-
-    const applied = await this.applyToTarget(this.prisma as unknown as TxClient, draft, dto);
-    return this.prisma.generatedDraft.update({
-      where: { id: draft.id },
-      data: {
-        status: GeneratedDraftStatus.applied,
-        appliedTargetType: applied.type,
-        appliedTargetId: applied.id,
-        appliedAt: new Date(),
-      },
+    validateWrite(dto, fields('', { activate: 'boolean' }));
+    return this.changePendingDraft(projectId, draftId, async (client, draft) => {
+      if (!supportedApplyTargets.has(draft.targetType)) throw new BadRequestException(`Applying targetType ${draft.targetType} is not supported in AI Draft P1`);
+      const applied = await this.applyToTarget(client, draft, dto);
+      return client.generatedDraft.update({
+        where: { id: draft.id },
+        data: {
+          status: GeneratedDraftStatus.applied,
+          appliedTargetType: applied.type,
+          appliedTargetId: applied.id,
+          appliedAt: new Date(),
+        },
+      });
     });
   }
 
   async regenerateDraft(projectId: string, draftId: string, dto: RegenerateAiDraftDto = {}) {
-    const draft = await this.getPendingDraft(projectId, draftId);
-    const feedback = dto.feedback?.trim() || draft.feedback?.trim() || null;
-    if (!feedback) throw new BadRequestException('feedback is required to create a regenerated mock draft');
-
-    return this.prisma.$transaction(async (tx) => {
-      const client = tx as unknown as TxClient;
+    validateWrite(dto, fields('feedback'));
+    return this.changePendingDraft(projectId, draftId, async (client, draft) => {
+      const feedback = dto.feedback?.trim() || draft.feedback?.trim() || null;
+      if (!feedback) throw new BadRequestException('feedback is required to create a regenerated mock draft');
       await client.generatedDraft.update({
         where: { id: draft.id },
         data: { status: GeneratedDraftStatus.superseded, supersededAt: new Date(), feedback },
@@ -163,6 +163,16 @@ export class AiDraftsService {
     });
   }
 
+  private async changePendingDraft<T>(projectId: string, draftId: string, change: (client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) => Promise<T>): Promise<T> {
+    const normalizedId = requiredTrimmed(draftId, 'draftId');
+    return this.prisma.$transaction(async (tx) => {
+      await lockDraft(tx, projectId, normalizedId);
+      const scoped = new AiDraftsService(tx as unknown as PrismaService);
+      const draft = await scoped.getPendingDraft(projectId, normalizedId);
+      return change(tx as unknown as TxClient, draft);
+    });
+  }
+
   private async applyToTarget(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
     if (draft.targetType === 'chapter_version') return this.applyChapterVersion(client, draft, dto);
     if (draft.targetType === 'scene_version') return this.applySceneVersion(client, draft, dto);
@@ -176,22 +186,9 @@ export class AiDraftsService {
     const chapter = await this.ensureChapterBoundary(client, draft.projectId, draft.targetId, 'chapter_version targetId');
     const payload = jsonObject(draft.payload);
     const content = requiredTrimmed(payload.content, 'payload.content');
-    if (this.chaptersService) {
-      const version = await this.chaptersService.createVersion(draft.projectId, chapter.id, { content, source: 'ai', changeSummary: optionalStringFromPayload(payload, 'changeSummary') ?? draft.textPreview ?? 'applied from AI draft' });
-      if (dto.activate === true) await this.chaptersService.activateVersion(draft.projectId, chapter.id, version.id);
-      return { type: 'chapter_version', id: version.id };
-    }
-    const version = await client.chapterVersion.create({
-      data: {
-        chapterId: chapter.id,
-        source: 'ai',
-        content,
-        changeSummary: optionalStringFromPayload(payload, 'changeSummary') ?? draft.textPreview ?? 'applied from AI draft',
-      },
-    });
-    if (dto.activate === true) {
-      await client.chapter.update({ where: { id: chapter.id }, data: { currentVersionId: version.id } });
-    }
+    const service = this.chaptersService.withClient(client);
+    const version = await service.createVersion(draft.projectId, chapter.id, { content, source: 'ai', changeSummary: optionalStringFromPayload(payload, 'changeSummary') ?? draft.textPreview ?? 'applied from AI draft' });
+    if (dto.activate === true) await service.activateVersion(draft.projectId, chapter.id, version.id);
     return { type: 'chapter_version', id: version.id };
   }
 
@@ -199,8 +196,8 @@ export class AiDraftsService {
     const scene = await this.ensureSceneBoundary(client, draft.projectId, draft.targetId, 'scene_version targetId');
     const payload = jsonObject(draft.payload);
     const content = requiredTrimmed(payload.content, 'payload.content');
-    if (this.scenesService) {
-      const version = await this.scenesService.createVersion(draft.projectId, scene.id, {
+    const service = this.scenesService.withClient(client);
+    const version = await service.createVersion(draft.projectId, scene.id, {
         content,
         source: 'ai',
         sourceType: 'generated_draft',
@@ -208,35 +205,16 @@ export class AiDraftsService {
         wordCount: typeof payload.wordCount === 'number' ? payload.wordCount : this.countWords(content),
         changeSummary: optionalStringFromPayload(payload, 'changeSummary') ?? draft.textPreview ?? 'applied from AI draft',
         basedOnVersionId: nullableStringFromPayload(payload, 'basedOnVersionId') ?? undefined,
-      });
-      if (dto.activate === true) await this.scenesService.activateVersion(draft.projectId, scene.id, version.id);
-      return { type: 'scene_version', id: version.id };
-    }
-    const version = await client.sceneVersion.create({
-      data: {
-        projectId: draft.projectId,
-        chapterId: scene.chapterId,
-        sceneId: scene.id,
-        source: 'ai',
-        sourceType: 'generated_draft',
-        sourceId: draft.id,
-        content,
-        wordCount: typeof payload.wordCount === 'number' ? payload.wordCount : this.countWords(content),
-        changeSummary: optionalStringFromPayload(payload, 'changeSummary') ?? draft.textPreview ?? 'applied from AI draft',
-        basedOnVersionId: nullableStringFromPayload(payload, 'basedOnVersionId'),
-      },
     });
-    if (dto.activate === true) {
-      await client.scene.update({ where: { id: scene.id }, data: { currentVersionId: version.id } });
-    }
+    if (dto.activate === true) await service.activateVersion(draft.projectId, scene.id, version.id);
     return { type: 'scene_version', id: version.id };
   }
 
   private async applyScenePlan(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
     const scene = await this.ensureSceneBoundary(client, draft.projectId, draft.targetId, 'scene_plan targetId');
     const payload = jsonObject(draft.payload);
-    if (this.scenesService) {
-      const plan = await this.scenesService.createPlan(draft.projectId, scene.id, {
+    const service = this.scenesService.withClient(client);
+    const plan = await service.createPlan(draft.projectId, scene.id, {
         chapterPlanId: nullableStringFromPayload(payload, 'chapterPlanId') ?? undefined,
         title: nullableStringFromPayload(payload, 'title') ?? undefined,
         goal: nullableStringFromPayload(payload, 'goal') ?? undefined,
@@ -251,35 +229,8 @@ export class AiDraftsService {
         orderIndex: typeof payload.orderIndex === 'number' ? payload.orderIndex : undefined,
         sourceType: 'generated_draft',
         sourceId: draft.id,
-      });
-      if (dto.activate === true) await this.scenesService.activatePlan(draft.projectId, scene.id, plan.id);
-      return { type: 'scene_plan', id: plan.id };
-    }
-    const plan = await client.scenePlan.create({
-      data: {
-        projectId: draft.projectId,
-        chapterId: scene.chapterId,
-        sceneId: scene.id,
-        chapterPlanId: nullableStringFromPayload(payload, 'chapterPlanId'),
-        title: nullableStringFromPayload(payload, 'title'),
-        goal: nullableStringFromPayload(payload, 'goal'),
-        outline: nullableStringFromPayload(payload, 'outline'),
-        conflict: nullableStringFromPayload(payload, 'conflict'),
-        choice: nullableStringFromPayload(payload, 'choice'),
-        consequence: nullableStringFromPayload(payload, 'consequence'),
-        readerPromise: nullableStringFromPayload(payload, 'readerPromise'),
-        readerPayoff: nullableStringFromPayload(payload, 'readerPayoff'),
-        nextHook: nullableStringFromPayload(payload, 'nextHook'),
-        constraints: (payload.constraints && typeof payload.constraints === 'object' ? payload.constraints : undefined) as Prisma.InputJsonValue | undefined,
-        orderIndex: typeof payload.orderIndex === 'number' ? payload.orderIndex : 0,
-        canonStatus: 'draft',
-        sourceType: 'generated_draft',
-        sourceId: draft.id,
-      },
     });
-    if (dto.activate === true) {
-      await client.scene.update({ where: { id: scene.id }, data: { currentPlanId: plan.id } });
-    }
+    if (dto.activate === true) await service.activatePlan(draft.projectId, scene.id, plan.id);
     return { type: 'scene_plan', id: plan.id };
   }
 
@@ -287,8 +238,7 @@ export class AiDraftsService {
     const chapter = await this.ensureChapterBoundary(client, draft.projectId, draft.targetId, 'chapter_summary targetId');
     const payload = jsonObject(draft.payload);
     const summary = requiredTrimmed(payload.summary, 'payload.summary');
-    if (this.chaptersService) {
-      const row = await this.chaptersService.createSummary(draft.projectId, chapter.id, {
+    const row = await this.chaptersService.withClient(client).createSummary(draft.projectId, chapter.id, {
         chapterVersionId: nullableStringFromPayload(payload, 'chapterVersionId') ?? undefined,
         summary,
         keyEvents: payload.keyEvents as Prisma.InputJsonValue | undefined,
@@ -297,23 +247,6 @@ export class AiDraftsService {
         createdBy: 'ai_draft',
         sourceType: 'generated_draft',
         sourceId: draft.id,
-      });
-      return { type: 'chapter_summary', id: row.id };
-    }
-    const row = await client.chapterSummary.create({
-      data: {
-        projectId: draft.projectId,
-        chapterId: chapter.id,
-        chapterVersionId: nullableStringFromPayload(payload, 'chapterVersionId'),
-        summary,
-        keyEvents: payload.keyEvents as Prisma.InputJsonValue | undefined,
-        characterChanges: payload.characterChanges as Prisma.InputJsonValue | undefined,
-        newFacts: payload.newFacts as Prisma.InputJsonValue | undefined,
-        canonStatus: 'draft',
-        createdBy: 'ai_draft',
-        sourceType: 'generated_draft',
-        sourceId: draft.id,
-      },
     });
     return { type: 'chapter_summary', id: row.id };
   }
@@ -366,6 +299,7 @@ export class AiDraftsService {
     const id = requiredTrimmed(sceneId, label);
     const scene = await client.scene.findFirst({ where: { id, projectId, deletedAt: null } });
     if (!scene) throw new BadRequestException(`${label} ${id} does not belong to project ${projectId}`);
+    await this.ensureChapterBoundary(client, projectId, scene.chapterId, `${label} chapterId`);
     return scene;
   }
 

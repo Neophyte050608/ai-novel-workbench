@@ -69,6 +69,11 @@ function createPrismaStub() {
       Object.assign(row, data, { updatedAt: now });
       return row;
     },
+    updateMany: async ({ where, data }: AnyRecord) => {
+      const found = rows.filter((row) => matches(row, where));
+      found.forEach((row) => Object.assign(row, data));
+      return { count: found.length };
+    },
   });
 
   const prisma = {
@@ -82,7 +87,8 @@ function createPrismaStub() {
     sceneVersion: makeModel(sceneVersions, 'scene-version'),
     sceneSummary: makeModel(sceneSummaries, 'scene-summary'),
     sceneHandoff: makeModel(sceneHandoffs, 'scene-handoff'),
-    $transaction: async (operations: Promise<unknown>[]) => Promise.all(operations),
+    $queryRaw: async () => [],
+    $transaction: async (operations: any) => typeof operations === 'function' ? operations(prisma) : Promise.all(operations),
   };
 
   return { data: { scenes, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs }, prisma };

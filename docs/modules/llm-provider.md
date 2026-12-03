@@ -1,5 +1,7 @@
 # LLM Provider 模块
 
+2026-12-03 后端修复：项目 Provider 的排序显式将全局 NULL scope 放到最后；请求超时持续覆盖 JSON / SSE 响应体，外部取消信号与内部超时组合，流结束清理 reader。Adapter 禁止自动重定向。详见 [修复记录](../development/backend-review-fixes-2026-12-03.md)。
+
 ## 模块定位
 
 LLM Provider 是 AI 小说创作工作台的模型接入基础设施。

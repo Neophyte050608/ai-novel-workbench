@@ -43,6 +43,14 @@ export class MagpieAdapter implements LlmProviderAdapter {
   }
 
   async *streamText(input: StreamTextInput): AsyncIterable<LlmStreamEvent> {
+    try {
+      yield* this.readStream(input);
+    } catch (error) {
+      yield { type: 'error', error: this.toProviderError(this.normalizeRequestError(error)) };
+    }
+  }
+
+  private async *readStream(input: StreamTextInput): AsyncIterable<LlmStreamEvent> {
     yield { type: 'start', providerId: input.provider.id, model: input.provider.model };
 
     const response = await this.requestStream(input.provider.baseUrl, '/chat/completions', input.provider.gatewayKey, {
@@ -62,45 +70,50 @@ export class MagpieAdapter implements LlmProviderAdapter {
     const decoder = new TextDecoder();
     let buffer = '';
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
 
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
 
-      for (const line of lines) {
-        const event = this.parseSseLine(line);
-        if (!event) continue;
-        if (event === '[DONE]') {
-          yield { type: 'done', finishReason: 'stop' };
-          return;
-        }
-
-        try {
-          const json = JSON.parse(event);
-          const delta = json?.choices?.[0]?.delta?.content;
-          if (typeof delta === 'string' && delta.length > 0) {
-            yield { type: 'delta', text: delta };
-          }
-          const usage = this.extractTokenUsage(json);
-          if (usage) {
-            yield { type: 'usage', tokenUsage: usage };
-          }
-          const finishReason = json?.choices?.[0]?.finish_reason;
-          if (typeof finishReason === 'string' && finishReason.length > 0) {
-            yield { type: 'done', finishReason };
+        for (const line of lines) {
+          const event = this.parseSseLine(line);
+          if (!event) continue;
+          if (event === '[DONE]') {
+            yield { type: 'done', finishReason: 'stop' };
             return;
           }
-        } catch {
-          yield { type: 'error', error: { code: 'PROVIDER_ERROR', message: 'Failed to parse Magpie stream event', retryable: false } };
-          return;
+
+          try {
+            const json = JSON.parse(event);
+            const delta = json?.choices?.[0]?.delta?.content;
+            if (typeof delta === 'string' && delta.length > 0) {
+              yield { type: 'delta', text: delta };
+            }
+            const usage = this.extractTokenUsage(json);
+            if (usage) {
+              yield { type: 'usage', tokenUsage: usage };
+            }
+            const finishReason = json?.choices?.[0]?.finish_reason;
+            if (typeof finishReason === 'string' && finishReason.length > 0) {
+              yield { type: 'done', finishReason };
+              return;
+            }
+          } catch {
+            yield { type: 'error', error: { code: 'PROVIDER_ERROR', message: 'Failed to parse Magpie stream event', retryable: false } };
+            return;
+          }
         }
       }
-    }
 
-    yield { type: 'done', finishReason: 'stop' };
+      yield { type: 'done', finishReason: 'stop' };
+    } finally {
+      await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
   }
 
   async testConnection(input: TestConnectionInput): Promise<TestConnectionResult> {
@@ -136,7 +149,7 @@ export class MagpieAdapter implements LlmProviderAdapter {
 
   async listModels(baseUrl: string, gatewayKey?: string | null): Promise<Array<{ id: string; object?: string; ownedBy?: string }>> {
     const response = await this.requestRaw(baseUrl, '/models', gatewayKey, { method: 'GET' });
-    const json = await response.json();
+    const json = await response.json().catch((error) => { throw this.normalizeRequestError(error); });
     const data = Array.isArray(json?.data) ? json.data : [];
 
     return data
@@ -156,7 +169,7 @@ export class MagpieAdapter implements LlmProviderAdapter {
       signal: options.signal,
     }, options.timeoutMs);
 
-    return response.json();
+    return response.json().catch((error) => { throw this.normalizeRequestError(error); });
   }
 
   private async requestStream(baseUrl: string | null | undefined, path: string, gatewayKey: string | null | undefined, body: unknown, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Response> {
@@ -177,14 +190,15 @@ export class MagpieAdapter implements LlmProviderAdapter {
     headers.set('User-Agent', 'ai-novel-workbench');
 
     const effectiveTimeoutMs = this.normalizeTimeoutMs(timeoutMs);
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), effectiveTimeoutMs);
+    const timeoutSignal = AbortSignal.timeout(effectiveTimeoutMs);
+    const signal = init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal;
 
     try {
       const response = await fetch(url, {
         ...init,
         headers,
-        signal: init.signal ?? controller.signal,
+        signal,
+        redirect: 'error',
       });
 
       if (!response.ok) {
@@ -193,13 +207,15 @@ export class MagpieAdapter implements LlmProviderAdapter {
 
       return response;
     } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        throw { code: 'TIMEOUT', message: 'Magpie request timed out', retryable: true } satisfies LlmProviderError;
-      }
-      throw error;
-    } finally {
-      clearTimeout(timeout);
+      throw this.normalizeRequestError(error);
     }
+  }
+
+  private normalizeRequestError(error: unknown): unknown {
+    if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
+      return { code: 'TIMEOUT', message: 'Magpie request timed out', retryable: true } satisfies LlmProviderError;
+    }
+    return error;
   }
 
   private buildUrl(baseUrl: string | null | undefined, path: string): string {

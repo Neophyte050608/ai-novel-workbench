@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 
 const activeResourceCount = { where: { deletedAt: null } } as const;
 
@@ -27,7 +28,7 @@ function uniqueIds(ids?: string[]) {
   if (!ids) {
     return undefined;
   }
-  return [...new Set(ids.filter((id) => typeof id === 'string' && id.trim().length > 0))];
+  return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
 }
 
 @Injectable()
@@ -120,12 +121,14 @@ export class ProjectsService {
   }
 
   private validateCreate(dto: CreateProjectDto) {
+    validateWrite(dto, writeSchemas.project);
     if (!dto || typeof dto.title !== 'string' || dto.title.trim().length === 0) {
       throw new BadRequestException('title is required');
     }
   }
 
   private validateUpdate(dto: UpdateProjectDto) {
+    validateWrite(dto, writeSchemas.project);
     if (!dto || Object.keys(dto).length === 0) {
       throw new BadRequestException('request body cannot be empty');
     }

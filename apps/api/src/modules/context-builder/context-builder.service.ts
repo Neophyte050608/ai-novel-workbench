@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { BuildContextDto, contextPurposes, ContextPurpose } from './dto/build-context.dto';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 
 type SourceRef = { type: string; id: string; label?: string };
 type JsonRecord = Record<string, any>;
@@ -179,6 +180,42 @@ function pickNamedAsset(asset: AnyRecord) {
     content: asset.content,
     importance: asset.importance,
     canonStatus: asset.canonStatus,
+    personality: asset.personality,
+    motivation: asset.motivation,
+    background: asset.background,
+    appearance: asset.appearance,
+    voiceStyle: asset.voiceStyle,
+    arc: asset.arc,
+    lifeStatus: asset.lifeStatus,
+    currentState: asset.currentState,
+    relationshipMap: asset.relationshipMap,
+    environment: asset.environment,
+    atmosphere: asset.atmosphere,
+    accessRule: asset.accessRule,
+    dangerLevel: asset.dangerLevel,
+    ideology: asset.ideology,
+    goal: asset.goal,
+    structure: asset.structure,
+    resources: asset.resources,
+    lifespan: asset.lifespan,
+    reproduction: asset.reproduction,
+    socialStructure: asset.socialStructure,
+    origin: asset.origin,
+    function: asset.function,
+    effect: asset.effect,
+    cost: asset.cost,
+    limitation: asset.limitation,
+    condition: asset.condition,
+    exception: asset.exception,
+    violationConsequence: asset.violationConsequence,
+    isHardRule: asset.isHardRule,
+    isRevealed: asset.isRevealed,
+    owner: asset.owner,
+    location: asset.location,
+    progression: asset.progression,
+    masteryNotes: asset.masteryNotes,
+    countermeasure: asset.countermeasure,
+    visibility: asset.visibility,
   });
 }
 
@@ -239,6 +276,7 @@ export class ContextBuilderService {
   }
 
   async getSnapshot(projectId: string, snapshotId: string) {
+    await this.ensureProject(projectId);
     const id = trimId(snapshotId);
     if (!id) throw new BadRequestException('snapshotId is required');
     const snapshot = await this.prisma.contextSnapshot.findFirst({ where: { id, projectId } });
@@ -247,6 +285,7 @@ export class ContextBuilderService {
   }
 
   private normalizeDto(dto: BuildContextDto): Required<Pick<BuildContextDto, 'purpose' | 'includeDrafts' | 'selectedDraftIds' | 'previousChapterCount'>> & Pick<BuildContextDto, 'chapterId' | 'sceneId' | 'userInput' | 'userGuidance'> {
+    validateWrite(dto, writeSchemas.context);
     if (!dto || typeof dto !== 'object') throw new BadRequestException('request body is required');
     const purpose = dto.purpose;
     if (!knownPurposes.has(purpose)) throw new BadRequestException(`purpose must be one of: ${contextPurposes.join(', ')}`);
@@ -398,6 +437,8 @@ export class ContextBuilderService {
   }
 
   private completeBuild(projectId: string, purpose: ContextPurpose, targetType: 'project' | 'chapter' | 'scene', targetId: string, chapterId: string | undefined, sceneId: string | undefined, payload: JsonRecord, sourceRefs: SourceRef[], dto: ReturnType<ContextBuilderService['normalizeDto']>): BuiltContext {
+    if (dto.userInput) payload.userInput = dto.userInput;
+    if (dto.userGuidance) payload.userGuidance = dto.userGuidance;
     const tokenEstimate = Math.ceil(JSON.stringify(payload).length / 4);
     return {
       projectId,

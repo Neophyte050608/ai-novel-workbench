@@ -1,5 +1,7 @@
 # Scene / 场景模块设计
 
+2026-12-03 后端修复：SceneVersion PATCH 创建新修订并保留原文，编辑当前版本时转移 current 指针；删除当前计划或正文版本在同一事务中清空指针。摘要、交接编辑后回到 draft。所有场景子资源检查有效 Project / Chapter / Scene。详见 [修复记录](../development/backend-review-fixes-2026-12-03.md)。
+
 > 状态：设计稿 v0.2 approved  
 > 日期：2026-11-18  
 > 范围：Scene / 场景结构线  

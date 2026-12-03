@@ -10,6 +10,7 @@ import { ReorderChaptersDto } from './dto/reorder-chapters.dto';
 import { UpdateChapterDto } from './dto/update-chapter.dto';
 import { UpdateChapterSummaryDto } from './dto/update-chapter-summary.dto';
 import { UpdateChapterVersionDto } from './dto/update-chapter-version.dto';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 
 const chapterOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 const latestVersionOrderBy = [{ createdAt: 'desc' as const }];
@@ -67,6 +68,10 @@ function pickAllowedFields<T extends Record<string, unknown>>(data: T, fields: s
 export class ChaptersService {
   constructor(private readonly prisma: PrismaService) {}
 
+  withClient(client: unknown) {
+    return new ChaptersService(client as PrismaService);
+  }
+
   async listChapters(projectId: string) {
     await this.ensureProject(projectId);
     return this.prisma.chapter.findMany({ where: { projectId, deletedAt: null }, orderBy: chapterOrderBy });
@@ -88,6 +93,7 @@ export class ChaptersService {
   }
 
   async getChapter(projectId: string, chapterId: string) {
+    await this.ensureProject(projectId);
     const chapter = await this.prisma.chapter.findFirst({ where: { id: chapterId, projectId, deletedAt: null } });
     if (!chapter) throw new NotFoundException(`Chapter ${chapterId} not found in project ${projectId}`);
     return chapter;
@@ -98,7 +104,7 @@ export class ChaptersService {
     await this.getChapter(projectId, chapterId);
     await this.ensureVolumeBoundary(projectId, dto.volumeId ?? undefined);
 
-    const data = {
+    const data: Record<string, unknown> = {
       ...this.normalizeChapterData(dto),
       status: dto.status === undefined ? undefined : this.normalizeStatus(dto.status),
     };
@@ -157,13 +163,27 @@ export class ChaptersService {
 
   async updateVersion(projectId: string, versionId: string, dto: UpdateChapterVersionDto) {
     this.validateVersionBody(dto, true);
-    await this.getVersion(projectId, versionId);
-    const data = {
+    const original = await this.getVersion(projectId, versionId);
+    const data: Record<string, unknown> = {
       ...this.normalizeVersionData(dto),
       source: dto.source === undefined ? undefined : this.normalizeVersionSource(dto.source),
     };
     assertWritableData(Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)));
-    return this.prisma.chapterVersion.update({ where: { id: versionId }, data });
+    return this.prisma.$transaction(async (tx) => {
+      const revision = await tx.chapterVersion.create({
+        data: {
+          chapterId: original.chapterId,
+          content: typeof data.content === 'string' ? data.content : original.content,
+          source: (data.source as ChapterVersionSource | undefined) ?? original.source,
+          changeSummary: typeof data.changeSummary === 'string' ? data.changeSummary : `revision of ${original.id}`,
+        },
+      });
+      await tx.chapter.updateMany({
+        where: { id: original.chapterId, currentVersionId: original.id, deletedAt: null },
+        data: { currentVersionId: revision.id },
+      });
+      return revision;
+    });
   }
 
   async activateVersion(projectId: string, chapterId: string, versionId: string) {
@@ -244,7 +264,7 @@ export class ChaptersService {
     await this.ensureVersionBoundary(projectId, summary.chapterId, dto.chapterVersionId ?? undefined, false, 'chapterVersionId');
     const data = this.normalizeSummaryData(dto);
     assertWritableData(data);
-    return this.prisma.chapterSummary.update({ where: { id: summaryId }, data });
+    return this.prisma.chapterSummary.update({ where: { id: summaryId }, data: { ...data, canonStatus: 'draft' } });
   }
 
   async deleteSummary(projectId: string, summaryId: string) {
@@ -377,11 +397,13 @@ export class ChaptersService {
   }
 
   private validateCreateChapter(dto: CreateChapterDto) {
+    validateWrite(dto, writeSchemas.chapter, false);
     assertStringField(dto?.title, 'title', true);
     this.validateOptionalFields(dto);
   }
 
   private validateUpdateChapter(dto: UpdateChapterDto) {
+    validateWrite(dto, writeSchemas.chapter, false);
     assertNonEmptyBody(dto);
     assertStringField(dto.title, 'title');
     this.validateOptionalFields(dto);
@@ -399,6 +421,8 @@ export class ChaptersService {
   }
 
   private validateVersionBody(dto: ChapterVersionData, requireBody: boolean) {
+    validateWrite(dto, writeSchemas.chapterVersion, false);
+    if (dto?.content === null) throw new BadRequestException('content cannot be null');
     if (requireBody) assertNonEmptyBody(dto);
     assertStringField(dto?.content, 'content', !requireBody);
     assertStringField(dto?.changeSummary, 'changeSummary');
@@ -435,6 +459,7 @@ export class ChaptersService {
   }
 
   private validateSummaryBody(dto: ChapterSummaryData, requireBody: boolean) {
+    validateWrite(dto, writeSchemas.chapterSummary, false);
     if (requireBody) assertNonEmptyBody(dto);
     if (dto?.summary === null) throw new BadRequestException('summary cannot be null');
     assertStringField(dto?.summary, 'summary', !requireBody);

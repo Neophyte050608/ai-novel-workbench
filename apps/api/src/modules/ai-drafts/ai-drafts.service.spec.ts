@@ -62,6 +62,7 @@ function createPrismaStub() {
     scenePlan: makeModel(scenePlans, 'scene-plan'),
     sceneVersion: makeModel(sceneVersions, 'scene-version'),
     chapterSummary: makeModel(chapterSummaries, 'chapter-summary'),
+    $queryRaw: async () => [],
     $transaction: async (callbackOrOps: any) => typeof callbackOrOps === 'function' ? callbackOrOps(prisma) : Promise.all(callbackOrOps),
   };
 

@@ -4,6 +4,7 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateRelationshipDto } from './dto/create-relationship.dto';
 import { ListRelationshipsQueryDto } from './dto/list-relationships-query.dto';
 import { UpdateRelationshipDto } from './dto/update-relationship.dto';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_PAGE_SIZE = 50;
@@ -83,6 +84,7 @@ export class RelationshipsService {
   }
 
   async getRelationship(projectId: string, relationshipId: string) {
+    await this.ensureProject(projectId);
     const relationship = await this.prisma.relationship.findFirst({ where: { id: relationshipId, projectId, deletedAt: null } });
     if (!relationship) throw new NotFoundException(`Relationship ${relationshipId} not found in project ${projectId}`);
     return relationship;
@@ -215,6 +217,7 @@ export class RelationshipsService {
   }
 
   private validateCreate(dto: CreateRelationshipDto) {
+    validateWrite(dto, writeSchemas.relationship);
     if (!dto) throw new BadRequestException('request body cannot be empty');
     this.parseEntityType(dto.sourceType, 'sourceType');
     this.parseRequiredString(dto.sourceId, 'sourceId');
@@ -228,6 +231,7 @@ export class RelationshipsService {
   }
 
   private validateUpdate(dto: UpdateRelationshipDto) {
+    validateWrite(dto, writeSchemas.relationship);
     assertNonEmptyBody(dto);
     if (dto.sourceType !== undefined) this.parseEntityType(dto.sourceType, 'sourceType');
     if (dto.sourceId !== undefined) this.parseRequiredString(dto.sourceId, 'sourceId');

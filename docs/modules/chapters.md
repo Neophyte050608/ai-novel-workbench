@@ -47,14 +47,14 @@ Chapter -> ChapterVersion -> ChapterSummary
 1. Chapter 是章节元信息和发布/阅读单位，不直接保存或覆盖正文。
 2. 读者最终看到的一章完整正文必须保存为 ChapterVersion。
 3. `Chapter.currentVersionId` 是当前正文指针；激活版本时必须校验版本属于同 project / chapter。
-4. 手动编辑正文必须创建新的 ChapterVersion，可选择同时激活为当前版本。
+4. 手动编辑正文必须创建新的 ChapterVersion。版本 PATCH 返回新修订，保留原内容；编辑当前版本时自动转移 current 指针，编辑历史版本时只创建候选。
 5. Scene 是内部创作颗粒度；SceneVersion 可装配为 ChapterVersion，但 P1 不新增 `ChapterVersionSceneVersion` join 表。
 6. 从场景装配时，只读取当前 Chapter 下未删除 Scene，按 `orderIndex` 排序，取各 Scene 的 `currentVersionId` 对应未删除 SceneVersion.content 拼接。
 7. 如果任一 Scene 缺少 `currentVersionId`，或指向的 SceneVersion 已软删除 / 不属于同 project / chapter / scene，必须返回清晰错误，不生成半成品版本。
 8. ChapterSummary 是章节级摘要，只记录本章摘要、关键事件、人物变化和新增事实；P1 支持人工维护和从 SceneSummary 汇总。
 9. 从场景摘要汇总时，只读取当前 Chapter 下未删除 Scene 的已确认 SceneSummary；若任一 Scene 缺少 confirmed SceneSummary，必须返回清晰错误，不回退到 draft。
 10. ChapterSummary 可绑定 `Chapter.currentVersionId` 对应 ChapterVersion，但不强制；手动摘要可不绑定版本。
-11. ChapterSummary 的 `canonStatus` 表示摘要草稿 / 已确认 / 已归档；删除必须软删除 `deletedAt`，恢复后回到 draft。
+11. ChapterSummary 的 `canonStatus` 表示摘要草稿 / 已确认 / 已归档；修改内容或恢复后回到 draft，需要重新确认；删除必须软删除 `deletedAt`。
 12. ChapterSummary 不是长期小说记忆记录。P1 不写 MemoryRecord / EvidenceRef，不接 Context Builder。
 13. P1 不考虑多人协作，不做锁、评论、审阅流和作者权限拆分。
 14. P1 不做 AI 生成、不接模型、不做 PromptRender / ContextBuilder、不做发布平台、不做复杂富文本编辑器。

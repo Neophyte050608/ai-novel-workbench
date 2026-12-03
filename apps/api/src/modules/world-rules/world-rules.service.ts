@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateWorldRuleDto } from './dto/create-world-rule.dto';
 import { UpdateWorldRuleDto } from './dto/update-world-rule.dto';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 
 const worldRuleOrderBy = [{ importance: 'desc' as const }, { updatedAt: 'desc' as const }];
 const relationOrderBy = [{ isPrimary: 'desc' as const }, { orderIndex: 'asc' as const }, { updatedAt: 'desc' as const }];
@@ -44,6 +45,7 @@ export class WorldRulesService {
   }
 
   async getWorldRule(projectId: string, worldRuleId: string) {
+    await this.ensureProject(projectId);
     const worldRule = await this.prisma.worldRule.findFirst({
       where: { id: worldRuleId, projectId, deletedAt: null },
     });
@@ -127,6 +129,7 @@ export class WorldRulesService {
   }
 
   private validateCreateWorldRule(dto: CreateWorldRuleDto) {
+    validateWrite(dto, writeSchemas.worldRule);
     if (!dto || typeof dto.title !== 'string' || dto.title.trim().length === 0) {
       throw new BadRequestException('title is required');
     }
@@ -134,6 +137,7 @@ export class WorldRulesService {
   }
 
   private validateUpdateWorldRule(dto: UpdateWorldRuleDto) {
+    validateWrite(dto, writeSchemas.worldRule);
     assertNonEmptyBody(dto);
     if (dto.title !== undefined && (typeof dto.title !== 'string' || dto.title.trim().length === 0)) {
       throw new BadRequestException('title cannot be empty');

@@ -12,6 +12,7 @@ import { MagpieModelsDto } from './dto/magpie-models.dto';
 import { TestMagpieConnectionDto } from './dto/test-magpie-connection.dto';
 import { UpdateLlmProviderDto } from './dto/update-llm-provider.dto';
 import { LlmMessage, LlmProviderError, ResolvedLlmProvider } from './types/llm-provider.types';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 
 const DEFAULT_MAGPIE_PORT = 3425;
 const DEFAULT_MAGPIE_GATEWAY_KEY = 'magpie-ai-novel-workbench';
@@ -46,6 +47,7 @@ export class LlmProviderService {
   }
 
   async create(dto: CreateLlmProviderDto): Promise<LlmProviderResponse> {
+    validateWrite(dto, writeSchemas.providerCreate);
     const type = dto.type ?? LLMProviderType.magpie;
     this.assertSupportedProviderType(type);
     const baseUrl = this.normalizeBaseUrl(dto.baseUrl);
@@ -93,6 +95,7 @@ export class LlmProviderService {
   }
 
   async update(id: string, dto: UpdateLlmProviderDto): Promise<LlmProviderResponse> {
+    validateWrite(dto, writeSchemas.providerUpdate);
     if (!dto || Object.keys(dto).length === 0) {
       throw new BadRequestException('request body cannot be empty');
     }
@@ -225,6 +228,7 @@ export class LlmProviderService {
   }
 
   async listMagpieModels(dto: MagpieModelsDto) {
+    validateWrite(dto, writeSchemas.providerModels);
     const baseUrl = this.normalizeBaseUrl(dto.baseUrl);
     const gatewayKey = this.normalizeGatewayKey(dto.gatewayKey) || DEFAULT_MAGPIE_GATEWAY_KEY;
     const models = await this.magpieAdapter.listModels(baseUrl, gatewayKey);
@@ -237,6 +241,7 @@ export class LlmProviderService {
   }
 
   async testMagpieConnection(dto: TestMagpieConnectionDto) {
+    validateWrite(dto, writeSchemas.providerTest);
     const baseUrl = this.normalizeBaseUrl(dto.baseUrl);
     const model = this.normalizeModel(dto.model);
     const provider: ResolvedLlmProvider = {
@@ -280,7 +285,7 @@ export class LlmProviderService {
       ? await this.findProvider(providerId)
       : await this.prisma.lLMProvider.findFirst({
         where: { deletedAt: null, isEnabled: true, OR: [{ projectId }, { projectId: null }] },
-        orderBy: [{ projectId: 'desc' }, { isDefault: 'desc' }, { updatedAt: 'desc' }],
+        orderBy: [{ projectId: { sort: 'desc', nulls: 'last' } }, { isDefault: 'desc' }, { updatedAt: 'desc' }],
       });
     if (!provider || !provider.isEnabled) {
       throw new BadRequestException('No enabled LLM provider is available for this project');

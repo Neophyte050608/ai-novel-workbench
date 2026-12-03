@@ -1,5 +1,7 @@
 # Context Builder 模块
 
+2026-12-03 后端修复：所有已实现 purpose 保留 userInput / userGuidance 到 payload 和快照；资产投影读取实际领域字段，包括人物性格、动机、背景及状态。详见 [修复记录](../development/backend-review-fixes-2026-12-03.md)。
+
 ## 职责
 
 Context Builder 在 AI 生成前，把项目内结构化资料组装成一次性的 `ContextSnapshot`。

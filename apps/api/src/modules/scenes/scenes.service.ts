@@ -11,6 +11,8 @@ import { CreateSceneSummaryDto } from './dto/create-scene-summary.dto';
 import { UpdateSceneSummaryDto } from './dto/update-scene-summary.dto';
 import { CreateSceneHandoffDto } from './dto/create-scene-handoff.dto';
 import { UpdateSceneHandoffDto } from './dto/update-scene-handoff.dto';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { lockScene } from '../../infrastructure/prisma/row-lock';
 
 const sceneOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 const childOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
@@ -70,6 +72,18 @@ function assertStringField(value: string | null | undefined, field: string, requ
 export class ScenesService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private transactionClient = false;
+
+  withClient(client: unknown) {
+    const service = new ScenesService(client as PrismaService);
+    service.transactionClient = true;
+    return service;
+  }
+
+  private inTransaction<T>(work: (service: ScenesService) => Promise<T>): Promise<T> {
+    return this.transactionClient ? work(this) : this.prisma.$transaction((tx) => work(this.withClient(tx)));
+  }
+
   async listScenes(projectId: string, chapterId: string) {
     await this.ensureChapterBoundary(projectId, chapterId);
     return this.prisma.scene.findMany({ where: { projectId, chapterId, deletedAt: null }, orderBy: sceneOrderBy });
@@ -78,6 +92,7 @@ export class ScenesService {
   async getScene(projectId: string, sceneId: string) {
     const scene = await this.prisma.scene.findFirst({ where: { id: sceneId, projectId, deletedAt: null } });
     if (!scene) throw new NotFoundException(`Scene ${sceneId} not found in project ${projectId}`);
+    await this.ensureChapterBoundary(projectId, scene.chapterId);
     return scene;
   }
 
@@ -127,6 +142,7 @@ export class ScenesService {
   async restoreScene(projectId: string, sceneId: string) {
     const scene = await this.prisma.scene.findFirst({ where: { id: sceneId, projectId } });
     if (!scene) throw new NotFoundException(`Scene ${sceneId} not found in project ${projectId}`);
+    await this.ensureChapterBoundary(projectId, scene.chapterId);
     if (!scene.deletedAt && scene.canonStatus !== 'archived') return scene;
     return this.prisma.scene.update({ where: { id: sceneId }, data: { deletedAt: null, canonStatus: 'draft' } });
   }
@@ -216,15 +232,24 @@ export class ScenesService {
   }
 
   async deletePlan(projectId: string, planId: string) {
-    await this.getPlan(projectId, planId);
-    return this.prisma.scenePlan.update({ where: { id: planId }, data: { deletedAt: new Date() } });
+    return this.inTransaction(async (service) => {
+      const existing = await service.getPlan(projectId, planId);
+      const tx = service.prisma;
+      await lockScene(tx, projectId, existing.sceneId);
+      const plan = await tx.scenePlan.update({ where: { id: planId }, data: { deletedAt: new Date() } });
+      await tx.scene.updateMany({ where: { projectId, currentPlanId: planId }, data: { currentPlanId: null } });
+      return plan;
+    });
   }
 
   async activatePlan(projectId: string, sceneId: string, planId: string) {
-    const scene = await this.getScene(projectId, sceneId);
-    const normalizedPlanId = planId.trim();
-    await this.ensurePlanBoundary(projectId, scene.chapterId, sceneId, normalizedPlanId, true);
-    return this.prisma.scene.update({ where: { id: sceneId }, data: { currentPlanId: normalizedPlanId } });
+    return this.inTransaction(async (service) => {
+      await lockScene(service.prisma, projectId, sceneId);
+      const scene = await service.getScene(projectId, sceneId);
+      const normalizedPlanId = planId.trim();
+      await service.ensurePlanBoundary(projectId, scene.chapterId, sceneId, normalizedPlanId, true);
+      return service.prisma.scene.update({ where: { id: sceneId }, data: { currentPlanId: normalizedPlanId } });
+    });
   }
 
   async listVersions(projectId: string, sceneId: string) {
@@ -264,19 +289,42 @@ export class ScenesService {
     const data = this.normalizeVersionData(dto);
     if (dto.content !== undefined && dto.wordCount === undefined) data.wordCount = this.countWords(dto.content);
     assertWritableData(data);
-    return this.prisma.sceneVersion.update({ where: { id: versionId }, data });
+    return this.prisma.$transaction(async (tx) => {
+      const revision = await tx.sceneVersion.create({
+        data: {
+          projectId, chapterId: version.chapterId, sceneId: version.sceneId,
+          content: typeof data.content === 'string' ? data.content : version.content,
+          source: typeof data.source === 'string' ? data.source : version.source,
+          sourceType: 'scene_version', sourceId: version.id,
+          wordCount: typeof data.wordCount === 'number' ? data.wordCount : this.countWords(typeof data.content === 'string' ? data.content : version.content),
+          changeSummary: typeof data.changeSummary === 'string' ? data.changeSummary : `revision of ${version.id}`,
+          basedOnVersionId: version.id,
+        },
+      });
+      await tx.scene.updateMany({ where: { id: version.sceneId, currentVersionId: version.id, deletedAt: null }, data: { currentVersionId: revision.id } });
+      return revision;
+    });
   }
 
   async deleteVersion(projectId: string, versionId: string) {
-    await this.getVersion(projectId, versionId);
-    return this.prisma.sceneVersion.update({ where: { id: versionId }, data: { deletedAt: new Date() } });
+    return this.inTransaction(async (service) => {
+      const existing = await service.getVersion(projectId, versionId);
+      const tx = service.prisma;
+      await lockScene(tx, projectId, existing.sceneId);
+      const version = await tx.sceneVersion.update({ where: { id: versionId }, data: { deletedAt: new Date() } });
+      await tx.scene.updateMany({ where: { projectId, currentVersionId: versionId }, data: { currentVersionId: null } });
+      return version;
+    });
   }
 
   async activateVersion(projectId: string, sceneId: string, versionId: string) {
-    const scene = await this.getScene(projectId, sceneId);
-    const normalizedVersionId = versionId.trim();
-    await this.ensureVersionBoundary(projectId, scene.chapterId, sceneId, normalizedVersionId, true, 'versionId');
-    return this.prisma.scene.update({ where: { id: sceneId }, data: { currentVersionId: normalizedVersionId } });
+    return this.inTransaction(async (service) => {
+      await lockScene(service.prisma, projectId, sceneId);
+      const scene = await service.getScene(projectId, sceneId);
+      const normalizedVersionId = versionId.trim();
+      await service.ensureVersionBoundary(projectId, scene.chapterId, sceneId, normalizedVersionId, true, 'versionId');
+      return service.prisma.scene.update({ where: { id: sceneId }, data: { currentVersionId: normalizedVersionId } });
+    });
   }
 
   async listSummaries(projectId: string, sceneId: string) {
@@ -306,7 +354,7 @@ export class ScenesService {
     await this.ensureVersionBoundary(projectId, summary.chapterId, summary.sceneId, dto.sceneVersionId ?? undefined, false, 'sceneVersionId');
     const data = this.normalizeSummaryData(dto);
     assertWritableData(data);
-    return this.prisma.sceneSummary.update({ where: { id: summaryId }, data });
+    return this.prisma.sceneSummary.update({ where: { id: summaryId }, data: { ...data, canonStatus: 'draft' } });
   }
 
   async deleteSummary(projectId: string, summaryId: string) {
@@ -361,7 +409,7 @@ export class ScenesService {
     await this.ensureNextSceneBoundary(projectId, dto.nextSceneId ?? undefined);
     const data = this.normalizeHandoffData(dto);
     assertWritableData(data);
-    return this.prisma.sceneHandoff.update({ where: { id: handoffId }, data });
+    return this.prisma.sceneHandoff.update({ where: { id: handoffId }, data: { ...data, canonStatus: 'draft' } });
   }
 
   async deleteHandoff(projectId: string, handoffId: string) {
@@ -400,6 +448,7 @@ export class ScenesService {
   }
 
   private async ensureSceneTriplet(projectId: string, chapterId: string, sceneId: string) {
+    await this.ensureChapterBoundary(projectId, chapterId);
     const scene = await this.prisma.scene.findFirst({ where: { id: sceneId, projectId, chapterId, deletedAt: null }, select: { id: true } });
     if (!scene) throw new NotFoundException(`Scene ${sceneId} not found in project ${projectId} chapter ${chapterId}`);
   }
@@ -451,9 +500,11 @@ export class ScenesService {
     assertStringField(nextSceneId, 'nextSceneId');
     const nextScene = await this.prisma.scene.findFirst({ where: { id: nextSceneId.trim(), projectId, deletedAt: null }, select: { id: true } });
     if (!nextScene) throw new BadRequestException('nextSceneId must belong to the same project');
+    await this.getScene(projectId, nextSceneId.trim());
   }
 
   private validateSceneBody(dto: CreateSceneDto | UpdateSceneDto, requireBody: boolean) {
+    validateWrite(dto, writeSchemas.scene, false);
     if (requireBody) assertNonEmptyBody(dto);
     assertNonNegativeInteger(dto?.orderIndex, 'orderIndex');
     if (dto?.status !== undefined) {
@@ -465,12 +516,15 @@ export class ScenesService {
   }
 
   private validatePlanBody(dto: CreateScenePlanDto | UpdateScenePlanDto, requireBody: boolean) {
+    validateWrite(dto, writeSchemas.scenePlan, false);
     if (requireBody) assertNonEmptyBody(dto);
     assertNonNegativeInteger(dto?.orderIndex, 'orderIndex');
     assertStringField(dto?.chapterPlanId, 'chapterPlanId');
   }
 
   private validateVersionBody(dto: CreateSceneVersionDto | UpdateSceneVersionDto, requireBody: boolean) {
+    validateWrite(dto, writeSchemas.sceneVersion, false);
+    if (dto?.content === null) throw new BadRequestException('content cannot be null');
     if (requireBody) assertNonEmptyBody(dto);
     assertStringField(dto?.content, 'content', !requireBody);
     assertStringField(dto?.basedOnVersionId, 'basedOnVersionId');
@@ -478,12 +532,15 @@ export class ScenesService {
   }
 
   private validateSummaryBody(dto: CreateSceneSummaryDto | UpdateSceneSummaryDto, requireBody: boolean) {
+    validateWrite(dto, writeSchemas.sceneSummary, false);
+    if (dto?.summary === null) throw new BadRequestException('summary cannot be null');
     if (requireBody) assertNonEmptyBody(dto);
     assertStringField(dto?.summary, 'summary', !requireBody);
     assertStringField(dto?.sceneVersionId, 'sceneVersionId');
   }
 
   private validateHandoffBody(dto: CreateSceneHandoffDto | UpdateSceneHandoffDto, requireBody: boolean) {
+    validateWrite(dto, writeSchemas.sceneHandoff, false);
     if (requireBody) assertNonEmptyBody(dto);
     assertStringField(dto?.sceneVersionId, 'sceneVersionId');
     assertStringField(dto?.nextSceneId, 'nextSceneId');

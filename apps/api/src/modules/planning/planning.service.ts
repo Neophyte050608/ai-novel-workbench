@@ -6,6 +6,8 @@ import { CreateVolumeDto } from './dto/create-volume.dto';
 import { ReorderVolumesDto } from './dto/reorder-volumes.dto';
 import { UpdateChapterPlanDto } from './dto/update-chapter-plan.dto';
 import { UpdateVolumeDto } from './dto/update-volume.dto';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { lockChapterPlan } from '../../infrastructure/prisma/row-lock';
 
 const orderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 const planStatuses = new Set(['planned', 'confirmed', 'archived']);
@@ -81,6 +83,7 @@ export class PlanningService {
   }
 
   async getVolume(projectId: string, volumeId: string) {
+    await this.ensureProject(projectId);
     const volume = await this.prisma.volume.findFirst({ where: { id: volumeId, projectId, deletedAt: null } });
     if (!volume) throw new NotFoundException(`Volume ${volumeId} not found in project ${projectId}`);
     return volume;
@@ -151,6 +154,7 @@ export class PlanningService {
   }
 
   async getChapterPlan(projectId: string, planId: string) {
+    await this.ensureProject(projectId);
     const plan = await this.prisma.chapterPlan.findFirst({ where: { id: planId, projectId, deletedAt: null } });
     if (!plan) throw new NotFoundException(`ChapterPlan ${planId} not found in project ${projectId}`);
     return plan;
@@ -190,13 +194,15 @@ export class PlanningService {
   }
 
   async createChapterFromPlan(projectId: string, planId: string) {
-    const plan = await this.getPlanBoundary(projectId, planId, false);
-    if (plan.status === 'archived' || plan.canonStatus === CanonStatus.archived) throw new BadRequestException('archived chapter plan cannot create a chapter');
-    if (plan.chapterId) throw new BadRequestException('chapter plan is already linked to a chapter');
-    await this.ensurePlanningBoundary(projectId, plan.volumeId, null);
-    const nextOrderIndex = await this.nextChapterOrderIndex(projectId, plan.volumeId);
-    const title = plan.title?.trim() || `章节计划 #${plan.orderIndex}`;
     return this.prisma.$transaction(async (tx) => {
+      await lockChapterPlan(tx, projectId, planId);
+      const scoped = new PlanningService(tx as unknown as PrismaService);
+      const plan = await scoped.getPlanBoundary(projectId, planId, false);
+      if (plan.status === 'archived' || plan.canonStatus === CanonStatus.archived) throw new BadRequestException('archived chapter plan cannot create a chapter');
+      if (plan.chapterId) throw new BadRequestException('chapter plan is already linked to a chapter');
+      await scoped.ensurePlanningBoundary(projectId, plan.volumeId, null);
+      const nextOrderIndex = await scoped.nextChapterOrderIndex(projectId, plan.volumeId);
+      const title = plan.title?.trim() || `章节计划 #${plan.orderIndex}`;
       const chapter = await tx.chapter.create({
         data: {
           projectId,
@@ -243,6 +249,7 @@ export class PlanningService {
   }
 
   private async getPlanBoundary(projectId: string, planId: string, includeDeleted: boolean): Promise<ChapterPlanBoundary> {
+    await this.ensureProject(projectId);
     const plan = await this.prisma.chapterPlan.findFirst({
       where: { id: planId, projectId, ...(includeDeleted ? {} : { deletedAt: null }) },
       select: { id: true, projectId: true, volumeId: true, chapterId: true, title: true, goal: true, outline: true, pov: true, orderIndex: true, status: true, canonStatus: true },
@@ -269,6 +276,7 @@ export class PlanningService {
   }
 
   private validateVolumeBody(dto: VolumeData, requireBody: boolean) {
+    validateWrite(dto, writeSchemas.volume);
     if (requireBody) assertNonEmptyBody(dto);
     assertStringField(dto?.title, 'title', !requireBody);
     assertStringField(dto?.summary, 'summary');
@@ -278,6 +286,7 @@ export class PlanningService {
   }
 
   private validatePlanBody(dto: ChapterPlanData, requireBody: boolean) {
+    validateWrite(dto, writeSchemas.chapterPlan);
     if (requireBody) assertNonEmptyBody(dto);
     assertStringField(dto?.volumeId, 'volumeId');
     if ('chapterId' in dto) assertStringField((dto as CreateChapterPlanDto).chapterId, 'chapterId');

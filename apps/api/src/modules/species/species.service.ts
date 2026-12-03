@@ -8,6 +8,9 @@ import { CreateSpeciesAbilityDto } from './dto/create-species-ability.dto';
 import { UpdateSpeciesAbilityDto } from './dto/update-species-ability.dto';
 import { CreateSpeciesRuleDto } from './dto/create-species-rule.dto';
 import { UpdateSpeciesRuleDto } from './dto/update-species-rule.dto';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { assertNoAncestorCycle } from '../../common/validation/hierarchy';
+import { lockHierarchy } from '../../infrastructure/prisma/row-lock';
 
 const speciesOrderBy = [{ importance: 'desc' as const }, { orderIndex: 'asc' as const }, { updatedAt: 'desc' as const }];
 const traitOrderBy = [{ importance: 'desc' as const }, { updatedAt: 'desc' as const }];
@@ -52,6 +55,7 @@ export class SpeciesService {
   }
 
   async getSpecies(projectId: string, speciesId: string) {
+    await this.ensureProject(projectId);
     const species = await this.prisma.species.findFirst({ where: { id: speciesId, projectId, deletedAt: null } });
 
     if (!species) {
@@ -78,6 +82,16 @@ export class SpeciesService {
   }
 
   async updateSpecies(projectId: string, speciesId: string, dto: UpdateSpeciesDto) {
+    if (Object.prototype.hasOwnProperty.call(dto ?? {}, 'parentId')) {
+      return this.prisma.$transaction(async (tx) => {
+        await lockHierarchy(tx, projectId, 'species');
+        return new SpeciesService(tx as unknown as PrismaService).updateSpeciesRecord(projectId, speciesId, dto);
+      });
+    }
+    return this.updateSpeciesRecord(projectId, speciesId, dto);
+  }
+
+  private async updateSpeciesRecord(projectId: string, speciesId: string, dto: UpdateSpeciesDto) {
     this.validateUpdateSpecies(dto);
     await this.getSpecies(projectId, speciesId);
     await this.ensureParentSpeciesBoundary(projectId, dto.parentId ?? undefined, speciesId);
@@ -283,6 +297,7 @@ export class SpeciesService {
     if (!parent) {
       throw new BadRequestException('parentId must belong to the project');
     }
+    await assertNoAncestorCycle(this.prisma.species, projectId, normalizedParentId, selfId);
   }
 
   private async ensureWorldRuleBoundary(projectId: string, worldRuleId?: string | null) {
@@ -298,6 +313,7 @@ export class SpeciesService {
   }
 
   private validateCreateSpecies(dto: CreateSpeciesDto) {
+    validateWrite(dto, writeSchemas.species);
     if (!dto || typeof dto.name !== 'string' || dto.name.trim().length === 0) {
       throw new BadRequestException('name is required');
     }
@@ -306,6 +322,7 @@ export class SpeciesService {
   }
 
   private validateUpdateSpecies(dto: UpdateSpeciesDto) {
+    validateWrite(dto, writeSchemas.species);
     assertNonEmptyBody(dto);
     if (dto.name !== undefined && (typeof dto.name !== 'string' || dto.name.trim().length === 0)) {
       throw new BadRequestException('name cannot be empty');
@@ -315,6 +332,7 @@ export class SpeciesService {
   }
 
   private validateCreateTrait(dto: CreateSpeciesTraitDto) {
+    validateWrite(dto, writeSchemas.speciesTrait);
     if (!dto || typeof dto.name !== 'string' || dto.name.trim().length === 0) {
       throw new BadRequestException('name is required');
     }
@@ -322,6 +340,7 @@ export class SpeciesService {
   }
 
   private validateUpdateTrait(dto: UpdateSpeciesTraitDto) {
+    validateWrite(dto, writeSchemas.speciesTrait);
     assertNonEmptyBody(dto);
     if (dto.name !== undefined && (typeof dto.name !== 'string' || dto.name.trim().length === 0)) {
       throw new BadRequestException('name cannot be empty');
@@ -330,6 +349,7 @@ export class SpeciesService {
   }
 
   private validateCreateAbility(dto: CreateSpeciesAbilityDto) {
+    validateWrite(dto, writeSchemas.speciesAbility);
     if (!dto || typeof dto.name !== 'string' || dto.name.trim().length === 0) {
       throw new BadRequestException('name is required');
     }
@@ -337,6 +357,7 @@ export class SpeciesService {
   }
 
   private validateUpdateAbility(dto: UpdateSpeciesAbilityDto) {
+    validateWrite(dto, writeSchemas.speciesAbility);
     assertNonEmptyBody(dto);
     if (dto.name !== undefined && (typeof dto.name !== 'string' || dto.name.trim().length === 0)) {
       throw new BadRequestException('name cannot be empty');
@@ -345,6 +366,7 @@ export class SpeciesService {
   }
 
   private validateCreateRule(dto: CreateSpeciesRuleDto) {
+    validateWrite(dto, writeSchemas.rule);
     if (!dto || typeof dto.worldRuleId !== 'string' || dto.worldRuleId.trim().length === 0) {
       throw new BadRequestException('worldRuleId is required');
     }
@@ -352,6 +374,7 @@ export class SpeciesService {
   }
 
   private validateUpdateRule(dto: UpdateSpeciesRuleDto) {
+    validateWrite(dto, writeSchemas.rule);
     assertNonEmptyBody(dto);
     if (dto.worldRuleId !== undefined && (typeof dto.worldRuleId !== 'string' || dto.worldRuleId.trim().length === 0)) {
       throw new BadRequestException('worldRuleId cannot be empty');

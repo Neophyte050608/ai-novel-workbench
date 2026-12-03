@@ -8,6 +8,9 @@ import { CreateLocationRuleDto } from './dto/create-location-rule.dto';
 import { UpdateLocationRuleDto } from './dto/update-location-rule.dto';
 import { CreateLocationFactionDto } from './dto/create-location-faction.dto';
 import { UpdateLocationFactionDto } from './dto/update-location-faction.dto';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { assertNoAncestorCycle } from '../../common/validation/hierarchy';
+import { lockHierarchy } from '../../infrastructure/prisma/row-lock';
 
 const locationOrderBy = [{ importance: 'desc' as const }, { orderIndex: 'asc' as const }, { updatedAt: 'desc' as const }];
 const stateOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
@@ -56,6 +59,7 @@ export class LocationsService {
   }
 
   async getLocation(projectId: string, locationId: string) {
+    await this.ensureProject(projectId);
     const location = await this.prisma.location.findFirst({
       where: { id: locationId, projectId, deletedAt: null },
     });
@@ -84,6 +88,16 @@ export class LocationsService {
   }
 
   async updateLocation(projectId: string, locationId: string, dto: UpdateLocationDto) {
+    if (Object.prototype.hasOwnProperty.call(dto ?? {}, 'parentId')) {
+      return this.prisma.$transaction(async (tx) => {
+        await lockHierarchy(tx, projectId, 'location');
+        return new LocationsService(tx as unknown as PrismaService).updateLocationRecord(projectId, locationId, dto);
+      });
+    }
+    return this.updateLocationRecord(projectId, locationId, dto);
+  }
+
+  private async updateLocationRecord(projectId: string, locationId: string, dto: UpdateLocationDto) {
     this.validateUpdateLocation(dto);
     await this.getLocation(projectId, locationId);
     await this.ensureParentLocationBoundary(projectId, dto.parentId ?? undefined, locationId);
@@ -288,6 +302,7 @@ export class LocationsService {
     if (!parent) {
       throw new BadRequestException('parentId must belong to the project');
     }
+    await assertNoAncestorCycle(this.prisma.location, projectId, normalizedParentId, selfId);
   }
 
   private async ensureChapterBoundary(projectId: string, chapterId?: string | null) {
@@ -327,6 +342,7 @@ export class LocationsService {
   }
 
   private validateCreateLocation(dto: CreateLocationDto) {
+    validateWrite(dto, writeSchemas.location);
     if (!dto || typeof dto.name !== 'string' || dto.name.trim().length === 0) {
       throw new BadRequestException('name is required');
     }
@@ -335,6 +351,7 @@ export class LocationsService {
   }
 
   private validateUpdateLocation(dto: UpdateLocationDto) {
+    validateWrite(dto, writeSchemas.location);
     assertNonEmptyBody(dto);
     if (dto.name !== undefined && (typeof dto.name !== 'string' || dto.name.trim().length === 0)) {
       throw new BadRequestException('name cannot be empty');
@@ -344,11 +361,13 @@ export class LocationsService {
   }
 
   private validateStateBody(dto: CreateLocationStateDto | UpdateLocationStateDto, requireBody: boolean) {
+    validateWrite(dto, writeSchemas.locationState);
     if (requireBody) assertNonEmptyBody(dto);
     assertNonNegativeInteger(dto?.orderIndex, 'orderIndex');
   }
 
   private validateCreateRule(dto: CreateLocationRuleDto) {
+    validateWrite(dto, writeSchemas.rule);
     if (!dto || typeof dto.worldRuleId !== 'string' || dto.worldRuleId.trim().length === 0) {
       throw new BadRequestException('worldRuleId is required');
     }
@@ -356,6 +375,7 @@ export class LocationsService {
   }
 
   private validateUpdateRule(dto: UpdateLocationRuleDto) {
+    validateWrite(dto, writeSchemas.rule);
     assertNonEmptyBody(dto);
     if (dto.worldRuleId !== undefined && (typeof dto.worldRuleId !== 'string' || dto.worldRuleId.trim().length === 0)) {
       throw new BadRequestException('worldRuleId cannot be empty');
@@ -364,12 +384,14 @@ export class LocationsService {
   }
 
   private validateCreateFaction(dto: CreateLocationFactionDto) {
+    validateWrite(dto, writeSchemas.locationFaction);
     if (!dto || typeof dto.factionId !== 'string' || dto.factionId.trim().length === 0) {
       throw new BadRequestException('factionId is required');
     }
   }
 
   private validateUpdateFaction(dto: UpdateLocationFactionDto) {
+    validateWrite(dto, writeSchemas.locationFaction);
     assertNonEmptyBody(dto);
     if (dto.factionId !== undefined && (typeof dto.factionId !== 'string' || dto.factionId.trim().length === 0)) {
       throw new BadRequestException('factionId cannot be empty');

@@ -62,6 +62,8 @@ function createPrismaStub() {
   return {
     data: { projects, locations, states, rules, factions, worldRules, factionRows, chapters },
     prisma: {
+      $queryRaw: async () => [],
+      async $transaction(work: any) { return work(this); },
       project: makeModel(projects, 'project'),
       location: makeModel(locations, 'location'),
       locationState: makeModel(states, 'state'),

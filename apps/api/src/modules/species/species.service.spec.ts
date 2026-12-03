@@ -60,6 +60,8 @@ function createPrismaStub() {
   return {
     data: { projects, species, traits, abilities, rules, worldRules },
     prisma: {
+      $queryRaw: async () => [],
+      async $transaction(work: any) { return work(this); },
       project: makeModel(projects, 'project'),
       species: makeModel(species, 'species'),
       speciesTrait: makeModel(traits, 'trait'),

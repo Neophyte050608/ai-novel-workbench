@@ -6,6 +6,7 @@ import { CreateCharacterStateDto } from './dto/create-character-state.dto';
 import { UpdateCharacterStateDto } from './dto/update-character-state.dto';
 import { CreateCharacterIdentityDto } from './dto/create-character-identity.dto';
 import { UpdateCharacterIdentityDto } from './dto/update-character-identity.dto';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 
 const characterOrderBy = [{ importance: 'desc' as const }, { updatedAt: 'desc' as const }];
 const stateOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
@@ -56,6 +57,7 @@ export class CharactersService {
   }
 
   async getCharacter(projectId: string, characterId: string) {
+    await this.ensureProject(projectId);
     const character = await this.prisma.character.findFirst({
       where: { id: characterId, projectId, deletedAt: null },
     });
@@ -265,6 +267,7 @@ export class CharactersService {
   }
 
   private validateCreateCharacter(dto: CreateCharacterDto) {
+    validateWrite(dto, writeSchemas.character);
     if (!dto || typeof dto.name !== 'string' || dto.name.trim().length === 0) {
       throw new BadRequestException('name is required');
     }
@@ -272,6 +275,7 @@ export class CharactersService {
   }
 
   private validateUpdateCharacter(dto: UpdateCharacterDto) {
+    validateWrite(dto, writeSchemas.character);
     assertNonEmptyBody(dto);
     if (dto.name !== undefined && (typeof dto.name !== 'string' || dto.name.trim().length === 0)) {
       throw new BadRequestException('name cannot be empty');
@@ -280,6 +284,7 @@ export class CharactersService {
   }
 
   private validateStateBody(dto: CreateCharacterStateDto | UpdateCharacterStateDto, requireBody: boolean) {
+    validateWrite(dto, writeSchemas.characterState);
     if (requireBody) {
       assertNonEmptyBody(dto);
     }
@@ -287,6 +292,7 @@ export class CharactersService {
   }
 
   private validateCreateIdentity(dto: CreateCharacterIdentityDto) {
+    validateWrite(dto, writeSchemas.characterIdentity);
     if (!dto || typeof dto.title !== 'string' || dto.title.trim().length === 0) {
       throw new BadRequestException('title is required');
     }
@@ -294,6 +300,7 @@ export class CharactersService {
   }
 
   private validateUpdateIdentity(dto: UpdateCharacterIdentityDto) {
+    validateWrite(dto, writeSchemas.characterIdentity);
     assertNonEmptyBody(dto);
     if (dto.title !== undefined && (typeof dto.title !== 'string' || dto.title.trim().length === 0)) {
       throw new BadRequestException('title cannot be empty');

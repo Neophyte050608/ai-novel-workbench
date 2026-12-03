@@ -11,6 +11,9 @@ import { CreateFactionRelationDto } from './dto/create-faction-relation.dto';
 import { UpdateFactionRelationDto } from './dto/update-faction-relation.dto';
 import { CreateFactionRuleDto } from './dto/create-faction-rule.dto';
 import { UpdateFactionRuleDto } from './dto/update-faction-rule.dto';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { assertNoAncestorCycle } from '../../common/validation/hierarchy';
+import { lockHierarchy } from '../../infrastructure/prisma/row-lock';
 
 const factionOrderBy = [{ importance: 'desc' as const }, { orderIndex: 'asc' as const }, { updatedAt: 'desc' as const }];
 const stateOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
@@ -83,6 +86,7 @@ export class FactionsService {
   }
 
   async getFaction(projectId: string, factionId: string) {
+    await this.ensureProject(projectId);
     const faction = await this.prisma.faction.findFirst({ where: { id: factionId, projectId, deletedAt: null } });
 
     if (!faction) {
@@ -109,6 +113,16 @@ export class FactionsService {
   }
 
   async updateFaction(projectId: string, factionId: string, dto: UpdateFactionDto) {
+    if (Object.prototype.hasOwnProperty.call(dto ?? {}, 'parentId')) {
+      return this.prisma.$transaction(async (tx) => {
+        await lockHierarchy(tx, projectId, 'faction');
+        return new FactionsService(tx as unknown as PrismaService).updateFactionRecord(projectId, factionId, dto);
+      });
+    }
+    return this.updateFactionRecord(projectId, factionId, dto);
+  }
+
+  private async updateFactionRecord(projectId: string, factionId: string, dto: UpdateFactionDto) {
     this.validateUpdateFaction(dto);
     await this.getFaction(projectId, factionId);
     await this.ensureParentFactionBoundary(projectId, dto.parentId ?? undefined, factionId);
@@ -402,6 +416,7 @@ export class FactionsService {
     if (!parent) {
       throw new BadRequestException('parentId must belong to the project');
     }
+    await assertNoAncestorCycle(this.prisma.faction, projectId, normalizedParentId, selfId);
   }
 
   private async ensureFactionBoundary(projectId: string, factionId?: string | null, field = 'factionId') {
@@ -453,6 +468,7 @@ export class FactionsService {
   }
 
   private validateCreateFaction(dto: CreateFactionDto) {
+    validateWrite(dto, writeSchemas.faction);
     if (!dto || typeof dto.name !== 'string' || dto.name.trim().length === 0) {
       throw new BadRequestException('name is required');
     }
@@ -461,6 +477,7 @@ export class FactionsService {
   }
 
   private validateUpdateFaction(dto: UpdateFactionDto) {
+    validateWrite(dto, writeSchemas.faction);
     assertNonEmptyBody(dto);
     if (dto.name !== undefined && (typeof dto.name !== 'string' || dto.name.trim().length === 0)) {
       throw new BadRequestException('name cannot be empty');
@@ -470,17 +487,20 @@ export class FactionsService {
   }
 
   private validateStateBody(dto: CreateFactionStateDto | UpdateFactionStateDto, requireBody: boolean) {
+    validateWrite(dto, writeSchemas.factionState);
     if (requireBody) assertNonEmptyBody(dto);
     assertNonNegativeInteger(dto?.orderIndex, 'orderIndex');
   }
 
   private validateCreateMembership(dto: CreateFactionMembershipDto) {
+    validateWrite(dto, writeSchemas.factionMembership);
     if (!dto || typeof dto.characterId !== 'string' || dto.characterId.trim().length === 0) {
       throw new BadRequestException('characterId is required');
     }
   }
 
   private validateUpdateMembership(dto: UpdateFactionMembershipDto) {
+    validateWrite(dto, writeSchemas.factionMembership);
     assertNonEmptyBody(dto);
     if (dto.characterId !== undefined && (typeof dto.characterId !== 'string' || dto.characterId.trim().length === 0)) {
       throw new BadRequestException('characterId cannot be empty');
@@ -488,12 +508,14 @@ export class FactionsService {
   }
 
   private validateCreateRelation(dto: CreateFactionRelationDto) {
+    validateWrite(dto, writeSchemas.factionRelation);
     if (!dto || typeof dto.targetFactionId !== 'string' || dto.targetFactionId.trim().length === 0) {
       throw new BadRequestException('targetFactionId is required');
     }
   }
 
   private validateUpdateRelation(dto: UpdateFactionRelationDto) {
+    validateWrite(dto, writeSchemas.factionRelation);
     assertNonEmptyBody(dto);
     if (dto.targetFactionId !== undefined && (typeof dto.targetFactionId !== 'string' || dto.targetFactionId.trim().length === 0)) {
       throw new BadRequestException('targetFactionId cannot be empty');
@@ -501,6 +523,7 @@ export class FactionsService {
   }
 
   private validateCreateRule(dto: CreateFactionRuleDto) {
+    validateWrite(dto, writeSchemas.rule);
     if (!dto || typeof dto.worldRuleId !== 'string' || dto.worldRuleId.trim().length === 0) {
       throw new BadRequestException('worldRuleId is required');
     }
@@ -508,6 +531,7 @@ export class FactionsService {
   }
 
   private validateUpdateRule(dto: UpdateFactionRuleDto) {
+    validateWrite(dto, writeSchemas.rule);
     assertNonEmptyBody(dto);
     if (dto.worldRuleId !== undefined && (typeof dto.worldRuleId !== 'string' || dto.worldRuleId.trim().length === 0)) {
       throw new BadRequestException('worldRuleId cannot be empty');

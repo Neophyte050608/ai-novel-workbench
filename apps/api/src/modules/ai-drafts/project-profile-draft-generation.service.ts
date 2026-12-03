@@ -3,6 +3,7 @@ import { ContextBuilderService } from '../context-builder/context-builder.servic
 import { LlmProviderService } from '../llm-provider/llm-provider.service';
 import { AiDraftsService } from './ai-drafts.service';
 import { sanitizeProjectProfilePayload } from './project-profile-payload';
+import { fields, validateWrite } from '../../common/validation/write-input';
 
 type CreateProjectProfileDraftDto = {
   idea?: string;
@@ -25,6 +26,7 @@ export class ProjectProfileDraftGenerationService {
   ) {}
 
   async createNewProjectProfileCandidate(dto: CreateProjectProfileDraftDto) {
+    this.validateInput(dto);
     const idea = this.trim(dto?.idea);
     const userGuidance = this.trim(dto?.userGuidance);
     if (!idea && !userGuidance) throw new BadRequestException('idea or userGuidance is required');
@@ -56,6 +58,7 @@ export class ProjectProfileDraftGenerationService {
   }
 
   async createProjectProfileDraft(projectId: string, dto: CreateProjectProfileDraftDto) {
+    this.validateInput(dto);
     const idea = this.trim(dto?.idea);
     const userGuidance = this.trim(dto?.userGuidance);
     if (!idea && !userGuidance) throw new BadRequestException('idea or userGuidance is required');
@@ -141,5 +144,12 @@ export class ProjectProfileDraftGenerationService {
 
   private trim(value: string | null | undefined) {
     return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+  }
+
+  private validateInput(dto: CreateProjectProfileDraftDto) {
+    validateWrite(dto, fields('idea userGuidance providerId model', { selectedDraftIds: 'strings', includeDrafts: 'boolean', temperature: 'number' }));
+    if (dto.temperature !== undefined && (dto.temperature < 0 || dto.temperature > 2)) {
+      throw new BadRequestException('temperature must be between 0 and 2');
+    }
   }
 }

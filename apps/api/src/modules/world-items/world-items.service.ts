@@ -3,6 +3,7 @@ import { WorldItemType } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateWorldItemDto } from './dto/create-world-item.dto';
 import { UpdateWorldItemDto } from './dto/update-world-item.dto';
+import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 
 const worldItemOrderBy = [{ importance: 'desc' as const }, { updatedAt: 'desc' as const }];
 const allowedGenericTypes = new Set<WorldItemType>([
@@ -35,6 +36,7 @@ export class WorldItemsService {
   }
 
   async getWorldItem(projectId: string, worldItemId: string) {
+    await this.ensureProject(projectId);
     const worldItem = await this.prisma.worldItem.findFirst({ where: { id: worldItemId, projectId, deletedAt: null } });
     if (!worldItem) throw new NotFoundException(`WorldItem ${worldItemId} not found in project ${projectId}`);
     return worldItem;
@@ -89,12 +91,14 @@ export class WorldItemsService {
   }
 
   private validateCreateWorldItem(dto: CreateWorldItemDto) {
+    validateWrite(dto, writeSchemas.worldItem);
     if (!dto || typeof dto.name !== 'string' || dto.name.trim().length === 0) throw new BadRequestException('name is required');
     this.assertAllowedType(dto.type);
     assertNonNegativeInteger(dto.importance, 'importance');
   }
 
   private validateUpdateWorldItem(dto: UpdateWorldItemDto) {
+    validateWrite(dto, writeSchemas.worldItem);
     assertNonEmptyBody(dto);
     if (dto.name !== undefined && (typeof dto.name !== 'string' || dto.name.trim().length === 0)) throw new BadRequestException('name cannot be empty');
     this.assertAllowedType(dto.type);
