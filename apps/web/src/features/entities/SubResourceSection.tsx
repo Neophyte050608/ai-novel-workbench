@@ -7,31 +7,43 @@ import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuar
 import { displayLookupValue, formatDate, isPersistedEntityId, type SelectOption, type SubResourceConfig, type SubResourceRecord } from './model';
 import { createEntityQuery } from './entityQuery';
 import { deleteSubResource, listSubResources, loadSubResourceLookupOptions, saveSubResource } from './subResourceEffects';
+import { locationLifecycleLabel } from './locationFields';
+import { LocationDanger } from './LocationDanger';
 
 const { Title, Text, Paragraph } = Typography;
 type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
 
-export function SubResourceSections({ projectId, parentId, configs }: { projectId: string; parentId: string; configs: SubResourceConfig[] }) {
+type SubResourceSnapshot = { data?: SubResourceRecord[]; isPending: boolean; error: Error | null; refetch: () => Promise<unknown>; onChange: () => Promise<unknown> };
+
+export function SubResourceSections({ projectId, parentId, configs, snapshots }: { projectId: string; parentId: string; configs: SubResourceConfig[]; snapshots?: ReadonlyMap<string, SubResourceSnapshot> }) {
   if (!isPersistedEntityId(parentId) || configs.length === 0) return null;
-  return <div style={{ display: 'grid', gap: 'var(--spirit-section-gap)' }}>{configs.map((config) => <SubResourceSection key={JSON.stringify([projectId, parentId, config.kind])} projectId={projectId} parentId={parentId} config={config} />)}</div>;
+  return <div style={{ display: 'grid', gap: 'var(--spirit-section-gap)' }}>{configs.map((config) => <SubResourceSection key={JSON.stringify([projectId, parentId, config.kind])} projectId={projectId} parentId={parentId} config={config} snapshot={snapshots?.get(config.kind)} />)}</div>;
 }
 
-function SubResourceSection({ projectId, parentId, config }: { projectId: string; parentId: string; config: SubResourceConfig }) {
-  const [items, setItems] = useState<SubResourceRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+function SubResourceSection({ projectId, parentId, config, snapshot }: { projectId: string; parentId: string; config: SubResourceConfig; snapshot?: SubResourceSnapshot }) {
+  const [localItems, setItems] = useState<SubResourceRecord[]>([]);
+  const [localLoading, setLoading] = useState(true);
   const [sheetVisible, setSheetVisible] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingItem, setEditingItem] = useState<SubResourceRecord>();
   const [formApi, setFormApi] = useState<FormApi>();
   const [lookupOptions, setLookupOptions] = useState<Record<string, SelectOption[]>>({});
   const unsavedGuard = useUnsavedChangesGuard();
-  const [loadError, setLoadError] = useState<string>();
+  const [localError, setLoadError] = useState<string>();
   const [lookupError, setLookupError] = useState<string>();
   const [lookupLoading, setLookupLoading] = useState(false);
   const itemQuery = useRef(createEntityQuery()).current;
   const lookupQuery = useRef(createEntityQuery()).current;
+  const externalRefetch = snapshot?.refetch;
+  const items = snapshot ? snapshot.data ?? [] : localItems;
+  const loading = snapshot ? snapshot.isPending : localLoading;
+  const loadError = snapshot ? snapshot.error?.message : localError;
 
   const refresh = useCallback(async () => {
+    if (externalRefetch) {
+      await externalRefetch();
+      return;
+    }
     if (!isPersistedEntityId(parentId)) {
       setItems([]);
       setLoading(false);
@@ -40,12 +52,13 @@ function SubResourceSection({ projectId, parentId, config }: { projectId: string
     await itemQuery.run(() => listSubResources(projectId, parentId, config), {
       loading: setLoading, error: setLoadError, data: setItems,
     });
-  }, [config, parentId, projectId, itemQuery]);
+  }, [config, externalRefetch, parentId, projectId, itemQuery]);
 
   useEffect(() => {
+    if (externalRefetch) return;
     refresh();
     return () => itemQuery.invalidate();
-  }, [refresh, itemQuery]);
+  }, [externalRefetch, refresh, itemQuery]);
 
   const refreshLookups = useCallback(async () => {
     await lookupQuery.run(() => loadSubResourceLookupOptions(projectId), {
@@ -92,10 +105,11 @@ function SubResourceSection({ projectId, parentId, config }: { projectId: string
     setSaving(true);
     try {
       const saved = await saveSubResource(projectId, parentId, config, editingItem, values);
-      setItems((current) => current.some((item) => item.id === saved.id) ? current.map((item) => item.id === saved.id ? saved : item) : [saved, ...current]);
+      if (!snapshot) setItems((current) => current.some((item) => item.id === saved.id) ? current.map((item) => item.id === saved.id ? saved : item) : [saved, ...current]);
       Notification.success({ title: t('messages.saveSuccess') });
       closeSheetAfterSave();
-      refresh();
+      if (snapshot) void snapshot.onChange();
+      else void refresh();
     } catch (error) {
       Notification.error({ title: t('messages.updateFailed'), content: String((error as Error).message ?? error) });
     } finally {
@@ -106,8 +120,9 @@ function SubResourceSection({ projectId, parentId, config }: { projectId: string
   async function handleDelete(item: SubResourceRecord) {
     try {
       await deleteSubResource(projectId, parentId, config, item.id);
-      setItems((current) => current.filter((currentItem) => currentItem.id !== item.id));
+      if (!snapshot) setItems((current) => current.filter((currentItem) => currentItem.id !== item.id));
       Notification.success({ title: t('messages.deleteSuccess') });
+      if (snapshot) void snapshot.onChange();
     } catch (error) {
       Notification.error({ title: t('messages.deleteFailed'), content: String((error as Error).message ?? error) });
     }
@@ -116,11 +131,11 @@ function SubResourceSection({ projectId, parentId, config }: { projectId: string
   return <section className="spirit-subresource-section" style={{ width: '100%', padding: 'var(--spirit-space-1) 0 var(--spirit-space-4)', borderBottom: '1px solid var(--semi-color-border)' }}>
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--spirit-space-3)', marginBottom: 'var(--spirit-space-3)' }}>
       <Title heading={5} style={{ margin: '0' }}>{config.title}</Title>
-      <Button size="small" theme="light" type="primary" icon={<IconPlus />} onClick={openCreate}>{config.addLabel}</Button>
+      <Button size="small" theme="light" type="primary" icon={<IconPlus aria-hidden="true" />} onClick={openCreate}>{config.addLabel}</Button>
     </div>
     {loadError ? <div role="alert"><Text type="danger">{config.title}加载失败：{loadError}</Text><Button onClick={() => refresh()}>重试</Button></div> : null}
     {lookupError ? <div role="alert"><Text type="danger">关联对象加载失败：{lookupError}</Text><Button loading={lookupLoading} onClick={() => refreshLookups()}>重试对象加载</Button></div> : null}
-    {loading && items.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={3} />} loading /> : items.length === 0 ? <Text type="tertiary">暂无{config.title}</Text> : config.kind === 'characterStates' ? <CharacterStateTimeline items={items} config={config} lookupOptions={lookupOptions} onEdit={openEdit} onDelete={handleDelete} /> : <div style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
+    {loading && items.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={3} />} loading /> : items.length === 0 ? (loadError ? null : <Text type="tertiary">{config.kind === 'locationStates' ? '记录章节或阶段中的控制者、危险度和环境变化。' : `暂无${config.title}`}</Text>) : config.kind === 'characterStates' || config.kind === 'locationStates' ? <EntityStateTimeline items={items} config={config} lookupOptions={lookupOptions} onEdit={openEdit} onDelete={handleDelete} /> : <div style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
       {items.map((item) => <div key={item.id} className="spirit-subresource-record" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 'var(--spirit-space-3)', alignItems: 'start', padding: 'var(--spirit-space-3)', border: '1px solid var(--semi-color-border)', borderRadius: 'var(--spirit-radius-paper)', background: 'var(--semi-color-bg-0)' }}>
         <div style={{ minWidth: 0 }}>
           <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
@@ -142,16 +157,17 @@ function SubResourceSection({ projectId, parentId, config }: { projectId: string
   </section>;
 }
 
-function CharacterStateTimeline({ items, config, lookupOptions, onEdit, onDelete }: { items: SubResourceRecord[]; config: SubResourceConfig; lookupOptions: Record<string, SelectOption[]>; onEdit: (item: SubResourceRecord) => void; onDelete: (item: SubResourceRecord) => void }) {
-  const sorted = [...items].sort((a, b) => Number(b.fields.orderIndex ?? 0) - Number(a.fields.orderIndex ?? 0));
+function EntityStateTimeline({ items, config, lookupOptions, onEdit, onDelete }: { items: SubResourceRecord[]; config: SubResourceConfig; lookupOptions: Record<string, SelectOption[]>; onEdit: (item: SubResourceRecord) => void; onDelete: (item: SubResourceRecord) => void }) {
+  const isLocation = config.kind === 'locationStates';
+  const sorted = isLocation ? [...items].reverse() : [...items].sort((a, b) => Number(b.fields.orderIndex ?? 0) - Number(a.fields.orderIndex ?? 0));
   return <div className="spirit-character-state-timeline">
-    {sorted.map((item, index) => <article key={item.id} className="spirit-character-state-node">
+    {sorted.map((item, index) => <article key={item.id} className="spirit-character-state-node" data-current={index === 0}>
       <span className="spirit-character-state-node__line" aria-hidden="true" />
       <div className="spirit-character-state-node__card">
         <div className="spirit-character-state-node__head">
           <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
             <Text strong>{displayLookupValue(config.titleField, item.title, lookupOptions)}</Text>
-            {index === 0 ? <Tag size="small" color="green">当前</Tag> : null}
+            {index === 0 ? <Tag size="small" color={isLocation ? 'amber' : 'green'}>当前</Tag> : null}
             {item.fields.chapterId ? <Tag size="small">{displayLookupValue('chapterId', item.fields.chapterId, lookupOptions)}</Tag> : null}
           </Space>
           <Space>
@@ -159,15 +175,26 @@ function CharacterStateTimeline({ items, config, lookupOptions, onEdit, onDelete
             <Popconfirm title={t('modules.deleteTitle')} content={t('modules.deleteContent')} onConfirm={() => onDelete(item)}><Button icon={<IconDelete />} type="danger" theme="borderless" aria-label={`删除${config.title} ${displayLookupValue(config.titleField, item.title, lookupOptions)}`} /></Popconfirm>
           </Space>
         </div>
-        <div className="spirit-character-state-node__facts">
+        {isLocation ? <LocationStateFacts fields={item.fields} /> : <><div className="spirit-character-state-node__facts">
           <span>{subValue('位置', item.fields.location)}</span>
           <span>{subValue('情绪', item.fields.emotionalState)}</span>
           <span>{subValue('目标', item.fields.goal)}</span>
         </div>
-        {!isEmptySubValue(item.fields.knownSecrets) ? <Text className="spirit-character-state-node__secrets" type="tertiary">已知秘密：{String(item.fields.knownSecrets)}</Text> : null}
+        {!isEmptySubValue(item.fields.knownSecrets) ? <Text className="spirit-character-state-node__secrets" type="tertiary">已知秘密：{String(item.fields.knownSecrets)}</Text> : null}</>}
       </div>
     </article>)}
   </div>;
+}
+
+function LocationStateFacts({ fields }: { fields: SubResourceRecord['fields'] }) {
+  return <>
+    <dl className="spirit-location-state-facts">
+      <div><dt>存续</dt><dd>{locationLifecycleLabel(fields.lifecycleStatus) || '—'}</dd></div>
+      <div><dt>危险</dt><dd><LocationDanger value={fields.dangerLevel} /></dd></div>
+      <div><dt>控制情况</dt><dd>{isEmptySubValue(fields.controlSummary) ? '—' : String(fields.controlSummary)}</dd></div>
+    </dl>
+    {(['eventSummary', 'environmentChanges', 'stateNote'] as const).map((key, index) => !isEmptySubValue(fields[key]) ? <Text key={key} className="spirit-character-state-node__secrets" type="tertiary">{subValue(['事件摘要', '环境变化', '状态备注'][index], fields[key])}</Text> : null)}
+  </>;
 }
 
 function subValue(label: string, value: unknown) {

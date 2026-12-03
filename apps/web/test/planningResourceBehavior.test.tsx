@@ -4,7 +4,8 @@ import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
 import test, { afterEach, mock } from 'node:test';
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // Node does not apply Vite's stylesheet handling or import.meta.env transform.
 const hooks = registerHooks({
@@ -58,6 +59,8 @@ const { useUnsavedChangesGuard } = await import('../src/shared/hooks/useUnsavedC
 const { PlanningWorkspace } = await import('../src/features/planning/PlanningWorkspace');
 const { SubResourceSections } = await import('../src/features/entities/SubResourceSection');
 const { EntityRelationsPanel } = await import('../src/features/entities/EntityRelationsPanel');
+const { EntityModule } = await import('../src/features/entities/EntityModule');
+const { moduleConfigs } = await import('../src/features/entities/config');
 const { SceneChildSection } = await import('../src/features/scenes/SceneChildSection');
 const { childConfigs } = await import('../src/features/scenes/sceneWorkspaceModel');
 canvas.mock.restore();
@@ -210,6 +213,64 @@ test('Subresource save followed by failed sync retains saved data and error-only
   await waitFor(() => assert.equal(screen.queryByText(/人物身份加载失败/), null));
   assert.ok(screen.getByText('保存身份'));
   assert.equal(screen.queryByRole('button', { name: '重试' }), null);
+});
+
+test('location map preserves the ancestor path and loads real state records in their own tab', async () => {
+  const locations = [
+    { id: 'harbor', name: '雾港', narrativeRole: 'main_stage', locationType: 'region', canonStatus: 'confirmed' },
+    { id: 'city', parentId: 'harbor', name: '雾港城', locationType: 'city', canonStatus: 'confirmed' },
+    { id: 'tower', parentId: 'city', name: '望潮塔', aliases: ['北钟楼'], locationType: 'building', dangerLevel: 'high', visibility: 'secret', canonStatus: 'draft' },
+    { id: 'other', name: '北境', locationType: 'region', canonStatus: 'confirmed' },
+  ];
+  let states = [
+    { id: 'before', stage: '开放', orderIndex: 0, lifecycleStatus: 'active' },
+    { id: 'after', stage: '封锁', orderIndex: 1, lifecycleStatus: 'sealed', controlSummary: '巡夜司', eventSummary: '潮门已经关闭' },
+  ];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (input.endsWith('/locations')) return reply(locations);
+    if (input.endsWith('/locations/tower') && init?.method === 'PATCH') {
+      const tower = locations.find(({ id }) => id === 'tower')!;
+      Object.assign(tower, JSON.parse(String(init.body)));
+      return reply(tower);
+    }
+    if (input.endsWith('/tower/states') && init?.method === 'POST') {
+      const next = { id: 'state-created', ...JSON.parse(String(init.body)) };
+      states = [...states, next];
+      return reply(next);
+    }
+    if (input.endsWith('/tower/states')) return reply(states);
+    return reply([]);
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(<QueryClientProvider client={client}><EntityModule projectId="novel" config={moduleConfigs.locations} /></QueryClientProvider>);
+  await screen.findByRole('heading', { name: '雾港', exact: true });
+  const search = screen.getByRole('textbox', { name: '搜索地点或别名' });
+  fireEvent.change(search, { target: { value: '北钟楼' } });
+  assert.ok(screen.getByText('命中 1 处'));
+  assert.ok(screen.getByRole('button', { name: /^雾港城/, pressed: false }));
+  assert.equal(screen.queryByRole('button', { name: '北境' }), null);
+  fireEvent.click(screen.getByRole('button', { name: /^望潮塔/, pressed: false }));
+  fireEvent.change(search, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: '收起', exact: true }));
+  assert.ok(screen.getByRole('button', { name: /^望潮塔/, pressed: true }));
+  const breadcrumb = screen.getByRole('navigation', { name: '层级路径' });
+  fireEvent.click(within(breadcrumb).getByRole('button', { name: '雾港城' }));
+  fireEvent.click(within(screen.getByRole('tabpanel', { name: '概览' })).getByRole('button', { name: /^望潮塔/ }));
+  fireEvent.click(await screen.findByRole('tab', { name: '地点状态 2' }));
+  const timeline = screen.getByRole('tabpanel', { name: '地点状态 2' });
+  assert.match(within(timeline).getAllByRole('article')[0].textContent ?? '', /封锁.*巡夜司.*潮门已经关闭/);
+  fireEvent.click(within(timeline).getByRole('button', { name: /新增状态/ }));
+  const editor = await screen.findByRole('dialog');
+  fireEvent.change(within(editor).getByLabelText('阶段'), { target: { value: '解封' } });
+  fireEvent.click(within(editor).getByRole('button', { name: '保存' }));
+  assert.ok(await screen.findByRole('tab', { name: '地点状态 3' }));
+  assert.ok(screen.getByText('解封'));
+  fireEvent.click(screen.getByRole('button', { name: '编辑', exact: true }));
+  fireEvent.click(screen.getByRole('combobox'));
+  fireEvent.click(await screen.findByText('顶层地点'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(screen.getByRole('navigation', { name: '层级路径' }).textContent, '望潮塔'));
+  assert.ok(screen.getByText(/又名 北钟楼/));
 });
 
 test('shared editor is a centered dialog with explicit footer and no accidental mask dismissal', async () => {

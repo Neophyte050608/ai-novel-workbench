@@ -49,8 +49,8 @@ type DedicatedRelationshipRoute = {
 
 const dedicatedRelationshipRoutes: DedicatedRelationshipRoute[] = [
   { sourceType: 'character', targetType: 'faction', message: '这类关系请在对应势力的「势力成员」中维护。通用关系仅用于没有专用面板的补充记录。' },
-  { sourceType: 'location', targetType: 'world_rule', message: '这类关系请在下方「地点规则」中维护。通用关系仅用于没有专用面板的补充记录。' },
-  { sourceType: 'location', targetType: 'faction', message: '这类关系请在下方「地点势力」中维护。通用关系仅用于没有专用面板的补充记录。' },
+  { sourceType: 'location', targetType: 'world_rule', message: '请在「规则」标签页维护这类地点关系。' },
+  { sourceType: 'location', targetType: 'faction', message: '请在「势力」标签页维护这类地点关系。' },
   { sourceType: 'faction', targetType: 'character', message: '这类关系请在下方「势力成员」中维护。通用关系仅用于没有专用面板的补充记录。' },
   { sourceType: 'faction', targetType: 'faction', message: '这类关系请在下方「势力关系」中维护。通用关系仅用于没有专用面板的补充记录。' },
   { sourceType: 'faction', targetType: 'world_rule', message: '这类关系请在下方「势力规则」中维护。通用关系仅用于没有专用面板的补充记录。' },

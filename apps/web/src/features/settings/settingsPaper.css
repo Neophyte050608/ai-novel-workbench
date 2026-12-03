@@ -199,8 +199,7 @@
   background: var(--spirit-jade-soft);
 }
 
-.spirit-settings-layout .semi-button:focus-visible,
-.spirit-settings-layout .semi-input:focus-visible {
+.spirit-settings-layout .semi-button:focus-visible {
   outline: 2px solid var(--spirit-gold);
   outline-offset: 3px;
 }

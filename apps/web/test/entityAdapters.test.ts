@@ -33,17 +33,40 @@ test('character adapter preserves editable fields and structured display text', 
   assert.match(String(result.fields.relationshipMap), /阿岚/);
 });
 
-test('location fields prefer latest state values and fall back on null', () => {
+test('location profiles keep base settings editable without promoting chapter state', () => {
   const location: Location = {
-    ...character, id: 'loc-1', name: '潮汐塔', environment: '海风', accessRule: '开放', dangerLevel: '低',
+    ...character, id: 'loc-1', name: '潮汐塔', aliases: ['钟塔'], environment: '海风', accessRule: '开放', dangerLevel: '低',
   };
   const result = locationToRecord(location, {
     location, latestState: { environmentChanges: '暴风雨', accessRule: null, dangerLevel: '高', stateNote: '潮汐异常' },
   });
-  assert.equal(result.fields.environment, '暴风雨');
+  assert.deepEqual(result.fields.aliases, ['钟塔']);
+  assert.equal(result.fields.environment, '海风');
   assert.equal(result.fields.accessRule, '开放');
-  assert.equal(result.fields.dangerLevel, '高');
-  assert.equal(result.fields.notes, '潮汐异常');
+  assert.equal(recordToLocationInput(result.fields).dangerLevel, '低');
+});
+
+test('location search matches aliases and combines the map filters without matching description text', () => {
+  const location = (id: string, extra: Partial<Location>) => locationToRecord({
+    ...character, id, name: id, ...extra,
+  });
+  const records = [
+    location('潮汐塔', { aliases: ['钟塔'], dangerLevel: 'extreme', visibility: 'secret' }),
+    location('雾港', { description: '通往钟塔', dangerLevel: '高', visibility: '隐藏' }),
+    location('钟塔外庭', { dangerLevel: 'high', visibility: '公开' }),
+    location('钟塔地窖', { dangerLevel: 'high', visibility: 'hidden_from_reader', canonStatus: 'confirmed' }),
+  ];
+  const result = filterEntityRecords(records, ' 钟塔 ', { highDanger: true, nonPublic: true, canonStatus: 'draft' }, 'locations');
+  assert.deepEqual(result.map(({ id }) => id), ['潮汐塔']);
+});
+
+test('location edits can move the record to the top level and clear its aliases', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(recordToLocationInput({ name: ' 潮汐塔 ', parentId: 'local-location-root', aliases: [] }))), {
+    name: '潮汐塔', parentId: null, aliases: [],
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(recordToLocationInput({ name: '潮汐塔', parentId: ' 雾港 ', aliases: '钟塔，旧塔' }))), {
+    name: '潮汐塔', parentId: '雾港', aliases: ['钟塔', '旧塔'],
+  });
 });
 
 test('all generic entity adapters expose API canonStatus as read-only fields without replacing business status', () => {

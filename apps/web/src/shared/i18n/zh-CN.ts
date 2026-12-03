@@ -164,7 +164,7 @@ export const zhCN = {
       listMetaFallback: '人物档案',
     },
     locations: {
-      title: '地点',
+      title: '地点风物',
       description: '管理当前小说中的地点、环境、势力归属与相关规则。',
       add: '新增地点',
       nameLabel: '地点名',

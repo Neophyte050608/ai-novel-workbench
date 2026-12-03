@@ -19,7 +19,6 @@ import {
   deleteWorldRule,
   getAbilityProfile,
   getFactionProfile,
-  getLocationProfile,
   getSpeciesProfile,
   getStoryItemProfile,
   getWorldRuleProfile,
@@ -98,10 +97,8 @@ export async function loadEntityRecords(projectId: string, kind: ModuleKind): Pr
 export async function loadEntityProfileRecord(projectId: string, kind: ModuleKind, entityId: string): Promise<EntityRecord | undefined> {
   if (!isPersistedEntityId(entityId)) return undefined;
   switch (kind) {
-    case 'locations': {
-      const profile = await getLocationProfile(projectId, entityId);
-      return locationToRecord(profile.location, profile);
-    }
+    case 'locations':
+      return undefined;
     case 'factions': {
       const profile = await getFactionProfile(projectId, entityId);
       return factionToRecord(profile.faction, profile);
@@ -138,6 +135,7 @@ export async function saveEntityRecord(projectId: string, kind: ModuleKind, sele
     }
     case 'locations': {
       const input = recordToLocationInput(normalizedValues);
+      if (!isNew && input.parentId === (selected.fields.parentId ?? null)) delete input.parentId;
       return locationToRecord(isNew ? await createLocation(projectId, input) : await updateLocation(projectId, selected.id, input));
     }
     case 'factions': {

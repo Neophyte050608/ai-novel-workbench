@@ -6,5 +6,6 @@ export const queryKeys = {
   chapters: (projectId: string) => ['projects', projectId, 'chapters'] as const,
   scenes: (projectId: string) => ['projects', projectId, 'scenes'] as const,
   entities: (projectId: string, kind: string) => ['projects', projectId, 'entities', kind] as const,
+  locationResources: (projectId: string, locationId: string, resource: string) => ['projects', projectId, 'entities', 'locations', locationId, resource] as const,
   relationships: (projectId: string) => ['projects', projectId, 'relationships'] as const,
 };

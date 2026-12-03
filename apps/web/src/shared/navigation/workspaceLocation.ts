@@ -3,9 +3,9 @@ type ProjectViewMode = 'shelf' | 'manual-create' | 'workspace';
 export type WorkspaceSection = 'info' | 'planning' | 'chapters' | 'scenes' | 'characters' | 'locations' | 'factions' | 'species' | 'rules' | 'worldItems' | 'assets' | 'relationships';
 type ChapterTab = 'flow' | 'body' | 'summaries' | 'versions' | 'overview';
 type SceneTab = 'plan' | 'version' | 'summary' | 'handoff';
-type EntityDetailTab = 'overview' | 'relations' | 'identities' | 'states';
+type EntityDetailTab = 'overview' | 'relations' | 'identities' | 'states' | 'locationRules' | 'locationFactions';
 
-type FilterState = { type?: string; status?: string; importance?: string; canonStatus?: string };
+type FilterState = { type?: string; status?: string; importance?: string; canonStatus?: string; highDanger?: boolean; nonPublic?: boolean };
 
 export type NovelLocationState = {
   app?: AppView;
@@ -36,6 +36,7 @@ const workspaceSections: WorkspaceSection[] = ['info', 'planning', 'chapters', '
 const chapterTabs: ChapterTab[] = ['flow', 'body', 'summaries', 'versions', 'overview'];
 const sceneTabs: SceneTab[] = ['plan', 'version', 'summary', 'handoff'];
 const entityDetailTabs: EntityDetailTab[] = ['overview', 'relations', 'identities', 'states'];
+const locationDetailTabs: EntityDetailTab[] = ['overview', 'relations', 'states', 'locationRules', 'locationFactions'];
 
 function canUseBrowserStorage() {
   return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
@@ -168,13 +169,17 @@ export function readEntityModuleState(projectId: string, kind: string): EntityMo
     return {
       selectedId: normalizeString(parsed.selectedId),
       query: typeof parsed.query === 'string' ? parsed.query : '',
-      filter: parsed.filter && typeof parsed.filter === 'object' ? {
+      filter: !parsed.filter || typeof parsed.filter !== 'object' ? {} : kind === 'locations' ? {
+        ...(parsed.filter.highDanger === true ? { highDanger: true } : {}),
+        ...(parsed.filter.nonPublic === true ? { nonPublic: true } : {}),
+        ...(parsed.filter.canonStatus === 'draft' ? { canonStatus: 'draft' } : {}),
+      } : {
         type: normalizeString(parsed.filter.type),
         status: normalizeString(parsed.filter.status),
         importance: normalizeString(parsed.filter.importance),
         canonStatus: normalizeString(parsed.filter.canonStatus),
-      } : {},
-      detailTab: pickAllowed(parsed.detailTab, entityDetailTabs),
+      },
+      detailTab: pickAllowed(parsed.detailTab, kind === 'locations' ? locationDetailTabs : entityDetailTabs),
     };
   } catch {
     return {};

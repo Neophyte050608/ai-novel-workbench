@@ -58,13 +58,43 @@ body[theme-mode=dark] .semi-button-primary.semi-button-solid {
   font-weight: 500;
 }
 
-.book-spirit-app :is(.semi-input-wrapper,.semi-select,.semi-input-textarea-wrapper) {
+:is(.book-spirit-app, .spirit-editor-dialog, .spirit-folio-dialog)
+  :is(.semi-input-wrapper, .semi-select, .semi-input-textarea-wrapper, .semi-tagInput):not(:where(.semi-tagInput .semi-input-wrapper, .semi-select .semi-input-wrapper)) {
+  --spirit-field-focus: var(--spirit-gold-text);
   border: 1px solid var(--spirit-border);
   border-radius: var(--spirit-radius);
   background: var(--spirit-paper);
 }
 
-.book-spirit-app :is(.semi-input,.semi-input-textarea) {
+:is(.book-spirit-app, .spirit-editor-dialog, .spirit-folio-dialog)
+  :is(.semi-input-wrapper-error, .semi-select-error, .semi-input-textarea-wrapper-error, .semi-tagInput-error) {
+  --spirit-field-focus: var(--spirit-cinnabar-text);
+  border-color: var(--spirit-field-focus);
+  background: var(--spirit-cinnabar-soft);
+}
+
+:is(.book-spirit-app, .spirit-editor-dialog, .spirit-folio-dialog)
+  :is(.semi-input-wrapper-warning, .semi-select-warning, .semi-input-textarea-wrapper-warning, .semi-tagInput-warning) {
+  --spirit-field-focus: var(--semi-color-warning);
+  border-color: var(--spirit-field-focus);
+  background: var(--semi-color-warning-light-default);
+}
+
+/* Keep the ring inside the control since Semi's form field can clip its edges. */
+:is(.book-spirit-app, .spirit-editor-dialog, .spirit-folio-dialog)
+  :is(.semi-input-wrapper, .semi-select, .semi-input-textarea-wrapper, .semi-tagInput):not(:where(.semi-tagInput .semi-input-wrapper, .semi-select .semi-input-wrapper)):is(:focus-within, .semi-select-open) {
+  border-color: var(--spirit-field-focus);
+  outline: 2px solid var(--spirit-field-focus);
+  outline-offset: -2px;
+}
+
+:is(.book-spirit-app, .spirit-editor-dialog, .spirit-folio-dialog)
+  :is(.semi-input-wrapper, .semi-select, .semi-input-textarea-wrapper, .semi-tagInput)
+  :is(input, textarea, [role=combobox]):focus-visible {
+  outline: none;
+}
+
+.book-spirit-app :is(.semi-input, .semi-input-textarea) {
   color: var(--spirit-ink);
   font-family: var(--semi-font-family);
   line-height: 1.7;

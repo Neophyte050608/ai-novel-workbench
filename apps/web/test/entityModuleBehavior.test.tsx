@@ -17,6 +17,17 @@ const record = (id: string, name: string): EntityRecord => ({ id, name, fields: 
 const first = record('first', '甲');
 const second = record('second', '乙');
 
+test('restores a location tab and visible map filters without applying the old generic filters', () => {
+  writeEntityModuleState('novel-a', 'locations', {
+    detailTab: 'locationRules',
+    filter: { highDanger: true, nonPublic: true, canonStatus: 'draft', type: 'legacy' },
+  });
+  const { result, rerender } = setup();
+  rerender({ projectId: 'novel-a', kind: 'locations' });
+  assert.equal(result.current.selection.detailTab, 'locationRules');
+  assert.deepEqual(result.current.list.filter, { highDanger: true, nonPublic: true, canonStatus: 'draft' });
+});
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => { resolve = done; });

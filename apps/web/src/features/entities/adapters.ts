@@ -1,6 +1,7 @@
 import { t } from '../../shared/i18n';
 import { statusLabel } from '../../shared/i18n/status';
 import { allowedWorldItemTypes, worldItemTypeOptions } from './config';
+import { rootLocationOption } from './locationFields';
 import { compactText, displayOptionLabel, isEmptyDisplayValue, type DetailField, type EntityRecord, type SubResourceConfig, type SubResourceRecord } from './model';
 import type {
   Ability,
@@ -67,20 +68,21 @@ export function locationToRecord(location: Location, profile?: LocationProfile):
     updatedAt: location.updatedAt,
     fields: {
       name: location.name,
+      aliases: location.aliases,
       canonStatus: location.canonStatus,
       parentId: location.parentId,
       locationType: location.locationType,
       narrativeRole: location.narrativeRole,
       summary: location.summary,
       description: location.description,
-      environment: latestState?.environmentChanges ?? location.environment,
+      environment: location.environment,
       atmosphere: location.atmosphere,
       terrain: location.terrain,
       climate: location.climate,
-      accessRule: latestState?.accessRule ?? location.accessRule,
-      dangerLevel: latestState?.dangerLevel ?? location.dangerLevel,
-      lifecycleStatus: latestState?.lifecycleStatus ?? location.lifecycleStatus,
-      visibility: latestState?.visibility ?? location.visibility,
+      accessRule: location.accessRule,
+      dangerLevel: location.dangerLevel,
+      lifecycleStatus: location.lifecycleStatus,
+      visibility: location.visibility,
       relatedFactions: compactRelationList(profile?.factions),
       relatedRules: compactRelationList(profile?.rules),
       relatedLocations: undefined,
@@ -313,8 +315,11 @@ export function recordToCharacterInput(values: Record<string, unknown>): Charact
 }
 
 export function recordToLocationInput(values: Record<string, unknown>): LocationInput {
+  const parentId = asOptionalString(values.parentId);
   return {
     name: asOptionalString(values.name),
+    parentId: parentId === rootLocationOption ? null : parentId,
+    aliases: values.aliases === undefined ? undefined : parseTags(values.aliases) ?? [],
     locationType: asOptionalString(values.locationType),
     narrativeRole: asOptionalString(values.narrativeRole),
     summary: asOptionalString(values.summary),

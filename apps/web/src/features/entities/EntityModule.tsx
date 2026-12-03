@@ -14,6 +14,8 @@ import { buildEntityTree, compactText, entityCanonStatus, getAncestorPath, isEmp
 import { CharacterRoster, GenericEntityRoster } from './CharacterRoster';
 import { EntityCanonMark } from './EntityCanonMark';
 import { EntityTree } from './EntityTree';
+import { LocationDossier, LocationFilters } from './LocationDossier';
+import { locationAliases, locationDetailMeta, locationGlyph, rootLocationOption } from './locationFields';
 import { moduleEntityType } from './relationships';
 import { SubResourceSections } from './SubResourceSection';
 import { useEntityModule, type EntityModuleDependencies } from './useEntityModule';
@@ -29,7 +31,8 @@ const entityDependencies = {
 
 export function EntityModule({ projectId, config, onOpenRelationships, onRecordsChanged }: { projectId: string; config: ModuleConfig; onOpenRelationships?: () => void; onRecordsChanged?: () => void | Promise<void> }) {
   const isCharacter = config.kind === 'characters';
-  const usesEntityTree = config.kind === 'locations' || config.kind === 'factions';
+  const isLocation = config.kind === 'locations';
+  const usesEntityTree = isLocation || config.kind === 'factions';
   const [rosterSort, setRosterSort] = useState<RosterSort>('importance');
   const {
     list: { records, loading, loadError, visibleRecords, query, filter },
@@ -38,7 +41,12 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
     actions: { setQuery, setFilter, setDetailTab, selectRecord: handleSelectRecord, openCreate: handleAdd, openEdit, cancelEdit: handleCancelEdit, save: handleSave, remove: handleDelete, retry },
   } = useEntityModule({ projectId, kind: config.kind, ...entityDependencies, onRecordsChanged });
 
-  const activeTab = !isCharacter && (detailTab === 'identities' || detailTab === 'states') ? 'overview' : detailTab;
+  const activeTab = !isCharacter && (detailTab === 'identities' || (!isLocation && detailTab === 'states')) ? 'overview' : detailTab;
+  const hierarchy = useMemo(() => usesEntityTree ? buildEntityTree(records) : [], [records, usesEntityTree]);
+  const selectedPath = useMemo(() => usesEntityTree && selected ? getAncestorPath(records, selected.id) : [], [records, selected, usesEntityTree]);
+  const selectedNode = selectedPath.reduce<ReturnType<typeof buildEntityTree>[number] | undefined>((parent, record) => (
+    (parent?.children ?? hierarchy).find((node) => node.record.id === record.id)
+  ), undefined);
 
   function clearFilter() {
     setFilter({});
@@ -51,14 +59,22 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
   const emptyTitle = hasActiveSearch ? t('modules.emptyAfterFilter') : t('modules.emptyModuleTitle');
   const emptyDescription = hasActiveSearch ? t('modules.emptyFilterDescription') : t('modules.emptyModuleDescription');
   const overviewGroups = overviewDetailGroups(config.groups);
+  const formGroups = isLocation && editing ? locationFormGroups(overviewGroups, hierarchy, selected) : overviewGroups;
   const selectedRelationSummaryGroups = selected ? relationSummaryGroups(config.groups, selected.fields) : [];
   const { overview: overviewSubResources, relations: relationSubResources } = splitSubResourceConfigs(subResourceConfigs[config.kind] ?? []);
   const listEmpty = <EntityEmptyState title={emptyTitle} description={emptyDescription} hasActiveSearch={hasActiveSearch} onClear={clearFilter} onCreate={handleAdd} addLabel={config.addLabel} />;
   const detailEmpty = <EntityEmptyState title={t('common.detailPlaceholder')} description={t('modules.noSelectionDescription')} />;
   const errorEmpty = loadError ? <div role="alert"><Text type="danger">{t('modules.loadErrorTitle', { module: config.title })}：{loadError}</Text><Button onClick={() => { void retry(); }}>重试</Button></div> : undefined;
-  const moduleNote = isCharacter ? <><b>名录策略</b>按重要度分层：核心 / 要角 / 配角 / 路人；每行只放名字、定位、重要度刻度、生命与正史标记。搜索会同时匹配名字、定位和设定，筛选结果不再和左侧总数混淆。</> : <><b>档案策略</b>左侧保留可跳转的清单或树，右侧只展开当前档案纸页；归档与草稿状态留在行内标记，不另起后台表格。</>;
-  return <div className={isCharacter ? "spirit-character-directory" : "spirit-world-directory"} data-entity-kind={config.kind}><ModuleShell kicker="世界脉络" title={isCharacter ? "人物名录" : config.title} description={config.description} action={<Space wrap>{isCharacter && onOpenRelationships ? <Button onClick={onOpenRelationships}>全书关系脉络</Button> : null}<Button theme="solid" type="primary" icon={<IconPlus />} onClick={handleAdd}>{config.addLabel}</Button></Space>} note={moduleNote}>
-    <SheenCard className="spirit-entity-filter">
+  const moduleNote = isLocation ? <>地点按所属上级组成舆图。筛选时保留命中地点的上级，可通过档案顶部的路径或下辖地点跳转。</> : isCharacter ? <><b>名录策略</b>按重要度分层：核心 / 要角 / 配角 / 路人；每行只放名字、定位、重要度刻度、生命与正史标记。搜索会同时匹配名字、定位和设定，筛选结果不再和左侧总数混淆。</> : <><b>档案策略</b>左侧保留可跳转的清单或树，右侧只展开当前档案纸页；归档与草稿状态留在行内标记，不另起后台表格。</>;
+  const relations = selected ? <>
+    <section className="spirit-relationship-map-shell">
+      {!isLocation ? <div className="spirit-relationship-map-shell__head"><SpiritSealTag tone="gold">关系记录</SpiritSealTag><Text type="tertiary" size="small">{isCharacter ? '维护与当前档案相关的关系；全书人物连线请前往关系脉络。' : '维护这份档案关联的关系；专用成员、规则等记录保留在下方。'}</Text></div> : null}
+      <EntityRelationsPanel key={JSON.stringify([projectId, config.kind, selected.id])} projectId={projectId} entityType={moduleEntityType[config.kind]} entityId={selected.id} entityName={selected.name} />
+    </section>
+    {!isLocation ? <><ReadonlyRelationSummary groups={selectedRelationSummaryGroups} values={selected.fields} /><SubResourceSections projectId={projectId} parentId={selected.id} configs={relationSubResources} /></> : null}
+  </> : null;
+  return <div className={isCharacter ? "spirit-character-directory" : "spirit-world-directory"} data-entity-kind={config.kind}><ModuleShell kicker="世界脉络" title={isCharacter ? "人物名录" : config.title} description={config.description} action={<Space wrap>{isCharacter && onOpenRelationships ? <Button onClick={onOpenRelationships}>全书关系脉络</Button> : null}<Button theme="solid" type="primary" icon={isLocation ? undefined : <IconPlus />} onClick={handleAdd}>{config.addLabel}</Button></Space>} note={moduleNote}>
+    {!isLocation ? <SheenCard className="spirit-entity-filter">
       <Space wrap spacing={8} style={{ width: '100%', rowGap: 8 }}>
         <Input prefix={<IconSearch />} placeholder={t('modules.searchPlaceholder')} value={query} onChange={setQuery} style={{ width: 260 }} />
         <Select placeholder={t('modules.typeFilter')} value={filter.type} onChange={(value) => setFilter((current) => ({ ...current, type: value as string }))} showClear style={{ width: 160 }}>{typeOptions.map((option) => <Select.Option key={option} value={option}>{option}</Select.Option>)}</Select>
@@ -72,26 +88,33 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
         {(!isEmptyFilter(filter) || query) ? <Button theme="borderless" onClick={clearFilter}>{t('actions.clear')}</Button> : null}
         <span className="spirit-character-sort"><Select aria-label={t('characterRoster.sortLabel')} placeholder={t('characterRoster.sortLabel')} value={rosterSort} onChange={(value) => setRosterSort(value as RosterSort)} style={{ width: 140 }}><Select.Option value="importance">{t('characterRoster.sortImportance')}</Select.Option><Select.Option value="name">{t('characterRoster.sortName')}</Select.Option><Select.Option value="updated">{t('characterRoster.sortUpdated')}</Select.Option></Select></span>
       </Space>
-    </SheenCard>
+    </SheenCard> : null}
     <div className="spirit-entity-layout">
       <SheenCard className="spirit-entity-list">
-        {loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : errorEmpty ?? (visibleRecords.length === 0 ? listEmpty : isCharacter ? <CharacterRoster records={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} totalCount={records.length} sort={rosterSort} onSelect={handleSelectRecord} onClear={clearFilter} /> : usesEntityTree ? <EntityTree records={records} visibleRecords={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} config={config} onSelect={handleSelectRecord} /> : <GenericEntityRoster records={visibleRecords} selectedId={selected?.id} query={query} sort={rosterSort} onSelect={handleSelectRecord} />)}
+        {isLocation ? <LocationFilters query={query} filter={filter} onQuery={setQuery} onFilter={setFilter} /> : null}
+        {errorEmpty ?? (usesEntityTree && (isLocation ? !loading || records.length > 0 : !loading && visibleRecords.length > 0)
+          ? <EntityTree records={records} fullTree={hierarchy} selectedPath={selectedPath} visibleRecords={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} config={config} onSelect={handleSelectRecord} empty={listEmpty} />
+          : loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : visibleRecords.length === 0 ? listEmpty : isCharacter ? <CharacterRoster records={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} totalCount={records.length} sort={rosterSort} onSelect={handleSelectRecord} onClear={clearFilter} /> : <GenericEntityRoster records={visibleRecords} selectedId={selected?.id} query={query} sort={rosterSort} onSelect={handleSelectRecord} />)}
       </SheenCard>
       <SheenCard className="spirit-entity-detail">
         {!selected ? detailEmpty : <>
-          {usesEntityTree ? <EntityBreadcrumb records={records} selected={selected} onSelect={handleSelectRecord} /> : null}
+          {usesEntityTree ? <EntityBreadcrumb path={selectedPath} selected={selected} showRoot={isLocation} onSelect={handleSelectRecord} /> : null}
           <div className="spirit-character-detail-head">
-            <div className="spirit-character-detail-head__main"><span className="spirit-character-detail-head__seal" aria-hidden="true">{isCharacter ? firstGrapheme(selected.name) : entityGlyph(config.kind)}</span><div><Title heading={4} style={{ margin: 0 }}>{selected.name}</Title><Text type="tertiary">{isCharacter ? characterDetailMeta(selected, config.metaFallback) : entityDetailMeta(selected, config.metaFallback)}</Text>{entityCanonStatus(selected) ? <div className="spirit-character-detail-head__canon"><EntityCanonMark status={entityCanonStatus(selected)!} withLabel /></div> : null}</div></div>
-            {editing ? <Space><Button onClick={handleCancelEdit}>{t('actions.cancel')}</Button><Button theme="solid" type="primary" loading={saving} onClick={handleSave}>{t('actions.save')}</Button></Space> : <Space><Button icon={<IconEdit />} onClick={openEdit}>{t('actions.edit')}</Button><Popconfirm title={t('modules.deleteTitle')} content={t('modules.deleteContent')} onConfirm={handleDelete}><Button icon={<IconDelete />} type="danger" theme="borderless">{t('actions.delete')}</Button></Popconfirm></Space>}
+            <div className="spirit-character-detail-head__main"><span className="spirit-character-detail-head__seal" aria-hidden="true">{isLocation ? locationGlyph(selected.type) : isCharacter ? firstGrapheme(selected.name) : entityGlyph(config.kind)}</span><div><Title heading={4} style={{ margin: 0 }}>{selected.name}</Title><Text type="tertiary">{isLocation ? locationDetailMeta(selected.type, selected.fields.narrativeRole, selected.fields.aliases, config.metaFallback) : isCharacter ? characterDetailMeta(selected, config.metaFallback) : entityDetailMeta(selected, config.metaFallback)}</Text>{!isLocation && entityCanonStatus(selected) ? <div className="spirit-character-detail-head__canon"><EntityCanonMark status={entityCanonStatus(selected)!} withLabel /></div> : null}</div></div>
+            {editing ? <Space><Button onClick={handleCancelEdit}>{t('actions.cancel')}</Button><Button theme="solid" type="primary" loading={saving} onClick={handleSave}>{t('actions.save')}</Button></Space> : <Space>
+              {isLocation && entityCanonStatus(selected) ? <EntityCanonMark status={entityCanonStatus(selected)!} withLabel /> : null}
+              <Button icon={isLocation ? undefined : <IconEdit />} size={isLocation ? 'small' : undefined} onClick={openEdit}>{t('actions.edit')}</Button>
+              <Popconfirm title={t('modules.deleteTitle')} content={t('modules.deleteContent')} onConfirm={handleDelete}><Button icon={<IconDelete />} size={isLocation ? 'small' : undefined} type="danger" theme="borderless" aria-label={isLocation ? '删除地点' : undefined}>{isLocation ? null : t('actions.delete')}</Button></Popconfirm>
+            </Space>}
           </div>
           <div className={`spirit-entity-band spirit-entity-band--${config.kind}`} aria-hidden="true" />
-          {editing ? <Form key={selected.id} initValues={selected.fields} getFormApi={setFormApi} labelPosition="top" onValueChange={markDirty}><GroupedForm groups={overviewGroups} nameLabel={config.nameLabel} namePlaceholder={config.namePlaceholder} /></Form> : <>
+          {editing ? <Form key={selected.id} initValues={isLocation ? { ...selected.fields, parentId: selected.fields.parentId || rootLocationOption, aliases: locationAliases(selected.fields.aliases) } : selected.fields} getFormApi={setFormApi} labelPosition="top" onValueChange={markDirty}><GroupedForm groups={formGroups} nameLabel={config.nameLabel} namePlaceholder={config.namePlaceholder} /></Form> : isLocation ? <LocationDossier projectId={projectId} location={selected} node={selectedNode} activeTab={activeTab} onTab={setDetailTab} onSelect={handleSelectRecord} relations={relations} /> : <>
             <div className="spirit-character-tabs">
               <Button size="small" className={activeTab === 'overview' ? 'is-active' : undefined} theme="borderless" onClick={() => setDetailTab('overview')}>概览</Button>
               {isCharacter ? <><Button size="small" className={activeTab === 'identities' ? 'is-active' : undefined} theme="light" onClick={() => setDetailTab('identities')}>身份</Button><Button size="small" className={activeTab === 'states' ? 'is-active' : undefined} theme="light" onClick={() => setDetailTab('states')}>阶段状态</Button></> : null}
               <Button size="small" className={activeTab === 'relations' ? 'is-active' : undefined} theme="borderless" onClick={() => setDetailTab('relations')}>关系记录</Button>
             </div>
-            {activeTab === 'overview' ? <>{isCharacter ? <CharacterOverview selected={selected} /> : <EntityOverview config={config} selected={selected} records={records} groups={overviewGroups} onSelect={handleSelectRecord} />}<SubResourceSections projectId={projectId} parentId={selected.id} configs={isCharacter ? overviewSubResources.filter(resource => resource.kind !== 'characterIdentities' && resource.kind !== 'characterStates') : overviewSubResources} /></> : activeTab === 'identities' || activeTab === 'states' ? <SubResourceSections key={`${selected.id}:${activeTab}`} projectId={projectId} parentId={selected.id} configs={overviewSubResources.filter(resource => resource.kind === (activeTab === 'identities' ? 'characterIdentities' : 'characterStates'))} /> : <><section className="spirit-relationship-map-shell"><div className="spirit-relationship-map-shell__head"><SpiritSealTag tone="gold">关系记录</SpiritSealTag><Text type="tertiary" size="small">{isCharacter ? '维护与当前档案相关的关系；全书人物连线请前往关系脉络。' : '维护这份档案关联的关系；专用成员、规则等记录保留在下方。'}</Text></div><EntityRelationsPanel key={JSON.stringify([projectId, config.kind, selected.id])} projectId={projectId} entityType={moduleEntityType[config.kind]} entityId={selected.id} entityName={selected.name} /></section><ReadonlyRelationSummary groups={selectedRelationSummaryGroups} values={selected.fields} /><SubResourceSections projectId={projectId} parentId={selected.id} configs={relationSubResources} /></>}
+            {activeTab === 'overview' ? <>{isCharacter ? <CharacterOverview selected={selected} /> : <EntityOverview selected={selected} node={selectedNode} groups={overviewGroups} onSelect={handleSelectRecord} />}<SubResourceSections projectId={projectId} parentId={selected.id} configs={isCharacter ? overviewSubResources.filter(resource => resource.kind !== 'characterIdentities' && resource.kind !== 'characterStates') : overviewSubResources} /></> : activeTab === 'identities' || activeTab === 'states' ? <SubResourceSections key={`${selected.id}:${activeTab}`} projectId={projectId} parentId={selected.id} configs={overviewSubResources.filter(resource => resource.kind === (activeTab === 'identities' ? 'characterIdentities' : 'characterStates'))} /> : relations}
           </>}
         </>}
       </SheenCard>
@@ -104,41 +127,41 @@ function EntityEmptyState({ title, description, hasActiveSearch = false, onClear
   return <BookSpiritInlineEmpty title={title} description={description} action={action} />;
 }
 
-function EntityBreadcrumb({ records, selected, onSelect }: { records: EntityRecord[]; selected: EntityRecord; onSelect: (id: string) => void }) {
-  const path = getAncestorPath(records, selected.id);
-  if (path.length <= 1) return null;
+function locationFormGroups(groups: ReturnType<typeof overviewDetailGroups>, hierarchy: ReturnType<typeof buildEntityTree>, selected?: EntityRecord) {
+  const options = [{ value: rootLocationOption, label: '顶层地点' }];
+  function addOptions(nodes: typeof hierarchy, ancestors: string[] = []) {
+    for (const { record, children } of nodes) {
+      if (record.id === selected?.id) continue;
+      const path = [...ancestors, record.name];
+      options.push({ value: record.id, label: path.join(' / ') });
+      addOptions(children, path);
+    }
+  }
+
+  addOptions(hierarchy);
+  const parentId = selected?.fields.parentId;
+  if (typeof parentId === 'string' && parentId && !options.some(({ value }) => value === parentId)) {
+    options.push({ value: parentId, label: '上级已不可用' });
+  }
+  return groups.map((group) => ({
+    ...group,
+    fields: group.fields.map((field) => field.key === 'parentId' ? { ...field, options } : field),
+  }));
+}
+
+function EntityBreadcrumb({ path, selected, showRoot, onSelect }: { path: EntityRecord[]; selected: EntityRecord; showRoot: boolean; onSelect: (id: string) => void }) {
+  if (!path.length || (!showRoot && path.length === 1)) return null;
   return <nav className="spirit-entity-breadcrumb" aria-label="层级路径">{path.map((record, index) => {
     const isCurrent = record.id === selected.id;
-    return <span key={record.id} className="spirit-entity-breadcrumb__segment">{index > 0 ? <span aria-hidden="true">/</span> : null}<button type="button" className={['spirit-entity-breadcrumb__item', isCurrent ? 'is-current' : ''].filter(Boolean).join(' ')} disabled={isCurrent} onClick={() => onSelect(record.id)}>{record.name}</button></span>;
+    return <span key={record.id} className="spirit-entity-breadcrumb__segment">{index > 0 ? <span aria-hidden="true">/</span> : null}{isCurrent ? <span className="spirit-entity-breadcrumb__item is-current" aria-current="page">{record.name}</span> : <button type="button" className="spirit-entity-breadcrumb__item" onClick={() => onSelect(record.id)}>{record.name}</button>}</span>;
   })}</nav>;
 }
 
-function EntityOverview({ config, selected, records, groups, onSelect }: { config: ModuleConfig; selected: EntityRecord; records: EntityRecord[]; groups: ReturnType<typeof overviewDetailGroups>; onSelect: (id: string) => void }) {
-  const isHierarchical = config.kind === 'locations' || config.kind === 'factions';
-  const children = useMemo(() => records.filter((record) => record.fields.parentId === selected.id), [records, selected.id]);
-  const descendantCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    const visit = (node: ReturnType<typeof buildEntityTree>[number]) => {
-      counts.set(node.record.id, node.descendantCount);
-      node.children.forEach(visit);
-    };
-    buildEntityTree(records).forEach(visit);
-    return counts;
-  }, [records]);
+function EntityOverview({ selected, node, groups, onSelect }: { selected: EntityRecord; node?: ReturnType<typeof buildEntityTree>[number]; groups: ReturnType<typeof overviewDetailGroups>; onSelect: (id: string) => void }) {
   return <>
     <GroupedDetails groups={groups} values={selected.fields} collapseEmpty />
-    {config.kind === 'locations' && !isEmptyDisplayValue(selected.fields.dangerLevel) ? <section className="spirit-entity-children"><Title heading={5}>危险等级</Title><DangerLevel value={selected.fields.dangerLevel} /></section> : null}
-    {isHierarchical && children.length > 0 ? <section className="spirit-entity-children"><Title heading={5}>{config.kind === 'locations' ? '下辖地点' : '下属势力'}</Title><div className="spirit-entity-children__grid">{children.map((child) => <button key={child.id} type="button" className="spirit-entity-child-card" onClick={() => onSelect(child.id)}><span className="spirit-entity-child-card__head"><span>{child.name}</span><span>{descendantCounts.get(child.id) ?? 0}</span></span><span className="spirit-entity-child-card__meta"><span>{child.type || '—'}</span><span>下辖 {descendantCounts.get(child.id) ?? 0}</span>{config.kind === 'locations' ? <span>危险：<DangerLevel value={child.fields.dangerLevel} compact /></span> : null}</span></button>)}</div></section> : null}
+    {node && node.children.length > 0 ? <section className="spirit-entity-children"><Title heading={5}>下属势力</Title><div className="spirit-entity-children__grid">{node.children.map(({ record: child, descendantCount }) => <button key={child.id} type="button" className="spirit-entity-child-card" onClick={() => onSelect(child.id)}><span className="spirit-entity-child-card__head"><span>{child.name}</span><span>{descendantCount}</span></span><span className="spirit-entity-child-card__meta"><span>{child.type || '—'}</span><span>下辖 {descendantCount}</span></span></button>)}</div></section> : null}
   </>;
-}
-
-function DangerLevel({ value, compact = false }: { value: unknown; compact?: boolean }) {
-  const normalized = typeof value === 'string' ? value.trim() : value;
-  const levels = new Map<unknown, number>([['safe', 0], ['安全', 0], ['low', 1], ['低', 1], ['medium', 2], ['中', 2], ['high', 3], ['高', 3], ['deadly', 4], ['fatal', 4], ['致命', 4], [0, 0], [1, 1], [2, 2], [3, 3], [4, 4], ['0', 0], ['1', 1], ['2', 2], ['3', 3], ['4', 4]]);
-  const level = levels.get(normalized);
-  if (level === undefined) return <Text>{isEmptyDisplayValue(value) ? '—' : String(value)}</Text>;
-  const labels = ['安全', '低', '中', '高', '致命'];
-  return <span className="spirit-danger-diamonds" aria-label={`危险等级：${labels[level]}`}>{[1, 2, 3, 4].map((tick) => <span key={tick} className={['spirit-danger-diamonds__diamond', tick <= level ? 'is-filled' : ''].filter(Boolean).join(' ')} />)}{compact ? null : <span className="spirit-danger-diamonds__label">{labels[level]}</span>}</span>;
 }
 
 export function CharacterOverview({ selected }: { selected: EntityRecord }) {

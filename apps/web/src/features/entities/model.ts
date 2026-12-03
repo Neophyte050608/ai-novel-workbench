@@ -2,14 +2,15 @@ import { itemsFromResponse, isRecordValue } from '../../shared/api/itemsFromResp
 import { t } from '../../shared/i18n';
 import { statusLabel } from '../../shared/i18n/status';
 import { subFieldLabels, worldItemTypeOptions } from './config';
+import { locationAliases, locationDangerLevel, locationVisibilityLabel } from './locationFields';
 
 export type ModuleKind = 'characters' | 'locations' | 'factions' | 'species' | 'rules' | 'worldItems' | 'storyItems' | 'abilities';
 
 export type SelectOption = { label: string; value: string };
-export type DetailTab = 'overview' | 'relations' | 'identities' | 'states';
+export type DetailTab = 'overview' | 'relations' | 'identities' | 'states' | 'locationRules' | 'locationFactions';
 
 type StatusFilterOption = { label: string; value: string; rawValue?: string };
-export type DetailField = { key: string; label: string; long?: boolean; options?: SelectOption[] };
+export type DetailField = { key: string; label: string; long?: boolean; options?: SelectOption[]; tagInput?: boolean };
 export type DetailGroup = { title: string; fields: DetailField[] };
 export type ModuleConfig = {
   kind: ModuleKind;
@@ -21,7 +22,7 @@ export type ModuleConfig = {
   metaFallback: string;
   groups: DetailGroup[];
 };
-export type FilterState = { type?: string; status?: string; importance?: string; canonStatus?: string };
+export type FilterState = { type?: string; status?: string; importance?: string; canonStatus?: string; highDanger?: boolean; nonPublic?: boolean };
 export type SubResourceKind = 'characterStates' | 'characterIdentities' | 'locationStates' | 'locationRules' | 'locationFactions' | 'factionStates' | 'factionMemberships' | 'factionRelations' | 'factionRules' | 'speciesTraits' | 'speciesAbilities' | 'speciesRules' | 'storyItemStates' | 'storyItemRules' | 'abilityRules';
 export type SubResourceRecord = { id: string; title: string; meta?: string | null; summary?: string | null; updatedAt?: string; fields: Record<string, unknown> };
 export type SubResourceConfig = { kind: SubResourceKind; title: string; addLabel: string; parentIdName: string; titleField: string; metaFields: string[]; fields: DetailField[]; requiredFields?: string[]; booleanFields?: string[]; numberFields?: string[]; longFields?: string[]; defaults?: Record<string, unknown> };
@@ -142,7 +143,7 @@ export function isRelationField(fieldKey: string) {
 }
 
 export function isEmptyFilter(filter: FilterState) {
-  return !filter.type && !filter.status && !filter.importance && !filter.canonStatus;
+  return !filter.type && !filter.status && !filter.importance && !filter.canonStatus && !filter.highDanger && !filter.nonPublic;
 }
 
 export function formValue(value: unknown) {
@@ -193,11 +194,21 @@ export function isStatusField(fieldKey: string) {
   return fieldKey === 'status' || fieldKey === 'lifecycleStatus' || fieldKey === 'visibility' || fieldKey === 'canonStatus' || fieldKey === 'sourceType' || fieldKey === 'rarity' || fieldKey === 'lifeStatus';
 }
 
-export function filterEntityRecords(records: readonly EntityRecord[], query: string, filter: FilterState): EntityRecord[] {
+export function filterEntityRecords(records: readonly EntityRecord[], query: string, filter: FilterState, kind?: ModuleKind): EntityRecord[] {
+  const search = query.trim().toLowerCase();
+  if (kind === 'locations') {
+    return records.filter((record) => {
+      const visibility = locationVisibilityLabel(record.fields.visibility);
+      return (!search || [record.name, ...locationAliases(record.fields.aliases)].some((name) => name.toLowerCase().includes(search)))
+        && (!filter.highDanger || locationDangerLevel(record.fields.dangerLevel) >= 3)
+        && (!filter.nonPublic || Boolean(visibility && visibility !== '公开'))
+        && (!filter.canonStatus || entityCanonStatus(record) === filter.canonStatus);
+    });
+  }
   return records.filter((recordItem) => {
     const rawStatus = String(recordItem.fields.lifeStatus ?? recordItem.fields.status ?? recordItem.status ?? '');
     const text = [recordItem.name, recordItem.summary, recordItem.type, recordItem.status, statusLabel(rawStatus, ''), ...Object.values(recordItem.fields).map((value) => compactText(value))].join(' ').toLowerCase();
-    const matchQuery = !query.trim() || text.includes(query.trim().toLowerCase());
+    const matchQuery = !search || text.includes(search);
     const matchType = !filter.type || recordItem.type === filter.type;
     const matchStatus = !filter.status || rawStatus === filter.status;
     const matchImportance = !filter.importance || (filter.importance === 'high' ? (recordItem.importance ?? 0) >= 7 : (recordItem.importance ?? 0) < 7);

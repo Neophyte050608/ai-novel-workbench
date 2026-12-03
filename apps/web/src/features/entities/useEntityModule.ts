@@ -257,7 +257,7 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
   }
 
   return {
-    list: { records, visibleRecords: filterEntityRecords(records, query, filter), loading, loadError, query, filter, selectedId },
+    list: { records, visibleRecords: filterEntityRecords(records, query, filter, kind), loading, loadError, query, filter, selectedId },
     selection: { selected, detailTab },
     editor: { editing, saving, formApi, error: editorError, setFormApi, markDirty: () => markDirty(dirtyKey) },
     actions: { setQuery, setFilter, setDetailTab: (tab: DetailTab) => { if (tab !== detailTab && confirmUnsavedNavigation()) setDetailTab(tab); }, selectRecord, openCreate, openEdit, cancelEdit, save, remove, retry },

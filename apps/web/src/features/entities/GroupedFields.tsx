@@ -45,6 +45,7 @@ export function GroupedForm({ groups, nameLabel, namePlaceholder, longFields }: 
     const placeholder = field.key === 'name' ? namePlaceholder : undefined;
     const rules = field.key === 'name' ? [{ required: true, message: t('modules.formNameRequired') }] : field.key === 'title' ? [{ required: true, message: t('modules.formTitleRequired') }] : undefined;
     if (isLong) return <Form.TextArea key={field.key} field={field.key} label={label} placeholder={placeholder} autosize={{ minRows: 3, maxRows: 8 }} fieldStyle={{ gridColumn: '1 / -1', minWidth: 0 }} style={{ width: '100%' }} initValue={formValue(undefined)} rules={rules} />;
+    if (field.tagInput) return <Form.TagInput key={field.key} field={field.key} label={label} aria-label={label} placeholder="输入后按回车添加" addOnBlur showClear style={{ width: '100%' }} />;
     if (field.options) return <Form.Select key={field.key} field={field.key} label={label} placeholder={placeholder} rules={rules} style={{ width: '100%' }}>{field.options.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>;
     if (field.key === 'importance' || field.key === 'estimatedChapters' || field.key === 'wordsPerChapter') return <Form.InputNumber key={field.key} field={field.key} label={label} style={{ width: '100%' }} />;
     return <Form.Input key={field.key} field={field.key} label={label} placeholder={placeholder} rules={rules} />;

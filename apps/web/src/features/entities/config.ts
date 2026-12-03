@@ -36,7 +36,10 @@ export const moduleConfigs: Record<ModuleKind, ModuleConfig> = {
     namePlaceholder: t('modules.locations.namePlaceholder'),
     metaFallback: t('modules.locations.listMetaFallback'),
     groups: [
-      { title: t('modules.sections.locationBasic'), fields: fields(['name', 'locationType', 'narrativeRole', 'summary', 'importance']) },
+      { title: t('modules.sections.locationBasic'), fields: [
+        ...fields(['name', 'locationType']), { key: 'parentId', label: '所属上级' }, { key: 'aliases', label: '别名', tagInput: true },
+        ...fields(['narrativeRole', 'summary', 'importance']),
+      ] },
       { title: t('modules.sections.locationEnvironment'), fields: fields(['description', 'environment', 'atmosphere', 'terrain', 'climate'], true) },
       { title: t('modules.sections.locationRules'), fields: fields(['accessRule', 'dangerLevel', 'lifecycleStatus', 'visibility', 'relatedFactions', 'relatedRules']) },
       { title: t('modules.sections.locationRelations'), fields: fields(['relatedLocations', 'relatedCharacters', 'notes'], true) },
