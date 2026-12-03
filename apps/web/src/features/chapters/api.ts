@@ -1,5 +1,9 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../shared/api/client';
-import type { AssembleChapterInput, Chapter, ChapterInput, ChapterProfile, ChapterSummary, ChapterSummaryInput, ChapterVersion, ChapterVersionInput } from './types';
+import type { AssembleChapterInput, Chapter, ChapterInput, ChapterProfile, ChapterSummary, ChapterSummaryInput, ChapterVersion, ChapterVersionInput, VolumeLite } from './types';
+
+export function listVolumes(projectId: string) {
+  return apiGet<VolumeLite[]>(`/projects/${projectId}/volumes`);
+}
 
 export function listChapters(projectId: string) {
   return apiGet<Chapter[]>(`/projects/${projectId}/chapters`);

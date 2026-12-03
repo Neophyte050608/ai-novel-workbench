@@ -1,5 +1,6 @@
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { Button, Typography } from '@douyinfe/semi-ui';
+import { t } from '../../i18n';
 import bookSpiritHero from '../../../assets/book-spirit/optimized/book-spirit-character-hero.png';
 import bookSpiritHeroFull from '../../../assets/book-spirit/book-spirit-character-hero.png';
 import bookSpiritPortrait from '../../../assets/book-spirit/optimized/book-spirit-character-portrait.png';
@@ -47,26 +48,22 @@ export function SheenCard({ children, className, style }: { children: ReactNode;
 export function BookSpiritRitualStage({ active, title, description }: { active: boolean; title: string; description: string }) {
   return (
     <section className={`spirit-ritual-stage ${active ? 'is-active' : ''}`} aria-live="polite">
-      <div className="spirit-ritual-motes" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-        <span />
-      </div>
-      <div className="spirit-ritual-orb" aria-hidden="true">
-        <span className="spirit-ritual-halo" />
-        <img className="spirit-ritual-character" src={bookSpiritPortrait} alt="" />
-        <span className="spirit-ink-drop" />
+      <div className={`spirit-condense ${active ? 'is-running' : ''}`} aria-hidden="true">
+        <span className="spirit-condense__core" />
+        <span className="spirit-condense__halo" />
+        <img className="spirit-condense__portrait spirit-ritual-character" src={bookSpiritPortrait} alt="" />
+        <span className="spirit-condense__mote" />
+        <span className="spirit-condense__mote" />
+        <span className="spirit-condense__mote" />
+        <span className="spirit-condense__mote" />
+        <span className="spirit-condense__mote" />
       </div>
       <div className="spirit-ritual-copy">
-        <SpiritSealTag tone={active ? 'lilac' : 'gold'}>{active ? '凝墨中' : '候笔'}</SpiritSealTag>
+        <SpiritSealTag tone={active ? 'lilac' : 'gold'}>{active ? t('bookSpirit.ritual.active') : t('bookSpirit.ritual.idle')}</SpiritSealTag>
         <Text strong>{title}</Text>
         <Text type="tertiary" size="small" style={{ display: 'block' }}>{description}</Text>
       </div>
-      <svg className="spirit-ritual-thread" viewBox="0 0 420 42" fill="none" aria-hidden="true">
-        <path d="M8 27 C 76 8, 128 38, 194 19 S 318 6, 412 24" stroke="var(--spirit-gold)" strokeWidth="1.6" opacity="0.48" />
-        <path d="M8 27 C 76 8, 128 38, 194 19 S 318 6, 412 24" stroke="var(--spirit-lilac)" strokeWidth="1.8" className="spirit-flow-line" />
-      </svg>
+      <span className="spirit-ritual-thread" aria-hidden="true" />
     </section>
   );
 }

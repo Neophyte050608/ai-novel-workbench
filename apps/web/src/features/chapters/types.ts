@@ -1,3 +1,9 @@
+export interface VolumeLite {
+  id: string;
+  title: string;
+  orderIndex: number;
+}
+
 export interface Chapter {
   id: string;
   projectId: string;

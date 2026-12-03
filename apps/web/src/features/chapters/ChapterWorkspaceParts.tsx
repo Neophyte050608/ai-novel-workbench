@@ -10,11 +10,11 @@ export function SheetFooter({ onCancel, onSave, saving }: { onCancel: () => void
 }
 
 export function EmptyState({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
-  return <div style={{ padding: 24, textAlign: 'center', border: '1px dashed var(--semi-color-border)', borderRadius: 12 }}><Text strong>{title}</Text><Text type="tertiary" style={{ display: 'block', margin: '8px 0 12px' }}>{description}</Text>{action}</div>;
+  return <div style={{ padding: 24, textAlign: 'center', border: '1px dashed var(--semi-color-border)', borderRadius: 'var(--spirit-radius-paper)' }}><Text strong>{title}</Text><Text type="tertiary" style={{ display: 'block', margin: '8px 0 12px' }}>{description}</Text>{action}</div>;
 }
 
 export function InfoTag({ label, value }: { label: string; value: unknown }) {
-  return <Text type={value ? undefined : 'tertiary'}>{label}：{value ? String(value) : '未填写'}</Text>;
+  return <span className="spirit-info-tag"><Text type={value ? undefined : 'tertiary'}>{label}：{value ? String(value) : '未填写'}</Text></span>;
 }
 
 export function entityLabel(entity: Record<string, unknown> | null | undefined, fallback?: string | null) {
@@ -45,11 +45,11 @@ export function countWords(content: string) {
 }
 
 export function textareaStyle(minHeight: number | string): CSSProperties {
-  return { minHeight, lineHeight: 1.8 };
+  return { width: '100%', boxSizing: 'border-box', minHeight, padding: '10px 12px', border: '1px solid var(--spirit-border, var(--semi-color-border))', borderRadius: 'var(--spirit-radius-paper)', color: 'var(--spirit-ink, var(--semi-color-text-0))', background: 'var(--spirit-paper, var(--semi-color-bg-0))', fontFamily: 'var(--spirit-font-body, var(--semi-font-family))', fontSize: 15.5, lineHeight: 1.9 };
 }
 
 export const writingTextareaStyle: CSSProperties = { minHeight: '52vh', lineHeight: 1.9, fontSize: 15.5 };
 export const longTextareaStyle: CSSProperties = { minHeight: 140, lineHeight: 1.75 };
 
 export const fieldLabelStyle: CSSProperties = { display: 'block', marginBottom: 4, fontWeight: 600, color: 'var(--spirit-ink, var(--semi-color-text-0))' };
-export const inputStyle: CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: '1px solid var(--spirit-border, var(--semi-color-border))', borderRadius: 10, color: 'var(--spirit-ink, var(--semi-color-text-0))', background: 'var(--spirit-surface, var(--semi-color-bg-0))' };
+export const inputStyle: CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: '1px solid var(--spirit-border, var(--semi-color-border))', borderRadius: 'var(--spirit-radius-paper)', color: 'var(--spirit-ink, var(--semi-color-text-0))', background: 'var(--spirit-surface, var(--semi-color-bg-0))' };

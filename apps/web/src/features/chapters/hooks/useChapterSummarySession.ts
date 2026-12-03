@@ -57,8 +57,10 @@ export function useChapterSummarySession({ projectId, selectedChapter, chapterSc
       if (action === 'delete') await deleteChapterSummary(projectId, summary.id);
       Notification.success({ title: summaryActionLabel(action) });
       await refreshProfile(selectedChapter.id);
+      return true;
     } catch (error) {
       Notification.error({ title: '摘要操作失败', content: String((error as Error).message ?? error) });
+      return false;
     }
   }
 

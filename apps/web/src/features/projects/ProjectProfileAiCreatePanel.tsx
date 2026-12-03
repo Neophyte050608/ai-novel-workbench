@@ -68,11 +68,11 @@ export function ProjectProfileAiCreatePanel({
       <GenerationParamFields params={generationParams} onChange={onGenerationParamsChange} />
       <GenerationScopeChoice selectedIds={selectedScopeIds} onToggle={onScopeToggle} />
       <label style={{ width: '100%' }}><Text strong style={{ display: 'block', margin: '12px 0 6px' }}>补充要求</Text><textarea value={aiGuidance} onChange={(event) => onGuidanceChange(event.currentTarget.value)} placeholder="例如：偏轻喜剧，保留史诗感；不要超过 60 章" rows={6} aria-label="补充要求" style={aiTextareaStyle} /></label>
-      <Button block theme="solid" type="primary" loading={busy} onClick={onGenerate} style={{ marginTop: 12 }}>生成故事雏形与基础草案</Button>
+      <Button className="spirit-ai-button" block theme="solid" type="primary" loading={busy} onClick={onGenerate} style={{ marginTop: 12 }}>生成故事雏形与基础草案</Button>
       <div style={{ marginTop: 18 }}>{taxonomyControls}</div>
     </section>
     <section className="ai-create-review-pane">
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', padding: '10px 12px', border: '1px solid var(--semi-color-border)', borderRadius: 12, background: 'var(--semi-color-bg-0)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', padding: '10px 12px', border: '1px solid var(--semi-color-border)', borderRadius: 'var(--spirit-radius-paper)', background: 'var(--semi-color-bg-0)' }}>
         <div><Text strong>同一份基础草案审查</Text><Text type="tertiary" size="small" style={{ display: 'block' }}>已选择 {selectedFieldCount} 个 AI 字段；创建后进入小说信息页。</Text></div>
         <Button theme="solid" type="primary" loading={creating} disabled={!canCreateCandidate} title={!candidate ? '请先生成基础草案' : !candidateTitle ? '请先生成或填写小说标题' : undefined} onClick={onCreate}>确认创建小说</Button>
       </div>

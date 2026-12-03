@@ -20,6 +20,7 @@ import {
 } from '../projectProfileDraftReview';
 import type { CreateProjectInput, Project, TaxonomyItem } from '../types';
 import { canSubmitProjectProfileCandidate } from './projectCreateInput';
+import './createPaper.css';
 
 const { Title, Text } = Typography;
 
@@ -109,7 +110,7 @@ export function ProjectCreatePage({ genres, tags, setFormApi, creating, onBack, 
           </div>
           <Space className="project-create-mode-switch spirit-create-mode-switch">
             <Button theme={mode === 'manual' ? 'solid' : 'light'} type={mode === 'manual' ? 'primary' : 'tertiary'} onClick={() => setMode('manual')}>手动创建</Button>
-            <Button theme={mode === 'ai' ? 'solid' : 'light'} type={mode === 'ai' ? 'primary' : 'tertiary'} onClick={() => setMode('ai')}>AI 生成草案</Button>
+            <Button className={mode === 'ai' ? 'spirit-ai-button' : undefined} theme={mode === 'ai' ? 'solid' : 'light'} type={mode === 'ai' ? 'primary' : 'tertiary'} onClick={() => setMode('ai')}>AI 生成草案</Button>
           </Space>
         </div>
         {mode === 'manual' ? <Card className="project-create-form-card spirit-create-manual-panel" bodyStyle={{ padding: 'var(--spirit-panel-padding)' }}>

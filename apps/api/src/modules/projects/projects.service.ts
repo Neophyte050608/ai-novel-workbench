@@ -3,14 +3,16 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 
+const activeResourceCount = { where: { deletedAt: null } } as const;
+
 const projectInclude = {
   genres: { include: { genre: true }, orderBy: { createdAt: 'asc' as const } },
   tags: { include: { tag: true }, orderBy: { createdAt: 'asc' as const } },
   _count: {
     select: {
-      chapters: true,
-      characters: true,
-      worldItems: true,
+      chapters: activeResourceCount,
+      characters: activeResourceCount,
+      worldItems: activeResourceCount,
       generationTasks: true,
     },
   },

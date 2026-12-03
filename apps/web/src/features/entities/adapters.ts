@@ -50,7 +50,7 @@ export function characterToRecord(character: Character): EntityRecord {
       relationshipMap: compactText(character.relationshipMap),
       arc: character.arc,
       importance: character.importance,
-      currentState: compactText(character.currentState),
+      currentState: character.currentState,
     },
   };
 }
@@ -67,6 +67,8 @@ export function locationToRecord(location: Location, profile?: LocationProfile):
     updatedAt: location.updatedAt,
     fields: {
       name: location.name,
+      canonStatus: location.canonStatus,
+      parentId: location.parentId,
       locationType: location.locationType,
       narrativeRole: location.narrativeRole,
       summary: location.summary,
@@ -101,6 +103,8 @@ export function factionToRecord(faction: Faction, profile?: FactionProfile): Ent
     updatedAt: faction.updatedAt,
     fields: {
       name: faction.name,
+      canonStatus: faction.canonStatus,
+      parentId: faction.parentId,
       factionType: faction.factionType,
       narrativeRole: faction.narrativeRole,
       summary: faction.summary,
@@ -131,6 +135,7 @@ export function speciesToRecord(species: Species, profile?: SpeciesProfile): Ent
     importance: species.importance,
     updatedAt: species.updatedAt,
     fields: {
+      canonStatus: species.canonStatus,
       name: species.name,
       speciesType: species.speciesType,
       narrativeRole: species.narrativeRole,
@@ -168,6 +173,7 @@ export function storyItemToRecord(storyItem: StoryItem, profile?: StoryItemProfi
     updatedAt: storyItem.updatedAt,
     fields: {
       name: storyItem.name,
+      canonStatus: storyItem.canonStatus,
       itemType: storyItem.itemType,
       narrativeRole: storyItem.narrativeRole,
       summary: storyItem.summary,
@@ -200,6 +206,7 @@ export function abilityToRecord(ability: Ability, profile?: AbilityProfile): Ent
     updatedAt: ability.updatedAt,
     fields: {
       name: ability.name,
+      canonStatus: ability.canonStatus,
       abilityType: ability.abilityType,
       narrativeRole: ability.narrativeRole,
       summary: ability.summary,
@@ -232,6 +239,7 @@ export function worldRuleToRecord(rule: WorldRule, profile?: WorldRuleProfile): 
     updatedAt: profileRule.updatedAt,
     fields: {
       title: profileRule.title,
+      canonStatus: profileRule.canonStatus,
       ruleType: profileRule.ruleType,
       category: profileRule.category,
       priority: profileRule.priority,
@@ -264,6 +272,7 @@ export function worldItemToRecord(worldItem: WorldItem): EntityRecord {
     updatedAt: worldItem.updatedAt,
     fields: {
       name: worldItem.name,
+      canonStatus: worldItem.canonStatus,
       type: worldItem.type,
       summary: worldItem.summary,
       content: worldItem.content,

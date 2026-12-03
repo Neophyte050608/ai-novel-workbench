@@ -11,6 +11,7 @@
     "build": "pnpm -r build",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
+    "test:web": "pnpm --filter @ai-novel/api exec tsx --test \"../web/test/*.test.ts\" \"../web/test/*.test.tsx\"",
     "db:migrate": "pnpm --filter @ai-novel/api prisma:migrate",
     "db:generate": "pnpm --filter @ai-novel/api prisma:generate",
     "start:dev": "./scripts/dev.sh",

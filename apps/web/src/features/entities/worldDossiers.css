@@ -15,3 +15,10 @@
 @media(max-width:1080px){.spirit-world-directory .spirit-entity-layout{grid-template-columns:1fr}}
 @media(max-width:600px){.spirit-world-directory .spirit-entity-filter :is(.semi-input-wrapper,.semi-select){max-width:100%}.spirit-world-directory .spirit-subresource-record{grid-template-columns:1fr!important}.spirit-world-directory .spirit-entity-detail{padding:14px}}
 @media(prefers-reduced-motion:reduce){.spirit-world-directory *{animation:none!important;transition:none!important}}
+.spirit-world-directory[data-entity-kind=locations] .spirit-entity-layout { grid-template-columns: 340px minmax(0, 1fr); }
+.spirit-world-directory .spirit-character-tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 16px 0 14px; border-bottom: 1px solid var(--spirit-border); }
+.spirit-world-directory .spirit-character-tabs .semi-button { border: 0; border-radius: 0; background: transparent !important; padding: 8px 14px; height: auto; font: 14px var(--spirit-font-serif); color: var(--spirit-ink-3); position: relative; }
+.spirit-world-directory .spirit-character-tabs .semi-button.is-active { color: var(--spirit-ink); }
+.spirit-world-directory .spirit-character-tabs .semi-button.is-active::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; background: var(--spirit-gold); }
+.spirit-world-directory .spirit-grouped-details { padding-bottom: 8px; }
+@media (max-width: 1080px) { .spirit-world-directory[data-entity-kind=locations] .spirit-entity-layout { grid-template-columns: minmax(0, 1fr); } }

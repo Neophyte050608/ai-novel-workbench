@@ -124,11 +124,8 @@ MemoryRecordEntity
 
 ### 2.8 产品与交互参考
 
-- `docs/design/causal-loom-interaction-prototype.md`
-  - “因果织机”交互参考原型。
-
-- `docs/design/interaction-reference-audit.md`
-  - 交互参考取舍。
+- `docs/design/prototypes/book-spirit-paper-ink/README.md`
+  - 当前正式「纸上有灵」UI 原型来源；保留原型目录。
 
 - `docs/development/interaction-principles.md`
   - 当前工作台交互原则。

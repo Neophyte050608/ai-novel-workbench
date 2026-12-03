@@ -71,9 +71,15 @@ export function NovelWorkspacePage({ location, navigate, openShelf, openCreate, 
     }
   }
 
+  async function handleProjectResourceChange(projectId: string) {
+    if (isCurrent() && !needsFallback && projectId === selectedProjectId) {
+      await collection.refreshProject(projectId);
+    }
+  }
+
   if (location.view === 'workspace') {
     if (needsFallback) return null;
-    return <ProjectWorkspace project={selectedProject} activeSection={activeSection} onSectionChange={handleSectionChange} onBack={backToShelf} onProjectUpdate={handleProjectUpdate} onProjectApplied={collection.handleProjectApplied} onDelete={handleDelete} chapterHistoryKey={chapterHistoryKey} />;
+    return <ProjectWorkspace project={selectedProject} activeSection={activeSection} onSectionChange={handleSectionChange} onBack={backToShelf} onProjectUpdate={handleProjectUpdate} onProjectApplied={collection.handleProjectApplied} onProjectResourceChange={handleProjectResourceChange} onDelete={handleDelete} chapterHistoryKey={chapterHistoryKey} />;
   }
 
   if (location.view === 'manual-create') {

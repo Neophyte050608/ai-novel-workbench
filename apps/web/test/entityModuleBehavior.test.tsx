@@ -23,7 +23,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function setup(overrides: Partial<EntityModuleDependencies> = {}) {
+function setup(overrides: Partial<EntityModuleDependencies> = {}, options: { onRecordsChanged?: () => void | Promise<void> } = {}) {
   const dependencies = {
     loadRecords: async () => [first, second],
     loadProfile: async () => undefined,
@@ -31,7 +31,7 @@ function setup(overrides: Partial<EntityModuleDependencies> = {}) {
     deleteRecord: async () => {},
     ...overrides,
   } satisfies EntityModuleDependencies;
-  return renderHook(({ projectId, kind }: { projectId: string; kind: ModuleKind }) => useEntityModule({ projectId, kind, ...dependencies }), {
+  return renderHook(({ projectId, kind }: { projectId: string; kind: ModuleKind }) => useEntityModule({ projectId, kind, ...dependencies, ...options }), {
     initialProps: { projectId: 'novel-a', kind: 'characters' },
   });
 }
@@ -206,6 +206,24 @@ test('accepted profile enrichment remains searchable after selecting another rec
   act(() => result.current.actions.selectRecord(second.id));
   act(() => result.current.actions.setQuery('档案备注'));
   assert.deepEqual(result.current.list.visibleRecords.map(({ id }) => id), [first.id]);
+});
+
+test('resource mutations notify the project shell to refresh sidebar counts', async () => {
+  const onRecordsChanged = mock.fn();
+  const pendingDelete = deferred<void>();
+  const { result } = setup({ saveRecord: async () => record('third', '丙'), deleteRecord: () => pendingDelete.promise }, { onRecordsChanged });
+  await waitFor(() => assert.equal(result.current.selection.selected?.id, first.id));
+
+  act(() => result.current.actions.openCreate());
+  act(() => result.current.editor.setFormApi({ validate: async () => ({ name: '丙' }) }));
+  await act(async () => result.current.actions.save());
+  assert.equal(onRecordsChanged.mock.callCount(), 1);
+
+  let deleting!: Promise<void>;
+  act(() => { deleting = result.current.actions.remove(); });
+  act(() => result.current.actions.selectRecord(first.id));
+  await act(async () => { pendingDelete.resolve(); await deleting; });
+  assert.equal(onRecordsChanged.mock.callCount(), 2);
 });
 
 test('generic relationship submission rejects dedicated character/faction relations before invoking create', async () => {

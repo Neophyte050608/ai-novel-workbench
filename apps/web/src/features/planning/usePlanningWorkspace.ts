@@ -19,9 +19,10 @@ type UsePlanningWorkspaceOptions = {
   planFormApi?: FormApi;
   normalizeVolumeInput: (values: Record<string, unknown>, isCreate: boolean) => VolumeInput;
   normalizePlanInput: (values: Record<string, unknown>, isCreate: boolean, fallbackVolumeId: string | null) => ChapterPlanInput;
+  onChaptersChanged?: () => void | Promise<void>;
 };
 
-export function usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, normalizeVolumeInput, normalizePlanInput }: UsePlanningWorkspaceOptions) {
+export function usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, normalizeVolumeInput, normalizePlanInput, onChaptersChanged }: UsePlanningWorkspaceOptions) {
   const initialLocation = useMemo(() => readInitialNovelLocation(), [projectId]);
   const initialMatchesProject = initialLocation.projectId === projectId;
   const [volumes, setVolumes] = useState<Volume[]>([]);
@@ -173,7 +174,10 @@ export function usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, no
       if (action === 'confirm') await confirmChapterPlan(projectId, plan.id);
       if (action === 'archive') await archiveChapterPlan(projectId, plan.id);
       if (action === 'restore') await restoreChapterPlan(projectId, plan.id);
-      if (action === 'createChapter') await createChapterFromPlan(projectId, plan.id);
+      if (action === 'createChapter') {
+        await createChapterFromPlan(projectId, plan.id);
+        void onChaptersChanged?.();
+      }
       if (!queryScope.matches(ticket, true)) return;
       Notification.success({ title: action === 'createChapter' ? '正式章节已创建' : '章节计划已更新' });
       await refreshPlans(action === 'delete' ? undefined : plan.id);

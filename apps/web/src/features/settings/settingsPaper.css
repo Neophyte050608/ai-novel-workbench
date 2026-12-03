@@ -52,6 +52,9 @@
 .spirit-settings-layout .spirit-provider-gateway__head { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .spirit-settings-layout .spirit-provider-form__head > div { flex: 1 1 240px; min-width: 0; }
 .spirit-settings-layout .spirit-provider-gateway__head > div { flex: 1 1 240px; min-width: 0; }
+.spirit-settings-layout .spirit-provider-gateway__head > .semi-tag { flex: 0 0 auto; align-self: center; }
+.spirit-settings-layout .spirit-settings-paper .semi-card-title { font-family: var(--spirit-font-serif); }
+.spirit-settings-layout .spirit-provider-form__head h3 { font-family: var(--spirit-font-serif); font-size: 24px; }
 .spirit-settings-layout .spirit-provider-fields { display: grid; gap: 20px; max-width: 760px; margin-top: 24px; }
 .spirit-settings-layout .spirit-provider-fields section { min-width: 0; }
 .spirit-settings-layout .spirit-provider-fields label { display: block; margin-bottom: 8px; }

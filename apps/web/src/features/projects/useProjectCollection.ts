@@ -112,6 +112,10 @@ export function useProjectCollection(projectId?: string) {
     await queryClient.invalidateQueries({ queryKey: queryKeys.projects() });
   }
 
+  async function refreshProject(id: string) {
+    await syncProject(id, () => getProject(id));
+  }
+
   async function removeProject(id: string, onRefreshed: OnRefreshed) {
     const owner = lifetime.current;
     try {
@@ -136,6 +140,7 @@ export function useProjectCollection(projectId?: string) {
     createFromInput,
     handleProjectUpdate,
     handleProjectApplied,
+    refreshProject,
     removeProject,
   };
 }

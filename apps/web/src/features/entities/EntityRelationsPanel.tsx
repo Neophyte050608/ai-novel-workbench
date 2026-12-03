@@ -176,7 +176,7 @@ export function EntityRelationsPanel({ projectId, entityType, entityId, entityNa
       <Button size="small" theme="solid" type="primary" icon={<IconPlus />} onClick={openCreateSheet}>新增关系</Button>
     </div>
 
-    <Card style={{ borderRadius: 12, marginBottom: 12 }} bodyStyle={{ padding: 12 }}>
+    <Card style={{ borderRadius: 'var(--spirit-radius-paper)', marginBottom: 12 }} bodyStyle={{ padding: 12 }}>
       <Space wrap spacing={8} style={{ rowGap: 8 }}>
         <Text strong>共 {relationships.length} 条关联</Text>
         <Tag color="green" size="small">当前有效 {currentCount}</Tag>
@@ -190,7 +190,7 @@ export function EntityRelationsPanel({ projectId, entityType, entityId, entityNa
       </Space>
     </Card>
 
-    <Card style={{ borderRadius: 12, marginBottom: 12 }} bodyStyle={{ padding: 12 }}>
+    <Card style={{ borderRadius: 'var(--spirit-radius-paper)', marginBottom: 12 }} bodyStyle={{ padding: 12 }}>
       <Space wrap spacing={8} style={{ width: '100%', rowGap: 8 }}>
         <Select value={typeFilter} onChange={(value) => setTypeFilter(value as RelationshipTargetType | 'all')} style={{ width: 150 }}>
           <Select.Option value="all">全部类型</Select.Option>
@@ -212,7 +212,7 @@ export function EntityRelationsPanel({ projectId, entityType, entityId, entityNa
     {loading && relationships.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={4} />} loading /> : filteredRows.length === 0 ? <Empty title="暂无通用关系" description="可通过新增关系记录当前实体与其他对象的通用关系。" image={<IllustrationNoContent style={{ width: 120, height: 120 }} />} darkModeImage={<IllustrationNoContentDark style={{ width: 120, height: 120 }} />} /> : <div style={{ display: 'grid', gap: 12 }}>
       {groupedRows.map(([groupTitle, rows]) => rows.length > 0 ? <div key={groupTitle} style={{ display: 'grid', gap: 10 }}>
         {groupByType ? <Text strong>{groupTitle}</Text> : null}
-        {rows.map((row) => <div key={row.relationship.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 12, alignItems: 'start', padding: 12, border: '1px solid var(--semi-color-border)', borderRadius: 10, background: 'var(--semi-color-bg-0)' }}>
+        {rows.map((row) => <div key={row.relationship.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 12, alignItems: 'start', padding: 12, border: '1px solid var(--semi-color-border)', borderRadius: 'var(--spirit-radius-paper)', background: 'var(--semi-color-bg-0)' }}>
           <div style={{ minWidth: 0 }}>
             <Space wrap spacing={6} style={{ rowGap: 6 }}>
               <Tag color="blue" size="small">{row.relationTypeLabel}</Tag>
@@ -247,7 +247,7 @@ export function EntityRelationsPanel({ projectId, entityType, entityId, entityNa
           <Select.Option value="to_current">目标 → {entityName}</Select.Option>
           <Select.Option value="bidirectional">双向</Select.Option>
         </Select>
-        {selectedDedicatedRoute ? <Card style={{ width: '100%', borderRadius: 10, borderColor: 'var(--semi-color-warning-light-default)', background: 'var(--semi-color-warning-light-default)' }} bodyStyle={{ padding: 12 }}>
+        {selectedDedicatedRoute ? <Card style={{ width: '100%', borderRadius: 'var(--spirit-radius-paper)', borderColor: 'var(--semi-color-warning-light-default)', background: 'var(--semi-color-warning-light-default)' }} bodyStyle={{ padding: 12 }}>
           <Text strong style={{ display: 'block', marginBottom: 4 }}>请改用专用关系面板</Text>
           <Text size="small">{dedicatedRouteMessage}</Text>
         </Card> : null}

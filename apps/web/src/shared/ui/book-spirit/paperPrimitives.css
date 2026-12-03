@@ -1,0 +1,223 @@
+.spirit-canon {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  font-family: var(--spirit-font-serif);
+  font-size: 10px;
+  border-radius: 2px;
+  flex: none;
+  line-height: 1;
+}
+
+.spirit-canon--confirmed {
+  color: var(--spirit-cinnabar);
+  border: 1px solid var(--spirit-cinnabar);
+  background: var(--spirit-cinnabar-soft);
+  transform: rotate(-4deg);
+}
+
+.spirit-canon--draft {
+  color: var(--spirit-ink-wet);
+  border: 1px dashed var(--spirit-ink-wet);
+}
+
+.spirit-canon--archived {
+  color: var(--spirit-ink-3);
+  border: 1px solid var(--spirit-border);
+  opacity: .6;
+}
+
+.spirit-ticks {
+  display: inline-flex;
+  gap: 1.5px;
+  vertical-align: middle;
+}
+
+.spirit-ticks i {
+  width: 3px;
+  height: 9px;
+  border-radius: 1px;
+  background: var(--spirit-border);
+}
+
+.spirit-ticks i.is-on {
+  background: var(--spirit-gold);
+}
+
+.spirit-light-card {
+  position: relative;
+  border-radius: var(--spirit-radius-paper);
+  padding: 14px 16px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--spirit-paper) 78%, var(--spirit-lilac-2)), color-mix(in srgb, var(--spirit-paper) 88%, var(--spirit-lilac)));
+  border: 1px solid var(--spirit-lilac-border);
+  box-shadow: var(--spirit-shadow-lilac), 0 0 0 4px var(--spirit-lilac-soft);
+  transform: translateY(-3px);
+  transition: all .45s var(--spirit-motion-ease);
+}
+
+.spirit-light-card::after {
+  content: "灵";
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  font-family: var(--spirit-font-serif);
+  font-size: 11px;
+  color: var(--spirit-lilac);
+  opacity: .8;
+}
+
+.spirit-light-card.is-settled {
+  background: var(--spirit-paper);
+  border-color: var(--spirit-border);
+  box-shadow: var(--spirit-shadow-sm);
+  transform: none;
+  filter: none;
+}
+
+.spirit-light-card.is-settled::after {
+  content: "墨";
+  color: var(--spirit-ink-3);
+}
+
+.spirit-reading {
+  position: relative;
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 4px 20px;
+  padding: 14px 0;
+  border-top: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+  transition: background .4s;
+}
+
+.spirit-reading:first-of-type {
+  border-top: 0;
+}
+
+.spirit-reading__label {
+  font-family: var(--spirit-font-serif);
+  font-size: 13px;
+  color: var(--spirit-gold-text);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 3px;
+}
+
+.spirit-reading__count {
+  font-family: var(--spirit-font-body);
+  font-size: 11px;
+  color: var(--spirit-ink-3);
+}
+
+.spirit-reading__body {
+  font-size: 15px;
+  line-height: 1.95;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--spirit-font-serif);
+}
+
+.spirit-reading--long.is-folded .spirit-reading__body {
+  max-height: calc(1.95em * 7);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(var(--spirit-ink) 60%, transparent);
+  mask-image: linear-gradient(var(--spirit-ink) 60%, transparent);
+}
+
+.spirit-reading__toggle.semi-button {
+  grid-column: 2;
+  justify-self: start;
+  color: var(--spirit-gold-text);
+  font-family: var(--spirit-font-serif);
+  font-size: 13px;
+  padding: 2px 0;
+  border-bottom: 1px dashed var(--spirit-gold);
+  border-radius: 0;
+}
+
+.spirit-reading--empty {
+  grid-template-columns: 120px auto 1fr;
+  align-items: center;
+  padding: 6px 0;
+}
+
+.spirit-reading--empty .spirit-reading__label {
+  color: var(--spirit-ink-3);
+  padding: 0;
+}
+
+.spirit-reading__empty {
+  font-family: var(--spirit-font-serif);
+  font-size: 13px;
+  color: var(--spirit-ink-wet);
+  border-bottom: 1px dashed var(--spirit-border-strong);
+  padding: 0 4px;
+}
+
+.spirit-reading__ops {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+  opacity: .35;
+  transition: opacity .2s;
+}
+
+.spirit-reading--empty:hover .spirit-reading__ops {
+  opacity: 1;
+}
+
+.spirit-empty-fold {
+  margin: 6px 0 4px;
+  border: 1px dashed var(--spirit-border-strong);
+  border-radius: var(--spirit-radius-paper);
+  padding: 4px 12px;
+}
+
+.spirit-empty-fold summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--spirit-ink-3);
+  padding: 4px 0;
+  list-style: none;
+}
+
+.spirit-empty-fold summary::before {
+  content: "＋ ";
+}
+
+.spirit-empty-fold[open] summary::before {
+  content: "－ ";
+}
+
+.spirit-version-source {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 2px;
+  border: 1px solid var(--spirit-border-strong);
+  color: var(--spirit-ink-3);
+  font-family: var(--spirit-font-serif);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.spirit-version-source.is-ai {
+  color: var(--spirit-lilac);
+  border-color: var(--spirit-lilac-border);
+  background: var(--spirit-lilac-soft);
+  box-shadow: 0 0 0 2px var(--spirit-lilac-soft);
+}
+
+@media (max-width: 760px) {
+  .spirit-reading {
+    grid-template-columns: 1fr;
+  }
+
+  .spirit-reading__toggle.semi-button {
+    grid-column: 1;
+  }
+}

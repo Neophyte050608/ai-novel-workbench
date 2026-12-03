@@ -1,0 +1,26 @@
+.spirit-scene-studio { container-type: inline-size; }
+.spirit-scene-library-layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 20px; align-items: start; }
+.spirit-scene-library-layout > * { min-width: 0; }
+.spirit-scene-library-list { position: sticky; top: 72px; max-height: calc(100dvh - 96px); overflow-y: auto; }
+.spirit-scene-studio .spirit-scene-library-row { padding: 8px 10px !important; border: 0 !important; background: transparent !important; border-radius: 3px !important; min-height: 64px; }
+.spirit-scene-studio .spirit-scene-library-row.is-selected { background: var(--spirit-paper-2) !important; box-shadow: inset 2px 0 0 var(--spirit-gold); }
+.spirit-scene-library-row > .semi-typography:first-child { font-family: var(--spirit-font-serif); font-size: 14px; }
+.spirit-scene-library-detail > .semi-card-body { padding: 18px 22px !important; }
+.spirit-scene-library-head { flex-wrap: wrap; align-items: center; }
+.spirit-scene-library-head > div:first-child { flex: 1 1 260px; min-width: 0; }
+.spirit-scene-library-head h4 { font: 600 22px var(--spirit-font-serif); }
+.spirit-scene-library-head .semi-typography:not(h4) { font-size: 12px; }
+.spirit-scene-studio .spirit-scene-readiness { padding: 10px 0 !important; border: 0 !important; border-top: 1px solid var(--spirit-border) !important; border-bottom: 1px solid var(--spirit-border) !important; border-radius: 0 !important; background: transparent !important; }
+.spirit-scene-readiness h5 { font: 600 14px var(--spirit-font-serif); }
+.spirit-scene-readiness-fields { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 8px 12px !important; }
+.spirit-scene-readiness-fields .semi-typography-paragraph { font-family: var(--spirit-font-serif); font-size: 13px; line-height: 1.7; }
+.spirit-scene-library-resource { background: var(--spirit-paper-2) !important; grid-template-columns: minmax(0, 1fr) !important; }
+.spirit-scene-library-resource > .semi-space { justify-content: flex-end; flex-wrap: wrap; }
+.spirit-scene-library-detail section > div > h5 { font: 600 15px var(--spirit-font-serif); }
+.spirit-scene-chapter-selector .semi-select { max-width: 100%; }
+@container (max-width: 760px) {
+  .spirit-scene-library-layout { grid-template-columns: minmax(0, 1fr); }
+  .spirit-scene-library-list { position: static; max-height: 320px; }
+  .spirit-scene-readiness-fields { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+@container (max-width: 460px) { .spirit-scene-readiness-fields { grid-template-columns: minmax(0, 1fr) !important; } }

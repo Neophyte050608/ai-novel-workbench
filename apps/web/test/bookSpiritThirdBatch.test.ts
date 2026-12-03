@@ -33,7 +33,7 @@ test('world and planning sheets have theme-safe responsive, quiet styles', () =>
   assert.match(planning, /import '\.\/planningPaper.css'/);
   for (const path of ['features/entities/worldDossiers.css', 'features/planning/planningPaper.css']) {
     const css = source(path);
-    assert.match(css, /var\(--spirit-surface\)/);
+    assert.match(css, /var\(--spirit-(?:surface|paper)\)/);
     assert.match(css, /focus-visible/);
     assert.match(css, /@media.*max-width/);
     assert.match(css, /prefers-reduced-motion/);

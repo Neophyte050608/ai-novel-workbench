@@ -1,11 +1,13 @@
+import './chapterWorkspace.css';
 import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
+import { ChapterNavigator } from './ChapterNavigator';
 import { ChapterBodyPanel, ChapterOverviewPanel } from './ChapterBodyPanel';
 import { WritingFlowPanel } from './ChapterFlowPanel';
 import { ChapterSummaryPanel } from './ChapterSummaryPanel';
 import { ChapterVersionPanel } from './ChapterVersionPanel';
 import { AiDraftEntry, AiDraftPanel, ContextPanel } from './ChapterContextPanel';
 import { SceneResourceForm } from './SceneResourceForm';
-import { EmptyState, SheetFooter, fieldLabelStyle, shortId, textareaStyle, versionLabel } from './ChapterWorkspaceParts';
+import { EmptyState, SheetFooter, fieldLabelStyle, textareaStyle, versionLabel } from './ChapterWorkspaceParts';
 import { loadSceneProfiles } from './sceneResourceOperations';
 import { useChapterSceneResources } from './hooks/useChapterSceneResources';
 import { useChapterSummarySession } from './hooks/useChapterSummarySession';
@@ -15,20 +17,20 @@ import { useWritingDraftReview } from './hooks/useWritingDraftReview';
 import { buildSceneProgress, filterScenes, normalizeChapterInput, normalizeSceneInput, summaryInitialValues, itemsFromResponse, filterRelevantDrafts, safeStringify } from './writingModels';
 import type { DetailTab, SceneDetailTab, SceneResourceKind, SceneProgress, WritingIssue, NextSuggestion } from './writingModels';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button, Card, Form, Notification, Popconfirm, Select, Skeleton, Space, Tag, Typography } from '@douyinfe/semi-ui';
-import { IconDelete, IconEdit, IconPlus } from '@douyinfe/semi-icons';
+import { Button, Form, Notification, Popconfirm, Select, Skeleton, Space, Typography } from '@douyinfe/semi-ui';
+import { IconPlus } from '@douyinfe/semi-icons';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
 import { readInitialNovelLocation } from '../../shared/navigation/workspaceLocation';
-import { StatusTag, statusOptions } from '../../shared/ui/StatusTag';
-import { SpiritLantern, SpiritPrimaryButton, SpiritSealTag } from '../../shared/ui/book-spirit';
+import { statusOptions } from '../../shared/ui/StatusTag';
+import { SpiritPrimaryButton, replayAnimation, spiritMotion } from '../../shared/ui/book-spirit';
 
 import type { GeneratedDraft } from '../ai-drafts/types';
 import { listCharacters, listLocations } from '../entities/api';
 import type { Character, Location } from '../entities/types';
 import { createScene, deleteScene, listScenes, updateScene } from '../scenes/api';
 import type { Scene, SceneProfile } from '../scenes/types';
-import { createChapter, deleteChapter, getChapterProfile, listChapters, updateChapter } from './api';
-import type { Chapter, ChapterProfile } from './types';
+import { createChapter, deleteChapter, getChapterProfile, listChapters, listVolumes, updateChapter } from './api';
+import type { Chapter, ChapterProfile, VolumeLite } from './types';
 
 const { Title, Text, Paragraph } = Typography;
 type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
@@ -42,10 +44,11 @@ const sceneTabs: SceneDetailTab[] = ['plan', 'version', 'summary', 'handoff'];
 const resourceTitle: Record<SceneResourceKind, string> = { plan: '场景计划', version: '场景正文版本', summary: '场景摘要', handoff: '场景交接' };
 
 
-export function ChapterWorkspace({ projectId }: { projectId: string }) {
+export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: string; onChaptersChanged?: () => void | Promise<void> }) {
   const initialLocation = useMemo(() => readInitialNovelLocation(), []);
   const initialMatchesProject = initialLocation.projectId === projectId;
   const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [volumes, setVolumes] = useState<VolumeLite[]>([]);
   const [selectedChapterId, setSelectedChapterId] = useState<string | undefined>(() => initialMatchesProject ? initialLocation.chapterId : undefined);
   const [loadedProfile, setProfile] = useState<ChapterProfile>();
   const profile = loadedProfile?.chapter.id === selectedChapterId ? loadedProfile : undefined;
@@ -97,6 +100,9 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
   const [sceneFormApi, setSceneFormApi] = useState<FormApi>();
   // Server profiles supply the default text; editing creates a separate snapshot.
   const selectedSceneRef = useRef<string>();
+  const mainPanelRef = useRef<HTMLDivElement | null>(null);
+  const [stampedSummaryId, setStampedSummaryId] = useState<string>();
+  const [stampedSceneResourceId, setStampedSceneResourceId] = useState<string>();
   const [sceneFilter, setSceneFilter] = useState<'all' | 'blocked' | 'no-body' | 'no-summary' | 'no-handoff'>('all');
   const [inlineError, setInlineError] = useState<{ title: string; message: string }>();
   const unsavedGuard = useUnsavedChangesGuard();
@@ -143,18 +149,19 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
     const isCurrent = () => mountedProject.current === lifetime && chapterListRequest.current === request;
     setLoading(true);
     try {
-      const items = await listChapters(projectId);
+      const [nextItems, nextVolumes] = await Promise.all([listChapters(projectId), listVolumes(projectId)]);
       if (!isCurrent()) return;
+      setVolumes(nextVolumes);
       // An independent refresh must not implicitly discard the active draft.
       const current = chapterScope.current.id;
       const keepDraft = latestBody.current?.dirty;
       setChapters((previous) => {
         const active = keepDraft && previous.find((chapter) => chapter.id === current);
-        return active && !items.some((chapter) => chapter.id === current) ? [...items, active] : items;
+        return active && !nextItems.some((chapter) => chapter.id === current) ? [...nextItems, active] : nextItems;
       });
-      const nextId = current && ((keepDraft && current) || items.some((chapter) => chapter.id === current)) ? current : items[0]?.id;
+      const nextId = current && ((keepDraft && current) || nextItems.some((chapter) => chapter.id === current)) ? current : nextItems[0]?.id;
       if (nextId !== current && requestWorkspaceDetailChange({ chapterId: nextId, sceneId: undefined })) setSelectedChapterId(nextId);
-      void refreshAllChapterProgress(items);
+      void refreshAllChapterProgress(nextItems);
     } catch (error) {
       if (!isCurrent()) return;
       Notification.error({ title: '章节加载失败', content: String((error as Error).message ?? error) });
@@ -242,6 +249,10 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
   }, [projectId]);
 
   useEffect(() => {
+    replayAnimation(mainPanelRef.current, spiritMotion.pageTurn);
+  }, [selectedChapterId]);
+
+  useEffect(() => {
     if (selectedChapterId) {
       refreshProfile(selectedChapterId);
       refreshSelectedChapterScenes(selectedChapterId);
@@ -250,6 +261,11 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, selectedChapterId]);
+
+  useEffect(() => {
+    if (!selectedChapterId) return;
+    setChapterProgress((current) => ({ ...current, [selectedChapterId]: buildSceneProgress(chapterScenes, sceneProfiles, Boolean(profile?.currentSummary)) }));
+  }, [chapterScenes, profile?.currentSummary, sceneProfiles, selectedChapterId]);
 
   async function refreshAfterSceneChange(preferredSceneId?: string) {
     if (!selectedChapter) return;
@@ -275,6 +291,7 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
       });
       if (chapterScope.current === scope && !latestBody.current?.dirty && requestWorkspaceDetailChange({ chapterId: saved.id })) setSelectedChapterId(saved.id);
       await refreshChapters();
+      void onChaptersChanged?.();
     } catch (error) {
       Notification.error({ title: '章节保存失败', content: String((error as Error).message ?? error) });
     } finally {
@@ -291,6 +308,7 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
       Notification.success({ title: '章节已删除' });
       if (chapterScope.current === scope && latestBody.current === startingBuffer) setSelectedChapterId(undefined);
       await refreshChapters();
+      void onChaptersChanged?.();
     } catch (error) {
       Notification.error({ title: '章节删除失败', content: String((error as Error).message ?? error) });
     }
@@ -342,7 +360,6 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
   }
 
   const visibleScenes = filterScenes(chapterScenes, sceneProfiles, sceneFilter);
-
   function clearInlineError() {
     setInlineError(undefined);
   }
@@ -382,18 +399,21 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
     setSceneTab(item.sceneTab);
   }
 
+
   return <div className="chapter-workspace spirit-chapter-workspace">
-    <section className="app-page-hero spirit-chapter-hero">
-      <div>
-        <Title heading={3} className="spirit-serif-heading" style={{ margin: 0 }}>章节写作</Title>
-        <Text type="tertiary" style={{ display: 'block', marginTop: 6 }}>在第 N 章内完成场景计划、场景正文、摘要交接、章节装配和章节摘要闭环。</Text>
+    <section className="spirit-module-head spirit-chapter-hero">
+      <div className="spirit-module-head__copy">
+        <span className="spirit-module-head__kicker">执笔创作</span>
+        <Title heading={3} className="spirit-module-head__title" style={{ margin: 0 }}>章节写作</Title>
+        <Text type="tertiary" className="spirit-module-head__description">在第 N 章内完成场景计划、场景正文、摘要交接、章节装配和章节摘要闭环。</Text>
       </div>
-      <Space className="app-page-actions">
+      <Space className="spirit-module-head__actions">
         <SpiritPrimaryButton icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</SpiritPrimaryButton>
       </Space>
     </section>
+    <div className="spirit-module-note"><b>写作策略</b>章节按卷分组，默认展开当前卷；每章四个小点依次表示「场景正文 / 摘要 / 交接 / 当前正文」。左侧朱线表示阻塞，书灵旁注会指出下一步。</div>
 
-    {inlineError ? <div role="alert" style={{ marginBottom: 16, padding: 12, border: '1px solid var(--semi-color-danger)', borderRadius: 10, background: 'var(--semi-color-danger-light-default)' }}>
+    {inlineError ? <div role="alert" style={{ marginBottom: 16, padding: 12, border: '1px solid var(--semi-color-danger)', borderRadius: 'var(--spirit-radius-paper)', background: 'var(--semi-color-danger-light-default)' }}>
       <Text strong type="danger">{inlineError.title}</Text>
       <Paragraph style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{inlineError.message}</Paragraph>
     </div> : null}
@@ -401,53 +421,32 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
     {Object.keys(sceneLoadErrors).length > 0 ? <div role="alert"><Text type="danger">场景进度加载失败，未能确认的资料保持未知，不代表缺少正文。</Text><Button onClick={() => selectedChapterId && refreshSelectedChapterScenes(selectedChapterId)}>重试场景进度</Button></div> : null}
     {sceneDetailError ? <div role="alert"><Text type="danger">场景详情加载失败：{sceneDetailError}</Text><Button onClick={() => selectedSceneId && refreshSelectedSceneDetail(selectedSceneId)}>重试场景详情</Button></div> : null}
 
-    <div className="chapter-workspace__layout">
-      <Card title="章节切换" className="chapter-workspace__chapters" bodyStyle={{ padding: 12 }}>
-        {loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={8} />} loading /> : chapters.length === 0 ? <EmptyState title="暂无章节" description="先创建章节。创建后可以直接在这里添加本章场景并开始写作。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</Button>} /> : <div className="chapter-switcher">
-          {chapters.map((chapter) => {
-            const selected = chapter.id === selectedChapterId;
-            const progress = chapterProgress[chapter.id];
-            const sceneCount = progress?.sceneCount ?? 0;
-            const hasBlockers = (progress?.hardBlockers.length ?? 0) > 0;
-            return <button type="button" key={chapter.id} className={`chapter-switcher__item spirit-chapter-tab ${selected ? 'is-active' : ''} ${hasBlockers ? 'is-blocked' : ''}`} onClick={() => { if (!selected) selectChapter(chapter.id); }}>
-              <Space wrap spacing={6} style={{ rowGap: 6 }}>
-                <Text strong className="spirit-chapter-tab__title">{chapter.title}</Text>
-                <SpiritSealTag tone="gold">#{chapter.orderIndex}</SpiritSealTag>
-                <StatusTag status={chapter.status} />
-              </Space>
-              <Text type={chapter.goal ? undefined : 'tertiary'} ellipsis={{ showTooltip: true }} style={{ display: 'block', whiteSpace: 'pre-wrap' }}>{chapter.goal || '未填写章节目标'}</Text>
-              <div className="spirit-lantern-row">
-                <SpiritLantern state={sceneCount > 0 && (progress?.currentVersionCount ?? 0) === sceneCount ? 'canon' : (progress?.currentVersionCount ?? 0) > 0 ? 'draft' : 'empty'} label={`场景 ${progress?.currentVersionCount ?? 0}/${sceneCount} 有正文`} />
-                <SpiritLantern state={sceneCount > 0 && (progress?.confirmedSummaryCount ?? 0) === sceneCount ? 'canon' : (progress?.confirmedSummaryCount ?? 0) > 0 ? 'draft' : 'empty'} label={`摘要 ${progress?.confirmedSummaryCount ?? 0}/${sceneCount}`} />
-                <SpiritLantern state={sceneCount > 0 && (progress?.confirmedHandoffCount ?? 0) === sceneCount ? 'canon' : (progress?.confirmedHandoffCount ?? 0) > 0 ? 'draft' : 'empty'} label={`交接 ${progress?.confirmedHandoffCount ?? 0}/${sceneCount}`} />
-                <SpiritLantern state={chapter.currentVersionId ? 'canon' : 'empty'} label={chapter.currentVersionId ? '当前正文：有' : '当前正文：无'} />
-              </div>
-            </button>;
-          })}
-        </div>}
-      </Card>
+    <div className="spirit-chapter-layout">
+      <aside className="spirit-chapter-nav-card chapter-workspace__chapters">
+        <ChapterNavigator chapters={chapters} volumes={volumes} progress={chapterProgress} selectedChapterId={selectedChapterId} loading={loading} onSelectChapter={selectChapter} onCreateChapter={() => setEditingChapter({ mode: 'create' })} />
+      </aside>
 
-      <Card className="chapter-workspace__main" bodyStyle={{ padding: 16 }}>
-        {!selectedChapter ? <EmptyState title="未选择章节" description="从上方章节切换条选择章节，或新增章节。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</Button>} /> : profileLoading && !profile ? <Skeleton placeholder={<Skeleton.Paragraph rows={10} />} loading /> : <div>
-          <section style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
-            <div style={{ minWidth: 0 }}>
-              <Space wrap spacing={8} style={{ rowGap: 8 }}>
-                <Title heading={4} style={{ margin: 0 }}>{selectedChapter.title}</Title>
-                <Tag>#{selectedChapter.orderIndex}</Tag>
-                <StatusTag status={selectedChapter.status} />
-                {currentVersion ? <Tag color="green">当前章节正文 {shortId(currentVersion.id)}</Tag> : <Tag>暂无当前章节正文</Tag>}
-                {profile?.currentSummary ? <Tag color="blue">有已确认章节摘要</Tag> : <Tag>暂无已确认章节摘要</Tag>}
-              </Space>
-              <Text type="tertiary" style={{ display: 'block', marginTop: 6 }}>写作中 · {currentProgress?.currentVersionCount ?? 0}/{currentProgress?.sceneCount ?? 0} 场景有正文 · {currentProgress?.confirmedSummaryCount ?? 0}/{currentProgress?.sceneCount ?? 0} 场景已确认摘要 · {currentProgress?.confirmedHandoffCount ?? 0}/{currentProgress?.sceneCount ?? 0} 场景有交接 · 当前正文{currentVersion ? '已存在' : '缺失'}</Text>
+      <main className="spirit-chapter-main-card chapter-workspace__main">
+        {!selectedChapter ? <EmptyState title="未选择章节" description="从左侧章节导航选择章节，或新增章节。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</Button>} /> : profileLoading && !profile ? <Skeleton placeholder={<Skeleton.Paragraph rows={10} />} loading /> : <div ref={mainPanelRef}>
+          <section className="spirit-chapter-head spirit-chapter-paper-head">
+            <div className="spirit-chapter-head__title">
+              <Title heading={4} className="spirit-serif-heading" style={{ margin: 0 }}>第 {selectedChapter.orderIndex} 章 · {selectedChapter.title.replace(/^第\s*\d+\s*章\s*/, '')}</Title>
+              <div className="spirit-writing-progress" aria-label="章节写作进度">
+                <ProgressNote label="状态" value={chapterStatusLabel(selectedChapter.status)} tone="open" />
+                <ProgressNote label="当前正文" value={currentVersion ? '已装配' : '未装配'} tone={currentVersion ? 'ready' : 'open'} />
+                <ProgressNote label="场景正文" value={`${currentProgress?.currentVersionCount ?? 0}/${currentProgress?.sceneCount ?? 0}`} tone={progressTone(currentProgress?.currentVersionCount, currentProgress?.sceneCount)} />
+                <ProgressNote label="摘要" value={`${currentProgress?.confirmedSummaryCount ?? 0}/${currentProgress?.sceneCount ?? 0}`} tone={progressTone(currentProgress?.confirmedSummaryCount, currentProgress?.sceneCount)} />
+                <ProgressNote label="交接" value={`${currentProgress?.confirmedHandoffCount ?? 0}/${currentProgress?.sceneCount ?? 0}`} tone={progressTone(currentProgress?.confirmedHandoffCount, currentProgress?.sceneCount)} />
+              </div>
             </div>
-            <Space>
-              <Button icon={<IconEdit />} onClick={() => setEditingChapter({ mode: 'edit', chapter: selectedChapter })}>编辑元信息</Button>
-              <Popconfirm title="确认删除这个章节？" content="章节会被软删除，并从当前列表移除。" onConfirm={() => handleDeleteChapter(selectedChapter)}><Button icon={<IconDelete />} type="danger" theme="borderless">删除</Button></Popconfirm>
+            <Space wrap className="spirit-chapter-tools">
+              <Button size="small" theme="borderless" onClick={() => setEditingChapter({ mode: 'edit', chapter: selectedChapter })}>编辑元信息</Button>
+              <Popconfirm title="确认删除这个章节？" content="章节会被软删除，并从当前列表移除。" onConfirm={() => handleDeleteChapter(selectedChapter)}><Button size="small" type="danger" theme="borderless">删除</Button></Popconfirm>
             </Space>
           </section>
 
-          <div role="tablist" aria-label="章节详情" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-            {detailTabs.map((tab) => <Button key={tab} id={`chapter-tab-${tab}`} role="tab" aria-selected={activeTab === tab} aria-controls={`chapter-panel-${tab}`} theme={activeTab === tab ? 'solid' : 'borderless'} type={activeTab === tab ? 'primary' : 'tertiary'} onClick={() => setActiveTab(tab)}>{tabLabel(tab)}</Button>)}
+          <div role="tablist" aria-label="章节详情" className="spirit-chapter-tabs">
+            {detailTabs.map((tab) => <button key={tab} id={`chapter-tab-${tab}`} role="tab" aria-selected={activeTab === tab} aria-controls={`chapter-panel-${tab}`} className="spirit-underline-tab" onClick={() => setActiveTab(tab)}>{tabLabel(tab)}</button>)}
           </div>
 
           <div id={`chapter-panel-${activeTab}`} role="tabpanel" aria-labelledby={`chapter-tab-${activeTab}`}>
@@ -466,6 +465,7 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
             versions={sceneVersions}
             summaries={sceneSummaries}
             handoffs={sceneHandoffs}
+            stampedResourceId={stampedSceneResourceId}
             onSelectScene={selectScene}
             onCreateScene={() => { if (selectedChapter) setEditingScene({ mode: 'create', chapterId: selectedChapter.id }); }}
             onEditScene={(scene) => setEditingScene({ mode: 'edit', scene, chapterId: scene.chapterId })}
@@ -474,20 +474,26 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
             onEditResource={(kind, item) => { setResourceSaveError(undefined); if (selectedScene) setEditingSceneResource({ kind, mode: 'edit', item, sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId }); }}
             onDeleteResource={handleResourceDelete}
             onActivateResource={handleActivateSceneResource}
-            onLifecycle={handleResourceLifecycle}
+            onLifecycle={async (kind, item, action) => {
+              const ok = await handleResourceLifecycle(kind, item, action);
+              if (ok && action === 'confirm') setStampedSceneResourceId(item.id);
+            }}
           /> : null}
           {activeTab === 'body' ? <ChapterBodyPanel content={draftContent} setContent={(content) => editBody({ content })} changeSummary={draftSummary} setChangeSummary={(summary) => editBody({ summary })} saveAndActivate={saveAndActivate} setSaveAndActivate={setSaveAndActivate} saving={savingVersion} onSave={() => handleSaveVersion(saveAndActivate)} currentVersion={currentVersion} includeSceneTitles={includeSceneTitles} setIncludeSceneTitles={setIncludeSceneTitles} assembleActivate={assembleActivate} setAssembleActivate={setAssembleActivate} assembling={assembling} onAssemble={handleAssembleFromScenes} hardBlockerCount={currentProgress?.hardBlockers.length ?? 0} /> : null}
-          {activeTab === 'summaries' ? <ChapterSummaryPanel summaries={profile?.summaries ?? []} currentSummary={profile?.currentSummary} currentVersionId={profile?.chapter.currentVersionId ?? selectedChapter.currentVersionId} rollingUp={rollingUpSummary} onCreate={() => setEditingSummary({ mode: 'create', chapterId: selectedChapter.id, currentVersionId: selectedChapter.currentVersionId })} onEdit={(summary) => setEditingSummary({ mode: 'edit', summary, chapterId: selectedChapter.id })} onAction={handleSummaryAction} onRollup={handleRollupSummaryFromScenes} /> : null}
+          {activeTab === 'summaries' ? <ChapterSummaryPanel summaries={profile?.summaries ?? []} currentSummary={profile?.currentSummary} currentVersionId={profile?.chapter.currentVersionId ?? selectedChapter.currentVersionId} rollingUp={rollingUpSummary} stampedSummaryId={stampedSummaryId} onCreate={() => setEditingSummary({ mode: 'create', chapterId: selectedChapter.id, currentVersionId: selectedChapter.currentVersionId })} onEdit={(summary) => setEditingSummary({ mode: 'edit', summary, chapterId: selectedChapter.id })} onAction={async (summary, action) => {
+            const ok = await handleSummaryAction(summary, action);
+            if (ok && action === 'confirm') setStampedSummaryId(summary.id);
+          }} onRollup={handleRollupSummaryFromScenes} /> : null}
           {activeTab === 'versions' ? <ChapterVersionPanel versions={profile?.versions ?? []} currentVersionId={profile?.chapter.currentVersionId ?? selectedChapter.currentVersionId} onPreview={handlePreviewVersion} onActivate={handleActivateVersion} /> : null}
           {activeTab === 'overview' ? <ChapterOverviewPanel chapter={selectedChapter} profile={profile} progress={currentProgress} onAssemble={handleAssembleFromScenes} includeSceneTitles={includeSceneTitles} setIncludeSceneTitles={setIncludeSceneTitles} assembleActivate={assembleActivate} setAssembleActivate={setAssembleActivate} assembling={assembling} /> : null}
           </div>
         </div>}
-      </Card>
+      </main>
 
-      <div className="chapter-workspace__context" style={{ display: 'grid', gap: 12 }}>
+      <aside className="spirit-chapter-aside">
         <AiDraftEntry drafts={relevantAiDrafts} loading={aiDraftsLoading} onOpen={() => setDraftSheetOpen(true)} />
         <ContextPanel chapter={selectedChapter} profile={profile} progress={currentProgress} onIssueClick={focusIssue} onSuggestionClick={handleSuggestionAction} />
-      </div>
+      </aside>
     </div>
 
     <EditorDialog title={editingChapter?.mode === 'create' ? '新增章节' : '编辑章节'} visible={Boolean(editingChapter)} onCancel={() => closeSheet('chapter', () => setEditingChapter(undefined))} size="standard" footer={<SheetFooter onCancel={() => closeSheet('chapter', () => setEditingChapter(undefined))} onSave={saveChapter} saving={saving} />}>
@@ -520,7 +526,7 @@ export function ChapterWorkspace({ projectId }: { projectId: string }) {
 
     <EditorDialog title={editingSceneResource ? `${editingSceneResource.mode === 'create' ? '新增' : '编辑'}${resourceTitle[editingSceneResource.kind]}` : ''} visible={Boolean(editingSceneResource)} onCancel={() => closeSheet('scene-resource', () => setEditingSceneResource(undefined))} size={editingSceneResource?.kind === 'version' ? 'reading' : 'wide'} footer={<SheetFooter onCancel={() => closeSheet('scene-resource', () => setEditingSceneResource(undefined))} onSave={saveSceneResource} saving={saving} />}>
       {editingSceneResource ? <>
-        {resourceSaveError ? <div role="alert" style={{ marginBottom: 12, padding: 12, border: '1px solid var(--semi-color-danger)', borderRadius: 10, background: 'var(--semi-color-danger-light-default)' }}>
+        {resourceSaveError ? <div role="alert" style={{ marginBottom: 12, padding: 12, border: '1px solid var(--semi-color-danger)', borderRadius: 'var(--spirit-radius-paper)', background: 'var(--semi-color-danger-light-default)' }}>
           <Text strong type="danger">{resourceSaveError.title}</Text>
           <Paragraph style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{resourceSaveError.message}</Paragraph>
         </div> : null}
@@ -570,4 +576,19 @@ function tabLabel(tab: DetailTab) {
   if (tab === 'summaries') return '章节摘要';
   if (tab === 'versions') return '版本记录';
   return '概览';
+}
+
+function chapterStatusLabel(status: string) {
+  return ({ done: '已收束', reviewing: '审阅中', draft: '草稿中', generating: '生成中', archived: '已归档' } as Record<string, string>)[status] ?? status;
+}
+
+function progressTone(done = 0, total = 0): 'ready' | 'open' | 'missing' {
+  if (total === 0) return 'open';
+  if (done >= total) return 'ready';
+  if (done > 0) return 'open';
+  return 'missing';
+}
+
+function ProgressNote({ label, value, tone }: { label: string; value: string; tone: 'ready' | 'open' | 'missing' }) {
+  return <span className={`spirit-writing-progress__item is-${tone}`}><span>{label}</span><b>{value}</b></span>;
 }

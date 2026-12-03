@@ -55,6 +55,7 @@ Object.assign(globalThis, {
 });
 const canvas = mock.method(window.HTMLCanvasElement.prototype, 'getContext', () => ({ fillRect() {} }));
 const { ChapterWorkspace } = await import('../src/features/chapters/ChapterWorkspace');
+const { ChapterNavigator } = await import('../src/features/chapters/ChapterNavigator');
 const { SceneWorkspace } = await import('../src/features/scenes/SceneWorkspace');
 const { useProjectNavigation } = await import('../src/features/projects/workspace/useProjectNavigation');
 canvas.mock.restore();
@@ -96,6 +97,8 @@ function setup(options: {
   withNavigation?: boolean;
   secondScene?: boolean;
   sceneProfile?: () => unknown | Promise<unknown>;
+  scenePlans?: unknown[];
+  sceneCurrentPlanId?: string;
 } = {}) {
   window.history.replaceState(null, '', `/?view=workspace&projectId=${projectId}&section=chapters&chapterId=a&chapterTab=body`);
   const calls: { path: string; method: string; body?: unknown }[] = [];
@@ -112,9 +115,10 @@ function setup(options: {
     else if (chapter && path.endsWith('/profile')) data = await (options.getProfile?.(chapter) ?? profile(chapter, applied ? 'Refreshed server body' : undefined));
     else if (chapter && path.endsWith('/versions') && method === 'POST') data = options.save ? await options.save : { id: 'saved' };
     else if (chapter && path.endsWith('/activate')) data = chapter;
-    else if (path === '/chapters/a/scenes' && options.withDraft) data = options.secondScene ? [scene, { ...scene, id: 'scene-b', title: 'Scene B', orderIndex: 1 }] : [scene];
+    else if (path === '/chapters/a/scenes' && options.withDraft) data = options.secondScene ? [scene, { ...scene, id: 'scene-b', title: 'Scene B', orderIndex: 1 }] : [{ ...scene, currentPlanId: options.sceneCurrentPlanId }];
     else if (path === '/scenes/scene-b/profile') data = { scene: { ...scene, id: 'scene-b', title: 'Scene B' } };
     else if (path === '/scenes/scene-a/profile') data = options.sceneProfile ? await options.sceneProfile() : { scene, currentPlan: applied ? { id: 'applied-plan', goal: 'New scene goal' } : null };
+    else if (path === '/scenes/scene-a/plans') data = options.scenePlans ?? [];
     else if (path === '/ai-drafts?status=pending' && options.withDraft && !applied) data = [draft];
     else if (path === '/ai-drafts/plan-draft/apply') { applied = true; data = draft; }
     if (!input.startsWith(base)) return originalFetch(input, init);
@@ -137,6 +141,148 @@ const notes = () => screen.getByRole<HTMLInputElement>('textbox', { name: '版�
 const save = () => fireEvent.click(screen.getByRole('button', { name: '保存为新章节版本' }));
 const switchToB = () => fireEvent.click(screen.getByRole('button', { name: /Chapter B/ }));
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+
+test('current scene plan exposes every writing field without changing saved records', async () => {
+  const fields = {
+    goal: '追到钟楼',
+    outline: '沿着钟声寻找失踪人',
+    conflict: '守夜人阻拦',
+    choice: '放下证据去救人',
+    consequence: '电报被潮水浸没',
+    readerPromise: '父亲留下的信号',
+    readerPayoff: '钟芯上刻着名字',
+    nextHook: '下一声钟响来自海底',
+  };
+  const calls = setup({
+    withDraft: true,
+    scenePlans: [{ id: 'plan-a', title: '钟楼计划', ...fields }],
+    sceneCurrentPlanId: 'plan-a',
+    sceneProfile: () => ({
+      scene: { ...scene, currentPlanId: 'plan-a', goal: fields.goal },
+      currentPlan: { id: 'plan-a', title: '钟楼计划', ...fields },
+    }),
+  });
+  await screen.findByRole('tab', { name: '写作流' });
+  tab('写作流');
+  const plan = await screen.findByRole('article', { name: '当前场景计划' });
+  for (const value of Object.values(fields)) assert.ok(plan.textContent?.includes(value));
+  assert.equal(calls.some((call) => call.method !== 'GET'), false);
+  fireEvent.click(plan.querySelector('button')!);
+  await screen.findByRole('dialog', { name: '编辑场景计划' });
+  assert.equal((screen.getByLabelText('目标') as HTMLTextAreaElement).value, fields.goal);
+});
+
+test('sample novel default chapter appears through the normal chapter API path without demo controls', async () => {
+  window.history.replaceState(null, '', `/?view=workspace&projectId=${projectId}&section=chapters`);
+  const defaultChapter = { ...chapters[0], id: 'sample-fog-harbor-c01', title: '第1章 失踪灯塔守夜人', goal: '雾港凌晨出现无人值守的红灯，林砚接到父亲十年前留下的同频电报。' };
+  const laterChapter = { ...chapters[1], id: 'sample-fog-harbor-c04', title: '第4章 雾钟敲响十三次', goal: '林砚在救人和保留证据之间做第一次不可逆选择。', orderIndex: 4 };
+  const sampleScenes = ['归港红灯', '钟房盐花', '潮汐簿暗格', '守夜人来信'].map((title, index) => ({ ...scene, id: `sample-fog-harbor-c01-s${index + 1}`, chapterId: defaultChapter.id, title, orderIndex: index + 1, currentPlanId: `sample-plan-${index + 1}`, currentVersionId: `sample-version-${index + 1}` }));
+  const calls: { path: string; method: string }[] = [];
+  const originalFetch = globalThis.fetch;
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (!input.startsWith(base)) return originalFetch(input, init);
+    const path = input.slice(base.length);
+    const method = init?.method ?? 'GET';
+    calls.push({ path, method });
+    let data: unknown = [];
+    if (path === '/chapters') data = [defaultChapter, laterChapter];
+    else if (path === '/chapters/sample-fog-harbor-c01/profile') data = { ...profile(defaultChapter, '林砚回到雾港时，灯塔红灯还亮着。'), currentSummary: { id: 'chapter-summary', summary: '林砚返乡并找到潮汐簿暗格。', canonStatus: 'confirmed' }, summaries: [{ id: 'chapter-summary', summary: '林砚返乡并找到潮汐簿暗格。', canonStatus: 'confirmed' }] };
+    else if (path === '/chapters/sample-fog-harbor-c01/scenes') data = sampleScenes;
+    else if (path.startsWith('/scenes/sample-fog-harbor-c01-s') && path.endsWith('/profile')) {
+      const sampleScene = sampleScenes.find((item) => path.startsWith(`/scenes/${item.id}/`)) ?? sampleScenes[0];
+      data = { scene: sampleScene, currentPlan: { id: sampleScene.currentPlanId, goal: sampleScene.goal }, currentVersion: { id: sampleScene.currentVersionId, content: '样章正文' }, latestSummary: { id: `${sampleScene.id}-summary`, summary: `${sampleScene.title}已形成确认摘要。`, canonStatus: 'confirmed' }, latestHandoff: { id: `${sampleScene.id}-handoff`, canonStatus: 'confirmed' } };
+    } else if (path.includes('/plans')) data = [{ id: 'sample-plan', goal: '推进灯塔守夜人失踪案。', canonStatus: 'confirmed' }];
+    else if (path.includes('/versions')) data = [{ id: 'sample-version', content: '样章正文' }];
+    else if (path.includes('/summaries')) data = [{ id: 'sample-summary', summary: '林砚确认灯塔红灯异常。', canonStatus: 'confirmed' }];
+    else if (path.includes('/handoffs')) data = [{ id: 'sample-handoff', readerKnows: ['读者知道灯塔异常。'], canonStatus: 'confirmed' }];
+    return Response.json(data);
+  });
+
+  const { container } = render(<ChapterWorkspace projectId={projectId} />);
+
+  assert.ok(await screen.findByRole('button', { name: /第1章 失踪灯塔守夜人/ }));
+  assert.ok((await screen.findAllByText(/归港红灯/)).length >= 1);
+  assert.match(container.textContent ?? '', /当前正文\s*已装配/);
+  assert.ok(container.querySelector('.spirit-chapter-paper-head'));
+  assert.ok(container.querySelector('.spirit-module-note'));
+  assert.ok(container.querySelector('aside.spirit-chapter-nav-card'));
+  assert.ok(container.querySelector('main.spirit-chapter-main-card'));
+  assert.equal(container.querySelector('.spirit-chapter-main-card.semi-card'), null);
+  assert.ok(container.querySelector('.spirit-writing-progress'));
+  assert.ok(container.querySelector('.spirit-scene-workbench'));
+  assert.ok(container.querySelector('.spirit-scene-paper-detail'));
+  assert.equal(screen.queryByText(/sample-f/), null);
+  assert.equal(screen.queryByText(/本章还没有已确认章节摘要/), null);
+  assert.equal(screen.queryByRole('button', { name: '查看测试小说' }), null);
+  assert.equal(screen.queryByRole('button', { name: '返回真实章节' }), null);
+  assert.equal(screen.queryByText(/演示数据|fixture|只读/), null);
+  assert.equal(new URL(window.location.href).searchParams.get('chapterDemo'), null);
+  assert.ok(calls.some(({ path }) => path === '/chapters'));
+  assert.ok(calls.some(({ path }) => path === '/chapters/sample-fog-harbor-c01/profile'));
+  assert.ok(calls.some(({ path }) => path === '/chapters/sample-fog-harbor-c01/scenes'));
+});
+
+test('archived scene and chapter canon records are labeled as archived rather than draft', async () => {
+  const archivedSummaryChapter = { ...chapters[0], id: 'archived-chapter', title: '归档章' };
+  const archivedScene = { ...scene, id: 'archived-scene', chapterId: archivedSummaryChapter.id, currentPlanId: 'archived-plan', currentVersionId: 'archived-version' };
+  const originalFetch = globalThis.fetch;
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (!input.startsWith(base)) return originalFetch(input, init);
+    const path = input.slice(base.length);
+    let data: unknown = [];
+    if (path === '/chapters') data = [archivedSummaryChapter];
+    else if (path === '/chapters/archived-chapter/profile') data = { ...profile(archivedSummaryChapter), summaries: [{ id: 'archived-chapter-summary', summary: '旧版摘要', canonStatus: 'archived', createdAt: updatedAt, updatedAt }] };
+    else if (path === '/chapters/archived-chapter/scenes') data = [archivedScene];
+    else if (path === '/scenes/archived-scene/profile') data = { scene: archivedScene, currentPlan: { id: 'archived-plan', goal: '旧计划' }, currentVersion: { id: 'archived-version', content: '旧正文' }, latestSummary: { id: 'archived-summary', summary: '旧摘要', canonStatus: 'archived' }, latestHandoff: { id: 'archived-handoff', readerKnows: ['旧交接'], canonStatus: 'archived' } };
+    else if (path.includes('/summaries')) data = [{ id: 'archived-summary', summary: '旧摘要', canonStatus: 'archived' }];
+    else if (path.includes('/handoffs')) data = [{ id: 'archived-handoff', readerKnows: ['旧交接'], canonStatus: 'archived' }];
+    else if (path.includes('/plans')) data = [];
+    else if (path.includes('/versions')) data = [];
+    return Response.json(data);
+  });
+
+  render(<ChapterWorkspace projectId={projectId} />);
+  await screen.findByText('归档章');
+  await waitFor(() => assert.ok(screen.getByRole('tab', { name: '章节摘要' })));
+  tab('章节摘要');
+  assert.ok(await screen.findByText('归档'));
+  assert.equal(screen.queryByText('草稿'), null);
+
+  tab('写作流');
+  await waitFor(() => assert.ok(screen.getByRole('tab', { name: '摘要' })));
+  fireEvent.click(screen.getByRole('tab', { name: '摘要' }));
+  await screen.findAllByText('旧摘要');
+  const flowPanel = screen.getByRole('tabpanel', { name: /摘要/ });
+  assert.ok(flowPanel.textContent?.includes('归档'));
+  assert.equal(flowPanel.textContent?.includes('草稿'), false);
+  fireEvent.click(screen.getByRole('tab', { name: '交接' }));
+  await waitFor(() => assert.ok(screen.getByRole('tabpanel', { name: /交接/ }).textContent?.includes('归档')));
+  assert.equal(screen.getByRole('tabpanel', { name: /交接/ }).textContent?.includes('草稿'), false);
+});
+
+test('chapter filter keeps volume header statistics on the full volume while showing only visible rows', async () => {
+  render(<ChapterNavigator
+    chapters={[
+      { ...chapters[0], volumeId: 'v1', currentVersionId: 'version-a', orderIndex: 1, title: 'Chapter A' },
+      { ...chapters[1], volumeId: 'v1', orderIndex: 2, title: 'Chapter B' },
+    ]}
+    volumes={[{ id: 'v1', title: '上卷', orderIndex: 1 }]}
+    progress={{
+      a: { scenes: [], profiles: {}, sceneCount: 1, currentVersionCount: 1, confirmedSummaryCount: 1, confirmedHandoffCount: 1, unknownSceneIds: [], hardBlockers: [], softWarnings: [] },
+      b: { scenes: [], profiles: {}, sceneCount: 1, currentVersionCount: 0, confirmedSummaryCount: 0, confirmedHandoffCount: 0, unknownSceneIds: [], hardBlockers: [], softWarnings: [] },
+    }}
+    selectedChapterId="a"
+    loading={false}
+    onSelectChapter={() => undefined}
+    onCreateChapter={() => undefined}
+  />);
+
+  fireEvent.click(screen.getByRole('button', { name: '未完成' }));
+
+  assert.ok(screen.getByText('第 1–2 章 · 当前正文 1/2 · 0 阻塞'));
+  assert.equal(screen.queryByRole('button', { name: /Chapter A/ }), null);
+  assert.ok(screen.getByRole('button', { name: /Chapter B/ }));
+});
 
 test('a late A profile cannot replace B’s editor or be saved into B', async () => {
   const lateA = deferred<ChapterProfile>();

@@ -128,8 +128,10 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
       if (kind === 'handoff' && action === 'restore') await restoreSceneHandoff(projectId, item.id);
       Notification.success({ title: `${resourceTitle[kind]}已${actionLabel(action)}` });
       await refreshAfterSceneChange(selectedScene?.id);
+      return true;
     } catch (error) {
       Notification.error({ title: '状态操作失败', content: String((error as Error).message ?? error) });
+      return false;
     }
   }
 

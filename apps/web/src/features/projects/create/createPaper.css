@@ -1,0 +1,16 @@
+.project-create-card { container-type: inline-size; }
+.project-create-card .spirit-create-header { padding: 20px 24px; }
+.project-create-card .project-create-heading h3 { font-family: var(--spirit-font-serif); font-size: 24px; }
+.project-create-card .project-create-form-card { border: 0; box-shadow: none; }
+.project-create-card .spirit-create-manual-panel > .semi-card-body { max-width: 980px; margin: 0 auto; padding: 24px 32px; }
+.project-create-card .semi-form-field-label { font-family: var(--spirit-font-serif); }
+.project-create-card .spirit-create-manual-panel .semi-button { font-size: 12px; }
+.project-create-card .ai-create-workspace { grid-template-columns: minmax(260px, .72fr) minmax(0, 1.28fr); gap: 20px; padding: 20px 24px; }
+.project-create-card .ai-create-workspace > section { border-radius: var(--spirit-radius-paper) !important; box-shadow: none !important; padding: 18px !important; }
+.project-create-card .ai-create-review-pane { min-width: 0; }
+.project-create-card .ai-create-review-pane .semi-empty-image { display: none; }
+.project-create-card .ai-create-review-pane .semi-empty { padding: 40px 20px; }
+.project-create-card .ai-create-review-pane .semi-empty-title { font: 600 18px var(--spirit-font-serif); }
+.project-create-card .ai-create-workspace h5 { font-family: var(--spirit-font-serif); font-size: 16px; }
+.project-create-card .ai-create-workspace textarea { background: var(--spirit-paper-2); border-radius: var(--spirit-radius-paper); }
+@container (max-width: 760px) { .project-create-card .spirit-create-header { flex-wrap: wrap; gap: 12px; } .project-create-card .ai-create-workspace { grid-template-columns: minmax(0, 1fr); } .project-create-card .spirit-create-manual-panel > .semi-card-body { padding: 20px; } }

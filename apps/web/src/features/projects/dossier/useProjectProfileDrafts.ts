@@ -53,6 +53,9 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
   const [activeDraftId, setActiveDraftId] = useState<string>();
   const [draftEditorState, setDraftEditorState] = useState(() => buildProjectProfileDraftEditorState(project, undefined));
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [recentlyAppliedKeys, setRecentlyAppliedKeys] = useState<string[]>([]);
+  const appliedKeysTimer = useRef<ReturnType<typeof setTimeout>>();
   const owner = useRef<{ projectId: string; latestList: number; busy: boolean }>();
   const previousProjectId = useRef(projectId);
   const reviewGuard = useUnsavedChangesGuard();
@@ -60,6 +63,11 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
   const editorSource = useRef<{ projectId: string; draftId?: string; payload: unknown }>();
   const closeReview = () => { reviewGuard.guard('profile-draft', onClose); };
   const selectDraft = (id?: string) => reviewGuard.guard('profile-draft', () => setActiveDraftId(id));
+  const clearRecentlyAppliedKeys = useCallback(() => {
+    if (appliedKeysTimer.current) clearTimeout(appliedKeysTimer.current);
+    appliedKeysTimer.current = undefined;
+    setRecentlyAppliedKeys([]);
+  }, []);
 
   const activeDraft = aiDrafts.find((draft) => draft.id === activeDraftId) ?? aiDrafts[0];
   const selectedFieldCount = countSelectedProjectProfileFields(draftEditorState);
@@ -78,15 +86,22 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
     setAiDrafts([]);
     setActiveDraftId(undefined);
     setDraftEditorState(buildProjectProfileDraftEditorState(project, undefined));
-  }, [project, projectId]);
+    setAiGenerating(false);
+    clearRecentlyAppliedKeys();
+  }, [clearRecentlyAppliedKeys, project, projectId]);
 
   // Work started in one open review cannot update a later review, even for the same project.
   useLayoutEffect(() => {
     setAiBusy(false);
+    setAiGenerating(false);
     if (!visible) return;
     owner.current = { projectId, latestList: 0, busy: false };
-    return () => { owner.current = undefined; };
+    return () => { owner.current = undefined; setAiGenerating(false); };
   }, [projectId, visible]);
+
+  useEffect(() => () => {
+    if (appliedKeysTimer.current) clearTimeout(appliedKeysTimer.current);
+  }, []);
 
   const { listAiDrafts } = draftApi;
   const refreshAiDrafts = useCallback(async (preferredDraftId?: string) => {
@@ -119,14 +134,15 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
     editorSource.current = { projectId, draftId: activeDraft?.id, payload: activeDraft?.payload };
     if (reviewGuard.isDirty('profile-draft') && source?.projectId === projectId && source.draftId === activeDraft?.id) return;
     setDraftEditorState(buildProjectProfileDraftEditorState(project, activeDraft?.payload));
-  }, [activeDraft, project, projectId, reviewGuard.isDirty]);
+  }, [activeDraft, project, projectId, reviewGuard, reviewGuard.isDirty]);
 
-  async function runDraftAction(errorTitle: string, action: (isCurrent: () => boolean) => Promise<void>) {
+  async function runDraftAction(errorTitle: string, action: (isCurrent: () => boolean) => Promise<void>, options: { generating?: boolean } = {}) {
     const review = owner.current;
     if (!review || review.projectId !== projectId || review.busy) return;
     const isCurrent = () => owner.current === review;
     review.busy = true;
     setAiBusy(true);
+    if (options.generating) setAiGenerating(true);
     try {
       await action(isCurrent);
     } catch (error) {
@@ -135,6 +151,7 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
       if (isCurrent()) {
         review.busy = false;
         setAiBusy(false);
+        if (options.generating) setAiGenerating(false);
       }
     }
   }
@@ -146,7 +163,13 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
     }
     await runDraftAction('AI 生成失败', async (isCurrent) => {
       const userGuidance = buildProjectProfileGenerationGuidance({ userGuidance: aiGuidance, feedback: aiFeedback, selectedScopeIds: selectedGenerationScopeIds, params: generationParams });
-      const draft = await draftApi.createProjectProfileDraft(projectId, { idea: aiIdea, userGuidance, selectedDraftIds: activeDraft ? [activeDraft.id] : undefined });
+      setAiGenerating(true);
+      let draft: GeneratedDraft;
+      try {
+        draft = await draftApi.createProjectProfileDraft(projectId, { idea: aiIdea, userGuidance, selectedDraftIds: activeDraft ? [activeDraft.id] : undefined });
+      } finally {
+        if (isCurrent()) setAiGenerating(false);
+      }
       if (!isCurrent()) return;
       setAiFeedback('');
       await refreshAiDrafts(draft.id);
@@ -187,6 +210,7 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
       return;
     }
     const revision = editRevision.current;
+    const appliedKeys = Object.keys(buildProjectProfileSelectedPayload(draftEditorState));
     await runDraftAction('应用 AI 草稿失败', async (isCurrent) => {
       await draftApi.updateAiDraft(projectId, activeDraft.id, { payload: buildProjectProfileSelectedPayload(draftEditorState) });
       if (!isCurrent()) return;
@@ -194,6 +218,12 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
       if (!isCurrent()) return;
       await onProjectApplied();
       if (!isCurrent()) return;
+      setRecentlyAppliedKeys(appliedKeys);
+      if (appliedKeysTimer.current) clearTimeout(appliedKeysTimer.current);
+      appliedKeysTimer.current = setTimeout(() => {
+        setRecentlyAppliedKeys([]);
+        appliedKeysTimer.current = undefined;
+      }, 1500);
       // A newer local revision must remain visible and guarded, not rebuilt from a refreshed list.
       if (revision !== editRevision.current) {
         notify('success', { title: '提交的 AI 建议已应用，后续编辑仍未保存' });
@@ -222,13 +252,26 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
   function updateDraftValue(key: ProjectProfileDraftFieldKey, value: string) {
     editRevision.current++;
     reviewGuard.markDirty('profile-draft');
-    setDraftEditorState((current) => ({ ...current, values: { ...current.values, [key]: value } }));
+    setDraftEditorState((current) => {
+      const values = { ...current.values, [key]: value };
+      const selectedPayload = buildProjectProfileSelectedPayload({ ...current, values, decisions: { ...current.decisions, [key]: 'use_ai' } });
+      const decisions = Object.prototype.hasOwnProperty.call(selectedPayload, key)
+        ? { ...current.decisions, [key]: 'use_ai' as ProjectProfileDraftDecision }
+        : { ...current.decisions, [key]: 'keep_current' as ProjectProfileDraftDecision };
+      return { ...current, values, decisions };
+    });
   }
 
   function updateDraftDecision(key: ProjectProfileDraftFieldKey, decision: ProjectProfileDraftDecision) {
     editRevision.current++;
     reviewGuard.markDirty('profile-draft');
-    setDraftEditorState((current) => ({ ...current, decisions: { ...current.decisions, [key]: decision } }));
+    setDraftEditorState((current) => {
+      if (decision === 'use_ai') {
+        const selectedPayload = buildProjectProfileSelectedPayload({ ...current, decisions: { ...current.decisions, [key]: 'use_ai' } });
+        if (!Object.prototype.hasOwnProperty.call(selectedPayload, key)) return { ...current, decisions: { ...current.decisions, [key]: 'keep_current' } };
+      }
+      return { ...current, decisions: { ...current.decisions, [key]: decision } };
+    });
   }
 
   function toggleGenerationScope(id: ProjectProfileGenerationScopeId) {
@@ -242,7 +285,7 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
   return {
     aiIdea, setAiIdea, aiGuidance, setAiGuidance, generationParams, setGenerationParams, aiFeedback, setAiFeedback,
     selectedGenerationScopeIds, toggleGenerationScope, aiDrafts, activeDraft, setActiveDraftId: selectDraft, closeReview, handleSaveDraftEdit, handleDiscardDraft,
-    draftEditorState, updateDraftValue, updateDraftDecision, aiBusy, selectedFieldCount,
+    draftEditorState, updateDraftValue, updateDraftDecision, aiBusy, aiGenerating, recentlyAppliedKeys, selectedFieldCount,
     canApplyDraft, canRegenerateDraft, canSaveDraftEdit, handleGenerateProjectProfile, handleRegenerateDraft, handleApplyDraft,
   };
 }

@@ -1,5 +1,5 @@
 import { Button, Card, Checkbox, Popconfirm, Skeleton, Space, Tag, Typography } from '@douyinfe/semi-ui';
-import { BookSpiritAvatar, SpiritSealTag, SpiritVeilCard } from '../../shared/ui/book-spirit';
+import { BookSpiritAvatar, SpiritLightCard, SpiritSealTag } from '../../shared/ui/book-spirit';
 import type { GeneratedDraft } from '../ai-drafts/types';
 import { draftPayloadPreview, draftTargetLabel, nextSuggestions, type DraftActionBusy, type NextSuggestion, type SceneProgress, type WritingIssue } from './writingModels';
 import type { Chapter, ChapterProfile } from './types';
@@ -9,7 +9,7 @@ const { Text, Paragraph } = Typography;
 
 export function AiDraftEntry({ drafts, loading, onOpen }: { drafts: GeneratedDraft[]; loading: boolean; onOpen: () => void }) {
   if (!loading && drafts.length === 0) return null;
-  return <SpiritVeilCard className="ai-draft-entry">
+  return <SpiritLightCard className="ai-draft-entry">
     <div className="spirit-ai-draft-entry__inner">
       <div className="spirit-ai-draft-entry__head">
         <BookSpiritAvatar size="sm" mood={loading ? 'writing' : 'draft'} />
@@ -20,7 +20,7 @@ export function AiDraftEntry({ drafts, loading, onOpen }: { drafts: GeneratedDra
       </div>
       <Button size="small" loading={loading} disabled={drafts.length === 0} onClick={onOpen}>查看草稿</Button>
     </div>
-  </SpiritVeilCard>;
+  </SpiritLightCard>;
 }
 
 export function AiDraftPanel({ drafts, loading, busy, activate, setActivate, onApply, onEdit, onDiscard, onRegenerate }: {
@@ -52,7 +52,7 @@ export function AiDraftPanel({ drafts, loading, busy, activate, setActivate, onA
         const discardBusy = busy?.draftId === draft.id && busy.action === 'discard';
         const regenerateBusy = busy?.draftId === draft.id && busy.action === 'regenerate';
         const actionDisabled = Boolean(busy && busy.draftId !== draft.id);
-        return <article key={draft.id} style={{ padding: 12, border: '1px solid var(--semi-color-border)', borderRadius: 12 }}>
+        return <article key={draft.id} style={{ padding: 12, border: '1px solid var(--semi-color-border)', borderRadius: 'var(--spirit-radius-paper)' }}>
           <Space wrap spacing={6} style={{ rowGap: 6 }}>
             <Tag color="blue">{draftTargetLabel(draft.targetType)}</Tag>
             <Tag>{draft.draftType}</Tag>

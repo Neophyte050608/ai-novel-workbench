@@ -24,7 +24,9 @@ const projectPage = readSources('pages/NovelWorkspacePage.tsx');
 const _aiCreatePanel = readFileSync(new URL('../src/features/projects/ProjectProfileAiCreatePanel.tsx', import.meta.url), 'utf8');
 const aiWorkspace = readFileSync(new URL('../src/features/projects/ProjectProfileAiWorkspace.tsx', import.meta.url), 'utf8');
 const planningWorkspace = readFileSync(new URL('../src/features/planning/PlanningWorkspace.tsx', import.meta.url), 'utf8');
+const planningWorkspaceCss = readFileSync(new URL('../src/features/planning/planningPaper.css', import.meta.url), 'utf8');
 const chapterWorkspace = readSources('features/chapters/ChapterWorkspace.tsx', 'features/chapters/ChapterFlowPanel.tsx', 'features/chapters/ChapterContextPanel.tsx');
+const chapterWorkspaceCss = readFileSync(new URL('../src/features/chapters/chapterWorkspace.css', import.meta.url), 'utf8');
 const sceneWorkspace = readFileSync(new URL('../src/features/scenes/SceneWorkspace.tsx', import.meta.url), 'utf8');
 const settingsPage = readFileSync(new URL('../src/features/settings/SettingsPage.tsx', import.meta.url), 'utf8');
 const llmProviderSettings = readFileSync(new URL('../src/features/llm-provider/LlmProviderSettings.tsx', import.meta.url), 'utf8');
@@ -83,7 +85,10 @@ test('entity archive, relation map, and assets keep their book-spirit surfaces',
   }
   assert.match(entityModule, /spirit-relationship-map-shell/);
   assert.match(entityModule, /<EntityRelationsPanel\b/);
+  assert.match(entityModule, /名录策略/);
+  assert.match(entityModule, /BookSpiritInlineEmpty/);
   assert.match(assetsModule, /spirit-assets-module/);
+  assert.match(appCss, /\.spirit-entity-layout \{[^}]*grid-template-columns: 380px minmax\(0, 1fr\)/s);
   assert.doesNotMatch(dossier, /spirit-entity-layout|spirit-relationship-map-shell/);
 });
 
@@ -162,18 +167,43 @@ test('create page is aligned as one book-spirit desk without oversized outer mar
   assert.doesNotMatch(appCss, /\.project-create-form-card \{[^}]*margin: 18px auto 0;/s);
 });
 
-test('workbench keeps the richer book-spirit navigation composition', () => {
-  assert.match(workbenchShell, /spirit-workbench-thread/);
-  assert.match(workbenchShell, /spirit-workbench-focus-card/);
-  assert.match(appCss, /\.spirit-workbench-thread/);
+test('workbench uses a canvas shell and item seals without an extra rail thread', () => {
+  assert.doesNotMatch(workbenchShell, /spirit-workbench-thread/);
+  assert.match(workbenchShell, /spirit-workbench-nav__item/);
+  assert.match(workbenchShell, /spirit-workbench-current-book/);
+  assert.doesNotMatch(workbenchShell, /spirit-workbench-focus-card/);
+  assert.match(workspace, /spirit-workbench-companion/);
+  assert.doesNotMatch(appCss, /\.spirit-workbench-thread/);
+  assert.match(appCss, /\.spirit-workbench-shell \{[\s\S]*?var\(--spirit-canvas\)/);
+  assert.match(appCss, /\.spirit-workbench-content \{[^}]*background:\s*transparent/);
+  assert.doesNotMatch(appCss, /\.spirit-workbench-shell \{[\s\S]*?box-shadow:\s*var\(--spirit-shadow-md\)/);
+  assert.match(appCss, /\.spirit-module-head/);
 });
 
 test('planning, chapter, scene, and settings pages use the new book-spirit surfaces', () => {
   assert.match(planningWorkspace, /spirit-plan-axis/);
   assert.match(planningWorkspace, /落印化章/);
+  assert.match(planningWorkspace, /spirit-module-head__kicker/);
+  assert.match(planningWorkspace, /spirit-planning-volume-paper/);
+  assert.match(planningWorkspace, /<main className="planning-workspace__card spirit-planning-paper spirit-planning-detail-paper/);
+  assert.doesNotMatch(planningWorkspace, /<Card className="planning-workspace__card/);
+  assert.match(planningWorkspaceCss, /\.spirit-planning-layout\{[^}]*grid-template-columns:minmax\(190px,240px\) minmax\(250px,320px\) minmax\(0,1fr\)/);
   assert.match(chapterWorkspace, /spirit-scene-slip/);
   assert.match(chapterWorkspace, /书灵旁注/);
+  assert.match(chapterWorkspace, /spirit-module-head__kicker/);
+  assert.match(chapterWorkspace, /<main className="spirit-chapter-main-card/);
+  assert.doesNotMatch(chapterWorkspace, /<Card className="spirit-chapter-main-card/);
   assert.match(sceneWorkspace, /spirit-scene-studio/);
   assert.match(settingsPage, /灵枢设置/);
   assert.match(llmProviderSettings, /spirit-provider-gateway/);
+});
+
+test('chapter workspace local grid neutralizes legacy app grid areas', () => {
+  assert.match(chapterWorkspaceCss, /\.spirit-chapter-layout\s*\{[^}]*grid-template-columns:\s*290px minmax\(0, 1fr\) 280px/s);
+  assert.match(chapterWorkspaceCss, /\.spirit-chapter-filter-chips/);
+  assert.match(chapterWorkspaceCss, /\.spirit-scene-slip\s*\{[^}]*flex:\s*1 1 170px/s);
+  assert.doesNotMatch(chapterWorkspaceCss, /\.spirit-chapter-main-card\s*\{[^}]*overflow:\s*hidden/s);
+  assert.match(chapterWorkspaceCss, /\.spirit-chapter-main-card \.spirit-manuscript-sheet\s*\{[^}]*padding:\s*36px 52px 20px/s);
+  assert.match(chapterWorkspaceCss, /\.spirit-chapter-layout > \.chapter-workspace__chapters,[\s\S]*?grid-area:\s*auto/);
+  assert.doesNotMatch(chapterWorkspaceCss, /\.spirit-chapter-aside\s*\{[^}]*grid-column:\s*2/s);
 });

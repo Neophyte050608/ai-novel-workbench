@@ -20,7 +20,7 @@ const dirtyKey = 'entity-detail';
 const ignoreNotice = () => {};
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export function useEntityModule({ projectId, kind, loadRecords, loadProfile, saveRecord, deleteRecord, notify = ignoreNotice }: EntityModuleDependencies & { projectId: string; kind: ModuleKind }) {
+export function useEntityModule({ projectId, kind, loadRecords, loadProfile, saveRecord, deleteRecord, notify = ignoreNotice, onRecordsChanged }: EntityModuleDependencies & { projectId: string; kind: ModuleKind; onRecordsChanged?: () => void | Promise<void> }) {
   const scope = useMemo(() => ({ projectId, kind }), [projectId, kind]);
   const initial = useMemo(() => {
     const stored = readEntityModuleState(scope.projectId, scope.kind);
@@ -212,6 +212,7 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
       listPending.current = false;
       setLoading(false);
       setRecords((current) => mergeSavedRecord(current, saved));
+      void onRecordsChanged?.();
       if (isCurrent()) {
         profileRequest.current++;
         setProfile(undefined);
@@ -244,6 +245,7 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
       listPending.current = false;
       setLoading(false);
       setRecords((current) => current.filter((item) => item.id !== selected.id));
+      void onRecordsChanged?.();
       if (isCurrent()) {
         moveSelection(baseRecords.find((item) => item.id !== selected.id)?.id);
         resetDirty(dirtyKey);

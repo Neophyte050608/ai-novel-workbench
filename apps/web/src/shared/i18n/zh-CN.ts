@@ -24,6 +24,20 @@ export const zhCN = {
     newItem: '新条目',
     untitledRule: '未命名规则',
   },
+  bookSpirit: {
+    ritual: {
+      active: '凝墨中',
+      idle: '候笔',
+    },
+    reading: {
+      empty: '未落笔',
+    },
+  },
+  workspace: {
+    spirit: {
+      idle: '书灵在侧 · 候笔',
+    },
+  },
   messages: {
     loadFailed: '加载失败',
     createFailed: '创建失败',
@@ -110,6 +124,15 @@ export const zhCN = {
         protagonist: '主角',
       },
     },
+  },
+  characterRoster: {
+    total: '{count} 位人物',
+    filtered: '筛出 {count}',
+    sortLabel: '排序',
+    sortImportance: '按重要度',
+    sortName: '按名字',
+    sortUpdated: '按更新',
+    tierMeta: '重要度 {min}–{max} · {count} 位',
   },
   modules: {
     searchPlaceholder: '搜索名称、简介或关键词',

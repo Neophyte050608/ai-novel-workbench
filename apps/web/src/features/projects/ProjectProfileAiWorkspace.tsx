@@ -1,8 +1,10 @@
 import { type CSSProperties, useState } from 'react';
-import { Button, Card, Empty, Input, Space, Tag, Typography } from '@douyinfe/semi-ui';
+import './aiFolioPaper.css';
+import { Button, Card, Empty, Input, Radio, Space, Tag, Typography } from '@douyinfe/semi-ui';
 import { IllustrationNoContent, IllustrationNoContentDark } from '@douyinfe/semi-illustrations';
 import type { GeneratedDraft } from '../ai-drafts/types';
 import {
+  canUseProjectProfileDraftValue,
   countSelectedProjectProfileFields,
   getProjectProfileDraftFieldStatus,
   normalizeProjectProfileGenerationScopeIds,
@@ -17,7 +19,7 @@ import {
   type ProjectProfileGenerationScopeId,
 } from './projectProfileDraftReview';
 import type { Project } from './types';
-import { BookSpiritRitualStage, SpiritSealTag, SpiritStamp } from '../../shared/ui/book-spirit';
+import { BookSpiritRitualStage, SpiritLightCard, SpiritSealTag, SpiritStamp } from '../../shared/ui/book-spirit';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -29,7 +31,7 @@ export const aiWorkspaceShellStyle: CSSProperties = {
   minHeight: 0,
   padding: 'var(--spirit-panel-padding)',
   overflow: 'hidden',
-  background: 'linear-gradient(135deg, rgba(250, 248, 243, 0.98), rgba(255, 253, 249, 0.86))',
+  background: 'linear-gradient(135deg, var(--spirit-paper-2), var(--spirit-paper))',
 };
 
 export const aiWorkspaceColumnStyle: CSSProperties = {
@@ -38,10 +40,10 @@ export const aiWorkspaceColumnStyle: CSSProperties = {
   overflowY: 'auto',
   overflowX: 'hidden',
   border: '1px solid var(--spirit-border, var(--semi-color-border))',
-  borderRadius: 20,
-  background: 'rgba(255, 253, 249, 0.9)',
+  borderRadius: 'var(--spirit-radius-paper)',
+  background: 'var(--spirit-paper)',
   padding: 'var(--spirit-panel-padding)',
-  boxShadow: '0 18px 48px rgba(58, 46, 34, 0.08)',
+  boxShadow: 'var(--spirit-shadow-sm)',
 };
 
 export const aiWorkspaceFooterStyle: CSSProperties = {
@@ -58,7 +60,7 @@ export const aiTextareaStyle: CSSProperties = {
   minWidth: 0,
   boxSizing: 'border-box',
   border: '1px solid var(--semi-color-border)',
-  borderRadius: 8,
+  borderRadius: 'var(--spirit-radius-paper)',
   padding: 'var(--spirit-space-2) var(--spirit-space-3)',
   resize: 'vertical',
   color: 'var(--semi-color-text-0)',
@@ -75,7 +77,7 @@ const aiWorkspaceReviewColumnStyle: CSSProperties = {
 
 const aiChangeBlockStyle: CSSProperties = {
   border: '1px solid var(--semi-color-border)',
-  borderRadius: 14,
+  borderRadius: 'var(--spirit-radius-paper)',
   background: 'var(--semi-color-bg-0)',
   overflow: 'hidden',
   minWidth: 0,
@@ -93,23 +95,44 @@ const aiChangeBlockHeaderStyle: CSSProperties = {
 
 const aiLongDiffGridStyle: CSSProperties = {
   display: 'grid',
+  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
   gap: 'var(--spirit-space-3)',
   padding: 'var(--spirit-panel-padding)',
 };
 
 const aiShortDiffGridStyle: CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
-  gap: 'var(--spirit-space-3)',
-  alignItems: 'stretch',
-  padding: 'var(--spirit-panel-padding)',
+  ...aiLongDiffGridStyle,
 };
 
 const aiDiffPanelBaseStyle: CSSProperties = {
   minWidth: 0,
-  border: '1px solid var(--semi-color-border)',
-  borderRadius: 10,
+  maxHeight: 220,
+  overflow: 'auto',
+  border: '1px solid var(--spirit-border, var(--semi-color-border))',
+  borderRadius: 'var(--spirit-radius-paper)',
   padding: 'var(--spirit-space-3)',
+};
+
+const aiCurrentPaperStyle: CSSProperties = {
+  ...aiDiffPanelBaseStyle,
+  background: 'var(--spirit-paper-2)',
+};
+
+const aiCurrentPaperKeptStyle: CSSProperties = {
+  ...aiCurrentPaperStyle,
+  borderLeft: '3px solid var(--spirit-gold)',
+};
+
+const aiSuggestionPaperStyle: CSSProperties = {
+  maxHeight: 220,
+  overflow: 'auto',
+  padding: 'var(--spirit-space-3)',
+};
+
+const aiSuggestionKeptStyle: CSSProperties = {
+  ...aiSuggestionPaperStyle,
+  opacity: 0.52,
+  filter: 'saturate(0.42)',
 };
 
 const aiDiffTextStyle: CSSProperties = {
@@ -117,11 +140,6 @@ const aiDiffTextStyle: CSSProperties = {
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
   lineHeight: 1.7,
-};
-
-const aiLongDiffTextStyle: CSSProperties = {
-  ...aiDiffTextStyle,
-  minHeight: 96,
 };
 
 const aiEditAreaStyle: CSSProperties = {
@@ -152,6 +170,7 @@ type ProjectProfileDraftInputColumnProps = {
   activeDraft?: GeneratedDraft;
   generationParams: ProjectProfileGenerationParams;
   busy: boolean;
+  aiGenerating?: boolean;
   canRegenerate: boolean;
   onIdeaChange: (value: string) => void;
   onGuidanceChange: (value: string) => void;
@@ -187,6 +206,7 @@ export function ProjectProfileAiWorkspace({
   activeDraft,
   generationParams,
   busy,
+  aiGenerating,
   canRegenerate,
   onIdeaChange,
   onGuidanceChange,
@@ -204,7 +224,7 @@ export function ProjectProfileAiWorkspace({
   onSelect,
 }: ProjectProfileAiWorkspaceProps) {
   return <div className="ai-workspace-shell spirit-project-ai-workspace" style={aiWorkspaceShellStyle}>
-    <ProjectProfileDraftInputColumn aiIdea={aiIdea} aiGuidance={aiGuidance} aiFeedback={aiFeedback} selectedScopeIds={selectedScopeIds} activeDraft={activeDraft} generationParams={generationParams} busy={busy} canRegenerate={canRegenerate} onIdeaChange={onIdeaChange} onGuidanceChange={onGuidanceChange} onGenerationParamsChange={onGenerationParamsChange} onFeedbackChange={onFeedbackChange} onScopeToggle={onScopeToggle} onGenerate={onGenerate} onRegenerate={onRegenerate} />
+    <ProjectProfileDraftInputColumn aiIdea={aiIdea} aiGuidance={aiGuidance} aiFeedback={aiFeedback} selectedScopeIds={selectedScopeIds} activeDraft={activeDraft} generationParams={generationParams} busy={busy} aiGenerating={aiGenerating} canRegenerate={canRegenerate} onIdeaChange={onIdeaChange} onGuidanceChange={onGuidanceChange} onGenerationParamsChange={onGenerationParamsChange} onFeedbackChange={onFeedbackChange} onScopeToggle={onScopeToggle} onGenerate={onGenerate} onRegenerate={onRegenerate} />
     <ProjectProfileDraftReviewColumn project={project} activeDraft={activeDraft} editorState={editorState} selectedScopeIds={selectedScopeIds} onValueChange={onValueChange} onDecisionChange={onDecisionChange} />
     <ProjectProfileDraftPicker drafts={drafts} activeDraftId={activeDraftId} onSelect={onSelect} />
   </div>;
@@ -251,9 +271,9 @@ export function GenerationScopeChoice({ selectedIds, onToggle }: GenerationScope
   </div>;
 }
 
-export function ProjectProfileDraftInputColumn({ aiIdea, aiGuidance, aiFeedback, selectedScopeIds, activeDraft, generationParams, busy, canRegenerate, onIdeaChange, onGuidanceChange, onGenerationParamsChange, onFeedbackChange, onScopeToggle, onGenerate, onRegenerate }: ProjectProfileDraftInputColumnProps) {
+export function ProjectProfileDraftInputColumn({ aiIdea, aiGuidance, aiFeedback, selectedScopeIds, activeDraft, generationParams, busy, aiGenerating = busy, canRegenerate, onIdeaChange, onGuidanceChange, onGenerationParamsChange, onFeedbackChange, onScopeToggle, onGenerate, onRegenerate }: ProjectProfileDraftInputColumnProps) {
   return <section className="spirit-project-ai-workspace__console" style={aiWorkspaceColumnStyle} aria-label="生成输入">
-    <BookSpiritRitualStage active={busy} title={busy ? '书灵正在重整卷宗' : activeDraft ? '继续修订草案' : '唤灵补全卷宗'} description={activeDraft ? '这份草案仍在审核态，应用选中字段后才写入正式卷宗。' : '填写创意、范围和补充要求，生成可逐项审核的基础草案。'} />
+    <BookSpiritRitualStage active={aiGenerating} title={aiGenerating ? '书灵正在重整卷宗' : activeDraft ? '继续修订草案' : '唤灵补全卷宗'} description={activeDraft ? '这份草案仍在审核态，应用选中字段后才写入正式卷宗。' : '填写创意、范围和补充要求，生成可逐项审核的基础草案。'} />
     <div className="spirit-project-ai-workspace__console-title">
       <SpiritStamp>{activeDraft ? '修订' : '生成'}</SpiritStamp>
       <div>
@@ -269,8 +289,8 @@ export function ProjectProfileDraftInputColumn({ aiIdea, aiGuidance, aiFeedback,
         <GenerationScopeChoice selectedIds={selectedScopeIds} onToggle={onScopeToggle} />
       </details>
       <label style={{ width: '100%' }}><Text strong style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>补充要求</Text><textarea value={aiGuidance} onChange={(event) => onGuidanceChange(event.currentTarget.value)} placeholder="例如：偏轻喜剧，保留史诗感；不要超过 60 章" rows={5} aria-label="补充要求" style={aiTextareaStyle} /></label>
-      <Button block theme="solid" type="primary" loading={busy} onClick={onGenerate}>生成/补全故事雏形与基础草案</Button>
-      {activeDraft ? <Card style={{ width: '100%', borderRadius: 14 }} bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
+      <Button className="spirit-ai-button" block theme="solid" type="primary" loading={busy} onClick={onGenerate}>生成/补全故事雏形与基础草案</Button>
+      {activeDraft ? <Card style={{ width: '100%', borderRadius: 'var(--spirit-radius-paper)' }} bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
         <Text strong style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>对当前草稿的反馈</Text>
         <textarea value={aiFeedback} onChange={(event) => onFeedbackChange(event.currentTarget.value)} placeholder="例如：标题更悬疑；简介缩短；主角动机更明确" rows={4} aria-label="重生成反馈" style={aiTextareaStyle} />
         <Button style={{ marginTop: 'var(--spirit-space-3)' }} block loading={busy} disabled={!canRegenerate} title={!aiFeedback.trim() ? '请先填写反馈' : undefined} onClick={onRegenerate}>带反馈生成新草稿</Button>
@@ -289,7 +309,7 @@ export function ProjectProfileDraftReviewColumn({ project, activeDraft, editorSt
   function adoptAllChangedFields() {
     for (const field of allFields) {
       const status = getProjectProfileDraftFieldStatus(editorState, field.key);
-      if (status !== 'unchanged' && editorState.values[field.key].trim()) onDecisionChange(field.key, 'use_ai');
+      if (status !== 'unchanged' && canUseProjectProfileDraftValue(field.key, editorState.values[field.key])) onDecisionChange(field.key, 'use_ai');
     }
   }
 
@@ -298,7 +318,7 @@ export function ProjectProfileDraftReviewColumn({ project, activeDraft, editorSt
   }
 
   return <section className="spirit-project-ai-workspace__review" style={aiWorkspaceReviewColumnStyle} aria-label="变更审查">
-    <div className="spirit-project-ai-workspace__review-header" style={{ position: 'sticky', top: 'calc(-1 * var(--spirit-panel-padding))', zIndex: 2, margin: 'calc(-1 * var(--spirit-panel-padding)) calc(-1 * var(--spirit-panel-padding)) var(--spirit-space-4)', padding: 'var(--spirit-panel-padding)', borderBottom: '1px solid var(--spirit-border, var(--semi-color-border))', background: 'rgba(255, 253, 249, 0.96)' }}>
+    <div className="spirit-project-ai-workspace__review-header" style={{ position: 'sticky', top: 'calc(-1 * var(--spirit-panel-padding))', zIndex: 2, margin: 'calc(-1 * var(--spirit-panel-padding)) calc(-1 * var(--spirit-panel-padding)) var(--spirit-space-4)', padding: 'var(--spirit-panel-padding)', borderBottom: '1px solid var(--spirit-border, var(--semi-color-border))', background: 'var(--spirit-paper)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--spirit-space-3)', alignItems: 'flex-start', flexWrap: 'wrap' }}>
         <div style={{ minWidth: 0 }}>
           <div className="spirit-project-ai-workspace__review-eyebrow"><SpiritSealTag tone="gold">草案审稿台</SpiritSealTag><Text type="tertiary" size="small">同一份基础草案</Text></div>
@@ -321,34 +341,34 @@ export function ProjectProfileDraftReviewColumn({ project, activeDraft, editorSt
         {(group.fields as readonly ProjectProfileDraftField[]).map((field) => {
           const status = getProjectProfileDraftFieldStatus(editorState, field.key);
           const isLongField = Boolean(field.long);
-          const isNumericField = Boolean(field.numeric);
           const currentValue = editorState.currentValues?.[field.key] ?? readProjectProfileFieldValue(project, field.key);
           const suggestionValue = editorState.values[field.key];
+          const canUseSuggestion = canUseProjectProfileDraftValue(field.key, suggestionValue);
           const isEditing = editingKey === field.key;
-          const statusTag = status === 'apply' ? <Tag color="green">将应用</Tag> : status === 'skipped' ? <Tag color="grey">已跳过</Tag> : <Tag color="blue">无变化</Tag>;
-          const changeBlockStyle = field.key === 'compressedStory' ? { ...aiChangeBlockStyle, borderColor: 'var(--semi-color-primary)', boxShadow: '0 10px 30px rgba(0, 100, 250, 0.08)' } : aiChangeBlockStyle;
+          const changeBlockStyle = field.key === 'compressedStory' ? { ...aiChangeBlockStyle, borderColor: 'var(--spirit-lilac)', boxShadow: '0 10px 30px var(--spirit-lilac-soft)' } : aiChangeBlockStyle;
+          if (status === 'unchanged') {
+            return <div key={field.key} style={{ ...changeBlockStyle, padding: 'var(--spirit-space-4)' }}>
+              <Text type="tertiary">{field.label} · 与当前一致，无需处理</Text>
+            </div>;
+          }
           return <div key={field.key} style={changeBlockStyle}>
             <div style={aiChangeBlockHeaderStyle}>
               <div style={{ minWidth: 0 }}>
                 <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-1)' }}>
                   <Text strong>{field.label}</Text>
                   <Text type="tertiary" size="small">{field.key}</Text>
-                  {statusTag}
                 </Space>
               </div>
               <Space wrap style={{ gap: 'var(--spirit-space-2)', justifyContent: 'flex-end' }}>
-                <Button size="small" theme={status === 'apply' ? 'solid' : 'light'} type={status === 'apply' ? 'primary' : 'tertiary'} disabled={status === 'unchanged' || !suggestionValue.trim()} onClick={() => onDecisionChange(field.key, 'use_ai')}>应用此建议</Button>
-                <Button size="small" theme={status === 'skipped' ? 'solid' : 'light'} type="tertiary" onClick={() => onDecisionChange(field.key, 'keep_current')}>跳过</Button>
+                <Radio.Group type="button" value={editorState.decisions[field.key]} options={[{ label: '采用灵稿', value: 'use_ai', disabled: !canUseSuggestion }, { label: '保留原文', value: 'keep_current' }]} onChange={(event) => {
+                  const decision = event.target.value as ProjectProfileDraftDecision;
+                  if (decision === 'use_ai' && !canUseSuggestion) return;
+                  onDecisionChange(field.key, decision);
+                }} />
                 <Button size="small" onClick={() => setEditingKey(isEditing ? undefined : field.key)}>{isEditing ? '完成编辑' : '编辑'}</Button>
               </Space>
             </div>
-            {isLongField ? <LongChangeDiff currentValue={currentValue} suggestionValue={suggestionValue} /> : <ShortChangeDiff currentValue={currentValue} suggestionValue={suggestionValue} />}
-            {isEditing ? <div style={aiEditAreaStyle}>
-              <label style={{ display: 'block' }}>
-                <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>编辑 AI 建议</Text>
-                {isLongField ? <textarea value={suggestionValue} onChange={(event) => onValueChange(field.key, event.currentTarget.value)} rows={field.key === 'compressedStory' ? 10 : 6} aria-label={`${field.label} AI 建议编辑`} style={aiSuggestionEditStyle} /> : <input value={suggestionValue} inputMode={isNumericField ? 'numeric' : undefined} onChange={(event) => onValueChange(field.key, event.currentTarget.value)} aria-label={`${field.label} AI 建议编辑`} style={{ ...aiTextareaStyle, resize: 'none' }} />}
-              </label>
-            </div> : null}
+            {isLongField ? <LongChangeDiff currentValue={currentValue} suggestionValue={suggestionValue} decision={editorState.decisions[field.key]} editing={isEditing} editControl={isEditing ? <SuggestionEditControl field={field} value={suggestionValue} onValueChange={onValueChange} /> : undefined} /> : <ShortChangeDiff currentValue={currentValue} suggestionValue={suggestionValue} decision={editorState.decisions[field.key]} editing={isEditing} editControl={isEditing ? <SuggestionEditControl field={field} value={suggestionValue} onValueChange={onValueChange} /> : undefined} />}
           </div>;
         })}
       </section>;
@@ -357,28 +377,42 @@ export function ProjectProfileDraftReviewColumn({ project, activeDraft, editorSt
   </section>;
 }
 
-export function LongChangeDiff({ currentValue, suggestionValue }: { currentValue: string; suggestionValue: string }) {
+export function LongChangeDiff({ currentValue, suggestionValue, decision = 'use_ai', editing = false, editControl }: { currentValue: string; suggestionValue: string; decision?: ProjectProfileDraftDecision; editing?: boolean; editControl?: JSX.Element }) {
   return <div style={aiLongDiffGridStyle}>
-    <DiffPanel title="当前" tone="current" emptyText="暂无内容" value={currentValue} long />
-    <DiffPanel title="AI 建议" tone="suggestion" emptyText="AI 未生成建议" value={suggestionValue} long />
+    <DiffPanel title="当前" tone="current" emptyText="（未填写）" value={currentValue} kept={decision === 'keep_current'} />
+    <DiffPanel title="灵稿" tone="suggestion" emptyText="（未填写）" value={suggestionValue} kept={decision === 'keep_current'} editControl={editing ? editControl : undefined} />
   </div>;
 }
 
-export function ShortChangeDiff({ currentValue, suggestionValue }: { currentValue: string; suggestionValue: string }) {
+export function ShortChangeDiff({ currentValue, suggestionValue, decision = 'use_ai', editing = false, editControl }: { currentValue: string; suggestionValue: string; decision?: ProjectProfileDraftDecision; editing?: boolean; editControl?: JSX.Element }) {
   return <div className="ai-short-diff-grid" style={aiShortDiffGridStyle}>
-    <DiffPanel title="当前" tone="current" emptyText="暂无内容" value={currentValue} />
-    <div className="ai-short-diff-arrow" style={{ alignSelf: 'center', color: 'var(--semi-color-text-2)', fontWeight: 700 }}>→</div>
-    <DiffPanel title="AI 建议" tone="suggestion" emptyText="AI 未生成建议" value={suggestionValue} />
+    <DiffPanel title="当前" tone="current" emptyText="（未填写）" value={currentValue} kept={decision === 'keep_current'} />
+    <DiffPanel title="灵稿" tone="suggestion" emptyText="（未填写）" value={suggestionValue} kept={decision === 'keep_current'} editControl={editing ? editControl : undefined} />
   </div>;
 }
 
-export function DiffPanel({ title, tone, value, emptyText, long = false }: { title: string; tone: 'current' | 'suggestion'; value: string; emptyText: string; long?: boolean }) {
+export function DiffPanel({ title, tone, value, emptyText, kept = false, editControl }: { title: string; tone: 'current' | 'suggestion'; value: string; emptyText: string; kept?: boolean; editControl?: JSX.Element }) {
   const hasValue = value.trim().length > 0;
-  const background = tone === 'current' ? 'rgba(245, 63, 63, 0.06)' : 'rgba(0, 180, 42, 0.07)';
-  const borderColor = tone === 'current' ? 'rgba(245, 63, 63, 0.22)' : 'rgba(0, 180, 42, 0.24)';
-  return <div style={{ ...aiDiffPanelBaseStyle, background, borderColor }}>
-    <Text strong size="small" type={tone === 'current' ? 'danger' : 'success'}>{title}</Text>
-    <Paragraph type={hasValue ? undefined : 'tertiary'} style={long ? aiLongDiffTextStyle : aiDiffTextStyle}>{hasValue ? value : emptyText}</Paragraph>
+  if (tone === 'suggestion') {
+    return <SpiritLightCard className="spirit-ai-diff-card" settled>
+      <div style={kept ? aiSuggestionKeptStyle : aiSuggestionPaperStyle}>
+        <Text strong size="small">{title}</Text>
+        {editControl ?? <Paragraph type={hasValue ? undefined : 'tertiary'} style={aiDiffTextStyle}>{hasValue ? value : emptyText}</Paragraph>}
+      </div>
+    </SpiritLightCard>;
+  }
+  return <div style={kept ? aiCurrentPaperKeptStyle : aiCurrentPaperStyle}>
+    <Text strong size="small">{title}</Text>
+    <Paragraph type={hasValue ? undefined : 'tertiary'} style={aiDiffTextStyle}>{hasValue ? value : emptyText}</Paragraph>
+  </div>;
+}
+
+function SuggestionEditControl({ field, value, onValueChange }: { field: ProjectProfileDraftField; value: string; onValueChange: (key: ProjectProfileDraftFieldKey, value: string) => void }) {
+  return <div style={aiEditAreaStyle}>
+    <label style={{ display: 'block' }}>
+      <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>编辑灵稿</Text>
+      {field.long ? <textarea value={value} onChange={(event) => onValueChange(field.key, event.currentTarget.value)} rows={field.key === 'compressedStory' ? 10 : 6} aria-label={`${field.label} AI 建议编辑`} style={aiSuggestionEditStyle} /> : <input value={value} inputMode={field.numeric ? 'numeric' : undefined} onChange={(event) => onValueChange(field.key, event.currentTarget.value)} aria-label={`${field.label} AI 建议编辑`} style={{ ...aiTextareaStyle, resize: 'none' }} />}
+    </label>
   </div>;
 }
 
@@ -392,7 +426,7 @@ export function ProjectProfileDraftPicker({ drafts, activeDraftId, onSelect }: P
     {drafts.length === 0 ? <Empty image={<IllustrationNoContent style={{ width: 96, height: 96 }} />} darkModeImage={<IllustrationNoContentDark style={{ width: 96, height: 96 }} />} title="没有待处理草稿" description="下一步：生成新草稿，或应用/丢弃当前草稿后回到这里。" /> : <div style={{ display: 'grid', gap: 'var(--spirit-space-2)', width: '100%', minWidth: 0 }}>
       {drafts.map((draft) => {
         const selected = draft.id === activeDraftId;
-        return <button key={draft.id} type="button" onClick={() => onSelect(draft.id)} aria-pressed={selected} style={{ width: '100%', minWidth: 0, textAlign: 'left', padding: 'var(--spirit-space-3) var(--spirit-space-3)', border: `1px solid ${selected ? 'var(--semi-color-primary)' : 'var(--semi-color-border)'}`, borderRadius: 10, background: selected ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', color: 'var(--semi-color-text-0)', cursor: 'pointer', overflow: 'hidden' }}>
+        return <button key={draft.id} type="button" onClick={() => onSelect(draft.id)} aria-pressed={selected} style={{ width: '100%', minWidth: 0, textAlign: 'left', padding: 'var(--spirit-space-3) var(--spirit-space-3)', border: `1px solid ${selected ? 'var(--semi-color-primary)' : 'var(--semi-color-border)'}`, borderRadius: 'var(--spirit-radius-paper)', background: selected ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', color: 'var(--semi-color-text-0)', cursor: 'pointer', overflow: 'hidden' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--spirit-space-2)', minWidth: 0 }}>
             <Text strong ellipsis={{ showTooltip: true }} style={{ minWidth: 0, flex: 1 }}>{projectProfileDraftTitle(draft)}</Text>
           </span>

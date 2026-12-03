@@ -26,7 +26,7 @@ export type SubResourceKind = 'characterStates' | 'characterIdentities' | 'locat
 export type SubResourceRecord = { id: string; title: string; meta?: string | null; summary?: string | null; updatedAt?: string; fields: Record<string, unknown> };
 export type SubResourceConfig = { kind: SubResourceKind; title: string; addLabel: string; parentIdName: string; titleField: string; metaFields: string[]; fields: DetailField[]; requiredFields?: string[]; booleanFields?: string[]; numberFields?: string[]; longFields?: string[]; defaults?: Record<string, unknown> };
 
-const localEntityIdPrefixes = ['local-', 'sample-', 'placeholder-', 'example-'] as const;
+const localEntityIdPrefixes = ['local-', 'placeholder-', 'example-'] as const;
 
 export interface EntityRecord {
   id: string;
@@ -37,6 +37,32 @@ export interface EntityRecord {
   importance?: number;
   updatedAt?: string;
   fields: Record<string, unknown>;
+}
+
+export type EntityCanonStatus = 'draft' | 'confirmed' | 'archived';
+
+const canonStatusAliases: Record<string, EntityCanonStatus> = {
+  draft: 'draft',
+  '草稿': 'draft',
+  confirmed: 'confirmed',
+  canonical: 'confirmed',
+  '已确认': 'confirmed',
+  '正史': 'confirmed',
+  '正典': 'confirmed',
+  archived: 'archived',
+  '已归档': 'archived',
+  '归档': 'archived',
+};
+
+export function entityCanonStatus(recordItem: EntityRecord): EntityCanonStatus | undefined {
+  const explicit = normalizeCanonStatus(recordItem.fields.canonStatus);
+  if (explicit) return explicit;
+  return normalizeCanonStatus(recordItem.status);
+}
+
+export function normalizeCanonStatus(value: unknown): EntityCanonStatus | undefined {
+  if (value === null || value === undefined || value === '') return undefined;
+  return canonStatusAliases[String(value).trim().toLowerCase()] ?? canonStatusAliases[String(value).trim()];
 }
 
 function isRelationDetailGroup(group: DetailGroup) {
@@ -179,13 +205,135 @@ export function filterEntityRecords(records: readonly EntityRecord[], query: str
   });
 }
 
-/** Presentation-only pagination; filtering and entity selection remain in their existing owner. */
-export function entityDirectoryPage(records: readonly EntityRecord[], requestedPage: number) {
-  const page = Math.max(1, Math.min(Math.floor(requestedPage) || 1, Math.max(1, Math.ceil(records.length / 10))));
-  return { page, items: records.slice((page - 1) * 10, page * 10) };
+export type ImportanceTier = { key: 'core' | 'major' | 'minor' | 'extra'; min: number; max: number };
+export const importanceTiers: ImportanceTier[] = [
+  { key: 'core', min: 8, max: 10 },
+  { key: 'major', min: 5, max: 7 },
+  { key: 'minor', min: 1, max: 4 },
+  { key: 'extra', min: 0, max: 0 },
+];
+export type RosterSort = 'importance' | 'name' | 'updated';
+export type EntityTreeNode = { record: EntityRecord; children: EntityTreeNode[]; descendantCount: number; depth: number };
+
+export function buildEntityTree(records: EntityRecord[]): EntityTreeNode[] {
+  const byId = new Map(records.map((recordItem) => [recordItem.id, recordItem]));
+  const cyclicIds = findCyclicEntityIds(records, byId);
+  const childBuckets = new Map<string, EntityRecord[]>();
+  const roots: EntityRecord[] = [];
+
+  for (const recordItem of records) {
+    const parentId = entityParentId(recordItem);
+    if (!parentId || !byId.has(parentId) || cyclicIds.has(recordItem.id)) {
+      roots.push(recordItem);
+      continue;
+    }
+    const siblings = childBuckets.get(parentId) ?? [];
+    siblings.push(recordItem);
+    childBuckets.set(parentId, siblings);
+  }
+
+  const buildNode = (recordItem: EntityRecord, depth: number): EntityTreeNode => {
+    const children = (childBuckets.get(recordItem.id) ?? []).map((child) => buildNode(child, depth + 1));
+    return { record: recordItem, children, descendantCount: children.reduce((sum, child) => sum + 1 + child.descendantCount, 0), depth };
+  };
+
+  return roots.map((recordItem) => buildNode(recordItem, 0));
 }
 
-/** Partition only the read surface; empty fields remain available in editing. */
+export function filterTree(nodes: EntityTreeNode[], match: (record: EntityRecord) => boolean): { nodes: EntityTreeNode[]; matchedIds: Set<string> } {
+  const matchedIds = new Set<string>();
+  const filterNode = (node: EntityTreeNode): EntityTreeNode | undefined => {
+    const selfMatches = match(node.record);
+    if (selfMatches) matchedIds.add(node.record.id);
+    const children = node.children.map(filterNode).filter((child): child is EntityTreeNode => Boolean(child));
+    if (!selfMatches && children.length === 0) return undefined;
+    return { ...node, children };
+  };
+  return { nodes: nodes.map(filterNode).filter((node): node is EntityTreeNode => Boolean(node)), matchedIds };
+}
+
+export function getAncestorPath(records: EntityRecord[], id: string): EntityRecord[] {
+  const byId = new Map(records.map((recordItem) => [recordItem.id, recordItem]));
+  const target = byId.get(id);
+  if (!target) return [];
+  const cyclicIds = findCyclicEntityIds(records, byId);
+  const path: EntityRecord[] = [];
+  const seen = new Set<string>();
+  let current: EntityRecord | undefined = target;
+  while (current) {
+    if (seen.has(current.id)) return [target];
+    path.push(current);
+    if (cyclicIds.has(current.id)) break;
+    seen.add(current.id);
+    const parentId = entityParentId(current);
+    current = parentId ? byId.get(parentId) : undefined;
+  }
+  return path.reverse();
+}
+
+function entityParentId(recordItem: EntityRecord) {
+  return typeof recordItem.fields.parentId === 'string' && recordItem.fields.parentId.trim() ? recordItem.fields.parentId.trim() : undefined;
+}
+
+function findCyclicEntityIds(records: EntityRecord[], byId: Map<string, EntityRecord>) {
+  const cyclicIds = new Set<string>();
+  for (const recordItem of records) {
+    const path = new Map<string, number>();
+    let current: EntityRecord | undefined = recordItem;
+    while (current) {
+      const existingIndex = path.get(current.id);
+      if (existingIndex !== undefined) {
+        [...path.keys()].slice(existingIndex).forEach((cyclicId) => cyclicIds.add(cyclicId));
+        break;
+      }
+      path.set(current.id, path.size);
+      const parentId = entityParentId(current);
+      if (!parentId) break;
+      current = byId.get(parentId);
+    }
+  }
+  return cyclicIds;
+}
+
+export function groupByImportanceTier(records: readonly EntityRecord[]): Array<{ tier: ImportanceTier; records: EntityRecord[] }> {
+  return importanceTiers.map((tier) => ({
+    tier,
+    records: records.filter((recordItem) => {
+      const importance = normalizedImportance(recordItem.importance);
+      if (tier.key === 'core') return importance >= tier.min;
+      return importance >= tier.min && importance <= tier.max;
+    }),
+  })).filter((group) => group.records.length > 0);
+}
+
+export function sortRoster(records: readonly EntityRecord[], sort: RosterSort): EntityRecord[] {
+  const collator = new Intl.Collator('zh-CN');
+  return [...records].sort((a, b) => {
+    if (sort === 'importance') {
+      const diff = normalizedImportance(b.importance) - normalizedImportance(a.importance);
+      return diff || collator.compare(a.name, b.name);
+    }
+    if (sort === 'name') return collator.compare(a.name, b.name);
+    const aTime = updatedTime(a.updatedAt);
+    const bTime = updatedTime(b.updatedAt);
+    if (aTime === null && bTime === null) return 0;
+    if (aTime === null) return 1;
+    if (bTime === null) return -1;
+    return bTime - aTime;
+  });
+}
+
+function normalizedImportance(value: number | null | undefined) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function updatedTime(value: string | undefined) {
+  if (!value) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : null;
+}
+
+
 export function partitionDetailGroups(groups: DetailGroup[], values: Record<string, unknown>) {
   const empty = (field: DetailField) => isEmptyDisplayValue(values[field.key]) || values[field.key] === t('common.notFilled');
   return {

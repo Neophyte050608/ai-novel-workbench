@@ -120,8 +120,8 @@ function SubResourceSection({ projectId, parentId, config }: { projectId: string
     </div>
     {loadError ? <div role="alert"><Text type="danger">{config.title}加载失败：{loadError}</Text><Button onClick={() => refresh()}>重试</Button></div> : null}
     {lookupError ? <div role="alert"><Text type="danger">关联对象加载失败：{lookupError}</Text><Button loading={lookupLoading} onClick={() => refreshLookups()}>重试对象加载</Button></div> : null}
-    {loading && items.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={3} />} loading /> : items.length === 0 ? <Text type="tertiary">暂无{config.title}</Text> : <div style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
-      {items.map((item) => <div key={item.id} className="spirit-subresource-record" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 'var(--spirit-space-3)', alignItems: 'start', padding: 'var(--spirit-space-3)', border: '1px solid var(--semi-color-border)', borderRadius: 10, background: 'var(--semi-color-bg-0)' }}>
+    {loading && items.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={3} />} loading /> : items.length === 0 ? <Text type="tertiary">暂无{config.title}</Text> : config.kind === 'characterStates' ? <CharacterStateTimeline items={items} config={config} lookupOptions={lookupOptions} onEdit={openEdit} onDelete={handleDelete} /> : <div style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
+      {items.map((item) => <div key={item.id} className="spirit-subresource-record" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 'var(--spirit-space-3)', alignItems: 'start', padding: 'var(--spirit-space-3)', border: '1px solid var(--semi-color-border)', borderRadius: 'var(--spirit-radius-paper)', background: 'var(--semi-color-bg-0)' }}>
         <div style={{ minWidth: 0 }}>
           <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
             <Text strong>{displayLookupValue(config.titleField, item.title, lookupOptions)}</Text>
@@ -140,6 +140,42 @@ function SubResourceSection({ projectId, parentId, config }: { projectId: string
       {editingItem ? <Form key={editingItem.id} initValues={editingItem.fields} getFormApi={setFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty(config.kind)}><SubResourceForm config={config} lookupOptions={lookupOptions} /></Form> : null}
     </EditorDialog>
   </section>;
+}
+
+function CharacterStateTimeline({ items, config, lookupOptions, onEdit, onDelete }: { items: SubResourceRecord[]; config: SubResourceConfig; lookupOptions: Record<string, SelectOption[]>; onEdit: (item: SubResourceRecord) => void; onDelete: (item: SubResourceRecord) => void }) {
+  const sorted = [...items].sort((a, b) => Number(b.fields.orderIndex ?? 0) - Number(a.fields.orderIndex ?? 0));
+  return <div className="spirit-character-state-timeline">
+    {sorted.map((item, index) => <article key={item.id} className="spirit-character-state-node">
+      <span className="spirit-character-state-node__line" aria-hidden="true" />
+      <div className="spirit-character-state-node__card">
+        <div className="spirit-character-state-node__head">
+          <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
+            <Text strong>{displayLookupValue(config.titleField, item.title, lookupOptions)}</Text>
+            {index === 0 ? <Tag size="small" color="green">当前</Tag> : null}
+            {item.fields.chapterId ? <Tag size="small">{displayLookupValue('chapterId', item.fields.chapterId, lookupOptions)}</Tag> : null}
+          </Space>
+          <Space>
+            <Button icon={<IconEdit />} theme="borderless" aria-label={`编辑${config.title} ${displayLookupValue(config.titleField, item.title, lookupOptions)}`} onClick={() => onEdit(item)} />
+            <Popconfirm title={t('modules.deleteTitle')} content={t('modules.deleteContent')} onConfirm={() => onDelete(item)}><Button icon={<IconDelete />} type="danger" theme="borderless" aria-label={`删除${config.title} ${displayLookupValue(config.titleField, item.title, lookupOptions)}`} /></Popconfirm>
+          </Space>
+        </div>
+        <div className="spirit-character-state-node__facts">
+          <span>{subValue('位置', item.fields.location)}</span>
+          <span>{subValue('情绪', item.fields.emotionalState)}</span>
+          <span>{subValue('目标', item.fields.goal)}</span>
+        </div>
+        {!isEmptySubValue(item.fields.knownSecrets) ? <Text className="spirit-character-state-node__secrets" type="tertiary">已知秘密：{String(item.fields.knownSecrets)}</Text> : null}
+      </div>
+    </article>)}
+  </div>;
+}
+
+function subValue(label: string, value: unknown) {
+  return `${label}：${isEmptySubValue(value) ? '—' : String(value)}`;
+}
+
+function isEmptySubValue(value: unknown) {
+  return value === undefined || value === null || value === '';
 }
 
 function SubResourceForm({ config, lookupOptions }: { config: SubResourceConfig; lookupOptions: Record<string, SelectOption[]> }) {

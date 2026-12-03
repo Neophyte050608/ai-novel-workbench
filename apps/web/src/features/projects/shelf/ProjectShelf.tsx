@@ -5,6 +5,7 @@ import { statusLabel } from '../../../shared/ui/StatusTag';
 import { BookSpiritEmptyState, BookSpiritHeroArt, BookSpiritInlineEmpty, SheenCard, SpiritPrimaryButton, SpiritSealTag, SpiritStamp } from '../../../shared/ui/book-spirit';
 import { displayText } from '../../../shared/i18n/displayText';
 import type { Project, TaxonomyItem } from '../types';
+import './shelfPaper.css';
 
 const { Text, Paragraph } = Typography;
 
@@ -20,7 +21,7 @@ export function ProjectShelf({ projects, selectedProject = projects[0], loading,
   return (
     <div className="spirit-library">
       <section className="spirit-library-welcome">
-        <div><span className="spirit-library-eyebrow">书灵相伴 · 从一个念头到一本书</span><h1>每个故事，<br />都有自己的光。</h1><p>把散落的灵感放到案头。书灵替你理清卷宗、人物与记忆，而每一次落笔，仍由你决定。</p><Button theme="solid" type="primary" icon={<IconPlus />} onClick={onCreate}>与书灵开一本新书</Button></div>
+        <div><span className="spirit-library-eyebrow">书灵案头</span><h1>今夜，写哪一本？</h1><p>每一本书都在架上等你。把散落的灵感放到案头，继续写下自己的故事。</p><Button theme="solid" type="primary" icon={<IconPlus />} onClick={onCreate}>与书灵开一本新书</Button></div>
         <div className="spirit-library-welcome-art"><BookSpiritHeroArt variant="hero" /></div>
       </section>
       <div className="project-shelf-layout">
@@ -97,7 +98,7 @@ function ProjectShelfSummary({ project, genre, onEnter, onDelete }: { project: P
           <div className="spirit-shelf-hero__actions">
             <SpiritPrimaryButton size="large" onClick={onEnter}>进入小说工作台</SpiritPrimaryButton>
             <Popconfirm title={t('projects.detail.deleteTitle')} content={t('projects.detail.deleteContent')} onConfirm={() => onDelete(project.id)}>
-              <Button size="large" theme="light" type="danger" icon={<IconDelete />}>删除小说</Button>
+              <Button size="large" theme="outline" type="danger" icon={<IconDelete />}>删除小说</Button>
             </Popconfirm>
           </div>
           <div className="spirit-shelf-whisper">

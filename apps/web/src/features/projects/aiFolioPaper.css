@@ -1,0 +1,22 @@
+.spirit-folio-dialog .spirit-project-ai-workspace { gap: 20px; padding: 20px; background: var(--spirit-canvas) !important; }
+.spirit-folio-dialog .spirit-project-ai-workspace__console .spirit-ritual-stage { min-height: 0; padding: 12px 14px; grid-template-columns: 120px minmax(0, 1fr); }
+.spirit-folio-dialog .spirit-project-ai-workspace__console .spirit-ritual-copy { min-width: 0; }
+.spirit-folio-dialog .spirit-project-ai-workspace__console .spirit-condense { width: 120px; height: 140px; }
+.spirit-folio-dialog .spirit-project-ai-workspace__console > .spirit-ritual-stage { margin-bottom: 12px; }
+.spirit-folio-dialog .spirit-project-ai-workspace__console,
+.spirit-folio-dialog .spirit-project-ai-workspace__review,
+.spirit-folio-dialog .spirit-project-ai-workspace__queue { border-radius: var(--spirit-radius-paper) !important; box-shadow: none; }
+.spirit-folio-dialog .spirit-project-ai-workspace__console::before,
+.spirit-folio-dialog .spirit-project-ai-workspace__queue::before { display: none; }
+.spirit-folio-dialog .spirit-project-ai-workspace h5 { font-family: var(--spirit-font-serif); font-size: 17px; }
+.spirit-folio-dialog .spirit-project-ai-workspace .semi-empty { padding: 28px 16px; }
+.spirit-folio-dialog .spirit-project-ai-workspace .semi-empty-image { display: none; }
+.spirit-folio-dialog .spirit-project-ai-workspace .semi-empty-title { font: 600 17px var(--spirit-font-serif); }
+.spirit-folio-dialog .spirit-project-ai-workspace .semi-empty-description { font-size: 13px; line-height: 1.8; }
+.spirit-folio-dialog .spirit-project-ai-workspace__review { border-top: 0; }
+@media (max-width: 760px) {
+  .spirit-folio-dialog .spirit-project-ai-workspace { padding: 12px; gap: 12px; }
+  .spirit-folio-dialog .spirit-project-ai-workspace__console,
+  .spirit-folio-dialog .spirit-project-ai-workspace__review,
+  .spirit-folio-dialog .spirit-project-ai-workspace__queue { overflow-x: auto !important; }
+}

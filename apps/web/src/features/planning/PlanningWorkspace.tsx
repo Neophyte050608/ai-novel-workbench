@@ -1,8 +1,7 @@
 import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
 import './planningPaper.css';
 import { useState } from 'react';
-import { Button, Card, Empty, Form, Popconfirm, Select, Skeleton, Space, Switch, Tag, Typography } from '@douyinfe/semi-ui';
-import { IllustrationNoContent, IllustrationNoContentDark } from '@douyinfe/semi-illustrations';
+import { Button, Form, Popconfirm, Select, Skeleton, Space, Switch, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit, IconPlus } from '@douyinfe/semi-icons';
 import { StatusTag, statusLabel, statusOptions } from '../../shared/ui/StatusTag';
 import { noVolumeId, usePlanningWorkspace } from './usePlanningWorkspace';
@@ -11,27 +10,29 @@ import type { ChapterPlan, ChapterPlanInput, Volume, VolumeInput } from './types
 const { Title, Text, Paragraph } = Typography;
 type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
 const planStatusOptions = statusOptions(['planned', 'confirmed', 'archived'] as const);
-export function PlanningWorkspace({ projectId }: { projectId: string }) {
+export function PlanningWorkspace({ projectId, onChaptersChanged }: { projectId: string; onChaptersChanged?: () => void | Promise<void> }) {
   const [volumeFormApi, setVolumeFormApi] = useState<FormApi>();
   const [planFormApi, setPlanFormApi] = useState<FormApi>();
-  const { volumes, plans, selectedVolumeId, includeArchived, loading, plansLoading, editingVolume, setEditingVolume, editingPlan, setEditingPlan, saving, unsavedGuard, volumeError, planError, selectedVolume, selectedPlan, nextVolumeOrderIndex, nextPlanOrderIndex, changeDetail, refreshVolumes, refreshPlans, saveVolume, savePlan, handleDeleteVolume, mutatePlan } = usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, normalizeVolumeInput, normalizePlanInput });
+  const { volumes, plans, selectedVolumeId, includeArchived, loading, plansLoading, editingVolume, setEditingVolume, editingPlan, setEditingPlan, saving, unsavedGuard, volumeError, planError, selectedVolume, selectedPlan, nextVolumeOrderIndex, nextPlanOrderIndex, changeDetail, refreshVolumes, refreshPlans, saveVolume, savePlan, handleDeleteVolume, mutatePlan } = usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, normalizeVolumeInput, normalizePlanInput, onChaptersChanged });
 
   return <div className="planning-workspace spirit-planning-workspace">
-    <section className="app-page-hero">
-      <div>
-        <Title heading={3} style={{ margin: '0' }}>卷章规划</Title>
-        <Text type="tertiary" style={{ display: 'block', marginTop: 'var(--spirit-space-2)' }}>把故事铺成分卷与章节计划，整理目标、大纲和约束，再将准备好的计划创建为章节。</Text>
+    <section className="spirit-module-head spirit-planning-head">
+      <div className="spirit-module-head__copy">
+        <span className="spirit-module-head__kicker">谋篇立卷</span>
+        <Title heading={3} className="spirit-module-head__title" style={{ margin: '0' }}>卷章规划</Title>
+        <Text type="tertiary" className="spirit-module-head__description">把故事铺成分卷与章节计划，整理目标、大纲和约束，再将准备好的计划创建为章节。</Text>
       </div>
-      <Space className="app-page-actions">
+      <Space className="spirit-module-head__actions spirit-planning-actions">
         <Switch checked={includeArchived} onChange={(value) => changeDetail({ includeArchived: value })} />
         <Text type="tertiary">显示归档计划</Text>
         <Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingPlan({ mode: 'create' })}>新增章节计划</Button>
       </Space>
     </section>
+    <div className="spirit-module-note"><b>铺卷策略</b>左侧是分卷书签，中列是章节轴线，右侧展开当前计划纸页；三块各自落在画布上，不再套进同一张大卡片。</div>
 
-    <div className="planning-workspace__grid">
-      <Card className="planning-workspace__card" bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--spirit-space-3)' }}>
+    <div className="planning-workspace__grid spirit-planning-layout">
+      <aside className="planning-workspace__card spirit-planning-paper spirit-planning-volume-paper">
+        <div className="spirit-planning-paper__head">
           <Title heading={5} style={{ margin: '0' }}>分卷 / 故事单元</Title>
           <Button size="small" icon={<IconPlus />} theme="light" type="primary" onClick={() => setEditingVolume({ mode: 'create' })}>新增</Button>
         </div>
@@ -56,10 +57,10 @@ export function PlanningWorkspace({ projectId }: { projectId: string }) {
             </Space>
           </div>)}
         </div>}
-      </Card>
+      </aside>
 
-      <Card className="planning-workspace__card" bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--spirit-space-3)', alignItems: 'center', marginBottom: 'var(--spirit-space-3)' }}>
+      <section className="planning-workspace__card spirit-planning-paper spirit-planning-plan-list-paper">
+        <div className="spirit-planning-paper__head spirit-planning-paper__head--stacked">
           <div>
             <Title heading={5} style={{ margin: '0' }}>章节计划</Title>
             <Text type="tertiary" size="small">{selectedVolume ? selectedVolume.title : '未分卷'} · {plans.length} 条</Text>
@@ -68,7 +69,7 @@ export function PlanningWorkspace({ projectId }: { projectId: string }) {
         </div>
         {planError ? <div role="alert"><Text type="danger">章节计划加载失败：{planError}</Text><Button onClick={() => refreshPlans()}>重试</Button></div> : null}
         {plansLoading && plans.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={7} />} loading /> : plans.length === 0 ? <EmptyState title="暂无章节计划" description="点击新增章节计划，先记录章节目标和大纲。" /> : <div className="spirit-plan-axis" style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
-          {plans.map((plan) => <button key={plan.id} type="button" className="spirit-plan-row" aria-pressed={plan.id === selectedPlan?.id} onClick={() => changeDetail({ planId: plan.id })} style={{ textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 10, border: `1px solid ${plan.id === selectedPlan?.id ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: plan.id === selectedPlan?.id ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
+          {plans.map((plan) => <button key={plan.id} type="button" className="spirit-plan-row" aria-pressed={plan.id === selectedPlan?.id} onClick={() => changeDetail({ planId: plan.id })} style={{ textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 'var(--spirit-radius-paper)', border: `1px solid ${plan.id === selectedPlan?.id ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: plan.id === selectedPlan?.id ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
             <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
               <Text strong>{plan.title || `计划 #${plan.orderIndex}`}</Text>
               <Tag size="small">#{plan.orderIndex}</Tag>
@@ -79,11 +80,11 @@ export function PlanningWorkspace({ projectId }: { projectId: string }) {
             <Paragraph type={plan.goal || plan.outline ? undefined : 'tertiary'} ellipsis={{ rows: 2, showTooltip: true }} style={{ margin: 'var(--spirit-space-2) 0 0', whiteSpace: 'pre-wrap' }}>{plan.goal || plan.outline || '未填写计划目标'}</Paragraph>
           </button>)}
         </div>}
-      </Card>
+      </section>
 
-      <Card className="planning-workspace__card" bodyStyle={{ padding: 'var(--spirit-panel-padding)' }}>
+      <main className="planning-workspace__card spirit-planning-paper spirit-planning-detail-paper">
         {!selectedPlan ? <EmptyState title="未选择章节计划" description="从中间列表选择一条计划，或新增计划。" /> : <PlanDetail plan={selectedPlan} volume={volumes.find((volume) => volume.id === selectedPlan.volumeId)} onEdit={() => setEditingPlan({ mode: 'edit', plan: selectedPlan })} onAction={(action) => mutatePlan(selectedPlan, action)} />}
-      </Card>
+      </main>
     </div>
 
     <EditorDialog title={editingVolume?.mode === 'create' ? '新增分卷/故事单元' : '编辑分卷/故事单元'} visible={Boolean(editingVolume)} onCancel={() => unsavedGuard.guard('volume', () => setEditingVolume(undefined))} size="standard" footer={<SheetFooter onCancel={() => unsavedGuard.guard('volume', () => setEditingVolume(undefined))} onSave={saveVolume} saving={saving} />}>
@@ -150,14 +151,14 @@ function PlanDetail({ plan, volume, onEdit, onAction }: { plan: ChapterPlan; vol
 }
 
 function InfoBlock({ label, value }: { label: string; value: unknown }) {
-  return <section className="spirit-plan-info" style={{ padding: 'var(--spirit-space-4)', border: '1px solid var(--semi-color-border)', borderRadius: 12, background: 'var(--semi-color-fill-0)' }}>
+  return <section className="spirit-plan-info" style={{ padding: 'var(--spirit-space-4)', border: '1px solid var(--semi-color-border)', borderRadius: 'var(--spirit-radius-paper)', background: 'var(--semi-color-fill-0)' }}>
     <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>{label}</Text>
     <Paragraph type={value ? undefined : 'tertiary'} style={{ margin: '0', whiteSpace: 'pre-wrap' }}>{displayValue(value) || '未填写'}</Paragraph>
   </section>;
 }
 
 function EmptyState({ title, description }: { title: string; description: string }) {
-  return <Empty title={title} description={description} image={<IllustrationNoContent style={{ width: 112, height: 112 }} />} darkModeImage={<IllustrationNoContentDark style={{ width: 112, height: 112 }} />} />;
+  return <div className="spirit-planning-empty"><Text strong>{title}</Text><Text type="tertiary">{description}</Text></div>;
 }
 
 function SheetFooter({ onCancel, onSave, saving }: { onCancel: () => void; onSave: () => void; saving: boolean }) {
@@ -165,7 +166,7 @@ function SheetFooter({ onCancel, onSave, saving }: { onCancel: () => void; onSav
 }
 
 function volumeButtonStyle(active: boolean): React.CSSProperties {
-  return { width: '100%', textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 10, border: `1px solid ${active ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: active ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' };
+  return { width: '100%', textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 'var(--spirit-radius-paper)', border: `1px solid ${active ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: active ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' };
 }
 
 function normalizeVolumeInput(values: Record<string, unknown>, isCreate: boolean): VolumeInput {

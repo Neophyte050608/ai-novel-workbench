@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button, Typography } from '@douyinfe/semi-ui';
 import { IconArrowLeft } from '@douyinfe/semi-icons';
+import '../book-spirit/bookSpiritMotion.css';
 import './workbenchShell.css';
 
 const { Text } = Typography;
@@ -49,14 +50,13 @@ export function WorkbenchShell<Key extends string>({
       </header>
       <div className="spirit-workbench-body">
         <aside className="spirit-workbench-rail" aria-label="小说工作台导航">
-          <div className="spirit-workbench-focus-card">
-            <span className="book-spirit-brand__seal">灵</span>
-            <div>
-              <Text strong>书灵案台</Text>
-              <Text type="tertiary" size="small" style={{ display: 'block' }}>按创作职责整理线索</Text>
+          <section className="spirit-workbench-current-book" aria-label="当前小说">
+            <span className="spirit-workbench-current-book__seal" aria-hidden="true">灵</span>
+            <div className="spirit-workbench-current-book__copy">
+              <strong>{title}</strong>
+              {subtitle ? <small>{subtitle}</small> : null}
             </div>
-          </div>
-          <div className="spirit-workbench-thread" aria-hidden="true" />
+          </section>
           <nav className="spirit-workbench-nav">
             {groups.map((group) => (
               <section key={group.title} className="spirit-workbench-nav__group">
@@ -79,7 +79,7 @@ export function WorkbenchShell<Key extends string>({
               </section>
             ))}
           </nav>
-          {companion}
+          {companion ? <div className="spirit-workbench-companion-slot">{companion}</div> : null}
         </aside>
         <main className="spirit-workbench-content">{children}</main>
       </div>

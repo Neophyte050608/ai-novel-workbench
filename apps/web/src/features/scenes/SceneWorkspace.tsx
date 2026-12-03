@@ -1,4 +1,5 @@
 import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
+import './scenePaper.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Empty, Form, Notification, Popconfirm, Select, Skeleton, Space, Tag, Typography } from '@douyinfe/semi-ui';
 import { IllustrationNoContent, IllustrationNoContentDark } from '@douyinfe/semi-illustrations';
@@ -167,10 +168,11 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
   return <div className="spirit-scene-studio">
     {profileError ? <div role="alert"><Text type="danger">场景详情加载失败：{profileError}</Text><Button onClick={refreshProfile}>重试场景详情</Button></div> : null}
 
-    <section style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--spirit-space-5)', marginBottom: 'var(--spirit-space-4)' }}>
-      <div>
-        <Title heading={3} style={{ margin: '0' }}>场景库</Title>
-        <Text type="tertiary" style={{ display: 'block', marginTop: 'var(--spirit-space-2)' }}>跨章节检索与批量维护场景；日常写作请从“章节写作”进入，在章节上下文内完成场景写作闭环。</Text>
+    <section className="spirit-module-head" style={{ marginBottom: 'var(--spirit-space-4)' }}>
+      <div className="spirit-module-head__copy">
+        <span className="spirit-module-head__kicker">执笔创作</span>
+        <Title heading={3} className="spirit-module-head__title" style={{ margin: '0' }}>场景库</Title>
+        <Text type="tertiary" className="spirit-module-head__description">跨章节检索与批量维护场景；日常写作请从“章节写作”进入，在章节上下文内完成场景写作闭环。</Text>
       </div>
       <Space>
         <Button onClick={() => onOpenChapter?.(appliedChapterId, selectedId)} disabled={!appliedChapterId}>去章节写作继续写本章</Button>
@@ -178,7 +180,7 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
       </Space>
     </section>
 
-    <Card style={{ borderRadius: 12, marginBottom: 'var(--spirit-space-4)' }} bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
+    <Card className="spirit-scene-chapter-selector" style={{ borderRadius: 'var(--spirit-radius-paper)', marginBottom: 'var(--spirit-space-4)' }} bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
       <Space wrap style={{ gap: 'var(--spirit-space-2)', width: '100%', rowGap: 'var(--spirit-space-2)' }}>
         <Select value={appliedChapterId || undefined} onChange={(value) => selectChapter(String(value))} placeholder={chaptersLoading ? '章节加载中…' : '选择章节'} loading={chaptersLoading} disabled={chaptersLoading || chapters.length === 0} style={{ width: 360 }}>
           {chapters.map((chapter) => <Select.Option key={chapter.id} value={chapter.id}>{chapterLabel(chapter)}</Select.Option>)}
@@ -187,10 +189,10 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
       </Space>
     </Card>
 
-    <div style={{ display: 'grid', gridTemplateColumns: '320px minmax(0, 1fr)', gap: 'var(--spirit-section-gap)' }}>
-      <Card style={{ borderRadius: 12, minHeight: 560 }} bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
+    <div className="spirit-scene-library-layout">
+      <Card className="spirit-scene-library-list" style={{ borderRadius: 'var(--spirit-radius-paper)' }} bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
         {!appliedChapterId ? <EmptyState title="未选择章节" description={chaptersLoaded && chapters.length === 0 ? '暂无章节，请先到“章节”工作台创建章节。' : '请先从上方选择章节。'} /> : loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : scenes.length === 0 ? <EmptyState title="暂无场景" description="点击右上角新增场景。" /> : <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spirit-space-2)' }}>
-          {scenes.map((scene) => <button key={scene.id} type="button" onClick={() => setSelectedSceneId(scene.id)} style={{ textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 10, border: `1px solid ${scene.id === selectedId ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: scene.id === selectedId ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
+          {scenes.map((scene) => <button key={scene.id} type="button" className={`spirit-scene-library-row ${scene.id === selectedId ? 'is-selected' : ''}`} onClick={() => setSelectedSceneId(scene.id)} style={{ textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 'var(--spirit-radius-paper)', border: `1px solid ${scene.id === selectedId ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: scene.id === selectedId ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
             <Text strong ellipsis={{ showTooltip: true }} style={{ display: 'block' }}>{scene.title || `场景 #${scene.orderIndex}`}</Text>
             <Text type="tertiary" size="small" ellipsis={{ showTooltip: true }} style={{ display: 'block', marginTop: 'var(--spirit-space-1)' }}>{scene.goal || scene.storyTimeLabel || '未填写场景目标'}</Text>
             <Space style={{ gap: 'var(--spirit-space-1)', marginTop: 'var(--spirit-space-2)' }}>
@@ -202,9 +204,9 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
         </div>}
       </Card>
 
-      <Card style={{ borderRadius: 12, minHeight: 560 }} bodyStyle={{ padding: 'var(--spirit-panel-padding)' }}>
+      <Card className="spirit-scene-library-detail" style={{ borderRadius: 'var(--spirit-radius-paper)', minHeight: 560 }} bodyStyle={{ padding: 'var(--spirit-panel-padding)' }}>
         {!selectedScene ? <EmptyState title="未选择场景" description="从左侧选择场景，或新增一条。" /> : <>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--spirit-space-4)', marginBottom: 'var(--spirit-space-4)' }}>
+          <div className="spirit-scene-library-head" style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--spirit-space-4)', marginBottom: 'var(--spirit-space-4)' }}>
             <div>
               <Title heading={4} style={{ margin: '0' }}>{selectedScene.title || `场景 #${selectedScene.orderIndex}`}</Title>
               <Text type="tertiary">{selectedScene.goal || selectedScene.storyTimeLabel || '未填写场景目标'}</Text>
@@ -234,12 +236,12 @@ function SceneProfilePanel({ profile, loading, fallbackScene }: { profile?: Scen
   const readiness = profile?.readiness;
   const readinessWarnings = readiness?.warnings.map(readinessWarningLabel) ?? [];
   const needsConfirmationAbility = readiness?.warnings.some((message) => message === 'Scene has no confirmed summary available for context.' || message === 'Scene has no confirmed handoff available for context.') ?? false;
-  return <section style={{ padding: 'var(--spirit-space-4)', border: '1px solid var(--semi-color-border)', borderRadius: 12, background: 'var(--semi-color-fill-0)' }}>
+  return <section className="spirit-scene-readiness" style={{ padding: 'var(--spirit-space-4)', border: '1px solid var(--semi-color-border)', borderRadius: 'var(--spirit-radius-paper)', background: 'var(--semi-color-fill-0)' }}>
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--spirit-space-3)', alignItems: 'center', marginBottom: 'var(--spirit-space-3)' }}>
       <Title heading={5} style={{ margin: '0' }}>场景准备度</Title>
       {readiness ? <Tag color={readiness.ready ? 'green' : 'orange'}>{readiness.score}/{readiness.total}</Tag> : <Tag>未加载</Tag>}
     </div>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--spirit-space-3)' }}>
+    <div className="spirit-scene-readiness-fields" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--spirit-space-3)' }}>
       <InfoCell label="状态" value={sceneStatusLabel(scene.status)} />
       <InfoCell label="目标" value={scene.goal} />
       <InfoCell label="故事时间" value={scene.storyTimeLabel} />
@@ -389,7 +391,7 @@ function SceneChildSection({ projectId, sceneId, scenes, config, profile, onChan
     </div>
     {loadError ? <div role="alert"><Text type="danger">{loadError}</Text><Button onClick={refresh}>重试{config.title}</Button></div> : null}
     {loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={3} />} loading /> : items.length === 0 ? <Text type="tertiary">暂无 {config.title}</Text> : <div style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
-      {items.map((item) => <div key={item.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 'var(--spirit-space-3)', alignItems: 'start', padding: 'var(--spirit-space-3)', border: '1px solid var(--semi-color-border)', borderRadius: 10, background: 'var(--semi-color-bg-0)' }}>
+      {items.map((item) => <div key={item.id} className="spirit-scene-library-resource" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 'var(--spirit-space-3)', alignItems: 'start', padding: 'var(--spirit-space-3)', border: '1px solid var(--semi-color-border)', borderRadius: 'var(--spirit-radius-paper)', background: 'var(--semi-color-bg-0)' }}>
         <div style={{ minWidth: 0 }}>
           <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
             <Text strong>{config.getTitle(item)}</Text>
@@ -408,7 +410,7 @@ function SceneChildSection({ projectId, sceneId, scenes, config, profile, onChan
     </div>}
     <EditorDialog title={editingItem && isDraft(editingItem.item) ? config.addLabel : `编辑 ${config.title}`} visible={Boolean(editingItem)} onCancel={() => unsavedGuard.guard(config.kind, () => { setEditingItem(undefined); setChangedFields(new Set()); })} size={config.kind === 'versions' ? 'reading' : 'wide'} footer={<div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--spirit-space-2)' }}><Button onClick={() => unsavedGuard.guard(config.kind, () => { setEditingItem(undefined); setChangedFields(new Set()); })}>取消</Button><Button theme="solid" type="primary" loading={saving} onClick={saveItem}>保存</Button></div>}>
       {editingItem ? <>
-        {saveError ? <div role="alert" style={{ marginBottom: 'var(--spirit-space-3)', padding: 'var(--spirit-space-3)', border: '1px solid var(--semi-color-danger)', borderRadius: 10, background: 'var(--semi-color-danger-light-default)' }}>
+        {saveError ? <div role="alert" style={{ marginBottom: 'var(--spirit-space-3)', padding: 'var(--spirit-space-3)', border: '1px solid var(--semi-color-danger)', borderRadius: 'var(--spirit-radius-paper)', background: 'var(--semi-color-danger-light-default)' }}>
           <Text strong type="danger">{saveError.title}</Text>
           <Paragraph style={{ margin: 'var(--spirit-space-2) 0 0', whiteSpace: 'pre-wrap' }}>{saveError.message}</Paragraph>
         </div> : null}

@@ -19,7 +19,7 @@ test('density uses a definition list and complete reading sections, with shared 
  const read=(p:string)=>readFileSync(new URL(`../src/${p}`,import.meta.url),'utf8');
  const source=read('features/projects/dossier/ProjectDossier.tsx');
  assert.match(source,/<dl className="spirit-dossier__metadata"/);
- assert.match(source,/display.narrative.map/);
+ assert.match(source,/<ReadingField/);
  assert.match(source,/className="spirit-form-grid"/);
  const css=read('app/businessLayout.css');
  assert.match(css,/\.spirit-form-grid/);

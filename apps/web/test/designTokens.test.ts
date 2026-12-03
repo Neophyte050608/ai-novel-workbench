@@ -6,8 +6,8 @@ test('palette and spacing have a single shared token file',()=>{
  const tokens=read('app/designTokens.css');
  assert.match(tokens,/--spirit-page-gutter:32px/);
  assert.match(tokens,/--spirit-panel-padding:/);
- assert.match(tokens,/#ece9f3/);
- assert.match(tokens,/#181622/);
+ assert.match(tokens,/#f3eee5/);
+ assert.match(tokens,/#1a1917/);
  for(const p of ['app/app.css','app/completion.css','app/prototypeTheme.css']) assert.doesNotMatch(read(p),/--spirit-(?:canvas|ink|page-gutter):/);
  assert.match(read('main.tsx'),/designTokens.css/);
 });

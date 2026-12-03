@@ -16,7 +16,7 @@
 }
 
 .app-card-fill {
-  border-radius: 12px;
+  border-radius: var(--spirit-radius-paper);
   min-width: 0;
 }
 
@@ -38,19 +38,19 @@
 
 .chapter-workspace__chapters {
   grid-area: chapters;
-  border-radius: 12px;
+  border-radius: var(--spirit-radius-paper);
   min-width: 0;
 }
 
 .chapter-workspace__main {
   grid-area: main;
-  border-radius: 12px;
+  border-radius: var(--spirit-radius-paper);
   min-width: 0;
 }
 
 .chapter-workspace__context {
   grid-area: context;
-  border-radius: 12px;
+  border-radius: var(--spirit-radius-paper);
   min-width: 0;
 }
 
@@ -87,7 +87,7 @@
 }
 
 .planning-workspace__card {
-  border-radius: 12px;
+  border-radius: var(--spirit-radius-paper);
   min-height: 600px;
   min-width: 0;
 }
@@ -102,14 +102,14 @@
 .project-shelf-sidebar {
   background: var(--semi-color-bg-0);
   border: 1px solid var(--semi-color-border);
-  border-radius: 12px;
+  border-radius: var(--spirit-radius-paper);
   padding: 12px;
   min-width: 0;
 }
 
 .project-create-card {
   min-height: calc(100vh - 84px);
-  border-radius: 18px;
+  border-radius: var(--spirit-radius-paper);
 }
 
 .project-create-inner {
@@ -122,7 +122,7 @@
 .spirit-create-desk {
   overflow: hidden;
   border-color: var(--spirit-border) !important;
-  background: linear-gradient(135deg, rgba(255,255,255,0.94), rgba(250,248,243,0.86)) !important;
+  background: linear-gradient(135deg, var(--spirit-paper), var(--spirit-paper-2)) !important;
   box-shadow: var(--spirit-shadow-md);
 }
 
@@ -179,7 +179,7 @@
 
 .project-workspace-card {
   min-height: calc(100vh - 84px);
-  border-radius: 12px;
+  border-radius: var(--spirit-radius-paper);
 }
 
 .project-workspace-body {
@@ -228,7 +228,7 @@
 .ai-story-first-section {
   padding: 12px;
   border: 1px solid var(--semi-color-primary-light-active);
-  border-radius: 16px;
+  border-radius: var(--spirit-radius-paper);
   background: linear-gradient(180deg, var(--semi-color-primary-light-default), var(--semi-color-bg-0) 42%);
   min-width: 0;
 }
@@ -410,14 +410,14 @@ body:has(.book-spirit-app) { margin: 0; }
     radial-gradient(840px 460px at 84% 4%, var(--spirit-lilac-soft), transparent 68%),
     radial-gradient(660px 380px at 6% 90%, var(--spirit-azure-soft), transparent 72%),
     radial-gradient(560px 340px at 94% 84%, var(--spirit-gold-soft), transparent 74%),
-    linear-gradient(180deg, rgba(255, 253, 248, 0.45), transparent 28%),
+    linear-gradient(180deg, var(--spirit-paper), transparent 28%),
     var(--spirit-canvas) !important;
 }
 
 .book-spirit-app .semi-card {
   background: var(--spirit-surface);
   border-color: var(--spirit-border);
-  border-radius: 15px;
+  border-radius: var(--spirit-radius-paper);
   box-shadow: var(--spirit-shadow-sm);
 }
 
@@ -460,7 +460,7 @@ body:has(.book-spirit-app) { margin: 0; }
   display: inline-grid;
   place-items: center;
   border: 1.5px solid var(--spirit-cinnabar);
-  color: var(--spirit-cinnabar);
+  color: var(--spirit-cinnabar-text);
   background: var(--spirit-cinnabar-soft);
   font-family: var(--spirit-font-serif);
   font-weight: 700;
@@ -498,15 +498,15 @@ body:has(.book-spirit-app) { margin: 0; }
   font-size: 11px;
   font-weight: 650;
 }
-.spirit-seal-tag--cinnabar { color: var(--spirit-cinnabar); background: var(--spirit-cinnabar-soft); border-color: var(--spirit-cinnabar-border); }
-.spirit-seal-tag--gold { color: var(--spirit-gold); background: var(--spirit-gold-soft); border-color: var(--spirit-gold-border); }
+.spirit-seal-tag--cinnabar { color: var(--spirit-cinnabar-text); background: var(--spirit-cinnabar-soft); border-color: var(--spirit-cinnabar-border); }
+.spirit-seal-tag--gold { color: var(--spirit-gold-text); background: var(--spirit-gold-soft); border-color: var(--spirit-gold-border); }
 .spirit-seal-tag--jade { color: var(--spirit-jade); background: var(--spirit-jade-soft); border-color: var(--spirit-jade-border); }
 .spirit-seal-tag--lilac { color: var(--spirit-lilac); background: var(--spirit-lilac-soft); border-color: var(--spirit-lilac-border); }
 .spirit-seal-tag--ink { color: var(--spirit-canvas); background: var(--spirit-ink); border-color: var(--spirit-ink); }
 
 .book-spirit-avatar {
   display: inline-block;
-  border-radius: 11px;
+  border-radius: var(--spirit-radius-paper);
   background-image: url('../assets/book-spirit/optimized/book-spirit-character-avatar.png');
   background-size: cover;
   background-position: center;
@@ -527,7 +527,7 @@ body:has(.book-spirit-app) { margin: 0; }
   overflow: hidden;
   background: var(--spirit-surface);
   border: 1px solid var(--spirit-border);
-  border-radius: 15px;
+  border-radius: var(--spirit-radius-paper);
   box-shadow: var(--spirit-shadow-sm);
   transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
@@ -540,7 +540,7 @@ body:has(.book-spirit-app) { margin: 0; }
   background: radial-gradient(320px circle at var(--spirit-sheen-x, 50%) var(--spirit-sheen-y, 40%), var(--spirit-sheen-color), transparent 65%);
   transition: opacity 0.25s ease;
 }
-.spirit-sheen-card:hover { border-color: rgba(184, 137, 61, 0.45); box-shadow: var(--spirit-shadow-gold); transform: translateY(-1px); }
+.spirit-sheen-card:hover { border-color: var(--spirit-gold-border); box-shadow: var(--spirit-shadow-gold); transform: translateY(-1px); }
 .spirit-sheen-card:hover::before { opacity: 1; }
 .spirit-sheen-card > * { position: relative; z-index: 1; }
 
@@ -551,7 +551,7 @@ body:has(.book-spirit-app) { margin: 0; }
   align-items: center;
   overflow: hidden;
   border: 1px solid var(--spirit-border);
-  border-radius: 18px;
+  border-radius: var(--spirit-radius-paper);
   background: var(--spirit-surface);
   box-shadow: var(--spirit-shadow-sm);
 }
@@ -573,16 +573,16 @@ body:has(.book-spirit-app) { margin: 0; }
 .spirit-ritual-stage {
   position: relative;
   display: grid;
-  grid-template-columns: 86px minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 14px;
   align-items: center;
-  padding: 14px 14px 32px;
+  padding: 14px;
   border: 1px solid var(--spirit-border);
-  border-radius: 16px;
+  border-radius: var(--spirit-radius-paper);
   background:
     radial-gradient(circle at 86% 14%, var(--spirit-lilac-soft), transparent 48%),
     radial-gradient(circle at 12% 18%, var(--spirit-gold-soft), transparent 44%),
-    linear-gradient(135deg, rgba(255, 253, 248, 0.92), rgba(242, 235, 222, 0.86));
+    linear-gradient(135deg, var(--spirit-paper), var(--spirit-paper-2));
   overflow: hidden;
   transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
@@ -590,35 +590,11 @@ body:has(.book-spirit-app) { margin: 0; }
   border-color: var(--spirit-lilac-border);
   box-shadow: var(--spirit-shadow-lilac);
 }
-.spirit-ritual-motes {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.3s ease;
+.spirit-ritual-stage .spirit-condense {
+  justify-self: center;
 }
-.spirit-ritual-stage.is-active .spirit-ritual-motes { opacity: 1; }
-.spirit-ritual-motes span {
-  position: absolute;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--spirit-gold-bright);
-  box-shadow: 0 0 10px var(--spirit-lilac);
-  animation: spirit-mote-float 3.2s ease-in-out infinite;
-}
-.spirit-ritual-motes span:nth-child(1) { left: 18%; bottom: 18px; animation-delay: 0s; }
-.spirit-ritual-motes span:nth-child(2) { left: 42%; bottom: 10px; background: var(--spirit-lilac); animation-delay: 0.7s; }
-.spirit-ritual-motes span:nth-child(3) { left: 68%; bottom: 16px; width: 4px; height: 4px; animation-delay: 1.4s; }
-.spirit-ritual-motes span:nth-child(4) { left: 84%; bottom: 12px; background: var(--spirit-lilac); animation-delay: 2.1s; }
-.spirit-ritual-orb { position: relative; width: 86px; height: 86px; display: grid; place-items: center; }
-.spirit-ritual-character { position: relative; z-index: 1; width: 76px; height: 76px; border-radius: 18px; object-fit: cover; object-position: center 18%; box-shadow: 0 10px 24px rgba(138, 120, 232, 0.18); }
-.spirit-ritual-halo { position: absolute; inset: 5px; border-radius: 50%; border: 1px solid var(--spirit-lilac); opacity: 0.52; }
-.spirit-ink-drop { position: absolute; left: 39px; bottom: 7px; width: 7px; height: 10px; border-radius: 999px 999px 999px 2px; background: var(--spirit-lilac); opacity: 0; transform: translateY(-20px) rotate(35deg); z-index: 2; }
-.spirit-ritual-stage.is-active .spirit-ritual-halo { animation: spirit-ripple 1.45s ease-out infinite; }
-.spirit-ritual-stage.is-active .spirit-ink-drop { animation: spirit-ink-drop 1.15s ease-in-out infinite; }
 .spirit-ritual-copy { display: grid; gap: 4px; min-width: 0; position: relative; z-index: 1; }
-.spirit-ritual-thread { position: absolute; left: 14px; right: 14px; bottom: 4px; width: calc(100% - 28px); height: 30px; opacity: 0.48; pointer-events: none; }
+.spirit-ritual-thread { position: absolute; left: 14px; right: 14px; bottom: 4px; width: calc(100% - 28px); height: 30px; opacity: 0; pointer-events: none; }
 
 .book-spirit-inline-empty {
   display: grid;
@@ -627,7 +603,7 @@ body:has(.book-spirit-app) { margin: 0; }
   gap: 8px;
   padding: 28px 20px;
   border: 1px dashed var(--spirit-border-strong);
-  border-radius: 15px;
+  border-radius: var(--spirit-radius-paper);
   background:
     radial-gradient(240px 120px at 50% 0%, var(--spirit-lilac-soft), transparent 72%),
     var(--spirit-canvas-soft);
@@ -666,11 +642,11 @@ body:has(.book-spirit-app) { margin: 0; }
 .spirit-veil-card {
   position: relative;
   padding: 13px 14px;
-  border-radius: 15px;
+  border-radius: var(--spirit-radius-paper);
   border: 1px solid var(--spirit-lilac-border);
   background:
     radial-gradient(260px 120px at 90% 0%, var(--spirit-lilac-soft), transparent 70%),
-    linear-gradient(135deg, rgba(255, 253, 248, 0.94), rgba(245, 240, 255, 0.72));
+    linear-gradient(135deg, var(--spirit-paper), var(--spirit-surface));
   box-shadow: var(--spirit-shadow-lilac);
   backdrop-filter: blur(10px);
 }
@@ -716,7 +692,7 @@ body:has(.book-spirit-app) { margin: 0; }
 
 
 
-.spirit-primary-button.semi-button-primary { background: linear-gradient(135deg, var(--spirit-cinnabar), var(--spirit-cinnabar-deep)); border-color: var(--spirit-cinnabar); box-shadow: 0 4px 14px rgba(190, 58, 43, 0.25); }
+.spirit-primary-button.semi-button-primary { background: linear-gradient(135deg, var(--spirit-cinnabar), var(--spirit-cinnabar-deep)); border-color: var(--spirit-cinnabar); }
 
 @keyframes spirit-flow-dash { to { stroke-dashoffset: -36; } }
 @keyframes spirit-halo-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }

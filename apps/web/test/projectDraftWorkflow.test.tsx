@@ -1,13 +1,49 @@
 import './setupDom.ts';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import test, { afterEach, mock } from 'node:test';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import React from 'react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { GeneratedDraft } from '../src/features/ai-drafts/types';
 import { buildProjectCreateInput, buildReviewedProjectCreateInput, canSubmitProjectProfileCandidate } from '../src/features/projects/create/projectCreateInput';
 import { buildProjectUpdateInput, getFilledProjectDossierItems, getUnfilledProjectDossierItems } from '../src/features/projects/dossier/projectDossierModel';
 import { useProjectProfileDrafts, type ProjectProfileDraftApi } from '../src/features/projects/dossier/useProjectProfileDrafts';
-import { buildProjectProfileDraftEditorState, buildProjectProfileGenerationGuidance } from '../src/features/projects/projectProfileDraftReview';
+import { buildProjectProfileDraftEditorState, buildProjectProfileGenerationGuidance, buildProjectProfileSelectedPayload, getProjectProfileDraftFieldStatus } from '../src/features/projects/projectProfileDraftReview';
 import type { Project } from '../src/features/projects/types';
+
+const hooks = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === '@douyinfe/semi-illustrations') {
+      return { url: 'data:text/javascript,export const IllustrationNoContent = () => null, IllustrationNoContentDark = () => null;', shortCircuit: true };
+    }
+    if (specifier.endsWith('.png')) return { url: 'data:text/javascript,export default "";', shortCircuit: true };
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url.endsWith('.css')) return { format: 'module', source: '', shortCircuit: true };
+    if (url.startsWith('file:') && (url.endsWith('.js') || url.endsWith('.cjs'))) {
+      const file = new URL(url);
+      const source = file.pathname.endsWith('/utils/date-fns-extra.js')
+        ? readFileSync(file, 'utf8').replace(/import \{.*?\} from 'date-fns-tz';/, `import tz from 'date-fns-tz';
+const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zonedTimeToUtc: dateFnsZonedTimeToUtc } = tz;`)
+        : readFileSync(file, 'utf8');
+      const format = /(^|\n)\s*(?:import\s|export\s)/.test(source) ? 'module' : 'commonjs';
+      return { format, source: file.pathname.endsWith('/form/utils.js') ? source.replace("import AsyncValidator from 'async-validator';", "import AsyncValidatorModule from 'async-validator'; const AsyncValidator = AsyncValidatorModule.default ?? AsyncValidatorModule;") : source, shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+Object.assign(globalThis, { React });
+class ResizeObserverMock { observe() {} unobserve() {} disconnect() {} }
+Object.assign(globalThis, { ResizeObserver: ResizeObserverMock });
+Object.assign(window, { ResizeObserver: ResizeObserverMock, requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(Date.now()), 0), cancelAnimationFrame: (id: number) => clearTimeout(id) });
+const canvasMock = mock.method(window.HTMLCanvasElement.prototype, 'getContext', () => ({ fillRect() {}, clearRect() {}, getImageData: () => ({ data: [] }), putImageData() {}, createImageData: () => [], setTransform() {}, drawImage() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, stroke() {}, translate() {}, scale() {}, rotate() {}, arc() {}, fill() {}, measureText: () => ({ width: 0 }), transform() {}, rect() {}, clip() {} }));
+const { ProjectProfileDraftReviewColumn } = await import('../src/features/projects/ProjectProfileAiWorkspace');
+const { DossierToc } = await import('../src/features/projects/dossier/DossierToc');
+canvasMock.mock.restore();
+hooks.deregister();
 
 afterEach(cleanup);
 
@@ -103,15 +139,38 @@ test('updates only selected edited fields, applies with activation, then awaits 
   assert.equal(onClose.mock.callCount(), 1);
 });
 
-test('empty suggestions stay unselected and cannot enable apply even if explicitly selected', async () => {
+test('empty or invalid suggestions stay unselected and cannot report adoptable even if explicitly selected', async () => {
   const updateAiDraft = mock.fn(async () => draft);
-  const { result } = setup({ listAiDrafts: async () => [{ ...draft, payload: { mainPlot: ' ' } }], updateAiDraft });
+  const { result } = setup({ listAiDrafts: async () => [{ ...draft, payload: { mainPlot: ' ', estimatedChapters: 'NaN' } }], updateAiDraft });
   await waitFor(() => assert.equal(result.current.activeDraft?.id, draft.id));
   assert.equal(result.current.draftEditorState.decisions.mainPlot, 'keep_current');
-  act(() => result.current.updateDraftDecision('mainPlot', 'use_ai'));
+  act(() => {
+    result.current.updateDraftValue('title', '   ');
+    result.current.updateDraftDecision('summary', 'keep_current');
+    result.current.updateDraftDecision('mainPlot', 'use_ai');
+    result.current.updateDraftDecision('estimatedChapters', 'use_ai');
+  });
   assert.equal(result.current.canApplyDraft, false);
+  assert.equal(result.current.draftEditorState.decisions.title, 'keep_current');
+  assert.equal(result.current.draftEditorState.decisions.estimatedChapters, 'keep_current');
+  assert.equal(getProjectProfileDraftFieldStatus(result.current.draftEditorState, 'title'), 'skipped');
+  assert.notEqual(getProjectProfileDraftFieldStatus(result.current.draftEditorState, 'mainPlot'), 'apply');
+  assert.equal(getProjectProfileDraftFieldStatus(result.current.draftEditorState, 'estimatedChapters'), 'skipped');
   await act(() => result.current.handleApplyDraft());
   assert.equal(updateAiDraft.mock.callCount(), 0);
+});
+
+test('editing an invalid numeric suggestion to a valid value selects it for apply', async () => {
+  const updateAiDraft = mock.fn(async () => draft);
+  const { result } = setup({ listAiDrafts: async () => [{ ...draft, payload: { estimatedChapters: 'many' } }], updateAiDraft });
+  await waitFor(() => assert.equal(result.current.activeDraft?.id, draft.id));
+  assert.equal(result.current.draftEditorState.decisions.estimatedChapters, 'keep_current');
+
+  act(() => result.current.updateDraftValue('estimatedChapters', '60'));
+
+  assert.equal(result.current.draftEditorState.decisions.estimatedChapters, 'use_ai');
+  assert.equal(result.current.canApplyDraft, true);
+  assert.deepEqual(buildProjectProfileSelectedPayload(result.current.draftEditorState), { estimatedChapters: 60 });
 });
 
 test('a failed apply preserves edited review values and does not close', async () => {
@@ -185,6 +244,183 @@ test('ignores a generation that finishes after the review closes without fetchin
   assert.equal(result.current.aiBusy, false);
   assert.equal(listAiDrafts.mock.callCount(), 1);
   assert.equal(notify.mock.callCount(), 0);
+});
+
+test('aiGenerating is true only while generating or regenerating drafts', async () => {
+  const generation = deferred<GeneratedDraft>();
+  const regeneratedDraft = { ...generated, id: 'regenerated', payload: { title: '反馈新版' } };
+  const regeneration = deferred<GeneratedDraft>();
+  let createCalls = 0;
+  const { result } = setup({
+    listAiDrafts: async () => [draft],
+    createProjectProfileDraft: () => (++createCalls === 1 ? generation.promise : regeneration.promise),
+  });
+  await waitFor(() => assert.equal(result.current.activeDraft?.id, draft.id));
+
+  act(() => result.current.setAiIdea('新创意'));
+  let generating!: Promise<void>;
+  act(() => { generating = result.current.handleGenerateProjectProfile(); });
+  assert.equal(result.current.aiBusy, true);
+  assert.equal(result.current.aiGenerating, true);
+  await act(async () => { generation.resolve(generated); await generating; });
+  assert.equal(result.current.aiBusy, false);
+  assert.equal(result.current.aiGenerating, false);
+
+  act(() => result.current.setAiFeedback('改标题'));
+  let regenerating!: Promise<void>;
+  act(() => { regenerating = result.current.handleRegenerateDraft(); });
+  assert.equal(result.current.aiBusy, true);
+  assert.equal(result.current.aiGenerating, true);
+  await act(async () => { regeneration.resolve(regeneratedDraft); await regenerating; });
+  assert.equal(result.current.aiBusy, false);
+  assert.equal(result.current.aiGenerating, false);
+});
+
+test('aiGenerating ends after create/regenerate request while deferred draft refresh remains aiBusy', async () => {
+  const generatedList = deferred<GeneratedDraft[]>();
+  const regeneratedList = deferred<GeneratedDraft[]>();
+  let listCalls = 0;
+  let createCalls = 0;
+  const { result } = setup({
+    listAiDrafts: async () => {
+      listCalls++;
+      if (listCalls === 1) return [draft];
+      if (listCalls === 2) return generatedList.promise;
+      return regeneratedList.promise;
+    },
+    createProjectProfileDraft: async () => (++createCalls === 1 ? generated : { ...generated, id: 'regenerated', payload: { title: '反馈新版' } }),
+  });
+  await waitFor(() => assert.equal(result.current.activeDraft?.id, draft.id));
+
+  act(() => result.current.setAiIdea('新创意'));
+  let generating!: Promise<void>;
+  act(() => { generating = result.current.handleGenerateProjectProfile(); });
+  await waitFor(() => assert.equal(listCalls, 2));
+  assert.equal(result.current.aiBusy, true);
+  assert.equal(result.current.aiGenerating, false);
+  await act(async () => { generatedList.resolve([draft, generated]); await generating; });
+  assert.equal(result.current.activeDraft?.id, generated.id);
+
+  act(() => result.current.setAiFeedback('改标题'));
+  let regenerating!: Promise<void>;
+  act(() => { regenerating = result.current.handleRegenerateDraft(); });
+  await waitFor(() => assert.equal(listCalls, 3));
+  assert.equal(result.current.aiBusy, true);
+  assert.equal(result.current.aiGenerating, false);
+  await act(async () => { regeneratedList.resolve([draft, generated, { ...generated, id: 'regenerated', payload: { title: '反馈新版' } }]); await regenerating; });
+  assert.equal(result.current.activeDraft?.id, 'regenerated');
+});
+
+test('aiGenerating stays false while saving applying or discarding drafts', async () => {
+  const saving = deferred<GeneratedDraft>();
+  const applying = deferred<GeneratedDraft>();
+  const discarding = deferred<GeneratedDraft>();
+  const { result } = setup({
+    updateAiDraft: (_projectId, _id, input) => input && 'payload' in input && !('feedback' in input) ? applying.promise : saving.promise,
+    applyAiDraft: () => applying.promise,
+    discardAiDraft: () => discarding.promise,
+  });
+  await waitFor(() => assert.equal(result.current.activeDraft?.id, draft.id));
+
+  act(() => result.current.updateDraftValue('title', '保存中的标题'));
+  let savingAction!: Promise<void>;
+  act(() => { savingAction = result.current.handleSaveDraftEdit(); });
+  assert.equal(result.current.aiBusy, true);
+  assert.equal(result.current.aiGenerating, false);
+  await act(async () => { saving.resolve(draft); await savingAction; });
+
+  let applyingAction!: Promise<void>;
+  act(() => { applyingAction = result.current.handleApplyDraft(); });
+  assert.equal(result.current.aiBusy, true);
+  assert.equal(result.current.aiGenerating, false);
+  await act(async () => { applying.resolve(draft); await applyingAction; });
+
+  let discardAction!: Promise<void>;
+  act(() => { discardAction = result.current.handleDiscardDraft(); });
+  assert.equal(result.current.aiBusy, true);
+  assert.equal(result.current.aiGenerating, false);
+  await act(async () => { discarding.resolve(draft); await discardAction; });
+  assert.equal(result.current.aiGenerating, false);
+});
+
+test('aiGenerating resets when the review closes and reopens during generation', async () => {
+  const generation = deferred<GeneratedDraft>();
+  const { result, rerender } = setup({ createProjectProfileDraft: () => generation.promise });
+  await waitFor(() => assert.equal(result.current.activeDraft?.id, draft.id));
+  act(() => result.current.setAiIdea('新创意'));
+  let generating!: Promise<void>;
+  act(() => { generating = result.current.handleGenerateProjectProfile(); });
+  assert.equal(result.current.aiGenerating, true);
+  rerender({ project, visible: false });
+  assert.equal(result.current.aiGenerating, false);
+  rerender({ project, visible: true });
+  assert.equal(result.current.aiGenerating, false);
+  await act(async () => { generation.resolve(generated); await generating; });
+  assert.equal(result.current.aiGenerating, false);
+});
+
+test('review decision radio calls onDecisionChange and unchanged fields render one-line notice', async () => {
+  const onValueChange = mock.fn();
+  const onDecisionChange = mock.fn();
+  const currentProject = { ...project, summary: '当前简介' };
+  const editorState = buildProjectProfileDraftEditorState(currentProject, { title: '建议标题', summary: '当前简介' });
+  render(<ProjectProfileDraftReviewColumn project={currentProject} activeDraft={draft} editorState={editorState} onValueChange={onValueChange} onDecisionChange={onDecisionChange} />);
+
+  fireEvent.click(screen.getAllByRole('radio', { name: '保留原文' })[0]);
+  assert.deepEqual(onDecisionChange.mock.calls[0].arguments, ['title', 'keep_current']);
+  assert.ok(screen.getByText('简介 · 与当前一致，无需处理'));
+  assert.equal(screen.queryByText('应用此建议'), null);
+  assert.equal(screen.queryByText('跳过'), null);
+});
+
+test('review disables adopting blank and invalid numeric suggestions but keeps current selectable', async () => {
+  const onValueChange = mock.fn();
+  const onDecisionChange = mock.fn();
+  const editorState = buildProjectProfileDraftEditorState(project, { title: ' ', estimatedChapters: 'abc', wordsPerChapter: '3000' });
+  editorState.decisions.wordsPerChapter = 'keep_current';
+  render(<ProjectProfileDraftReviewColumn project={project} activeDraft={draft} editorState={editorState} onValueChange={onValueChange} onDecisionChange={onDecisionChange} />);
+
+  const adoptOptions = screen.getAllByRole('radio', { name: '采用灵稿' }) as HTMLInputElement[];
+  const keepOptions = screen.getAllByRole('radio', { name: '保留原文' }) as HTMLInputElement[];
+  assert.equal(editorState.decisions.title, 'keep_current');
+  assert.equal(editorState.decisions.estimatedChapters, 'keep_current');
+  assert.equal(editorState.decisions.wordsPerChapter, 'keep_current');
+  assert.equal(adoptOptions[0].disabled, true);
+  assert.equal(keepOptions[0].disabled, false);
+  assert.equal(adoptOptions[1].disabled, true);
+  assert.equal(keepOptions[1].disabled, false);
+  assert.equal(adoptOptions[2].disabled, false);
+  assert.equal(keepOptions[2].disabled, false);
+
+  fireEvent.click(adoptOptions[0]);
+  fireEvent.click(adoptOptions[1]);
+  fireEvent.click(keepOptions[1]);
+  fireEvent.click(adoptOptions[2]);
+  assert.equal(onDecisionChange.mock.callCount(), 1);
+  assert.deepEqual(onDecisionChange.mock.calls[0].arguments, ['wordsPerChapter', 'use_ai']);
+  assert.deepEqual(buildProjectProfileSelectedPayload({ ...editorState, decisions: { ...editorState.decisions, wordsPerChapter: 'use_ai' } }), { wordsPerChapter: 3000 });
+});
+
+test('dossier toc jump focuses the real target and respects reduced motion without extra window scroll', () => {
+  const groups = [{ title: '卷宗', filledCount: 1, total: 1, items: [{ key: 'summary', label: '简介', filled: true, chars: 12, target: 'field' as const }] }];
+  const target = document.createElement('section');
+  target.id = 'dossier-field-summary';
+  document.body.appendChild(target);
+  const scrollIntoView = mock.fn(() => {});
+  Object.defineProperty(target, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+  const scrollTo = mock.fn(() => {});
+  Object.defineProperty(window, 'scrollTo', { configurable: true, value: scrollTo });
+  const matchMedia = mock.fn((query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)', media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }));
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: matchMedia });
+
+  render(<DossierToc groups={groups} onExpandAll={() => {}} onCollapseLong={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: /简介/ }));
+
+  assert.equal(document.activeElement, target);
+  assert.deepEqual(scrollIntoView.mock.calls[0].arguments, [{ block: 'start', behavior: 'auto' }]);
+  assert.equal(scrollTo.mock.callCount(), 0);
+  assert.equal(target.getAttribute('tabindex'), '-1');
+  target.remove();
 });
 
 test('manual creation trims form fields and uses the first selected genre', () => {

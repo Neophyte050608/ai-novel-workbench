@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
-import { Button, Card, Popconfirm, Skeleton, Space, Tag, Typography } from '@douyinfe/semi-ui';
-import { IconDelete, IconEdit, IconPlus } from '@douyinfe/semi-icons';
-import { StatusTag } from '../../shared/ui/StatusTag';
-import { SpiritLantern, SpiritSealTag } from '../../shared/ui/book-spirit';
+import { useEffect, useRef } from 'react';
+import { Button, Popconfirm, Skeleton, Space, Typography } from '@douyinfe/semi-ui';
+import { IconPlus } from '@douyinfe/semi-icons';
+import { CanonMark, replayAnimation, SpiritLantern, SpiritSealTag, spiritMotion, VersionSourceMark } from '../../shared/ui/book-spirit';
 import type { Scene, SceneHandoff, ScenePlan, SceneProfile, SceneSummary, SceneVersion } from '../scenes/types';
 import { displayValue, type SceneDetailTab, type SceneResourceItem, type SceneResourceKind } from './writingModels';
-import { countWords, EmptyState, entityLabel, InfoTag, shortText, versionLabel } from './ChapterWorkspaceParts';
+import { countWords, EmptyState, entityLabel, shortText, versionLabel } from './ChapterWorkspaceParts';
 
 const { Title, Text, Paragraph } = Typography;
 const sceneTabs: SceneDetailTab[] = ['plan', 'version', 'summary', 'handoff'];
@@ -14,7 +14,7 @@ export function ChapterFlowPanel({ sceneList, sceneResourcePanel, assemblyAction
   return <div className="writing-flow-grid"><div>{sceneList}</div><div>{sceneResourcePanel}</div>{assemblyActions}</div>;
 }
 
-export function WritingFlowPanel({ loading, scenes, allScenes, profiles, selectedScene, selectedSceneProfile, sceneTab, setSceneTab, sceneFilter, setSceneFilter, plans, versions, summaries, handoffs, onSelectScene, onCreateScene, onEditScene, onDeleteScene, onCreateResource, onEditResource, onDeleteResource, onActivateResource, onLifecycle }: {
+export function WritingFlowPanel({ loading, scenes, allScenes, profiles, selectedScene, selectedSceneProfile, sceneTab, setSceneTab, sceneFilter, setSceneFilter, plans, versions, summaries, handoffs, stampedResourceId, onSelectScene, onCreateScene, onEditScene, onDeleteScene, onCreateResource, onEditResource, onDeleteResource, onActivateResource, onLifecycle }: {
   loading: boolean;
   scenes: Scene[];
   allScenes: Scene[];
@@ -29,6 +29,7 @@ export function WritingFlowPanel({ loading, scenes, allScenes, profiles, selecte
   versions: SceneVersion[];
   summaries: SceneSummary[];
   handoffs: SceneHandoff[];
+  stampedResourceId?: string;
   onSelectScene: (sceneId: string) => void;
   onCreateScene: () => void;
   onEditScene: (scene: Scene) => void;
@@ -40,107 +41,123 @@ export function WritingFlowPanel({ loading, scenes, allScenes, profiles, selecte
   onLifecycle: (kind: 'summary' | 'handoff', item: SceneSummary | SceneHandoff, action: 'confirm' | 'archive' | 'restore') => void;
 }) {
   return <ChapterFlowPanel
-    sceneList={<Card title="本章场景" className="scene-list-card" bodyStyle={{ padding: 12 }}>
-      <Space wrap spacing={6} style={{ marginBottom: 12, rowGap: 6 }}>
-        <Button size="small" theme={sceneFilter === 'all' ? 'solid' : 'light'} type="primary" onClick={() => setSceneFilter('all')}>全部</Button>
-        <Button size="small" theme={sceneFilter === 'blocked' ? 'solid' : 'light'} type="primary" onClick={() => setSceneFilter('blocked')}>有阻塞</Button>
-        <Button size="small" theme={sceneFilter === 'no-body' ? 'solid' : 'light'} type="primary" onClick={() => setSceneFilter('no-body')}>缺正文</Button>
-        <Button size="small" theme={sceneFilter === 'no-summary' ? 'solid' : 'light'} type="primary" onClick={() => setSceneFilter('no-summary')}>缺摘要</Button>
-        <Button size="small" theme={sceneFilter === 'no-handoff' ? 'solid' : 'light'} type="primary" onClick={() => setSceneFilter('no-handoff')}>缺交接</Button>
-      </Space>
-      <Button icon={<IconPlus />} theme="solid" type="primary" block onClick={onCreateScene} style={{ marginBottom: 12 }}>新增场景</Button>
-      {loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : allScenes.length === 0 ? <EmptyState title="暂无场景" description="添加第一个场景后，就可以在章节页内写计划、正文、摘要和交接。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={onCreateScene}>新增场景</Button>} /> : scenes.length === 0 ? <EmptyState title="当前筛选无结果" description="切回全部场景继续查看。" action={<Button theme="light" type="primary" onClick={() => setSceneFilter('all')}>查看全部场景</Button>} /> : <div className="spirit-scene-slip-list">
-        {scenes.map((scene) => <SceneCard key={scene.id} scene={scene} selected={scene.id === selectedScene?.id} profile={profiles[scene.id]} onClick={() => onSelectScene(scene.id)} />)}
+    sceneList={<section className="scene-list-card spirit-scene-strip-card spirit-scene-workbench" aria-label="本章场景">
+      <div className="spirit-scene-filter-row">
+        <div className="spirit-scene-filter-chips" role="group" aria-label="场景筛选">
+          <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'all'} onClick={() => setSceneFilter('all')}>全部</Button>
+          <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'blocked'} onClick={() => setSceneFilter('blocked')}>有阻塞</Button>
+          <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'no-body'} onClick={() => setSceneFilter('no-body')}>缺正文</Button>
+          <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'no-summary'} onClick={() => setSceneFilter('no-summary')}>缺摘要</Button>
+          <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'no-handoff'} onClick={() => setSceneFilter('no-handoff')}>缺交接</Button>
+        </div>
+        <Button size="small" className="spirit-scene-create" theme="borderless" onClick={onCreateScene}>新增场景</Button>
+      </div>
+      {loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={3} />} loading /> : allScenes.length === 0 ? <EmptyState title="暂无场景" description="添加第一个场景后，就可以在章节页内写计划、正文、摘要和交接。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={onCreateScene}>新增场景</Button>} /> : scenes.length === 0 ? <EmptyState title="当前筛选无结果" description="切回全部场景继续查看。" action={<Button theme="light" type="primary" onClick={() => setSceneFilter('all')}>查看全部场景</Button>} /> : <div className="spirit-scene-paper-strip">
+        {scenes.map((scene, index) => <span key={scene.id} className="spirit-scene-paper-node"><SceneCard scene={scene} selected={scene.id === selectedScene?.id} profile={profiles[scene.id]} onClick={() => onSelectScene(scene.id)} />{index < scenes.length - 1 ? <SceneConnector solid={Boolean(profiles[scene.id]?.latestHandoff)} /> : null}</span>)}
       </div>}
-    </Card>}
-    sceneResourcePanel={<Card title="当前场景详情" className="scene-detail-card" bodyStyle={{ padding: 16 }}>
+    </section>}
+    sceneResourcePanel={<section className="scene-detail-card spirit-scene-paper-detail" aria-label="当前场景详情">
       {!selectedScene ? <EmptyState title="未选择场景" description="从场景列表选择场景，或新增一条。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={onCreateScene}>新增场景</Button>} /> : <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
-          <div>
-            <Title heading={5} style={{ margin: 0 }}>{selectedScene.title || `场景 #${selectedScene.orderIndex}`}</Title>
-            <Paragraph type={selectedScene.goal ? undefined : 'tertiary'} style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{selectedScene.goal || '未填写场景目标'}</Paragraph>
-            <Space wrap spacing={6} style={{ marginTop: 8 }}>
-              <Tag>#{selectedScene.orderIndex}</Tag>
-              <StatusTag status={selectedScene.status} />
-              {selectedScene.currentPlanId ? <Tag color="green">有当前计划</Tag> : <Tag>缺计划</Tag>}
-              {selectedScene.currentVersionId ? <Tag color="green">有正文</Tag> : <Tag>缺正文</Tag>}
-            </Space>
+        <div className="spirit-scene-paper-detail__head">
+          <div className="spirit-scene-paper-detail__title">
+            <Title heading={5} className="spirit-serif-heading" style={{ margin: 0 }}>#{selectedScene.orderIndex} {selectedScene.title || '未命名场景'}</Title>
+            {selectedScene.goal && selectedScene.goal !== selectedSceneProfile?.currentPlan?.goal ? <Paragraph className="spirit-scene-goal" style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{selectedScene.goal}</Paragraph> : null}
           </div>
-          <Space>
-            <Button icon={<IconEdit />} onClick={() => onEditScene(selectedScene)}>编辑基础信息</Button>
-            <Popconfirm title="确认删除这个场景？" content="删除后会从本章场景列表移除。" onConfirm={() => onDeleteScene(selectedScene)}><Button icon={<IconDelete />} type="danger" theme="borderless">删除</Button></Popconfirm>
+          <Space wrap className="spirit-scene-tools">
+            <Button size="small" theme="borderless" onClick={() => onEditScene(selectedScene)}>编辑场景</Button>
+            <Popconfirm title="确认删除这个场景？" content="删除后会从本章场景列表移除。" onConfirm={() => onDeleteScene(selectedScene)}><Button size="small" type="danger" theme="borderless">删除</Button></Popconfirm>
           </Space>
         </div>
-        <div style={{ padding: 12, border: '1px solid var(--semi-color-border)', borderRadius: 12, marginBottom: 14 }}>
-          <Space wrap spacing={8}>
-            <InfoTag label="POV" value={entityLabel(selectedSceneProfile?.povCharacter, selectedScene.povCharacterId)} />
-            <InfoTag label="地点" value={entityLabel(selectedSceneProfile?.primaryLocation, selectedScene.primaryLocationId)} />
-            <InfoTag label="故事时间" value={selectedScene.storyTimeLabel} />
-            <InfoTag label="当前计划" value={selectedSceneProfile?.currentPlan ? planLabel(selectedSceneProfile.currentPlan) : undefined} />
-            <InfoTag label="当前正文" value={selectedSceneProfile?.currentVersion ? versionLabel(selectedSceneProfile.currentVersion) : undefined} />
-          </Space>
+        <div className="spirit-scene-meta-line">
+          <span><i>状态</i>{sceneStatusLabel(selectedScene.status)}</span>
+          <span><i>POV</i>{entityLabel(selectedSceneProfile?.povCharacter, selectedScene.povCharacterId) ?? '未定'}</span>
+          <span><i>地点</i>{entityLabel(selectedSceneProfile?.primaryLocation, selectedScene.primaryLocationId) ?? '未定'}</span>
+          <span><i>故事时间</i>{selectedScene.storyTimeLabel || '未定'}</span>
+          <span><i>当前计划</i>{selectedSceneProfile?.currentPlan ? planLabel(selectedSceneProfile.currentPlan) : '待整理'}</span>
+          <span><i>当前正文</i>{selectedSceneProfile?.currentVersion ? '已写入' : '待写'}</span>
         </div>
-        <div role="tablist" aria-label="场景详情" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-          {sceneTabs.map((tab) => <Button key={tab} id={`scene-tab-${tab}`} role="tab" aria-selected={sceneTab === tab} aria-controls={`scene-panel-${tab}`} size="small" theme={sceneTab === tab ? 'solid' : 'borderless'} type={sceneTab === tab ? 'primary' : 'tertiary'} onClick={() => setSceneTab(tab)}>{sceneTabLabel(tab)}</Button>)}
+        <div role="tablist" aria-label="场景详情" className="spirit-scene-tabs spirit-writing-stage-tabs">
+          {sceneTabs.map((tab) => <button key={tab} id={`scene-tab-${tab}`} role="tab" aria-selected={sceneTab === tab} aria-controls={`scene-panel-${tab}`} className="spirit-underline-tab" onClick={() => setSceneTab(tab)}>{sceneTabLabel(tab)}</button>)}
         </div>
-        <div id={`scene-panel-${sceneTab}`} role="tabpanel" aria-labelledby={`scene-tab-${sceneTab}`}>
+        <div id={`scene-panel-${sceneTab}`} role="tabpanel" aria-labelledby={`scene-tab-${sceneTab}`} className="spirit-scene-resource-paper">
         {sceneTab === 'plan' ? <ScenePlanPanel plans={plans} currentPlanId={selectedScene.currentPlanId} onCreate={() => onCreateResource('plan')} onEdit={(item) => onEditResource('plan', item)} onDelete={(item) => onDeleteResource('plan', item)} onActivate={(item) => onActivateResource('plan', item)} /> : null}
         {sceneTab === 'version' ? <SceneVersionPanel versions={versions} currentVersionId={selectedScene.currentVersionId} onCreate={() => onCreateResource('version')} onEdit={(item) => onEditResource('version', item)} onDelete={(item) => onDeleteResource('version', item)} onActivate={(item) => onActivateResource('version', item)} /> : null}
-        {sceneTab === 'summary' ? <SceneSummaryPanel summaries={summaries} onCreate={() => onCreateResource('summary')} onEdit={(item) => onEditResource('summary', item)} onDelete={(item) => onDeleteResource('summary', item)} onLifecycle={(item, action) => onLifecycle('summary', item, action)} /> : null}
-        {sceneTab === 'handoff' ? <SceneHandoffPanel handoffs={handoffs} onCreate={() => onCreateResource('handoff')} onEdit={(item) => onEditResource('handoff', item)} onDelete={(item) => onDeleteResource('handoff', item)} onLifecycle={(item, action) => onLifecycle('handoff', item, action)} /> : null}
+        {sceneTab === 'summary' ? <SceneSummaryPanel summaries={summaries} stampedResourceId={stampedResourceId} onCreate={() => onCreateResource('summary')} onEdit={(item) => onEditResource('summary', item)} onDelete={(item) => onDeleteResource('summary', item)} onLifecycle={(item, action) => onLifecycle('summary', item, action)} /> : null}
+        {sceneTab === 'handoff' ? <SceneHandoffPanel handoffs={handoffs} stampedResourceId={stampedResourceId} onCreate={() => onCreateResource('handoff')} onEdit={(item) => onEditResource('handoff', item)} onDelete={(item) => onDeleteResource('handoff', item)} onLifecycle={(item, action) => onLifecycle('handoff', item, action)} /> : null}
         </div>
       </div>}
-    </Card>}
+    </section>}
   />;
 }
 
+function sceneStatusLabel(status: string) {
+  return ({ planned: '计划中', writing: '写作中', reviewing: '审阅中', done: '已收束' } as Record<string, string>)[status] ?? status;
+}
+
 function SceneCard({ scene, profile, selected, onClick }: { scene: Scene; profile?: SceneProfile; selected: boolean; onClick: () => void }) {
+  const hasPlan = Boolean(scene.currentPlanId || profile?.currentPlan);
   const hasBody = Boolean(scene.currentVersionId && profile?.currentVersion);
   const hasSummary = Boolean(profile?.latestSummary);
   const hasHandoff = Boolean(profile?.latestHandoff);
   const unknown = !profile;
-  const summaryState = unknown ? '摘要未知' : hasSummary ? '摘要已确认' : '摘要待确认';
-  const handoffState = unknown ? '交接未知' : hasHandoff ? '有交接' : '缺交接';
   const slipStatus = unknown ? 'is-draft' : !hasBody ? 'is-blocked' : hasSummary && hasHandoff ? 'is-canon' : 'is-draft';
-  return <button type="button" onClick={onClick} className={`spirit-scene-slip ${slipStatus} ${selected ? 'is-active' : ''}`}>
-    <Text strong ellipsis={{ showTooltip: true }} style={{ display: 'block' }}>#{scene.orderIndex} {scene.title || '未命名场景'}</Text>
-    <Text type="tertiary" size="small" ellipsis={{ showTooltip: true }} style={{ display: 'block', marginTop: 4 }}>目标：{scene.goal || '未填写'}</Text>
-    <div className="spirit-lantern-row" style={{ marginTop: 8 }}>
-      <SpiritLantern state={scene.currentPlanId ? 'canon' : 'empty'} label={scene.currentPlanId ? '有计划' : '缺计划'} />
-      <SpiritLantern state={unknown ? 'draft' : hasBody ? 'canon' : 'blocked'} label={unknown ? '正文未知' : hasBody ? '有正文' : '缺正文'} />
-      <SpiritLantern state={hasSummary ? 'canon' : 'draft'} label={summaryState} />
-      <SpiritLantern state={hasHandoff ? 'canon' : 'draft'} label={handoffState} />
+  return <button type="button" aria-label={`#${scene.orderIndex} ${scene.title || '未命名场景'}`} onClick={onClick} className={`spirit-scene-slip ${slipStatus} ${selected ? 'is-active' : ''}`}>
+    <span className="spirit-scene-slip__meta">#{scene.orderIndex} · {entityLabel(profile?.povCharacter, scene.povCharacterId) ?? 'POV 未定'}</span>
+    <span className="spirit-scene-slip__title" title={scene.title || '未命名场景'}>{scene.title || '未命名场景'}</span>
+    <div className="spirit-lantern-row" style={{ marginTop: 10 }}>
+      <SpiritLantern state={hasPlan ? 'canon' : 'empty'} label={hasPlan ? '计划' : '缺计划'} />
+      <SpiritLantern state={unknown ? 'draft' : hasBody ? 'canon' : 'blocked'} label={unknown ? '正文未知' : hasBody ? '正文' : '缺正文'} />
+      <SpiritLantern state={hasSummary ? 'canon' : 'draft'} label={hasSummary ? '摘要' : '缺摘要'} />
+      <SpiritLantern state={hasHandoff ? 'canon' : 'draft'} label={hasHandoff ? '交接' : '缺交接'} />
     </div>
   </button>;
 }
 
+function SceneConnector({ solid }: { solid: boolean }) {
+  return <svg className="spirit-scene-connector" viewBox="0 0 28 24" aria-hidden="true"><path d="M2 12h24" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray={solid ? undefined : '4 4'} /></svg>;
+}
+
 function ScenePlanPanel({ plans, currentPlanId, onCreate, onEdit, onDelete, onActivate }: { plans: ScenePlan[]; currentPlanId?: string | null; onCreate: () => void; onEdit: (item: ScenePlan) => void; onDelete: (item: ScenePlan) => void; onActivate: (item: ScenePlan) => void }) {
+  const fields = [['goal', '场景目标'], ['outline', '大纲'], ['conflict', '冲突'], ['choice', '选择'], ['consequence', '后果'], ['readerPromise', '对读者的承诺'], ['readerPayoff', '兑现'], ['nextHook', '下一场钩子']] as const;
   return <ResourcePanel title="计划" empty="还没有场景计划。先写清楚这场要完成什么，再进入正文会更稳。" onCreate={onCreate} createLabel="新增计划">
-    {plans.map((plan) => <ResourceItem key={plan.id} title={planLabel(plan)} summary={plan.outline || plan.conflict || plan.goal} tags={[currentPlanId === plan.id ? '当前' : '', plan.canonStatus ?? ''].filter(Boolean)} onEdit={() => onEdit(plan)} onDelete={() => onDelete(plan)} extra={<Button size="small" disabled={currentPlanId === plan.id} onClick={() => onActivate(plan)}>设为当前</Button>} />)}
+    {plans.map((plan) => currentPlanId === plan.id ? <article key={plan.id} className="spirit-scene-plan-paper" aria-label="当前场景计划">
+      <dl className="spirit-scene-plan-grid">
+        {fields.map(([key, label]) => <div key={key} className={plan[key]?.trim() ? undefined : 'is-empty'}>
+          <dt>{label}</dt><dd>{plan[key]?.trim() || '未填写'}</dd>
+        </div>)}
+      </dl>
+      <div className="spirit-scene-plan-footer">
+        <Text type="tertiary" size="small">{planLabel(plan)} · 当前计划</Text>
+        <Space wrap>
+          <Button size="small" onClick={() => onEdit(plan)}>编辑</Button>
+          <Popconfirm title="确认删除？" content="删除为软删除，列表中将不再显示。" onConfirm={() => onDelete(plan)}><Button size="small" type="danger" theme="borderless">删除</Button></Popconfirm>
+        </Space>
+      </div>
+    </article> : <ResourceItem key={plan.id} title={planLabel(plan)} summary={plan.outline || plan.conflict || plan.goal} status={plan.canonStatus} onEdit={() => onEdit(plan)} onDelete={() => onDelete(plan)} extra={<Button size="small" onClick={() => onActivate(plan)}>设为当前</Button>} />)}
   </ResourcePanel>;
 }
 
 function SceneVersionPanel({ versions, currentVersionId, onCreate, onEdit, onDelete, onActivate }: { versions: SceneVersion[]; currentVersionId?: string | null; onCreate: () => void; onEdit: (item: SceneVersion) => void; onDelete: (item: SceneVersion) => void; onActivate: (item: SceneVersion) => void }) {
   return <ResourcePanel title="正文" empty="这个场景还没有正文。写完后，它会参与章节正文装配。" onCreate={onCreate} createLabel="写场景正文">
-    {versions.map((version) => <ResourceItem key={version.id} title={versionLabel(version)} summary={version.changeSummary || version.content} tags={[currentVersionId === version.id ? '当前正文' : '', `${version.wordCount ?? countWords(version.content)} 字`].filter(Boolean)} onEdit={() => onEdit(version)} onDelete={() => onDelete(version)} extra={<Button size="small" disabled={currentVersionId === version.id} onClick={() => onActivate(version)}>设为当前正文</Button>} />)}
+    {versions.map((version) => <ResourceItem key={version.id} title={versionLabel(version)} summary={version.changeSummary || version.content} source={version.source} current={currentVersionId === version.id} currentLabel="当前正文" tags={[`${version.wordCount ?? countWords(version.content)} 字`]} onEdit={() => onEdit(version)} onDelete={() => onDelete(version)} extra={<Button size="small" disabled={currentVersionId === version.id} onClick={() => onActivate(version)}>设为当前正文</Button>} />)}
   </ResourcePanel>;
 }
 
-function SceneSummaryPanel({ summaries, onCreate, onEdit, onDelete, onLifecycle }: { summaries: SceneSummary[]; onCreate: () => void; onEdit: (item: SceneSummary) => void; onDelete: (item: SceneSummary) => void; onLifecycle: (item: SceneSummary, action: 'confirm' | 'archive' | 'restore') => void }) {
+function SceneSummaryPanel({ summaries, stampedResourceId, onCreate, onEdit, onDelete, onLifecycle }: { summaries: SceneSummary[]; stampedResourceId?: string; onCreate: () => void; onEdit: (item: SceneSummary) => void; onDelete: (item: SceneSummary) => void; onLifecycle: (item: SceneSummary, action: 'confirm' | 'archive' | 'restore') => void }) {
   return <ResourcePanel title="摘要" empty="还没有场景摘要。确认摘要后，本章才能稳定汇总章节摘要。" onCreate={onCreate} createLabel="新增摘要">
-    {summaries.map((summary) => <ResourceItem key={summary.id} title={shortText(summary.summary, 32) || '摘要'} summary={summary.summary} tags={[summary.canonStatus ?? 'draft', summary.canonStatus === 'confirmed' ? '可靠上下文' : '未确认，不会作为可靠上下文'].filter(Boolean)} onEdit={() => onEdit(summary)} onDelete={() => onDelete(summary)} extra={<LifecycleButtons status={summary.canonStatus} onAction={(action) => onLifecycle(summary, action)} />} />)}
+    {summaries.map((summary) => <ResourceItem key={summary.id} title={shortText(summary.summary, 32) || '摘要'} summary={summary.summary} status={summary.canonStatus} stamped={summary.id === stampedResourceId} onEdit={() => onEdit(summary)} onDelete={() => onDelete(summary)} extra={<LifecycleButtons status={summary.canonStatus} onAction={(action) => onLifecycle(summary, action)} />} />)}
   </ResourcePanel>;
 }
 
-function SceneHandoffPanel({ handoffs, onCreate, onEdit, onDelete, onLifecycle }: { handoffs: SceneHandoff[]; onCreate: () => void; onEdit: (item: SceneHandoff) => void; onDelete: (item: SceneHandoff) => void; onLifecycle: (item: SceneHandoff, action: 'confirm' | 'archive' | 'restore') => void }) {
+function SceneHandoffPanel({ handoffs, stampedResourceId, onCreate, onEdit, onDelete, onLifecycle }: { handoffs: SceneHandoff[]; stampedResourceId?: string; onCreate: () => void; onEdit: (item: SceneHandoff) => void; onDelete: (item: SceneHandoff) => void; onLifecycle: (item: SceneHandoff, action: 'confirm' | 'archive' | 'restore') => void }) {
   return <ResourcePanel title="交接" empty="还没有场景交接。交接用于提醒下一场必须接住的变化、悬念和风险。" onCreate={onCreate} createLabel="新增交接">
-    {handoffs.map((handoff) => <ResourceItem key={handoff.id} title={shortText(displayValue(handoff.nextSceneMust) || displayValue(handoff.readerKnows), 32) || '交接'} summary={displayValue(handoff.readerKnows) || displayValue(handoff.openQuestions) || displayValue(handoff.nextSceneMust)} tags={[handoff.canonStatus ?? 'draft', handoff.canonStatus === 'confirmed' ? '可靠交接' : '未确认，不会作为可靠上下文'].filter(Boolean)} onEdit={() => onEdit(handoff)} onDelete={() => onDelete(handoff)} extra={<LifecycleButtons status={handoff.canonStatus} onAction={(action) => onLifecycle(handoff, action)} />} />)}
+    {handoffs.map((handoff) => <ResourceItem key={handoff.id} title={shortText(displayValue(handoff.nextSceneMust) || displayValue(handoff.readerKnows), 32) || '交接'} summary={displayValue(handoff.readerKnows) || displayValue(handoff.openQuestions) || displayValue(handoff.nextSceneMust)} status={handoff.canonStatus} stamped={handoff.id === stampedResourceId} onEdit={() => onEdit(handoff)} onDelete={() => onDelete(handoff)} extra={<LifecycleButtons status={handoff.canonStatus} onAction={(action) => onLifecycle(handoff, action)} />} />)}
   </ResourcePanel>;
 }
 
 function ResourcePanel({ title, empty, onCreate, createLabel, children }: { title: string; empty: string; onCreate: () => void; createLabel: string; children: ReactNode }) {
   const hasChildren = Array.isArray(children) ? children.length > 0 : Boolean(children);
-  return <section>
+  return <section className="spirit-scene-resource-panel">
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
       <Text strong>{title}</Text>
       <Button size="small" theme="solid" type="primary" icon={<IconPlus />} onClick={onCreate}>{createLabel}</Button>
@@ -149,11 +166,20 @@ function ResourcePanel({ title, empty, onCreate, createLabel, children }: { titl
   </section>;
 }
 
-function ResourceItem({ title, summary, tags, extra, onEdit, onDelete }: { title: string; summary?: string | null; tags: string[]; extra?: ReactNode; onEdit: () => void; onDelete: () => void }) {
-  const isCanon = tags.some((tag) => tag.includes('当前') || tag.includes('confirmed') || tag.includes('可靠'));
-  return <article className={`spirit-memory-slip ${isCanon ? 'is-canon' : 'is-draft'}`}>
+function ResourceItem({ title, summary, status, source, current, currentLabel, tags = [], stamped, extra, onEdit, onDelete }: { title: string; summary?: string | null; status?: string | null; source?: string | null; current?: boolean; currentLabel?: string; tags?: string[]; stamped?: boolean; extra?: ReactNode; onEdit: () => void; onDelete: () => void }) {
+  const markRef = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => { if (stamped) replayAnimation(markRef.current, spiritMotion.stamp); }, [stamped]);
+  const confirmed = status === 'confirmed' || current;
+  const archived = status === 'archived';
+  return <article className={`spirit-memory-slip ${confirmed ? 'is-canon' : 'is-draft'}`}>
+    {current ? <span className="spirit-current-ribbon" aria-label={currentLabel ?? '当前'} /> : null}
     <div style={{ minWidth: 0 }}>
-      <Space wrap spacing={6}>{tags.map((tag) => <SpiritSealTag key={tag} tone={tag.includes('当前') || tag.includes('confirmed') || tag.includes('可靠') ? 'jade' : 'gold'}>{tag}</SpiritSealTag>)}</Space>
+      <Space wrap spacing={6}>
+        {source ? <VersionSourceMark source={source} /> : null}
+        {status === 'confirmed' || archived ? <span ref={status === 'confirmed' ? markRef : undefined} className="spirit-memory-slip__canon"><CanonMark status={status} withLabel /></span> : status ? <span className="spirit-memory-slip__draft-lamp"><span className="spirit-progress-dot is-missing" />草稿</span> : null}
+        {current ? <SpiritSealTag tone="jade">{currentLabel}</SpiritSealTag> : null}
+        {tags.map((tag) => <SpiritSealTag key={tag} tone="gold">{tag}</SpiritSealTag>)}
+      </Space>
       <Text strong style={{ display: 'block', marginTop: 8 }}>{title}</Text>
       {summary ? <Paragraph ellipsis={{ rows: 3, showTooltip: true }} style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{summary}</Paragraph> : null}
     </div>
@@ -175,7 +201,6 @@ function LifecycleButtons({ status, onAction }: { status?: string | null; onActi
 function planLabel(plan: ScenePlan) {
   return plan.title || plan.goal || `计划 ${shortText(plan.id, 8)}`;
 }
-
 
 function sceneTabLabel(tab: SceneDetailTab) {
   return ({ plan: '计划', version: '正文', summary: '摘要', handoff: '交接' } as const)[tab];

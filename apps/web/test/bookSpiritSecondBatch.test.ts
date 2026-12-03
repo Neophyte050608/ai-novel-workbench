@@ -68,7 +68,7 @@ test('writing has small avatars and static threads, not large portraits or glowi
   assert.match(rule(`${writingScope} .spirit-lantern__dot`), /box-shadow:\s*none/);
   assert.match(rule(`${writingScope} .book-spirit-inline-empty__halo`), /background:\s*none/);
   // State labels, editing actions and finite stamp feedback remain in the original sources.
-  assert.match(source('features/chapters/ChapterWorkspace.tsx'), /SpiritLantern|SpiritSealTag/);
+  assert.match(source('features/chapters/ChapterFlowPanel.tsx'), /SpiritLantern|SpiritSealTag/);
   assert.match(css, /@keyframes spirit-stamp-drop/);
 });
 

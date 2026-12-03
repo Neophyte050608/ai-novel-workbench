@@ -4,7 +4,7 @@
 
 - 左侧使用固定导航，主内容区统一 `24px` padding。
 - 工作台使用 `shared/ui/workbench/WorkbenchShell` 组织导航和内容；领域模块可使用 `ModuleShell` 展示标题、描述与主操作，不再使用已移除的 `PageHeader`。
-- 卡片圆角统一 `12px`，内容块间距统一 `16px`。
+- 纸页圆角统一 `var(--spirit-radius-paper)`（6px），内容块间距统一 `16px`。
 - 全局 CSS 只保留 app 外壳、主题 token 和全局 Semi 修正；共享组件样式放在 `shared/ui`，领域样式放在对应 `features` 目录。
 
 ## 按钮摆放

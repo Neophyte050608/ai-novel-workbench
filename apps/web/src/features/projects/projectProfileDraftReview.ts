@@ -180,7 +180,7 @@ export function buildProjectProfileDraftEditorState(project: Partial<Project> | 
     const currentValue = formatDraftValue(projectValue);
     values[key] = aiValue;
     currentValues[key] = currentValue;
-    decisions[key] = aiValue.trim().length > 0 && normalizeComparableValue(aiValue, key) !== normalizeComparableValue(currentValue, key) ? 'use_ai' : 'keep_current';
+    decisions[key] = canUseProjectProfileDraftValue(key, aiValue) && normalizeComparableValue(aiValue, key) !== normalizeComparableValue(currentValue, key) ? 'use_ai' : 'keep_current';
   }
 
   return { values, currentValues, decisions };
@@ -239,7 +239,8 @@ export function readProjectProfileFieldValue(project: Partial<Project> | Record<
 
 export function getProjectProfileDraftFieldStatus(state: ProjectProfileDraftEditorState, key: ProjectProfileDraftFieldKey): ProjectProfileDraftFieldStatus {
   if (normalizeComparableValue(state.values[key], key) === normalizeComparableValue(state.currentValues[key], key)) return 'unchanged';
-  return state.decisions[key] === 'use_ai' ? 'apply' : 'skipped';
+  const normalized = normalizePayloadValue(key, state.values[key]);
+  return state.decisions[key] === 'use_ai' && normalized !== undefined ? 'apply' : 'skipped';
 }
 
 export function formatProjectProfileCurrentValue(project: Partial<Project> | Record<string, unknown>, key: ProjectProfileDraftFieldKey) {
@@ -266,7 +267,11 @@ function normalizeComparableValue(value: string, key: ProjectProfileDraftFieldKe
   return Number.isFinite(numeric) ? String(numeric) : trimmed;
 }
 
-function normalizePayloadValue(key: ProjectProfileDraftFieldKey, value: string) {
+export function canUseProjectProfileDraftValue(key: ProjectProfileDraftFieldKey, value: string) {
+  return normalizePayloadValue(key, value) !== undefined;
+}
+
+export function normalizePayloadValue(key: ProjectProfileDraftFieldKey, value: string) {
   const trimmed = value.trim();
   if (!trimmed) return undefined;
   if (!numericFields.has(key)) return trimmed;

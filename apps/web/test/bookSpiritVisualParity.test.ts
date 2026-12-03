@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const read=(p:string)=>readFileSync(new URL(`../src/${p}`,import.meta.url),'utf8');
-test('runtime declares the approved lilac prototype palette in both themes',()=>{
+test('runtime declares the paper & ink palette in both themes',()=>{
  const css=read('app/designTokens.css');
- for(const value of ['#ece9f3','#faf8fc','#fffdf8','#302d42','#7963b3','#181622','#242030','#2c2831','#eee7f5']) assert.ok(css.includes(value),value);
+ for(const value of ['#f3eee5','#fbf8f1','#fdfaf4','#2b2a30','#b5473a','#1a1917','#26231f','#2a2722','#ece5d8']) assert.ok(css.includes(value),value);
+ assert.ok(css.includes('#7358ad'),'#7358ad');
  assert.match(read('main.tsx'),/prototypeTheme.css/);
  assert.match(css,/--spirit-font-serif:/);
  assert.match(css,/--semi-color-primary:/);

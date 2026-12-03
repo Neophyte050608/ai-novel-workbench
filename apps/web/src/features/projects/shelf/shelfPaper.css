@@ -1,0 +1,20 @@
+.spirit-library-welcome { min-height: 330px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 0; margin-bottom: 24px; border: 1px solid var(--spirit-border); border-radius: var(--spirit-radius-paper); background: var(--spirit-paper); box-shadow: var(--spirit-shadow-sm); }
+.spirit-library-welcome > div:first-child { padding: 40px 44px; }
+.spirit-library-welcome h1 { font: 600 34px/1.35 var(--spirit-font-serif); margin: 12px 0; }
+.book-spirit-app .spirit-library .spirit-library-welcome h1 { font: 600 34px/1.35 var(--spirit-font-serif); margin: 12px 0; }
+.book-spirit-app .spirit-library .spirit-library-eyebrow { color: var(--spirit-gold-text); }
+.spirit-library-eyebrow { color: var(--spirit-gold-text); }
+.spirit-library-welcome p { max-width: 58ch; font-size: 14px; line-height: 1.8; }
+.spirit-library-welcome-art { position: relative; height: 330px; min-width: 0; }
+.spirit-library-welcome-art img { position: absolute; inset: 0; height: 100%; width: 100%; aspect-ratio: auto; object-fit: cover; object-position: 70% 30%; mask-image: linear-gradient(90deg, transparent, var(--spirit-ink) 22%); }
+.book-spirit-app .spirit-library .project-shelf-layout { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 24px; }
+.book-spirit-app .spirit-library .project-shelf-sidebar { padding: 20px 22px; border: 1px solid var(--spirit-border); border-radius: var(--spirit-radius-paper); background: var(--spirit-paper); box-shadow: var(--spirit-shadow-sm); }
+.book-spirit-app .spirit-library .project-shelf-sidebar.spirit-sidebar { padding: 20px 22px; border: 1px solid var(--spirit-border); border-radius: var(--spirit-radius-paper); background: var(--spirit-paper); box-shadow: var(--spirit-shadow-sm); }
+.spirit-library .spirit-project-list { padding-top: 16px; }
+.spirit-library-frontpage { padding: 28px 30px; }
+.spirit-library-frontpage .spirit-shelf-hero h1 { font-size: 28px; }
+.spirit-library-frontpage .spirit-shelf-hero p { font-family: var(--spirit-font-serif); font-size: 15px; }
+.spirit-library-frontpage .spirit-shelf-hero__actions { margin-top: 12px; }
+.spirit-library-frontpage .spirit-shelf-whisper { background: transparent; border-color: var(--spirit-border); }
+@media (max-width: 980px) { .book-spirit-app .spirit-library .project-shelf-layout { grid-template-columns: minmax(0, 1fr); } .spirit-library-welcome { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .spirit-library-welcome > div:first-child { padding: 24px; } .spirit-library-welcome-art { order: 0; } .spirit-library-welcome h1 { font-size: 28px; } }
+@media (max-width: 600px) { .spirit-library-welcome { grid-template-columns: minmax(0, 1fr); } .spirit-library-welcome-art { height: 220px; } .spirit-library-welcome > div:first-child { padding: 24px; } .spirit-library-frontpage { padding: 20px; } .spirit-library .spirit-project-list { overflow-x: auto; flex-wrap: nowrap; } }

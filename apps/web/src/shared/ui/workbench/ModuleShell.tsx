@@ -3,6 +3,17 @@ import { Typography } from '@douyinfe/semi-ui';
 
 const { Title, Text } = Typography;
 
-export function ModuleShell({ title, description, action, children }: { title: string; description: string; action?: ReactNode; children: ReactNode }) {
-  return <div><section style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24, marginBottom: 16 }}><div><Title heading={3} style={{ margin: 0 }}>{title}</Title><Text type="tertiary" style={{ display: 'block', marginTop: 6 }}>{description}</Text></div>{action}</section>{children}</div>;
+export function ModuleShell({ title, description, action, children, kicker = '执笔创作', note }: { title: string; description: string; action?: ReactNode; children: ReactNode; kicker?: string; note?: ReactNode }) {
+  return <div className="spirit-module-shell">
+    <section className="spirit-module-head">
+      <div className="spirit-module-head__copy">
+        <span className="spirit-module-head__kicker">{kicker}</span>
+        <Title heading={3} className="spirit-module-head__title" style={{ margin: 0 }}>{title}</Title>
+        <Text type="tertiary" className="spirit-module-head__description">{description}</Text>
+      </div>
+      {action ? <div className="spirit-module-head__actions">{action}</div> : null}
+    </section>
+    {note ? <div className="spirit-module-note">{note}</div> : null}
+    {children}
+  </div>;
 }

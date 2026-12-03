@@ -4,7 +4,7 @@
   max-height: calc(100dvh - 48px);
   background: var(--spirit-paper, var(--semi-color-bg-0));
   border: 1px solid var(--spirit-border, var(--semi-color-border));
-  border-radius: 16px;
+  border-radius: var(--spirit-radius-paper);
   overflow: hidden;
 }
 .spirit-editor-dialog .semi-modal-header,
@@ -28,7 +28,7 @@
 .spirit-editor-dialog textarea { max-width: 100%; box-sizing: border-box; }
 @media (max-width: 600px) {
   .spirit-editor-dialog { width: calc(100vw - 16px) !important; margin: 8px; }
-  .spirit-editor-dialog .semi-modal-content { max-height: calc(100dvh - 16px); border-radius: 12px; }
+  .spirit-editor-dialog .semi-modal-content { max-height: calc(100dvh - 16px); border-radius: var(--spirit-radius-paper); }
   .spirit-editor-dialog--reading .semi-modal-content { height: calc(100dvh - 16px); }
   .spirit-editor-dialog .semi-modal-body { padding: 12px; }
   .spirit-editor-dialog .semi-modal-body .semi-form .spirit-form-grid { grid-template-columns: minmax(0, 1fr); }

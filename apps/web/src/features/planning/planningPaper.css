@@ -1,16 +1,39 @@
-/* Static gold chapter thread; selection carries meaning, not perpetual movement. */
-.spirit-planning-workspace .planning-workspace__grid{grid-template-columns:minmax(180px,220px) minmax(230px,300px) minmax(0,1fr);align-items:start}
-.spirit-planning-workspace .planning-workspace__card{min-width:0;border-radius:3px;background:var(--spirit-surface)!important;transform:none!important;box-shadow:var(--spirit-shadow-sm)}
-.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row){font:inherit;color:var(--spirit-ink);border-radius:2px!important;background:var(--spirit-surface)!important;border-color:var(--spirit-border)!important;transform:none!important;overflow-wrap:anywhere}
-.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row)[aria-pressed=true]{border-color:var(--spirit-gold)!important;background:var(--spirit-canvas-soft)!important;border-left-width:3px!important}
-.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row):hover,.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row):focus-visible{border-color:var(--spirit-gold)!important;outline-offset:3px}
-.spirit-planning-workspace .spirit-plan-axis::before{width:1px;background:var(--spirit-gold);opacity:.65}
-.spirit-planning-workspace .spirit-plan-axis>*::before{width:7px;height:7px;border-width:1px;left:-16px}
+/* Planning paper modules: canvas + separate slips instead of one nested admin card. */
+.spirit-planning-workspace{display:grid;gap:16px;min-width:0}
+.spirit-planning-head{margin-bottom:0}
+.spirit-planning-actions{align-items:center}
+.spirit-planning-layout{display:grid;grid-template-columns:minmax(190px,240px) minmax(250px,320px) minmax(0,1fr);gap:20px;align-items:start}
+.spirit-planning-paper{min-width:0;min-height:600px;padding:14px 12px;border:1px solid var(--spirit-border);border-radius:var(--spirit-radius-paper);background:var(--spirit-paper);box-shadow:var(--spirit-shadow-sm)}
+.spirit-planning-volume-paper,.spirit-planning-plan-list-paper{position:sticky;top:72px;max-height:calc(100vh - 96px);overflow:auto}
+.spirit-planning-detail-paper{padding:24px 32px 26px}
+.spirit-planning-paper__head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--spirit-border)}
+.spirit-planning-paper__head--stacked{align-items:flex-start;gap:var(--spirit-space-3)}
+.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row){font:inherit;color:var(--spirit-ink);border-radius:var(--spirit-radius-paper)!important;background:transparent!important;border-color:transparent!important;transform:none!important;overflow-wrap:anywhere}
+.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row)[aria-pressed=true]{border-color:var(--spirit-gold-border)!important;background:var(--spirit-paper-2)!important;box-shadow:inset 3px 0 0 var(--spirit-gold)}
+.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row):hover{background:var(--spirit-surface-hover)!important}
+.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row):focus-visible{outline:2px solid var(--spirit-gold);outline-offset:3px}
+.spirit-planning-workspace .spirit-plan-axis{position:relative;padding-left:16px}
+.spirit-planning-workspace .spirit-plan-axis::before{content:'';position:absolute;left:4px;top:6px;bottom:6px;width:1px;background:var(--spirit-gold);opacity:.65}
+.spirit-planning-workspace .spirit-plan-axis>*{position:relative}
+.spirit-planning-workspace .spirit-plan-axis>*::before{content:'';position:absolute;left:-15px;top:18px;width:7px;height:7px;border:1px solid var(--spirit-gold);border-radius:50%;background:var(--spirit-paper)}
 .spirit-plan-detail{min-width:0;color:var(--spirit-ink)}
-.spirit-plan-detail>div:first-child{flex-wrap:wrap}
+.spirit-plan-detail>div:first-child{flex-wrap:wrap;padding-bottom:18px;border-bottom:1px solid var(--spirit-border)}
 .spirit-plan-detail h4{font-family:var(--spirit-font-serif);font-size:24px}
-.spirit-plan-detail .spirit-plan-info{border-radius:2px!important;border:0!important;border-bottom:1px solid var(--spirit-border)!important;background:var(--spirit-surface)!important;padding:12px 0!important}
+.spirit-plan-detail .spirit-plan-info{border-radius:0!important;border:0!important;border-bottom:1px solid var(--spirit-border)!important;background:transparent!important;padding:12px 0!important}
 .spirit-plan-detail .spirit-plan-info .semi-typography-paragraph{font-family:var(--spirit-font-serif);line-height:1.9}
-@media(max-width:1250px){.spirit-planning-workspace .planning-workspace__grid{grid-template-columns:minmax(180px,220px) minmax(0,1fr)}.spirit-planning-workspace .planning-workspace__grid>.planning-workspace__card:first-child{grid-column:auto}.spirit-planning-workspace .planning-workspace__grid>.planning-workspace__card:last-child{grid-column:1/-1}}
-@media(max-width:700px){.spirit-planning-workspace .planning-workspace__grid{grid-template-columns:1fr}.spirit-planning-workspace .planning-workspace__grid>.planning-workspace__card{grid-column:1!important}.spirit-planning-workspace .app-page-hero{flex-wrap:wrap}.spirit-planning-workspace .app-page-actions{flex-wrap:wrap}}
+@media(max-width:1250px){.spirit-planning-layout{grid-template-columns:minmax(190px,240px) minmax(0,1fr)}.spirit-planning-detail-paper{grid-column:1/-1}.spirit-planning-plan-list-paper{position:static;max-height:none}}
+@media(max-width:700px){.spirit-planning-layout{grid-template-columns:1fr}.spirit-planning-paper{min-height:0}.spirit-planning-volume-paper{position:static;max-height:none}.spirit-planning-detail-paper{grid-column:auto;padding:18px}.spirit-planning-actions{flex-wrap:wrap;justify-content:flex-start}}
 @media(prefers-reduced-motion:reduce){.spirit-planning-workspace *{animation:none!important;transition:none!important}}
+.spirit-planning-workspace { container-type: inline-size; }
+.spirit-planning-workspace .planning-workspace__grid.spirit-planning-layout { grid-template-columns: minmax(190px,240px) minmax(250px,320px) minmax(0,1fr); }
+.spirit-planning-workspace .spirit-planning-paper { min-height: 0; }
+.spirit-planning-workspace .planning-workspace__card:first-child{grid-column:auto}
+.spirit-planning-workspace .spirit-planning-detail-paper { min-height: 560px; padding: 18px 24px; }
+.spirit-planning-workspace .spirit-planning-paper__head h5 { font: 600 15px var(--spirit-font-serif); }
+.spirit-planning-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px 16px; text-align: center; font-size: 13px; line-height: 1.8; }
+.spirit-planning-empty > .semi-typography:first-child { font-family: var(--spirit-font-serif); }
+.spirit-planning-workspace .spirit-plan-detail > div:first-child { gap: 10px; }
+.spirit-planning-workspace .spirit-plan-info { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; padding: 14px 0 !important; }
+.spirit-planning-workspace .spirit-plan-info > .semi-typography:first-child { font-family: var(--spirit-font-serif); color: var(--spirit-gold-text); }
+@container (max-width: 1040px) { .spirit-planning-workspace .planning-workspace__grid.spirit-planning-layout { grid-template-columns: 220px minmax(0, 1fr); } .spirit-planning-workspace .spirit-planning-detail-paper { grid-column: 1 / -1; } }
+@container (max-width: 620px) { .spirit-planning-workspace .planning-workspace__grid.spirit-planning-layout { grid-template-columns: minmax(0, 1fr); } .spirit-planning-workspace .spirit-planning-detail-paper { grid-column: auto; } .spirit-planning-workspace .spirit-plan-info { grid-template-columns: minmax(0, 1fr); } }

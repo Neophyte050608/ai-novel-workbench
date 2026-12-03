@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { characterToRecord, locationToRecord, parseSubResourceInput, recordToWorldItemInput } from '../src/features/entities/adapters';
+import { abilityToRecord, characterToRecord, factionToRecord, locationToRecord, parseSubResourceInput, recordToAbilityInput, recordToFactionInput, recordToLocationInput, recordToSpeciesInput, recordToStoryItemInput, recordToWorldItemInput, recordToWorldRuleInput, speciesToRecord, storyItemToRecord, worldItemToRecord, worldRuleToRecord } from '../src/features/entities/adapters';
 import { filterEntityRecords, isPersistedEntityId, type EntityRecord, type SubResourceConfig } from '../src/features/entities/model';
 import { buildRelationshipInput, type BuildRelationshipInputArgs } from '../src/features/entities/relationships';
-import type { Character, Location } from '../src/features/entities/types';
+import type { Ability, Character, Faction, Location, Species, StoryItem, WorldItem, WorldRule } from '../src/features/entities/types';
 
 const character: Character = {
   id: 'char-1', projectId: 'p1', name: '沈砚', importance: 7, canonStatus: 'draft',
@@ -46,6 +46,43 @@ test('location fields prefer latest state values and fall back on null', () => {
   assert.equal(result.fields.notes, '潮汐异常');
 });
 
+test('all generic entity adapters expose API canonStatus as read-only fields without replacing business status', () => {
+  const base = { projectId: 'p1', importance: 4, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z' };
+  const rows = [
+    locationToRecord({ ...base, id: 'loc-canon', name: '潮汐塔', canonStatus: 'confirmed', lifecycleStatus: 'active' } satisfies Location),
+    factionToRecord({ ...base, id: 'fac-canon', name: '潮汐会', canonStatus: 'archived', status: 'active' } satisfies Faction),
+    speciesToRecord({ ...base, id: 'spe-canon', name: '潮民', canonStatus: 'draft', status: 'rare' } satisfies Species),
+    storyItemToRecord({ ...base, id: 'item-canon', name: '潮汐铃', canonStatus: 'confirmed', itemType: 'artifact', lifecycleStatus: 'hidden' } satisfies StoryItem),
+    abilityToRecord({ ...base, id: 'ability-canon', name: '听潮', canonStatus: 'archived', abilityType: 'sense', visibility: 'private' } satisfies Ability),
+    worldRuleToRecord({ ...base, id: 'rule-canon', title: '潮汐律', canonStatus: 'confirmed', status: 'active' } satisfies WorldRule),
+    worldItemToRecord({ ...base, id: 'world-canon', name: '潮汐历法', canonStatus: 'draft', type: 'system', visibility: 'public' } satisfies WorldItem),
+  ];
+
+  assert.deepEqual(rows.map((row) => row.fields.canonStatus), ['confirmed', 'archived', 'draft', 'confirmed', 'archived', 'confirmed', 'draft']);
+  assert.equal(rows[0].fields.lifecycleStatus, 'active');
+  assert.equal(rows[1].fields.status, 'active');
+  assert.equal(rows[2].fields.status, 'rare');
+  assert.equal(rows[3].fields.lifecycleStatus, 'hidden');
+  assert.equal(rows[4].fields.visibility, 'private');
+  assert.equal(rows[5].fields.status, 'active');
+  assert.equal(rows[6].fields.visibility, 'public');
+});
+
+test('read-only canonStatus added to entity fields is omitted from generic save payloads', () => {
+  const values = { name: '潮汐塔', title: '潮汐律', canonStatus: 'confirmed', locationType: 'city', status: 'active', lifecycleStatus: 'hidden', visibility: 'private', type: 'system' };
+  for (const input of [
+    recordToLocationInput(values),
+    recordToFactionInput(values),
+    recordToSpeciesInput(values),
+    recordToStoryItemInput(values),
+    recordToAbilityInput(values),
+    recordToWorldRuleInput(values),
+    recordToWorldItemInput(values, 'system'),
+  ]) {
+    assert.equal('canonStatus' in input, false, JSON.stringify(input));
+  }
+});
+
 test('world item edit omits an unchanged legacy type but preserves explicit null on the wire', () => {
   const input = recordToWorldItemInput({ name: '潮汐历法', type: 'legacy', summary: null }, 'legacy');
   assert.deepEqual(JSON.parse(JSON.stringify(input)), { name: '潮汐历法', summary: null });
@@ -62,9 +99,10 @@ test('subresource edit clears blank optional fields with null and omits blank re
   });
 });
 
-test('persisted IDs exclude empty IDs and local fixture prefixes', () => {
+test('persisted IDs include seeded records and exclude empty IDs and local placeholder prefixes', () => {
   assert.equal(isPersistedEntityId(' char-1 '), true);
-  for (const id of [undefined, '', '  ', ' local-1', 'sample-1', 'placeholder-1', 'example-1']) {
+  assert.equal(isPersistedEntityId('sample-fog-harbor-character-linyan'), true);
+  for (const id of [undefined, '', '  ', ' local-1', 'placeholder-1', 'example-1']) {
     assert.equal(isPersistedEntityId(id), false, `expected ${JSON.stringify(id)} not to be persisted`);
   }
 });

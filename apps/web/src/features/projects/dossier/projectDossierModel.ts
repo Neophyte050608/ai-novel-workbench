@@ -4,6 +4,8 @@ import type { Project, UpdateProjectInput } from '../types';
 
 type DossierField = { key: keyof Project & keyof UpdateProjectInput; label: string; long?: boolean; options?: { value: string; label: string }[] };
 type DossierGroup = { title: string; fields: DossierField[] };
+export type DossierTocItem = { key: string; label: string; filled: boolean; chars: number; target: 'banner' | 'field' };
+export type DossierTocGroup = { title: string; filledCount: number; total: number; items: DossierTocItem[] };
 
 const projectStatusOptions = statusOptions(['planning', 'active', 'paused', 'completed', 'archived'] as const);
 const projectNullableFields = new Set(['subtitle', 'logline', 'summary', 'premise', 'coreIdea', 'mainPlot', 'intro', 'storySeed', 'worldview', 'eraBackground', 'targetLength', 'estimatedChapters', 'wordsPerChapter', 'writingStyle', 'tone', 'pov', 'protagonist']);
@@ -55,6 +57,39 @@ function hasDisplayValue(value: unknown) {
   if (value === undefined || value === null || value === '') return false;
   if (Array.isArray(value)) return value.length > 0;
   return true;
+}
+
+export function getDossierTocGroups(project: Project): DossierTocGroup[] {
+  return projectInfoGroups.map((group) => {
+    const items = group.fields.map((field) => {
+      const value = project[field.key];
+      const filled = hasDisplayValue(value);
+      return {
+        key: field.key,
+        label: field.label,
+        filled,
+        chars: field.long && filled ? [...String(value)].length : 0,
+        target: isDossierBannerKey(field.key) ? 'banner' : 'field',
+      } satisfies DossierTocItem;
+    });
+    return {
+      title: group.title,
+      filledCount: items.filter((item) => item.filled).length,
+      total: items.length,
+      items,
+    };
+  });
+}
+
+export function getDossierCompleteness(project: Project): { filled: number; total: number } {
+  return {
+    filled: getDossierTocGroups(project).reduce((sum, group) => sum + group.filledCount, 0),
+    total: 20,
+  };
+}
+
+function isDossierBannerKey(key: string) {
+  return key === 'title' || key === 'subtitle' || key === 'status' || key === 'language' || key === 'estimatedChapters' || key === 'wordsPerChapter';
 }
 
 export function getFilledProjectDossierItems(project: Project) {
