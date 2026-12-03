@@ -34,7 +34,7 @@ test('visual alignment covers portal theme and shared paper surfaces',()=>{
  assert.match(css,/--semi-font-family:/);
  assert.match(css,/\.spirit-workbench-nav__item\.is-active/);
  assert.match(css,/\.semi-card[^}]*transform:none\s*!important/);
- assert.match(css,/\.spirit-project-ai-workspace__review/);
+ assert.match(css,/\.profile-ai-review/);
 });
 test('dossier has a single AI entry rather than repeated top and banner actions',()=>{
  const source=read('features/projects/dossier/ProjectDossier.tsx');
@@ -42,6 +42,6 @@ test('dossier has a single AI entry rather than repeated top and banner actions'
  assert.doesNotMatch(banner,/<Button/);
 });
 test('AI review portal uses paper colors without requiring the App ancestor',()=>{
- const css=readStyle('features/projects/aiFolioPaper.css');
- assert.match(css, /\.spirit-project-ai-workspace__review\s*\{\s*background:\s*var\(--spirit-paper\)\s*!important/);
+ const css=readStyle('features/projects/profile-ai/profileAi.css');
+ assert.match(css, /\.profile-ai-review\s*\{[^}]*background:\s*var\(--spirit-paper\)/);
 });

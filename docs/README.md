@@ -19,6 +19,8 @@ docs/development/project-progress-and-plan-2026-12-03.md
 
 [架构优先级索引（2026-12-01）](development/architecture-priorities-2026-12-01.md) 保留架构依据与模块导航；最新任务状态以 [项目进度与开发计划](development/project-progress-and-plan-2026-12-03.md) 和 [任务拆分](development/task-breakdown.md) 为准。
 
+A1 已提交至 main。下一轮先做 A2 + A3 的模型输入包，后续生成/审阅/正文顺序见 [A1 之后的开发计划](development/next-development-plan-2026-12-03.md)；该计划尚未启动实施。
+
 ## 目录分工
 
 ```text

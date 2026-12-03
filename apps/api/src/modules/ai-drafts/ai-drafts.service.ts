@@ -89,7 +89,7 @@ export class AiDraftsService {
     });
   }
 
-  async createDraft(projectId: string, dto: CreateAiDraftDto) {
+  async createDraft(projectId: string, dto: CreateAiDraftDto, generationMetadata?: Prisma.InputJsonObject) {
     validateWrite(dto, writeSchemas.draft);
     assertNonEmptyBody(dto);
     await this.ensureProject(projectId);
@@ -112,6 +112,7 @@ export class AiDraftsService {
         feedback: trimOptional(dto.feedback),
         previousDraftId: trimOptional(dto.previousDraftId),
         status: GeneratedDraftStatus.pending,
+        generationMetadata,
       },
     });
   }
@@ -131,7 +132,10 @@ export class AiDraftsService {
     if (Object.prototype.hasOwnProperty.call(dto, 'textPreview')) data.textPreview = trimOptional(dto.textPreview);
     if (Object.prototype.hasOwnProperty.call(dto, 'feedback')) data.feedback = trimOptional(dto.feedback);
     if (Object.keys(data).length === 0) throw new BadRequestException('request body must include at least one writable field');
-    return this.changePendingDraft(projectId, draftId, (client, draft) => client.generatedDraft.update({ where: { id: draft.id }, data }));
+    return this.changePendingDraft(projectId, draftId, (client, draft) => {
+      if (dto.payload !== undefined) this.assertProfileRevisionScope(draft, dto.payload);
+      return client.generatedDraft.update({ where: { id: draft.id }, data });
+    });
   }
 
   async discardDraft(projectId: string, draftId: string) {
@@ -168,6 +172,10 @@ export class AiDraftsService {
     validateWrite(dto, fields('feedback'));
     return this.changePendingDraft(projectId, draftId, async (client, draft) => {
       if (draft.sourceAttemptId) throw new BadRequestException('standard generation feedback requires a new generation task');
+      const metadata = draft.generationMetadata;
+      if (draft.targetType === 'project_profile' && metadata && typeof metadata === 'object' && !Array.isArray(metadata) && ['revise', 'reimagine'].includes(String(metadata.intent))) {
+        throw new BadRequestException('profile revision feedback requires the scoped revision endpoint');
+      }
       const feedback = dto.feedback?.trim() || draft.feedback?.trim() || null;
       if (!feedback) throw new BadRequestException('feedback is required to create a regenerated mock draft');
       await client.generatedDraft.update({
@@ -320,12 +328,28 @@ export class AiDraftsService {
     if (draft.targetId && draft.targetId !== draft.projectId) {
       throw new BadRequestException('project_profile targetId must match projectId');
     }
+    this.assertProfileRevisionScope(draft, draft.payload);
     const data = buildProjectProfileProjectUpdatePayload(sanitizeProjectProfilePayload(jsonObject(draft.payload), { requireWritableField: true }));
     if (Object.keys(data).length === 0) throw new BadRequestException('payload must include at least one writable project profile field');
     const project = await client.project.findFirst({ where: { id: draft.projectId, deletedAt: null } });
     if (!project) throw new NotFoundException(`Project ${draft.projectId} not found`);
     await client.project.update({ where: { id: draft.projectId }, data });
     return { type: 'project_profile', id: draft.projectId };
+  }
+
+  private assertProfileRevisionScope(draft: { targetType: string; generationMetadata: Prisma.JsonValue | null }, payload: unknown) {
+    if (draft.targetType !== 'project_profile') return;
+    const metadata = draft.generationMetadata;
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || !['revise', 'reimagine'].includes(String(metadata.intent))) return;
+    const allowed = Array.isArray(metadata.fieldKeys) ? metadata.fieldKeys : [];
+    const values = jsonObject(payload);
+    if (Object.keys(values).some((key) => !allowed.includes(key))) throw new BadRequestException('profile revision contains unselected fields');
+    for (const [key, value] of Object.entries(values)) {
+      if (value === null && (!Array.isArray(metadata.clearFieldKeys) || !metadata.clearFieldKeys.includes(key))) throw new BadRequestException('profile field clear was not requested');
+      if (value !== null && (key === 'estimatedChapters' || key === 'wordsPerChapter'
+        ? typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0
+        : typeof value !== 'string')) throw new BadRequestException(`profile revision field ${key} has invalid type`);
+    }
   }
 
   private async getPendingDraft(projectId: string, draftId: string) {

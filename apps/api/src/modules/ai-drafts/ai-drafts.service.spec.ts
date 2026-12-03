@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AiDraftsService } from './ai-drafts.service';
+import { test } from 'node:test';
 
 type AnyRecord = Record<string, any>;
 
@@ -232,4 +233,19 @@ async function run() {
 run().catch((error) => {
   console.error(error);
   process.exit(1);
+});
+
+test('profile revision cannot introduce unselected fields or apply explanation metadata', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  const draft = await service.createDraft('project-1', {
+    targetType: 'project_profile', targetId: 'project-1', draftType: 'update', payload: { summary: '建议简介' },
+  }, { intent: 'revise', fieldKeys: ['summary'], note: '仅改简介', question: '' });
+  await assert.rejects(service.regenerateDraft('project-1', draft.id, { feedback: '扩大修改范围' }));
+  await assert.rejects(service.updateDraft('project-1', draft.id, { payload: { title: '未经选择的标题' } }));
+  await assert.rejects(service.updateDraft('project-1', draft.id, { payload: { summary: null } }));
+  const updated = await service.updateDraft('project-1', draft.id, { payload: { summary: '编辑后的简介' } });
+  await service.applyDraft('project-1', updated.id);
+  assert.equal((await prisma.project.findFirst({ where: { id: 'project-1' } })).title, '旧标题');
+  assert.equal((await prisma.project.findFirst({ where: { id: 'project-1' } })).summary, '编辑后的简介');
 });

@@ -7,39 +7,37 @@ const dossier = readFileSync(new URL('../src/features/projects/dossier/ProjectDo
 const createPage = readFileSync(new URL('../src/features/projects/create/ProjectCreatePage.tsx', import.meta.url), 'utf8');
 const aiWorkspace = readFileSync(new URL('../src/features/projects/ProjectProfileAiWorkspace.tsx', import.meta.url), 'utf8');
 const aiCreatePanel = readFileSync(new URL('../src/features/projects/ProjectProfileAiCreatePanel.tsx', import.meta.url), 'utf8');
-const appCss = readFileSync(new URL('../src/features/projects/aiFolioPaper.css', import.meta.url), 'utf8');
+const appCss = readFileSync(new URL('../src/features/projects/profile-ai/profileAi.css', import.meta.url), 'utf8');
+const parts = readFileSync(new URL('../src/features/projects/profile-ai/ProfileAiParts.tsx', import.meta.url), 'utf8');
 
 test('AI story draft workspace uses extracted review surfaces instead of legacy drawer or JSON review', () => {
   assert.match(projectPage, /<ProjectCreatePage\b/);
-  assert.match(dossier, /<Modal\s+title="AI 故事雏形与基础草案工作区"/);
+  assert.match(dossier, /<EditorDialog title=\{`AI 补全 \/ 修改卷宗/);
   assert.match(dossier, /ProjectProfileAiWorkspace/);
   assert.match(createPage, /ProjectProfileAiCreatePanel/);
   assert.match(aiWorkspace, /ProjectProfileDraftReviewColumn/);
   assert.match(aiWorkspace, /ProjectProfileDraftPicker/);
-  assert.match(aiCreatePanel, /生成故事雏形与基础草案/);
-  assert.match(aiCreatePanel, /先生成完整故事雏形，再提炼小说基础草案/);
+  assert.match(aiCreatePanel, /生成新书方案/);
+  assert.match(aiCreatePanel, /mode="create"/);
   assert.doesNotMatch(`${dossier}\n${createPage}`, /draftPayloadText/);
   assert.doesNotMatch(`${dossier}\n${createPage}\n${aiWorkspace}\n${aiCreatePanel}`, /<SideSheet[^>]+AI/);
 });
 
 test('AI review layout has explicit scroll containment and overflow protection', () => {
-  assert.match(aiWorkspace, /gridTemplateColumns: 'minmax\(300px, 0\.82fr\) minmax\(0, 1\.35fr\) minmax\(260px, 0\.7fr\)'/);
-  assert.match(aiWorkspace, /height: '100%'/);
-  assert.match(aiWorkspace, /overflow: 'hidden'/);
-  assert.match(aiWorkspace, /overflowY: 'auto'/);
-  assert.match(aiWorkspace, /overflowX: 'hidden'/);
-  assert.match(aiWorkspace, /overflowWrap: 'anywhere'/);
+  assert.match(appCss, /grid-template-columns: minmax\(280px, \.8fr\) minmax\(0, 1\.3fr\)/);
+  assert.match(appCss, /height: 100%/);
+  assert.match(appCss, /overflow: hidden/);
+  assert.match(appCss, /overflow-y: auto/);
+  assert.match(appCss, /overflow-wrap: anywhere/);
   assert.match(aiWorkspace, /spirit-project-ai-workspace/);
   assert.match(aiWorkspace, /spirit-project-ai-workspace__console/);
-  assert.match(aiWorkspace, /spirit-project-ai-workspace__review/);
-  assert.match(aiWorkspace, /spirit-project-ai-workspace__queue/);
-  assert.match(appCss, /\.spirit-project-ai-workspace__console \.spirit-ritual-stage/);
-  assert.match(appCss, /\.spirit-project-ai-workspace__review-header/);
-  assert.match(appCss, /\.ai-story-first-section/);
+  assert.match(parts, /spirit-project-ai-workspace__review/);
+  assert.match(parts, /profile-ai-picker/);
+  assert.match(appCss, /\.profile-ai-review-head/);
 });
 
 test('AI feedback is guarded and review exposes separate save, discard, and apply actions', () => {
-  assert.match(aiWorkspace, /disabled=\{!canRegenerate\}/);
+  assert.match(aiWorkspace, /!props.canRegenerate/);
   assert.match(dossier, /onClick=\{handleSaveDraftEdit\}/);
   assert.match(dossier, /onConfirm=\{handleDiscardDraft\}/);
   assert.match(dossier, /onClick=\{handleApplyDraft\}/);

@@ -29,5 +29,5 @@ export function buildReviewedProjectCreateInput(values: CreateProjectInput): Cre
 }
 
 export function canSubmitProjectProfileCandidate(candidate: unknown, editor: ProjectProfileDraftEditorState) {
-  return Boolean(candidate && editor.values.title?.trim());
+  return Boolean(candidate && editor.values.title?.trim() && editor.decisions.title === 'use_ai');
 }

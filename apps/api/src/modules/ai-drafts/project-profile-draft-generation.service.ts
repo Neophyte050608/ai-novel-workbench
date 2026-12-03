@@ -2,8 +2,10 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
 import { LlmProviderService } from '../llm-provider/llm-provider.service';
 import { AiDraftsService } from './ai-drafts.service';
-import { sanitizeProjectProfilePayload } from './project-profile-payload';
+import { projectProfileAllowedFields, sanitizeProjectProfilePayload } from './project-profile-payload';
 import { fields, validateWrite } from '../../common/validation/write-input';
+import { ReviseProjectProfileDto } from './dto/revise-project-profile.dto';
+import { createProfileMessages, reviseProfileMessages, projectProfilePromptVersions } from '../prompts/project-profile.prompts';
 
 type CreateProjectProfileDraftDto = {
   idea?: string;
@@ -37,7 +39,7 @@ export class ProjectProfileDraftGenerationService {
       temperature: typeof dto?.temperature === 'number' ? dto.temperature : 0.7,
       maxTokens,
       metadata: { purpose: 'generate_project_profile' },
-      messages: this.buildMessages({
+      messages: createProfileMessages({
         purpose: 'generate_project_profile',
         targetType: 'project',
         userInput: idea,
@@ -57,74 +59,80 @@ export class ProjectProfileDraftGenerationService {
     };
   }
 
-  async createProjectProfileDraft(projectId: string, dto: CreateProjectProfileDraftDto) {
-    this.validateInput(dto);
-    const idea = this.trim(dto?.idea);
-    const userGuidance = this.trim(dto?.userGuidance);
-    if (!idea && !userGuidance) throw new BadRequestException('idea or userGuidance is required');
-
+  async createProjectProfileDraft(projectId: string, dto: ReviseProjectProfileDto) {
+    validateWrite(dto, fields('intent instruction providerId model', { fieldKeys: 'strings', candidate: 'object', temperature: 'number' }));
+    const intent = dto.intent ?? 'revise';
+    if (!['revise', 'reimagine'].includes(intent)) throw new BadRequestException('intent must be revise or reimagine');
+    const instruction = this.trim(dto.instruction);
+    const allowed = new Set<string>(projectProfileAllowedFields.filter((field) => field !== 'compressedStory'));
+    if (!instruction || !dto.fieldKeys?.length || dto.fieldKeys.some((field) => !allowed.has(field))) {
+      throw new BadRequestException('instruction and allowed project profile fields are required');
+    }
+    if (intent === 'reimagine' && !dto.fieldKeys.includes('mainPlot')) throw new BadRequestException('reimagine must include mainPlot');
+    if (dto.temperature !== undefined && (dto.temperature < 0 || dto.temperature > 2)) throw new BadRequestException('temperature must be between 0 and 2');
+    const fieldKeys = [...new Set(dto.fieldKeys)];
+    const candidate = dto.candidate ? this.selectedChanges(dto.candidate, fieldKeys, true) : undefined;
     const context = await this.contextBuilder.preview(projectId, {
       purpose: 'generate_project_profile',
-      includeDrafts: dto?.includeDrafts === true,
-      selectedDraftIds: Array.isArray(dto?.selectedDraftIds) ? dto.selectedDraftIds : [],
-      userInput: idea,
-      userGuidance,
+      userGuidance: instruction,
     });
-
-    const { provider, result } = await this.llmProvider.generateText(projectId, {
+    const { result } = await this.llmProvider.generateText(projectId, {
       providerId: this.trim(dto?.providerId),
       model: this.trim(dto?.model),
       temperature: typeof dto?.temperature === 'number' ? dto.temperature : 0.7,
       maxTokens,
       metadata: { purpose: 'generate_project_profile' },
-      messages: this.buildMessages(context.payload),
+      messages: reviseProfileMessages(intent, instruction, fieldKeys, context.payload, candidate),
     });
-
-    const rawPayload = this.parseJsonObject(result.text);
-    const payload = sanitizeProjectProfilePayload(rawPayload, { requireWritableField: true });
-    const textPreview = this.buildPreview(payload);
-
+    const parsed = this.parseJsonObject(result.text);
+    if (!parsed.changes || typeof parsed.changes !== 'object' || Array.isArray(parsed.changes)) throw new BadRequestException('LLM output requires a changes object');
+    const note = this.reviewText(parsed.note, 'note');
+    const question = this.reviewText(parsed.question, 'question');
+    const payload = this.selectedChanges(parsed.changes as Record<string, unknown>, fieldKeys, /清空|清除|删除|置空/.test(instruction));
+    if (question && Object.keys(payload).length) throw new BadRequestException('blocking question must not include changes');
+    if (!question && !Object.keys(payload).length) throw new BadRequestException('payload must include at least one allowed project profile field');
+    const currentValues = Object.fromEntries(fieldKeys.map((key) => [key, context.payload.project?.[key] ?? null]));
     return this.aiDrafts.createDraft(projectId, {
       targetType: 'project_profile',
       targetId: projectId,
       draftType: 'update',
       payload,
-      textPreview,
+      textPreview: question || note || this.buildPreview(payload),
       sourceTaskId: null,
       feedback: null,
-    });
+    }, { intent, fieldKeys, instruction, note, question, currentValues, clearFieldKeys: Object.keys(payload).filter((key) => payload[key] === null), promptVersion: projectProfilePromptVersions[intent] });
   }
 
-  private buildMessages(contextPayload: Record<string, unknown>) {
-    return [
-      {
-        role: 'system' as const,
-        content: [
-          '你是小说项目策划助手。请根据上下文生成或补全同一份小说基础草案候选。',
-          '工作顺序：先在内部构思一整部长篇小说的完整主线闭环，再基于这个完整故事雏形提炼基础草案字段。',
-          '只输出一个 JSON 对象，不要 Markdown，不要解释。',
-          'JSON 允许字段：compressedStory, title, subtitle, logline, summary, premise, coreIdea, mainPlot, storySeed, worldview, eraBackground, writingStyle, tone, pov, protagonist, targetLength, estimatedChapters, wordsPerChapter。',
-          'compressedStory 是必填的“完整故事雏形/压缩故事”，必须覆盖开端、冲突升级、中期转折、高潮、结局；它应先于其他基础字段被用户审查。',
-          '随后再输出标题、简介、故事核心、世界观、风格、篇幅等基础字段；mainPlot 可从 compressedStory 中提炼为更短主线。',
-          '不要输出 projectId、status、deletedAt、metadata、genreIds、tagIds 或任何受控字段。',
-          'estimatedChapters 和 wordsPerChapter 必须是正整数；其他字段使用中文字符串或 null。',
-        ].join('\n'),
-      },
-      {
-        role: 'user' as const,
-        content: `上下文 JSON：\n${JSON.stringify(contextPayload, null, 2)}\n\n请输出同一份小说基础草案候选 JSON。`,
-      },
-    ];
+  private selectedChanges(changes: Record<string, unknown>, keys: string[], allowClear: boolean) {
+    const selected: Record<string, string | number | null> = {};
+    for (const key of keys) {
+      if (!Object.prototype.hasOwnProperty.call(changes, key)) continue;
+      const value = changes[key];
+      if (value === null || value === '') {
+        if (!allowClear || key === 'title') throw new BadRequestException(`field ${key} cannot be cleared without explicit instruction`);
+        selected[key] = null;
+      } else if (key === 'estimatedChapters' || key === 'wordsPerChapter') {
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw new BadRequestException(`field ${key} must be a positive integer`);
+        selected[key] = value;
+      } else {
+        if (typeof value !== 'string' || !value.trim()) throw new BadRequestException(`field ${key} must be a non-empty string`);
+        selected[key] = value.trim();
+      }
+    }
+    return selected;
+  }
+
+  private reviewText(value: unknown, field: string) {
+    if (value === undefined) return '';
+    if (typeof value !== 'string') throw new BadRequestException(`${field} must be a string`);
+    return value.trim();
   }
 
   private parseJsonObject(text: string) {
     const trimmed = text.trim();
     const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)?.[1]?.trim() ?? trimmed;
-    const start = fenced.indexOf('{');
-    const end = fenced.lastIndexOf('}');
-    if (start < 0 || end <= start) throw new BadRequestException('LLM output must be valid JSON object for project profile draft');
     try {
-      const parsed = JSON.parse(fenced.slice(start, end + 1));
+      const parsed = JSON.parse(fenced);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error('not object');
       }

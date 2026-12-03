@@ -9,7 +9,7 @@ import type { GeneratedDraft } from '../src/features/ai-drafts/types';
 import { buildProjectCreateInput, buildReviewedProjectCreateInput, canSubmitProjectProfileCandidate } from '../src/features/projects/create/projectCreateInput';
 import { buildProjectUpdateInput, getFilledProjectDossierItems, getUnfilledProjectDossierItems } from '../src/features/projects/dossier/projectDossierModel';
 import { useProjectProfileDrafts, type ProjectProfileDraftApi } from '../src/features/projects/dossier/useProjectProfileDrafts';
-import { buildProjectProfileDraftEditorState, buildProjectProfileGenerationGuidance, buildProjectProfileSelectedPayload, getProjectProfileDraftFieldStatus } from '../src/features/projects/projectProfileDraftReview';
+import { buildProjectProfileDraftEditorState, buildProjectProfileSelectedPayload, getProjectProfileDraftFieldStatus } from '../src/features/projects/projectProfileDraftReview';
 import type { Project } from '../src/features/projects/types';
 
 const hooks = registerHooks({
@@ -95,22 +95,15 @@ test('fetches only with the review open and activates the newly generated draft'
   assert.deepEqual(listAiDrafts.mock.calls[0].arguments, [project.id, { targetType: 'project_profile', targetId: project.id, status: 'pending' }]);
   assert.equal(result.current.canRegenerateDraft, false);
   act(() => {
-    result.current.setAiIdea('创意');
-    result.current.setAiGuidance('写得紧凑');
-    result.current.setAiFeedback('修改结尾');
-    result.current.setGenerationParams({ targetLength: '短篇', estimatedChapters: 8, wordsPerChapter: 2000 });
-    result.current.toggleGenerationScope('styleAndLength');
+    result.current.setInstruction('修改结尾，写得紧凑');
+    result.current.setFieldKeys(['title', 'summary']);
   });
   assert.equal(result.current.canRegenerateDraft, true);
-  const userGuidance = buildProjectProfileGenerationGuidance({
-    userGuidance: '写得紧凑', feedback: '修改结尾', params: result.current.generationParams,
-    selectedScopeIds: result.current.selectedGenerationScopeIds,
-  });
   await act(() => result.current.handleRegenerateDraft());
-  assert.deepEqual(createProjectProfileDraft.mock.calls[0].arguments, [project.id, { idea: '创意', userGuidance, selectedDraftIds: [draft.id] }]);
+  assert.deepEqual(createProjectProfileDraft.mock.calls[0].arguments, [project.id, { intent: 'revise', instruction: '修改结尾，写得紧凑', fieldKeys: ['title', 'summary'], candidate: { title: '建议标题', summary: '建议简介' } }]);
   assert.equal(result.current.activeDraft?.id, generated.id);
   assert.equal(result.current.draftEditorState.values.title, '新草案');
-  assert.equal(result.current.aiFeedback, '');
+  assert.equal(result.current.instruction, '修改结尾，写得紧凑');
 });
 
 test('updates only selected edited fields, applies with activation, then awaits refresh callback before closing', async () => {
@@ -205,7 +198,8 @@ test('ignores an old list across close/reopen and resets the review on a project
   await act(async () => { previousProjectDrafts.reject(new Error('stale listing')); });
   assert.equal(result.current.activeDraft, undefined);
   assert.equal(result.current.draftEditorState.currentValues.title, otherProject.title);
-  assert.equal(result.current.generationParams.estimatedChapters, 10);
+  assert.equal(result.current.instruction, '');
+  assert.equal(result.current.intent, 'revise');
   assert.equal(notify.mock.callCount(), 0);
 });
 
@@ -235,7 +229,7 @@ test('ignores a generation that finishes after the review closes without fetchin
   const listAiDrafts = mock.fn(async () => [draft]);
   const { result, rerender, notify } = setup({ listAiDrafts, createProjectProfileDraft: () => generation.promise });
   await waitFor(() => assert.equal(result.current.activeDraft?.id, draft.id));
-  act(() => result.current.setAiIdea('新创意'));
+  act(() => result.current.setInstruction('调整简介'));
   let generating!: Promise<void>;
   act(() => { generating = result.current.handleGenerateProjectProfile(); });
   assert.equal(result.current.aiBusy, true);
@@ -257,7 +251,7 @@ test('aiGenerating is true only while generating or regenerating drafts', async 
   });
   await waitFor(() => assert.equal(result.current.activeDraft?.id, draft.id));
 
-  act(() => result.current.setAiIdea('新创意'));
+  act(() => result.current.setInstruction('调整简介'));
   let generating!: Promise<void>;
   act(() => { generating = result.current.handleGenerateProjectProfile(); });
   assert.equal(result.current.aiBusy, true);
@@ -266,7 +260,7 @@ test('aiGenerating is true only while generating or regenerating drafts', async 
   assert.equal(result.current.aiBusy, false);
   assert.equal(result.current.aiGenerating, false);
 
-  act(() => result.current.setAiFeedback('改标题'));
+  act(() => result.current.setInstruction('改标题'));
   let regenerating!: Promise<void>;
   act(() => { regenerating = result.current.handleRegenerateDraft(); });
   assert.equal(result.current.aiBusy, true);
@@ -292,7 +286,7 @@ test('aiGenerating ends after create/regenerate request while deferred draft ref
   });
   await waitFor(() => assert.equal(result.current.activeDraft?.id, draft.id));
 
-  act(() => result.current.setAiIdea('新创意'));
+  act(() => result.current.setInstruction('调整简介'));
   let generating!: Promise<void>;
   act(() => { generating = result.current.handleGenerateProjectProfile(); });
   await waitFor(() => assert.equal(listCalls, 2));
@@ -301,7 +295,7 @@ test('aiGenerating ends after create/regenerate request while deferred draft ref
   await act(async () => { generatedList.resolve([draft, generated]); await generating; });
   assert.equal(result.current.activeDraft?.id, generated.id);
 
-  act(() => result.current.setAiFeedback('改标题'));
+  act(() => result.current.setInstruction('改标题'));
   let regenerating!: Promise<void>;
   act(() => { regenerating = result.current.handleRegenerateDraft(); });
   await waitFor(() => assert.equal(listCalls, 3));
@@ -316,7 +310,7 @@ test('aiGenerating stays false while saving applying or discarding drafts', asyn
   const applying = deferred<GeneratedDraft>();
   const discarding = deferred<GeneratedDraft>();
   const { result } = setup({
-    updateAiDraft: (_projectId, _id, input) => input && 'payload' in input && !('feedback' in input) ? applying.promise : saving.promise,
+    updateAiDraft: () => saving.promise,
     applyAiDraft: () => applying.promise,
     discardAiDraft: () => discarding.promise,
   });
@@ -347,7 +341,7 @@ test('aiGenerating resets when the review closes and reopens during generation',
   const generation = deferred<GeneratedDraft>();
   const { result, rerender } = setup({ createProjectProfileDraft: () => generation.promise });
   await waitFor(() => assert.equal(result.current.activeDraft?.id, draft.id));
-  act(() => result.current.setAiIdea('新创意'));
+  act(() => result.current.setInstruction('调整简介'));
   let generating!: Promise<void>;
   act(() => { generating = result.current.handleGenerateProjectProfile(); });
   assert.equal(result.current.aiGenerating, true);
@@ -373,12 +367,96 @@ test('review decision radio calls onDecisionChange and unchanged fields render o
   assert.equal(screen.queryByText('跳过'), null);
 });
 
+test('new book review shows a single proposal without current text or revision actions', () => {
+  const editorState = buildProjectProfileDraftEditorState({}, { title: '新书', summary: '新书简介' });
+  render(<ProjectProfileDraftReviewColumn project={project} mode="create" activeDraft={{ ...draft, payload: { title: '新书', summary: '新书简介' } }} editorState={editorState} onValueChange={() => {}} onDecisionChange={() => {}} />);
+  assert.equal(screen.queryByText('当前'), null);
+  assert.equal(screen.queryByRole('radio', { name: '保留原文' }), null);
+  assert.ok(screen.getByText('新书方案'));
+});
+
+test('new book proposal without a title retains a manual title recovery editor', () => {
+  const onValueChange = mock.fn();
+  render(<ProjectProfileDraftReviewColumn mode="create" activeDraft={{ ...draft, payload: { summary: '简介' } }} editorState={buildProjectProfileDraftEditorState({}, { summary: '简介' })} onValueChange={onValueChange} onDecisionChange={() => {}} />);
+  fireEvent.change(screen.getByRole('textbox', { name: '标题 AI 建议编辑' }), { target: { value: '手动补上书名' } });
+  assert.deepEqual(onValueChange.mock.calls[0].arguments, ['title', '手动补上书名']);
+});
+
+test('suggestion switching is held during generation and dirty edits remain active', async () => {
+  const pending = deferred<GeneratedDraft>();
+  const next = { ...draft, id: 'next', payload: { title: '另一份' } };
+  let listCalls = 0;
+  const { result } = setup({ listAiDrafts: async () => ++listCalls === 1 ? [draft, next] : [draft, next, generated], createProjectProfileDraft: () => pending.promise });
+  await waitFor(() => assert.equal(result.current.activeDraft?.id, draft.id));
+  act(() => { result.current.setInstruction('调整简介'); result.current.setFieldKeys(['summary']); });
+  let work!: Promise<void>;
+  act(() => { work = result.current.handleGenerateProjectProfile(); });
+  act(() => result.current.setActiveDraftId(next.id));
+  assert.equal(result.current.activeDraft?.id, draft.id);
+  act(() => result.current.updateDraftValue('title', '输入保留'));
+  await act(async () => { pending.resolve(generated); await work; });
+  assert.equal(result.current.activeDraft?.id, draft.id);
+  assert.equal(result.current.draftEditorState.values.title, '输入保留');
+});
+
+test('empty review has one invitation and no inactive bulk controls', () => {
+  render(<ProjectProfileDraftReviewColumn project={project} mode="create" editorState={buildProjectProfileDraftEditorState({}, undefined)} onValueChange={() => {}} onDecisionChange={() => {}} />);
+  assert.equal(screen.queryByRole('button', { name: '全部采用' }), null);
+  assert.equal(screen.queryByText(/已选择 0/), null);
+  assert.ok(screen.getByText('从一个故事想法开始'));
+});
+
+test('clarification appears as a question without fake field changes', () => {
+  const questionDraft = { ...draft, payload: {}, generationMetadata: { intent: 'revise', fieldKeys: ['summary'], note: '当前设定需要澄清', question: '希望保留现有结局吗？' } };
+  render(<ProjectProfileDraftReviewColumn project={project} activeDraft={questionDraft} editorState={buildProjectProfileDraftEditorState(project, {})} onValueChange={() => {}} onDecisionChange={() => {}} />);
+  assert.ok(screen.getByText('希望保留现有结局吗？'));
+  assert.equal(screen.queryByRole('radio'), null);
+});
+
+test('reply to a clarification includes the question and selected field scope', async () => {
+  const questionDraft = { ...draft, payload: {}, generationMetadata: { intent: 'revise', fieldKeys: ['summary'], instruction: '缩短简介，不改结局', question: '保留当前结局吗？' } };
+  const create = mock.fn<ProjectProfileDraftApi['createProjectProfileDraft']>(async () => generated);
+  const { result } = setup({ listAiDrafts: async () => [questionDraft], createProjectProfileDraft: create });
+  await waitFor(() => assert.equal(result.current.activeDraft?.id, questionDraft.id));
+  act(() => { result.current.setInstruction('保留，简介不剧透'); result.current.setFieldKeys(['summary']); });
+  await act(async () => result.current.handleRegenerateDraft());
+  const request = create.mock.calls[0].arguments[1];
+  assert.match(request.instruction, /保留当前结局吗/);
+  assert.match(request.instruction, /保留，简介不剧透/);
+  assert.match(request.instruction, /缩短简介，不改结局/);
+  assert.deepEqual(request.fieldKeys, ['summary']);
+});
+
+test('legacy null placeholders remain unselected while explicit revision clears stay adoptable', async () => {
+  const legacy = { ...draft, payload: { title: '建议标题', summary: null } };
+  const { result, rerender } = setup({ listAiDrafts: async () => [legacy] });
+  rerender({ project: { ...project, summary: '必须保留的简介' }, visible: true });
+  await waitFor(() => assert.equal(result.current.activeDraft?.id, legacy.id));
+  assert.equal(result.current.draftEditorState.decisions.summary, 'keep_current');
+  assert.ok(!('summary' in buildProjectProfileSelectedPayload(result.current.draftEditorState)));
+});
+
+test('new result does not replace suggestion edits made while generation is running', async () => {
+  const pending = deferred<GeneratedDraft>();
+  let lists = 0;
+  const { result } = setup({ listAiDrafts: async () => ++lists === 1 ? [draft] : [draft, generated], createProjectProfileDraft: () => pending.promise });
+  await waitFor(() => assert.equal(result.current.activeDraft?.id, draft.id));
+  act(() => { result.current.setInstruction('改写简介'); result.current.setFieldKeys(['summary']); });
+  let work!: Promise<void>;
+  act(() => { work = result.current.handleGenerateProjectProfile(); });
+  act(() => result.current.updateDraftValue('title', '生成期间的新编辑'));
+  await act(async () => { pending.resolve(generated); await work; });
+  assert.equal(result.current.activeDraft?.id, draft.id);
+  assert.equal(result.current.draftEditorState.values.title, '生成期间的新编辑');
+  assert.ok(result.current.aiDrafts.some((item) => item.id === generated.id));
+});
+
 test('review disables adopting blank and invalid numeric suggestions but keeps current selectable', async () => {
   const onValueChange = mock.fn();
   const onDecisionChange = mock.fn();
   const editorState = buildProjectProfileDraftEditorState(project, { title: ' ', estimatedChapters: 'abc', wordsPerChapter: '3000' });
   editorState.decisions.wordsPerChapter = 'keep_current';
-  render(<ProjectProfileDraftReviewColumn project={project} activeDraft={draft} editorState={editorState} onValueChange={onValueChange} onDecisionChange={onDecisionChange} />);
+  render(<ProjectProfileDraftReviewColumn project={project} activeDraft={{ ...draft, payload: { title: ' ', estimatedChapters: 'abc', wordsPerChapter: '3000' } }} editorState={editorState} onValueChange={onValueChange} onDecisionChange={onDecisionChange} />);
 
   const adoptOptions = screen.getAllByRole('radio', { name: '采用灵稿' }) as HTMLInputElement[];
   const keepOptions = screen.getAllByRole('radio', { name: '保留原文' }) as HTMLInputElement[];
@@ -436,6 +514,8 @@ test('AI creation requires a candidate with a nonblank title before explicit con
   const ready = buildProjectProfileDraftEditorState({}, { title: ' 新小说 ' });
   assert.equal(canSubmitProjectProfileCandidate(undefined, ready), false);
   assert.equal(canSubmitProjectProfileCandidate(draft, ready), true);
+  ready.decisions.title = 'keep_current';
+  assert.equal(canSubmitProjectProfileCandidate(draft, ready), false);
 });
 
 test('dossier projection retains populated fields and update only clears nullable dossier fields', () => {
@@ -482,7 +562,7 @@ test('discarding a review removes only the draft and selects the next pending ca
   assert.equal(result.current.draftEditorState.values.title, '下一版');
 });
 
-test('edits made during apply stay visible and dirty rather than being rebuilt from the next draft', async () => {
+test('terminal application locks suggestion edits until completion', async () => {
   const applying = deferred<GeneratedDraft>();
   let listCalls = 0;
   const { result, onClose } = setup({ listAiDrafts: async () => { listCalls++; return [draft]; }, applyAiDraft: () => applying.promise });
@@ -492,12 +572,7 @@ test('edits made during apply stay visible and dirty rather than being rebuilt f
   act(() => { action = result.current.handleApplyDraft(); });
   act(() => result.current.updateDraftValue('title', '后续编辑'));
   await act(async () => { applying.resolve(draft); await action; });
-  assert.equal(result.current.draftEditorState.values.title, '后续编辑');
-  assert.equal(listCalls, 1);
-  assert.equal(onClose.mock.callCount(), 0);
-  const confirm = mock.method(window, 'confirm', () => false);
-  act(() => result.current.closeReview());
-  assert.equal(confirm.mock.callCount(), 1);
-  assert.equal(onClose.mock.callCount(), 0);
-  confirm.mock.restore();
+  assert.equal(result.current.draftEditorState.values.title, '提交标题');
+  assert.equal(listCalls, 2);
+  assert.equal(onClose.mock.callCount(), 1);
 });

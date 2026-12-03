@@ -1,5 +1,5 @@
 import { apiGet, apiPatch, apiPost } from '../../shared/api/client';
-import type { AiDraftListQuery, ApplyAiDraftInput, CreateAiDraftInput, CreateProjectProfileDraftInput, GeneratedDraft, GeneratedProjectProfileCandidate, RegenerateAiDraftInput, UpdateAiDraftInput } from './types';
+import type { AiDraftListQuery, ApplyAiDraftInput, CreateAiDraftInput, CreateProjectProfileDraftInput, GeneratedDraft, GeneratedProjectProfileCandidate, RegenerateAiDraftInput, ReviseProjectProfileInput, UpdateAiDraftInput } from './types';
 
 function buildQuery(query: AiDraftListQuery = {}) {
   const params = new URLSearchParams();
@@ -22,7 +22,7 @@ export function createNewProjectProfileCandidate(input: CreateProjectProfileDraf
   return apiPost<GeneratedProjectProfileCandidate>('/ai-drafts/generation/project-profile', input);
 }
 
-export function createProjectProfileDraft(projectId: string, input: CreateProjectProfileDraftInput) {
+export function createProjectProfileDraft(projectId: string, input: ReviseProjectProfileInput) {
   return apiPost<GeneratedDraft>(`/projects/${projectId}/ai-drafts/generation/project-profile`, input);
 }
 

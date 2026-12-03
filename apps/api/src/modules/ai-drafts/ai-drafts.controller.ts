@@ -5,6 +5,7 @@ import { CreateAiDraftDto } from './dto/create-ai-draft.dto';
 import { ProjectProfileDraftGenerationService } from './project-profile-draft-generation.service';
 import { RegenerateAiDraftDto } from './dto/regenerate-ai-draft.dto';
 import { UpdateAiDraftDto } from './dto/update-ai-draft.dto';
+import { ReviseProjectProfileDto } from './dto/revise-project-profile.dto';
 
 @Controller('ai-drafts')
 export class GlobalAiDraftsController {
@@ -31,7 +32,7 @@ export class AiDraftsController {
   }
 
   @Post('generation/project-profile')
-  createProjectProfileDraft(@Param('projectId') projectId: string, @Body() dto: { idea?: string; userGuidance?: string; selectedDraftIds?: string[]; includeDrafts?: boolean; providerId?: string; model?: string; temperature?: number }) {
+  createProjectProfileDraft(@Param('projectId') projectId: string, @Body() dto: ReviseProjectProfileDto) {
     return this.projectProfileGeneration.createProjectProfileDraft(projectId, dto);
   }
 

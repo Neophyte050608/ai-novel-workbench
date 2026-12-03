@@ -24,6 +24,7 @@ export type ProjectProfileDraftDecision = 'use_ai' | 'keep_current';
 export type ProjectProfileDraftFieldStatus = 'apply' | 'skipped' | 'unchanged';
 
 export type ProjectProfileDraftEditorState = {
+  clearFieldKeys?: ProjectProfileDraftFieldKey[];
   values: Record<ProjectProfileDraftFieldKey, string>;
   currentValues: Record<ProjectProfileDraftFieldKey, string>;
   decisions: Record<ProjectProfileDraftFieldKey, ProjectProfileDraftDecision>;
@@ -168,7 +169,7 @@ export function buildProjectProfileGenerationGuidance({ userGuidance, feedback, 
 }
 const numericFields = new Set<ProjectProfileDraftFieldKey>(['estimatedChapters', 'wordsPerChapter']);
 
-export function buildProjectProfileDraftEditorState(project: Partial<Project> | Record<string, unknown>, payload: unknown): ProjectProfileDraftEditorState {
+export function buildProjectProfileDraftEditorState(project: Partial<Project> | Record<string, unknown>, payload: unknown, clearFieldKeys: ProjectProfileDraftFieldKey[] = []): ProjectProfileDraftEditorState {
   const record = asRecord(payload);
   const values = {} as Record<ProjectProfileDraftFieldKey, string>;
   const currentValues = {} as Record<ProjectProfileDraftFieldKey, string>;
@@ -180,28 +181,30 @@ export function buildProjectProfileDraftEditorState(project: Partial<Project> | 
     const currentValue = formatDraftValue(projectValue);
     values[key] = aiValue;
     currentValues[key] = currentValue;
-    decisions[key] = canUseProjectProfileDraftValue(key, aiValue) && normalizeComparableValue(aiValue, key) !== normalizeComparableValue(currentValue, key) ? 'use_ai' : 'keep_current';
+    decisions[key] = (canUseProjectProfileDraftValue(key, aiValue) || clearFieldKeys.includes(key)) && normalizeComparableValue(aiValue, key) !== normalizeComparableValue(currentValue, key) ? 'use_ai' : 'keep_current';
   }
 
-  return { values, currentValues, decisions };
+  return { values, currentValues, decisions, clearFieldKeys };
 }
 
 export function buildProjectProfileEditablePayload(state: ProjectProfileDraftEditorState) {
-  const payload: Record<string, string | number> = {};
+  const payload: Record<string, string | number | null> = {};
   for (const key of projectProfileDraftFieldKeys) {
     const normalized = normalizePayloadValue(key, state.values[key]);
     if (normalized !== undefined) payload[key] = normalized;
+    else if (state.clearFieldKeys?.includes(key) && !state.values[key].trim()) payload[key] = null;
   }
   return payload;
 }
 
 export function buildProjectProfileSelectedPayload(state: ProjectProfileDraftEditorState) {
-  const payload: Record<string, string | number> = {};
+  const payload: Record<string, string | number | null> = {};
   for (const key of projectProfileDraftFieldKeys) {
     if (state.decisions[key] !== 'use_ai') continue;
     if (state.currentValues && normalizeComparableValue(state.values[key], key) === normalizeComparableValue(state.currentValues[key], key)) continue;
     const normalized = normalizePayloadValue(key, state.values[key]);
     if (normalized !== undefined) payload[key] = normalized;
+    else if (state.clearFieldKeys?.includes(key) && !state.values[key].trim()) payload[key] = null;
   }
   return payload;
 }
@@ -221,7 +224,7 @@ export function countSelectedProjectProfileFields(state: ProjectProfileDraftEdit
 }
 
 export function hasProjectProfileDraftSaveableContent(state: ProjectProfileDraftEditorState) {
-  return projectProfileDraftFieldKeys.some((key) => state.values[key]?.trim().length > 0);
+  return projectProfileDraftFieldKeys.some((key) => state.values[key]?.trim().length > 0 || state.clearFieldKeys?.includes(key));
 }
 
 export function getNextProjectProfileDraftIdAfterDiscard<T extends { id: string }>(drafts: readonly T[], discardedId: string) {

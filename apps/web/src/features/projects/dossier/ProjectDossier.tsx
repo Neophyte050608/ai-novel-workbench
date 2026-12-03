@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import './dossier.css';
-import { Button, Form, Modal, Notification, Popconfirm, Select, Space, Typography } from '@douyinfe/semi-ui';
+import { Button, Form, Notification, Popconfirm, Select, Space, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit } from '@douyinfe/semi-icons';
 import { t } from '../../../shared/i18n';
 import { statusLabel } from '../../../shared/i18n/status';
@@ -8,7 +8,8 @@ import { useUnsavedChangesGuard } from '../../../shared/hooks/useUnsavedChangesG
 import { BookSpiritEmptyState, ReadingField, SheenCard, SpiritSealTag, SpiritStamp } from '../../../shared/ui/book-spirit';
 import { ModuleShell } from '../../../shared/ui/workbench/ModuleShell';
 import * as defaultDraftApi from '../../ai-drafts/api';
-import { ProjectProfileAiWorkspace, aiWorkspaceFooterStyle } from '../ProjectProfileAiWorkspace';
+import { ProjectProfileAiWorkspace } from '../ProjectProfileAiWorkspace';
+import { EditorDialog } from '../../../shared/ui/workbench/EditorDialog';
 import type { Project, UpdateProjectInput } from '../types';
 import { buildProjectUpdateInput, formatProjectDossierItem, getDossierCompleteness, getDossierTocGroups, getFilledProjectDossierItems, getUnfilledProjectDossierItems, projectInfoGroups, type DossierItem } from './projectDossierModel';
 import { DossierToc } from './DossierToc';
@@ -29,9 +30,8 @@ export function ProjectDossier({ project, onSave, onProjectApplied, onDelete, dr
   const unsavedGuard = useUnsavedChangesGuard();
   const closeAiWorkspace = () => setAiWorkspaceVisible(false);
   const {
-    aiIdea, setAiIdea, aiGuidance, setAiGuidance, generationParams, setGenerationParams, aiFeedback, setAiFeedback,
-    selectedGenerationScopeIds, toggleGenerationScope, aiDrafts, activeDraft, setActiveDraftId,
-    draftEditorState, updateDraftValue, updateDraftDecision, aiBusy, aiGenerating, recentlyAppliedKeys, selectedFieldCount,
+    instruction, setInstruction, intent, changeIntent, fieldKeys, toggleField, canGenerate, aiDrafts, activeDraft, setActiveDraftId,
+    draftEditorState, updateDraftValue, updateDraftDecision, aiBusy, aiGenerating, applying, recentlyAppliedKeys, selectedFieldCount,
     canApplyDraft, canRegenerateDraft, canSaveDraftEdit, closeReview, handleSaveDraftEdit, handleDiscardDraft, handleGenerateProjectProfile, handleRegenerateDraft, handleApplyDraft,
   } = useProjectProfileDrafts({ project, visible: aiWorkspaceVisible, draftApi, onProjectApplied, onClose: closeAiWorkspace, notify: notifyDraft });
 
@@ -60,9 +60,9 @@ export function ProjectDossier({ project, onSave, onProjectApplied, onDelete, dr
 
   return <ModuleShell title="小说卷宗" description="查看、补全和审核这部小说的基础卷宗。" action={!editing ? <Space><Button className="spirit-ai-button" onClick={() => setAiWorkspaceVisible(true)}>请书灵补全卷宗</Button><Button icon={<IconEdit />} onClick={() => setEditing(true)}>{t('actions.edit')}</Button><Popconfirm title={t('projects.detail.deleteTitle')} content={t('projects.detail.deleteContent')} onConfirm={() => onDelete(project.id)}><Button icon={<IconDelete />} type="danger" theme="borderless">{t('actions.delete')}</Button></Popconfirm></Space> : <Space><Button onClick={cancelEdit}>{t('actions.cancel')}</Button><Button theme="solid" type="primary" loading={saving} onClick={handleSave}>{t('actions.save')}</Button></Space>} note={<><b>规模策略</b>20 个字段按「基础信息 / 创意设定 / 风格与篇幅」分组；左侧目录点灯表示已填，可跳转。长文折叠并标注字数；空字段在原位以细行出现，不占卡片。</>}>
     {editing ? <Form key={project.id} initValues={project} getFormApi={setFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('project-info')}><ProjectDossierFields /></Form> : <ProjectDossierReadOnly project={project} filledItems={filledDossierItems} unfilledItems={unfilledDossierItems} onOpenAi={() => setAiWorkspaceVisible(true)} startEdit={() => setEditing(true)} recentlyAppliedKeys={recentlyAppliedKeys} />}
-    <Modal title="AI 故事雏形与基础草案工作区" className="spirit-folio-dialog" visible={aiWorkspaceVisible} onCancel={closeReview} width="92vw" bodyStyle={{ padding: 0, height: 'calc(88vh - 116px)', overflow: 'hidden' }} footer={<div style={aiWorkspaceFooterStyle}><Text type="tertiary" size="small">已选择 {selectedFieldCount} 个字段应用 AI 建议</Text><Space wrap><Button onClick={closeReview}>{t('actions.cancel')}</Button><Button loading={aiBusy} disabled={!canSaveDraftEdit || aiBusy} onClick={handleSaveDraftEdit}>保存编辑</Button><Popconfirm title="丢弃这个基础草案？" content="不会影响正式项目，丢弃后切换下一条待处理草案。" onConfirm={handleDiscardDraft} disabled={!activeDraft || aiBusy}><Button disabled={!activeDraft || aiBusy || !draftApi.discardAiDraft}>丢弃草稿</Button></Popconfirm><Button theme="solid" type="primary" loading={aiBusy} onClick={handleApplyDraft} disabled={!canApplyDraft} title={!activeDraft ? '请先选择基础草案' : selectedFieldCount === 0 ? '请至少采用一个字段' : undefined}>应用选中字段到项目</Button></Space></div>}>
-      <ProjectProfileAiWorkspace aiIdea={aiIdea} aiGuidance={aiGuidance} aiFeedback={aiFeedback} selectedScopeIds={selectedGenerationScopeIds} activeDraft={activeDraft} generationParams={generationParams} busy={aiBusy} aiGenerating={aiGenerating} canRegenerate={canRegenerateDraft} onIdeaChange={setAiIdea} onGuidanceChange={setAiGuidance} onGenerationParamsChange={setGenerationParams} onFeedbackChange={setAiFeedback} onScopeToggle={toggleGenerationScope} onGenerate={handleGenerateProjectProfile} onRegenerate={handleRegenerateDraft} project={project} editorState={draftEditorState} onValueChange={updateDraftValue} onDecisionChange={updateDraftDecision} drafts={aiDrafts} activeDraftId={activeDraft?.id} onSelect={setActiveDraftId} />
-    </Modal>
+    <EditorDialog title={`AI 补全 / 修改卷宗 · ${project.title}`} visible={aiWorkspaceVisible} onCancel={closeReview} size="reading" footer={<div className="profile-ai-footer"><Text type="tertiary" size="small">{activeDraft ? `已选择 ${selectedFieldCount} 项修改` : '生成后在这里审核建议'}</Text><Space wrap><Button onClick={closeReview}>{t('actions.cancel')}</Button>{activeDraft && <><Button loading={aiBusy} disabled={!canSaveDraftEdit || aiBusy} onClick={handleSaveDraftEdit}>保存建议</Button><Popconfirm title="丢弃这份建议？" content="不会修改现有小说内容。" onConfirm={handleDiscardDraft} disabled={aiBusy}><Button disabled={aiBusy || !draftApi.discardAiDraft}>丢弃建议</Button></Popconfirm><Button theme="solid" type="primary" loading={aiBusy} onClick={handleApplyDraft} disabled={!canApplyDraft} title={selectedFieldCount === 0 ? '请至少采用一项修改' : undefined}>应用修改</Button></>}</Space></div>}>
+      <ProjectProfileAiWorkspace applying={applying} instruction={instruction} onInstructionChange={setInstruction} intent={intent} onIntentChange={changeIntent} fieldKeys={fieldKeys} onFieldToggle={toggleField} canGenerate={canGenerate} activeDraft={activeDraft} busy={aiBusy} aiGenerating={aiGenerating} canRegenerate={canRegenerateDraft} onGenerate={() => handleGenerateProjectProfile()} onRegenerate={handleRegenerateDraft} editorState={draftEditorState} onValueChange={updateDraftValue} onDecisionChange={updateDraftDecision} drafts={aiDrafts} activeDraftId={activeDraft?.id} onSelect={setActiveDraftId} />
+    </EditorDialog>
   </ModuleShell>;
 }
 

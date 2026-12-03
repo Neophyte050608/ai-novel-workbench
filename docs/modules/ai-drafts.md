@@ -1,5 +1,7 @@
 # AI Draft / Proposal 模块
 
+2026-12-04 项目档案 AI 已区分新书方案、指定字段修改和显式故事重构。已有小说请求使用 instruction/fieldKeys，payload 只保存修改，note/question 与生成时字段值作为审核信息；编辑和应用仍限制原范围。新版卷宗建议拒绝通用 mock 重生成，反馈走明确的修改入口。详见 [Prompt 与接口契约](../prompts/project-profile-intents.md) 和 [交付记录](../development/project-ai-intents-delivery-2026-12-04.md)。
+
 2026-12-03 后端修复：编辑、应用、丢弃、重生成在事务中锁定草稿行，再检查 pending。应用的领域写入、可选激活、草稿状态更新使用同一事务连接，失败整体回滚。相同草稿的并发状态迁移只允许一个成功。详见 [修复记录](../development/backend-review-fixes-2026-12-03.md)。
 
 > 状态：P1 implemented（最小可用闭环）  

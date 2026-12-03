@@ -19,8 +19,9 @@ test('T12 defines a dedicated spirit AI button and uses it for AI entry actions'
   assert.match(allCss, /\.spirit-ai-button\.semi-button/);
   assert.match(allCss, /linear-gradient\([^}]*var\(--spirit-lilac\)[^}]*var\(--spirit-lilac-2\)/s);
   assert.match(createPage, /className=\{mode === 'ai' \? 'spirit-ai-button' : undefined\}/);
-  assert.match(aiCreatePanel, /className="spirit-ai-button"[^>]*>生成故事雏形与基础草案/);
-  assert.match(aiWorkspace, /className="spirit-ai-button"[^>]*>生成\/补全故事雏形与基础草案/);
+  assert.match(aiCreatePanel, /className="spirit-ai-button"[^>]*>生成新书方案/);
+  assert.match(aiWorkspace, /className="spirit-ai-button"/);
+  assert.match(aiWorkspace, /生成修改建议/);
   assert.match(dossier, /className="spirit-ai-button"[^\n]*>请书灵补全卷宗/);
   const header = dossier.split('function ProjectDossierFields')[0];
   assert.equal((header.match(/className="spirit-ai-button"/g) ?? []).length, 1);
@@ -47,5 +48,5 @@ test('T12 mobile viewport guards against full-page horizontal overflow', () => {
   assert.match(allCss, /overflow-x:\s*clip/);
   assert.match(allCss, /@media\s*\(max-width:\s*600px\)/);
   assert.match(compactStyle(allCss), /\.book-spirit-content\{[^}]*max-width:\s*100vw/s);
-  assert.match(compactStyle(allCss), /\.project-create-page \.ai-create-workspace\{[^}]*overflow-x:\s*clip/s);
+  assert.match(compactStyle(allCss), /\.profile-ai-layout\{[^}]*min-width:0/s);
 });

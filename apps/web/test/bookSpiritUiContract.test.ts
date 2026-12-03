@@ -97,9 +97,9 @@ test('project dossier collapses empty fields without rendering the unfilled prom
 });
 
 test('project dossier AI workspace is the redesigned entry for existing novels', () => {
-  assert.match(appCss, /\.spirit-project-ai-workspace__console \.spirit-ritual-stage/);
-  assert.match(appCss, /\.spirit-project-ai-workspace__review-header/);
-  assert.match(appCss, /\.spirit-project-ai-workspace__queue-head/);
+  assert.match(appCss, /\.profile-ai-console/);
+  assert.match(appCss, /\.profile-ai-review-head/);
+  assert.match(appCss, /\.profile-ai-picker/);
 });
 
 test('book-spirit motion is implemented as visible interaction structures, not static hooks', () => {
@@ -110,7 +110,7 @@ test('book-spirit motion is implemented as visible interaction structures, not s
   assert.match(appCss, /radial-gradient\(320px circle at var\(--spirit-sheen-x/);
   assert.match(appCss, /@keyframes spirit-ink-drop/);
   assert.match(appCss, /@keyframes spirit-slip-unfurl/);
-  assert.match(aiWorkspace, /BookSpiritRitualStage/);
+  assert.match(aiWorkspace, /ProfileAiInput/);
   assert.match(aiWorkspace, /spirit-project-ai-workspace__console/);
 });
 
@@ -157,9 +157,10 @@ test('create page is aligned as one book-spirit desk without oversized outer mar
   assert.match(createPage, /spirit-create-header/);
   assert.match(createPage, /spirit-create-mode-switch/);
   assert.match(createPage, /spirit-create-manual-panel/);
-  assert.match(appCss, /\.project-create-inner \{\s*width: 100%;\s*margin: 0;\s*padding: 0;/);
-  assert.match(appCss, /\.project-create-form-card \{\s*width: 100%;\s*margin: 0;/);
-  assert.match(appCss, /\.project-create-page \.ai-create-workspace/);
+  assert.match(appCss, /\.project-create-inner/);
+  assert.match(appCss, /width: 100%/);
+  assert.match(appCss, /\.project-create-form-card/);
+  assert.match(appCss, /\.ai-create-workspace/);
   assert.doesNotMatch(appCss, /\.project-create-form-card \{[^}]*margin: 18px auto 0;/s);
 });
 

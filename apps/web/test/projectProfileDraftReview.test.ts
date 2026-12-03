@@ -40,6 +40,12 @@ test('defaults to use_ai only when AI suggestion is non-empty and differs from c
   assert.equal(state.decisions.wordsPerChapter, 'use_ai');
 });
 
+test('explicitly cleared revision field remains selectable and survives selected/editable payloads', () => {
+  const state = buildProjectProfileDraftEditorState({ summary: '旧简介' }, { summary: null }, ['summary']);
+  assert.equal(state.decisions.summary, 'use_ai');
+  assert.deepEqual(buildProjectProfileSelectedPayload(state), { summary: null });
+});
+
 test('builds selected payload with only chosen AI fields and typed numeric values', () => {
   const state = buildProjectProfileDraftEditorState(
     { title: '旧标题', logline: '当前梗概', estimatedChapters: 10 },

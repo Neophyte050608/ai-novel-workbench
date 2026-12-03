@@ -8,12 +8,12 @@ const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.m
 test('creation keeps its functional panel and separate draft review', () => {
   assert.match(source('features/projects/create/ProjectCreatePage.tsx'), /<ProjectProfileAiCreatePanel\b/);
   const panel = source('features/projects/ProjectProfileAiCreatePanel.tsx');
-  assert.match(panel, /className="ai-create-workspace"/);
+  assert.match(panel, /className="ai-create-workspace profile-ai-layout"/);
   assert.match(panel, /onClick=\{onGenerate\}/);
   assert.doesNotMatch(panel, /BookSpiritHeroArt|BookSpiritRitualStage/);
   const css = readStyle('features/projects/create/createPaper.css');
-  assert.match(css, /\.project-create-page \.ai-create-workspace\s*\{/);
-  assert.match(css, /grid-template-columns:\s*minmax\(320px, 0\.85fr\) minmax\(0, 1\.35fr\)/);
+  assert.match(css, /\.ai-create-workspace\s*\{/);
+  assert.match(source('features/projects/profile-ai/ProfileAiParts.tsx'), /profileAi\.css/);
 });
 
 test('writing styles use explicit roots without probing unrelated DOM structure', () => {

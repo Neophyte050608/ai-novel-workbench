@@ -20,6 +20,7 @@ export interface GeneratedDraft {
   createdAt: string;
   updatedAt: string;
   deletedAt?: string | null;
+  generationMetadata?: unknown;
 }
 
 export interface AiDraftListQuery {
@@ -65,6 +66,16 @@ export interface CreateProjectProfileDraftInput {
   userGuidance?: string;
   selectedDraftIds?: string[];
   includeDrafts?: boolean;
+  providerId?: string;
+  model?: string;
+  temperature?: number;
+}
+
+export interface ReviseProjectProfileInput {
+  intent?: 'revise' | 'reimagine';
+  instruction: string;
+  fieldKeys: string[];
+  candidate?: Record<string, unknown>;
   providerId?: string;
   model?: string;
   temperature?: number;

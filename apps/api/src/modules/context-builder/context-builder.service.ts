@@ -57,6 +57,8 @@ function pickProject(project: AnyRecord) {
     premise: project.premise,
     coreIdea: project.coreIdea,
     mainPlot: project.mainPlot,
+    storySeed: project.storySeed,
+    eraBackground: project.eraBackground,
     summary: project.summary,
     worldview: project.worldview,
     writingStyle: project.writingStyle,
