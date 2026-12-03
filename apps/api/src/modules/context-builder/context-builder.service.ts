@@ -235,6 +235,7 @@ function pickTag(projectTag: AnyRecord) {
 
 @Injectable()
 export class ContextBuilderService {
+  withClient(client: unknown) { return new ContextBuilderService(client as PrismaService); }
   private readonly purposeBuilders: Partial<Record<ContextPurpose, (project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>) => Promise<BuiltContext>>> = {
     generate_project_profile: (project, dto) => this.buildGenerateProjectProfile(project, dto),
     generate_chapter: (project, dto) => this.buildGenerateChapter(project, dto),
@@ -281,6 +282,12 @@ export class ContextBuilderService {
     if (!id) throw new BadRequestException('snapshotId is required');
     const snapshot = await this.prisma.contextSnapshot.findFirst({ where: { id, projectId } });
     if (!snapshot) throw new NotFoundException(`ContextSnapshot ${snapshotId} not found in project ${projectId}`);
+    return snapshot;
+  }
+
+  async getTraceSnapshot(projectId: string, snapshotId: string) {
+    const snapshot = await this.prisma.contextSnapshot.findUnique({ where: { id: snapshotId } });
+    if (snapshot && snapshot.projectId !== projectId) throw new BadRequestException('context snapshot project boundary mismatch');
     return snapshot;
   }
 

@@ -91,6 +91,8 @@ Pending draft 只有在用户显式选择时才会参与本次生成。
 
 ## Current status
 
+进度更新于 **2026-12-03**，详见 [项目进度与开发计划](./docs/development/project-progress-and-plan-2026-12-03.md)。
+
 这个仓库已经不是空骨架，但也还不是完整成品。
 
 已成型的部分：
@@ -105,6 +107,8 @@ Pending draft 只有在用户显式选择时才会参与本次生成。
 - Context Builder
 - LLM Provider 设置与 Adapter 地基
 
+最近已完成「纸上有灵」已开发页面的原型对齐、前端样式与职责整理、保存期间的编辑保护，以及后端写入校验、版本历史、草稿应用事务和并发加固。实体关系面板与独立人物关系图已可用；小说记忆 T13 尚未开发。
+
 正在补齐的核心链路：
 
 ```txt
@@ -118,10 +122,17 @@ GenerationTask
   -> SceneVersion / ChapterVersion / Summary / Memory
 ```
 
-近期重点是先跑通 Scene 级真实生成：
+近期先跑通场景计划，再接 Scene 正文生成：
 
 ```txt
 Current Scene
+  -> generate_scene_plan
+  -> ContextSnapshot / PromptRender / GenerationTask
+  -> GeneratedDraft(scene_plan)
+  -> User Review / Apply
+  -> ScenePlan
+
+Then: Current Scene
   -> Context Builder
   -> Prompt Render
   -> LLM Provider
@@ -287,7 +298,8 @@ User intent
 Start here if you want to understand or extend the project:
 
 - [`AGENT.md`](./AGENT.md) — development boundaries, AI draft principles, UI rules.
-- [`docs/development/ai-novel-workbench-current-state-2026-11-28.md`](./docs/development/ai-novel-workbench-current-state-2026-11-28.md) — current implementation status and gaps.
+- [`docs/development/project-progress-and-plan-2026-12-03.md`](./docs/development/project-progress-and-plan-2026-12-03.md) — latest progress, verification scope, development schedule and milestones.
+- [`docs/development/architecture-priorities-2026-12-01.md`](./docs/development/architecture-priorities-2026-12-01.md) — architecture priorities and module navigation.
 - [`docs/modules/chapter-writing-workspace.md`](./docs/modules/chapter-writing-workspace.md) — chapter writing workspace design.
 - [`docs/modules/scenes.md`](./docs/modules/scenes.md) — Scene model and writing methodology.
 - [`docs/modules/ai-drafts.md`](./docs/modules/ai-drafts.md) — AI Draft / Proposal lifecycle.
@@ -312,13 +324,13 @@ Start here if you want to understand or extend the project:
 
 Near-term priorities:
 
-- Complete Scene-level generation with `GeneratedDraft(scene_version)`.
-- Move prompt rendering into PromptVersion / PromptRender.
-- Implement GenerationTask, GenerationEvent and SSE flow.
-- Strengthen AI Draft apply transactions.
-- Productize relationship panels and entity pickers.
-- Build the MemoryRecord / EvidenceRef foundation.
-- Split oversized frontend workbench files into smaller feature surfaces.
+- Complete generation traceability with indexed business references, application validation and Scene targets.
+- Implement versioned prompt rendering and `generate_scene_plan` context.
+- Connect Scene plan generation to GenerationTask, user review and transactional apply.
+- Implement GenerationEvent / SSE, task recovery and real feedback regeneration.
+- Extend the same pipeline to Scene body drafts, summaries and handoffs.
+- Provide server-side chapter workspace progress and recommendations.
+- Build MemoryRecord / EvidenceRef, then continuity review and later export.
 
 ## License
 

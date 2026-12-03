@@ -2,6 +2,25 @@
 
 本项目按模块推进。每个模块必须有：职责边界、开发规则、任务列表、验收标准。
 
+## 当前进度与开发顺序（2026-12-03）
+
+当前状态和后续批次见 [项目进度与开发计划](project-progress-and-plan-2026-12-03.md)。本轮按 `ea8ce9d` 核对任务状态，修正已实现但仍标为待做的条目；下方早期批次记录保留当时的验收范围。
+
+已交付：纸墨已开发页面、前端职责/样式整理、前端编辑会话与架构复审、后端创作数据生命周期加固。通用生成与 Prompt 仍待开发，小说记忆 T13 未开发。
+
+下一批任务对应总表：
+
+| 编号 | 模块 / 职责 | 状态 | 依赖与验收 |
+| --- | --- | --- | --- |
+| TRACE-1 | 生成任务、草稿与场景结果业务引用 | 已做，P0 | 普通 ID+索引+业务校验；迁移与12组隔离集成通过；见 [A1 交付](generation-traceability-delivery-2026-12-03.md)；未接真实模型/UI |
+| PROMPT-CORE-1 | 场景计划模板 seed、渲染与输入/输出契约 | 待做，P1 | 依赖 TRACE-1；实际模型输入与版本可追溯；结构测试 |
+| CTX-SCENE-PLAN-1 | 场景计划 purpose 的结构化上下文 | 待做，P1 | 复用现有 Context；confirmed、项目边界、显式 draft 和来源测试 |
+| GEN-SCENE-PLAN-1 | 场景计划任务执行和 pending 草稿 | 待做，P1 | 依赖以上任务；Mock 跑通成功/失败；不写正式计划 |
+| GEN-UI-1 | 章节内任务状态、生成与审阅入口 | 待做，P1 | 依赖生成 API；具体交互先确认；保留请求与编辑会话隔离 |
+| GEN-EVENT-1 | 事件/SSE、终态查询、取消与真实反馈重生成 | 待做，P1 | 依赖任务与 UI；断连可查询；重试不重复草稿；事件契约测试 |
+
+以上只排下一批，不同时启动正文、记忆或多 Agent。其余批次与验收见总表；每批实施前更新对应模块规则与接口文档。
+
 ## 已完成：2026-12-03 后端对抗审查修复
 
 职责：修复用户确认的 P0-01、P1-01～07、P2-01～06；保护创作数据、单 owner 本地访问边界、版本历史、草稿事务、确认状态及上下文。没有新增生成链路或多人权限，也没有更改业务 schema。
@@ -26,25 +45,18 @@
 ## 总体开发顺序
 
 ```txt
-P0 运行环境与规范
-  -> P0 Project / 书架 / 类型标签
-  -> P1 手动创建小说
-  -> P1 工作台骨架
-  -> P1 小说信息
-  -> P1 人物
-  -> P1 世界观
-  -> P1 大纲规划
-  -> P1 章节正文与版本
-  -> P1 章节写作工作台
-  -> P1 AI Draft / Proposal
-  -> P1 Context Builder
-  -> P1 Prompt 管理
-  -> P1 LLM Provider 模型接入层
-  -> P1 生成任务与 SSE
-  -> P2 小说记忆
-  -> P2 AI 创建小说
-  -> P2 伏笔 / 道具 / 地点 / 势力
-  -> P3 工作流编辑器 / 导出 / 图谱
+已实现：运行环境 / 项目 / 工作台 / 资产 / 规划 / 人工章节场景写作
+        AI Draft / 部分 Context / Provider / 项目档案 AI 专用链
+        纸墨 UI / 关系面板与人物图 / 前后端加固
+
+待推进：P0 生成追溯关系
+  -> P1 Prompt 渲染与场景计划 Context
+  -> P1 场景计划任务与章节内生成/审阅
+  -> P1 事件/SSE、终态查询与真实反馈重生成
+  -> P1 场景正文、摘要与交接 AI 草稿
+  -> P1 章节工作台后端 projection
+  -> P2 小说记忆、Needs Review、连续性与伏笔/时间线
+  -> P3 成稿导出、队列增强、多 Agent / RAG / 工作流编辑器
 ```
 
 ---
@@ -104,7 +116,7 @@ P0 运行环境与规范
 | PROJ-4 | 书架页左列表右详情 | 已做 | 能创建、选择、删除小说 |
 | PROJ-5 | 手动创建小说 | 已做 | 可选择类型/标签并写入关联表 |
 | PROJ-6 | API 错误格式统一 | 已做 | 400/404/500 返回结构统一 |
-| PROJ-7 | PATCH 编辑小说基础属性 | 待做 | 可编辑标题、简介、风格等 |
+| PROJ-7 | PATCH 编辑小说基础属性 | 已做 | 卷宗可编辑标题、简介、风格等并经 Project PATCH 保存 |
 
 ---
 
@@ -128,8 +140,8 @@ P0 运行环境与规范
 | WS-1 | 工作台页面骨架 | 已做 | 点击小说进入工作台 |
 | WS-2 | 项目内导航 | 已做 | 显示小说信息、人物、世界观等模块 |
 | WS-3 | 返回书架 | 已做 | 可回到书架列表 |
-| WS-4 | 模块容器规范 | 待做 | 每个模块有统一 header/action/layout |
-| WS-5 | 路由化 | 后置 | `/projects/:projectId/workspace` 可直达 |
+| WS-4 | 模块容器规范 | 已做 | 共享工作台壳、纸卡、标题、编辑窗口已接入现有模块 |
+| WS-5 | 路由化 | 部分已做 | URL query/history 支持项目与章/场景定位；路径式路由仍后置 |
 
 ---
 
@@ -213,9 +225,9 @@ P0 运行环境与规范
 | CHAR-1 | 人物列表 | 已做 | 工作台人物模块可查看当前项目人物，后端按 projectId 查询 |
 | CHAR-2 | 新建人物 | 已做 | 人物创建写入 projectId，默认 draft，支持 sourceType/sourceId |
 | CHAR-3 | 人物详情 | 已做 | 展示基础档案并支持查看/编辑态切换 |
-| CHAR-4 | 人物状态记录 | API 已做 | CharacterState API 已完成；前端完整状态编辑 UI 后续细化 |
-| CHAR-5 | 人物身份记录 | API 已做 | CharacterIdentity API 已完成；前端完整身份编辑 UI 后续细化 |
-| CHAR-6 | 关系管理 | P2 | 使用 Relationship 关联人物，不塞自由 JSON |
+| CHAR-4 | 人物状态记录 | 基础 API/UI 已做 | CharacterState API 与人物状态页签/子资源编辑已接入；完整端到端验收按需补齐 |
+| CHAR-5 | 人物身份记录 | 基础 API/UI 已做 | CharacterIdentity API 与人物身份页签/子资源编辑已接入；完整端到端验收按需补齐 |
+| CHAR-6 | 关系管理 | 基础已做 | 人物关系 Tab 与全书人物图使用 Relationship；AI 建议与时间演化后置 |
 
 ---
 
@@ -260,12 +272,12 @@ P0 运行环境与规范
 | WORLD-SPEC-3 | Species 基础 API | 已做 | 支持 Species、Trait、Ability、Rule 基础 API 和 profile |
 | WORLD-SPEC-4 | Species 基础 UI 接入 | 已做 | 工作台物种模块接入真实 API，支持基础查看/编辑 |
 | WORLD-ITEM-1 | 能力与道具模块设计 | 已做 | 明确 StoryItem/Ability 职责边界、共享字段、规则/关系策略 |
-| WORLD-ITEM-2 | 能力与道具 schema/migration | 待做 | StoryItem/Ability 作为一等实体进入 Prisma schema |
-| WORLD-ITEM-3 | 能力与道具基础 API | 待做 | 支持 StoryItem/Ability 基础 CRUD、confirm/archive、profile |
-| WORLD-ITEM-4 | 能力与道具基础 UI | 待做 | 工作台内新增能力与道具模块，支持道具/技能人工维护 |
+| WORLD-ITEM-2 | 能力与道具 schema/migration | 已做 | StoryItem/Ability 已作为一等实体进入 Prisma schema，有既有 migration |
+| WORLD-ITEM-3 | 能力与道具基础 API | 已做 | 支持 StoryItem/Ability 基础 CRUD、confirm/archive、profile |
+| WORLD-ITEM-4 | 能力与道具基础 UI | 已做 | 工作台资产模块接入道具与能力，支持人工维护 |
 | WORLD-GEN-1 | WorldItem 通用设定收窄 | 已做 | WorldItem 已明确收窄为体系/历史/文化/概念/社会制度等通用设定；保留旧 enum 值且不自动迁移历史数据 |
 | WORLD-GEN-2 | WorldItem 通用设定 API/UI | 已做 | 可查看/新建/编辑通用世界设定，新建类型限制为 system/history/culture/concept/social_system/custom，避免混入一等实体 |
-| WORLD-SUB-1 | 子资源完整 UI | 待做 | 细化地点规则/地点势力、势力成员/关系/规则、物种特征/能力/规则的新增编辑 UI |
+| WORLD-SUB-1 | 子资源完整 UI | 部分已做 | 已有专用子资源展示/编辑入口；按写作需要细化体验与完整端到端验收 |
 | WORLD-REL-1 | Relationship 连接策略落地 | 已做 | 可连接角色、地点、势力、物种、道具、规则和通用设定 |
 
 ## 当前实体地基收尾任务
@@ -388,7 +400,7 @@ P0 运行环境与规范
 
 | 编号 | 任务 | 状态 | 验收标准 |
 |---|---|---|---|
-| CWW-P2-1 | Scene-aware Context Builder | 后置 | 生成单场正文时可读取当前 ScenePlan、前序 SceneSummary/Handoff 和相关资产 |
+| CWW-P2-1 | Scene-aware Context Builder | 已做（上下文层） | generate_scene 可读取当前 ScenePlan、前序摘要/交接和相关资产；真实生成任务仍待接 |
 | CWW-P2-2 | AI 生成场景计划/正文/摘要/交接 | 后置 | AI 输出分别落入 ScenePlan、SceneVersion、SceneSummary、SceneHandoff，并由用户确认 current/canon 指针 |
 | CWW-P2-3 | ChapterVersionSceneVersion 追溯 | 后置 | ChapterVersion 可追溯由哪些 SceneVersion 装配 |
 | CWW-P2-4 | 版本 diff / 重写 | 后置 | 可比较章节版本、场景版本并局部重写 |
@@ -449,7 +461,7 @@ P0 运行环境与规范
 |---|---|---|---|
 | DRAFT-P2-1 | 多领域草稿扩展 | 后置 | 支持 Character、Location、Faction、Species、WorldRule、Relationship 等目标类型 |
 | DRAFT-P2-2 | 批量草稿 | 后置 | 一个 GenerationTask 可产出多个 GeneratedDraft，并支持简单批量应用/丢弃 |
-| DRAFT-P2-3 | draft 参与本次 Context | 后置 | 用户可显式选择 pending draft 参与本次生成，ContextSnapshot 记录 draft sourceRefs |
+| DRAFT-P2-3 | draft 参与本次 Context | 已做（Context API） | selectedDraftIds 可显式纳入 pending 草稿，快照记录来源；不自动确认 |
 | DRAFT-P3-1 | 全局草稿队列 | 后置 | 草稿数量变多后提供全局查看和筛选，但不做复杂审批 ERP |
 
 ---
@@ -482,16 +494,16 @@ P0 运行环境与规范
 | CTX-API-2 | Snapshot API | 已做 | `POST /projects/:projectId/context/snapshots` 可落库，`GET` list/get 可追溯 |
 | CTX-BUILD-1 | generate_chapter 上下文 | 已做 | 读取 Project、Volume、Chapter、ChapterPlan、前 1-3 章 confirmed ChapterSummary、当前章 Summary、Scene 计划/摘要/handoff、confirmed top assets、显式 drafts |
 | CTX-BUILD-2 | generate_scene 上下文 | 已做 | 读取 Project、Chapter、ChapterPlan、Scene、ScenePlan、前序 SceneSummary/Handoff、上一条 handoff、POV 角色、主地点、confirmed top assets、显式 drafts |
-| CTX-BUILD-3 | Purpose registry 边界 | 已做 | 覆盖 Purpose Matrix 中的 purpose 类型；P1 只实现 generate_chapter/generate_scene；其他 purpose 返回清晰未实现错误且不 fallback |
+| CTX-BUILD-3 | Purpose registry 边界 | 已做 | 已实现 generate_project_profile/generate_chapter/generate_scene；其他 purpose 返回清晰未实现错误且不 fallback |
 | CTX-RULE-1 | confirmed/deleted/draft 过滤 | 已做 | 默认不读 archived/deleted；基础资产只读 confirmed；pending drafts 默认不进入 |
 | CTX-QA-1 | Service 行为测试 | 已做 | 覆盖项目边界、缺失 chapter/scene、confirmed 过滤、draft 默认排除、selectedDraftIds 纳入、sourceRefs、snapshot 落库 |
-| CTX-UI-1 | Context 预览 UI | 后置 | P1 后端 API 已可用；复杂 Context UI 后续再做 |
+| CTX-UI-1 | Context 预览 UI | 待做 | 已有书灵旁注显示目标/阻塞/建议，但未接 Context Builder 预览 API；来源与预算预览待接 |
 
 ## P2 后置任务
 
 | 编号 | 任务 | 状态 | 验收标准 |
 |---|---|---|---|
-| CTX-P2-1 | 基础资产生成上下文 | 后置 | 实现 generate_project_profile / generate_characters / generate_locations / generate_factions / generate_world_rules 等 purpose 的结构化上下文 |
+| CTX-P2-1 | 基础资产生成上下文 | 部分已做 | generate_project_profile 已实现；角色/地点/势力/规则生成 purpose 仍后置 |
 | CTX-P2-2 | 规划生成上下文 | 后置 | 实现 generate_volume / generate_chapter_plan / generate_scene_plan 的上下文策略 |
 | CTX-P2-3 | 摘要与记忆上下文 | 后置 | 实现 summarize_chapter / extract_memory 等 purpose，仍保持 confirmed first 与 sourceRefs 追溯 |
 
@@ -554,11 +566,11 @@ P0 运行环境与规范
 | LLM-9 | Provider CRUD API | 已做 | 可保存 Magpie baseUrl/model/secretRef/config，不回显 key |
 | LLM-10 | 测试连接 API | 已做 | 可对已保存或临时配置执行最小请求测试 |
 | LLM-11 | Mock Provider | 已做 | 后端测试可不依赖真实 Magpie |
-| LLM-12 | 后端测试 | 部分完成 | 已增加 LLM Provider smoke 测试；正式单元测试后续补充 |
+| LLM-12 | 后端测试 | 部分完成 | 已有 smoke 及超时/取消等加固回归；完整接入层测试矩阵仍待补 |
 | LLM-UI-1 | Semi 设置页交互确认 | 已确认 | 第一版只展示 Magpie，参考 Provider 设置页形态 |
 | LLM-UI-2 | Semi 设置页实现 | 已做 | 使用 Semi Design 实现检测、模型刷新、测试、保存；不展示未实现 Provider |
 | LLM-P2-1 | 多 Provider 扩展 | P2 | 后续再扩展 OpenAI-compatible 通用 Provider |
-| LLM-P2-2 | 项目级模型覆盖 | P2 | 后续支持单个小说项目覆盖全局默认模型 |
+| LLM-P2-2 | 项目级模型覆盖 | 后端已做，UI 后置 | Provider 可归属项目且项目配置优先于全局；完整设置体验待补 |
 
 ---
 
@@ -580,9 +592,9 @@ P0 运行环境与规范
 | 编号 | 任务 | 状态 | 验收标准 |
 |---|---|---|---|
 | GEN-1 | GenerationTask CRUD | 待做 | 可创建/查询任务 |
-| GEN-2 | Mock LLM Provider | 待做 | 不接真实模型也可跑通流 |
+| GEN-2 | Mock LLM Provider | Adapter 已做，编排待做 | 可不依赖真实 Magpie 调用 Mock；Task→Draft 完整流仍待 GEN-SCENE-PLAN-1 |
 | GEN-3 | SSE delta | 待做 | 前端能看到流式文本 |
-| GEN-4 | 结果保存版本 | 待做 | 输出进入 ChapterVersion |
+| GEN-4 | 结果保存版本 | 待做（生成接入） | 生成先入 GeneratedDraft；用户 apply 后由既有事务服务创建 ScenePlan/SceneVersion/ChapterVersion |
 | GEN-5 | BullMQ 队列化 | P2 | 任务可重试/恢复 |
 
 ---
@@ -606,8 +618,8 @@ P0 运行环境与规范
 |---|---|---|---|
 | MEM-1 | 摘要到长期记忆沉淀 | P2 | 可从已确认 ChapterSummary/SceneSummary 人工选择并确认写入长期记忆；P1 不自动写入 |
 | MEM-2 | Fact 台账 | P2 | 正史事实可确认 |
-| MEM-3 | CharacterState 历史 | P2 | 角色状态可追踪 |
-| MEM-4 | Relationship | P2 | 关系可建模 |
+| MEM-3 | CharacterState 历史 | 基础 API/UI 已做，记忆关联后置 | 角色状态记录可维护；正文证据与长期记忆链待补 |
+| MEM-4 | Relationship | 基础已做，记忆关联后置 | 通用关系、实体面板与人物图已实现；记忆/证据和关系演化未接 |
 
 ---
 
@@ -615,15 +627,15 @@ P0 运行环境与规范
 
 | 模块 | 优先级 | 说明 |
 |---|---|---|
-| AI 创建小说 | P2 | LLM 接入后做完整生成/确认流程 |
+| AI 创建小说 | 基础已做 | 已有候选生成与审核创建；通用 Task/Prompt 审计迁移仍待做 |
 | 伏笔 | P2 | 依赖章节和事实台账 |
-| StoryItem / 剧情道具 | P2 | 后续作为一等实体细化，短期历史 WorldItem item 仅过渡兼容 |
-| Location / 地点 | P2 | 后续作为一等实体细化，短期历史 WorldItem location 仅过渡兼容 |
-| Faction / 势力 | P2 | 后续作为一等实体细化，短期历史 WorldItem organization 仅过渡兼容 |
-| Species / 物种 | P2 | 后续作为一等实体细化，短期历史 WorldItem species 仅过渡兼容 |
-| WorldRule / 世界规则 | P2 | 后续作为一等实体细化，短期历史 WorldItem rule 仅过渡兼容 |
+| StoryItem / 剧情道具 | 基础已做 | 独立 schema/API/UI；状态演化与记忆关联后续细化 |
+| Location / 地点 | 基础已做 | 独立 schema/API/UI；状态演化与记忆关联后续细化 |
+| Faction / 势力 | 基础已做 | 独立 schema/API/UI；成员/专用关系体验后续细化 |
+| Species / 物种 | 基础已做 | 独立 schema/API/UI；与生成/记忆关联后续细化 |
+| WorldRule / 世界规则 | 基础已做 | 独立 schema/API/UI；规则审稿与证据关联后续细化 |
 | 时间线 | P2 | 后续独立评估，短期历史 WorldItem timeline_event 仅过渡兼容 |
-| 实体图谱 | P3 | 依赖 Relationship 成熟 |
+| 实体图谱 | 人物图已做，其余 P3 | 全书双人物关系图已实现；全实体图谱和时间演化后置 |
 | 工作流编辑器 | P3 | 等生成链路稳定后再做 |
 | 导出/归档 | P3 | 数据模型稳定后再做 |
 
@@ -727,13 +739,13 @@ Scene 是叙事结构线、故事资产线、读者体验线的交汇点，不�
 | 编号 | 任务 | 状态 | 验收标准 |
 |---|---|---|---|
 | REL-DOC-1 | 关系页设计文档 | 已做 | `docs/modules/relationships.md` 存在，明确关系 Tab、EntityRelationsPanel、分期和验收标准 |
-| REL-UI-1 | Character 关系 Tab | 待做 | Character 详情中关系独立成 Tab，关系不再挤在基础信息底部 |
-| REL-UI-2 | EntityRelationsPanel | 待做 | 可按 entityType/entityId 展示 generic Relationship 列表 |
-| REL-UI-3 | 目标对象选择器 | 待做 | 新增关系不手填 ID，可按目标类型搜索选择对象 |
-| REL-UI-4 | 动态关系类型 | 待做 | 关系类型随目标类型变化，显示中文产品文案 |
-| REL-UI-5 | 专用关系摘要 | 后置 | FactionMembership / FactionRelation / LocationRule 等可在关系 Tab 中统一展示 |
-| REL-P2-1 | 专用关系创建入口 | 后置 | 从关系 Tab 创建成员关系、势力关系、规则适用等专用关系 |
-| REL-P3-1 | 关系图谱与演化 | 后置 | 局部关系图、时间演化、AI 建议关系后续设计 |
+| REL-UI-1 | Character 关系 Tab | 已做 | Character 详情有独立关系 Tab |
+| REL-UI-2 | EntityRelationsPanel | 已做 | 可按 entityType/entityId 展示、筛选和维护 generic Relationship |
+| REL-UI-3 | 目标对象选择器 | 已做 | 新增关系按目标类型搜索选择对象，不手填 ID |
+| REL-UI-4 | 动态关系类型 | 已做 | 关系类型随目标类型变化，显示中文产品文案 |
+| REL-UI-5 | 专用关系摘要 | 部分已做 | 关系 Tab 已展示只读关系摘要及专用子资源；统一投影与跨实体汇总后置 |
+| REL-P2-1 | 专用关系创建入口 | 部分已做 | 关系 Tab 已保留各专用子资源编辑和引导；跨实体统一创建体验后置 |
+| REL-P3-1 | 关系图谱与演化 | 部分已做 | 独立人物关系图已交付；时间演化、全实体图和 AI 建议后置 |
 
 ---
 
@@ -785,16 +797,18 @@ Scene 是叙事结构线、故事资产线、读者体验线的交汇点，不�
 
 | 编号 | 任务 | 状态 | 验收标准 |
 |---|---|---|---|
-| FE-ARCH-1 | 基线与行为测试 | 进行中 | 记录真实基线；导航、实体、草案、章节规则有针对性测试 |
-| FE-ARCH-2 | 页面与导航协调器 | 部分已做 | 页面组合与项目级导航已迁出 ProjectList；规划、章节、场景的详细位置仍走旧写入接口，待写作工作流切片迁移 |
-| FE-ARCH-3 | 实体领域迁移 | 进行中 | 实体 API、类型、转换、档案、子资源和关系迁出 projects |
-| FE-ARCH-4 | 创建、卷宗与项目草案 | 待做 | 两条创建路径和草案审核行为不变 |
-| FE-ARCH-5 | 章节与场景工作流 | 待做 | 选中状态、编辑会话、正文版本和草稿职责分离 |
-| FE-ARCH-6 | 样式、文档与清理 | 待做 | 无巨型兼容入口；测试、类型检查、构建和可用浏览器检查有结果 |
+| FE-ARCH-1 | 基线与行为测试 | 已做 | 导航、实体、草案、章节、异步会话和架构边界已有针对性测试 |
+| FE-ARCH-2 | 页面与导航协调器 | 已做 | 页面组合、项目导航、URL/history 和未保存保护已集中协调 |
+| FE-ARCH-3 | 实体领域迁移 | 已做 | 实体 API、类型、转换、档案、子资源和关系位于 entities |
+| FE-ARCH-4 | 创建、卷宗与项目草案 | 已做 | 创建、卷宗和草案各有组件/模型/Hook，保留原有审阅行为 |
+| FE-ARCH-5 | 章节与场景工作流 | 已做 | 读取、纯模型、正文/摘要/子资源与草稿会话分离，组合组件保留动作协调 |
+| FE-ARCH-6 | 样式、文档与清理 | 已做 | 样式归属、ADR、边界检查、测试及浏览器复查已交付；证据见前端实施与复审记录 |
 
 ---
 
 # 已确认增量：独立人物关系脉络
+
+> 以下批次保留当时的阶段记录。2026-12-03 已完成后续纸墨对齐及代表页面浏览器复查，最新范围见 [纸墨 UI 记录](book-spirit-paper-ink-progress.md) 与 [前端实施记录](frontend-refactor-implementation-plan.md)；不能将旧“浏览器待补”当作从未检查，也不能据此宣称全部 CRUD 端到端已验收。
 
 用户在 2026-11-30 确认全书人物关系图独立页，并要求先按原型落地。本增量是对 REL-P3-1 的范围拆分，不启动时间演化、AI 抽取或全实体图谱。
 

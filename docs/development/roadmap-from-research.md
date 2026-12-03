@@ -1,5 +1,7 @@
 # 基于开源 AI 小说项目调研的路线规划
 
+> 历史研究路线，以下“建议实体”不代表当前都未实现。最新模块状态与执行顺序见 [项目进度与开发计划（2026-12-03）](project-progress-and-plan-2026-12-03.md)。
+
 > 本路线基于 `docs/research/open-source-ai-novel-projects.md`，结合当前项目已有实体和实现状态制定。
 
 ## 当前原则

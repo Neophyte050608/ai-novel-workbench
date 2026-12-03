@@ -1,0 +1,28 @@
+import type { Prisma } from '@prisma/client';
+import type { SceneTaskType } from './generation-references.service';
+
+export type CreateSceneTaskInput = {
+  chapterId: string;
+  sceneId: string;
+  type: SceneTaskType;
+  input?: Prisma.InputJsonObject;
+  requestKey?: string;
+  previousTaskId?: string;
+  sourceDraftId?: string;
+};
+export type FreezeGenerationInput = {
+  contextSnapshotId: string;
+  promptVersionId: string;
+  providerId: string;
+  renderedSystem: string;
+  renderedUser: string;
+  variables: Prisma.InputJsonObject;
+  effectiveConfig: { model: string; temperature?: number; providerType?: string; baseUrl?: string | null; maxTokens?: number; topP?: number; responseFormat?: Prisma.InputJsonValue };
+};
+export type GenerationOutput = { payload: Prisma.InputJsonObject; textPreview?: string };
+export type CompleteGenerationAttempt = {
+  requestHash: string;
+  rawOutputText: string;
+  outputs: GenerationOutput[];
+  tokenUsage?: Prisma.InputJsonObject;
+};

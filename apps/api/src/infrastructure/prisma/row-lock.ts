@@ -18,3 +18,21 @@ export async function lockScene(client: LockClient, projectId: string, sceneId: 
 export async function lockHierarchy(client: LockClient, projectId: string, kind: string) {
   await client.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`hierarchy:${kind}:${projectId}`}, 0))::text`);
 }
+
+export async function lockProject(client: LockClient, projectId: string, exclusive = false) {
+  const mode = exclusive ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`;
+  await client.$queryRaw(Prisma.sql`SELECT id FROM "Project" WHERE id = ${projectId} ${mode}`);
+}
+
+export async function lockChapter(client: LockClient, projectId: string, chapterId: string, exclusive = false) {
+  const mode = exclusive ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`;
+  await client.$queryRaw(Prisma.sql`SELECT id FROM "Chapter" WHERE id = ${chapterId} AND "projectId" = ${projectId} ${mode}`);
+}
+
+export async function lockGenerationTask(client: LockClient, projectId: string, taskId: string) {
+  await client.$queryRaw(Prisma.sql`SELECT id FROM "GenerationTask" WHERE id = ${taskId} AND "projectId" = ${projectId} FOR UPDATE`);
+}
+
+export async function lockGenerationRequest(client: LockClient, projectId: string, requestKey: string) {
+  await client.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`generation:${projectId}:${requestKey}`}, 0))::text`);
+}

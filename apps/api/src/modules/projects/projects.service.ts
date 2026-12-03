@@ -3,6 +3,7 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { lockProject } from '../../infrastructure/prisma/row-lock';
 
 const activeResourceCount = { where: { deletedAt: null } } as const;
 
@@ -108,15 +109,18 @@ export class ProjectsService {
   }
 
   async remove(id: string) {
-    const existing = await this.prisma.project.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
-    if (!existing) {
-      throw new NotFoundException(`Project ${id} not found`);
-    }
+    return this.prisma.$transaction(async (tx) => {
+      await lockProject(tx, id, true);
+      const existing = await tx.project.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
+      if (!existing) {
+        throw new NotFoundException(`Project ${id} not found`);
+      }
 
-    return this.prisma.project.update({
-      where: { id },
-      data: { deletedAt: new Date() },
-      include: projectInclude,
+      return tx.project.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+        include: projectInclude,
+      });
     });
   }
 

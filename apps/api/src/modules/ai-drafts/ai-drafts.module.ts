@@ -7,9 +7,10 @@ import { ScenesModule } from '../scenes/scenes.module';
 import { AiDraftsController, GlobalAiDraftsController } from './ai-drafts.controller';
 import { AiDraftsService } from './ai-drafts.service';
 import { ProjectProfileDraftGenerationService } from './project-profile-draft-generation.service';
+import { GenerationReferencesModule } from '../generation/generation-references.module';
 
 @Module({
-  imports: [PrismaModule, ChaptersModule, ScenesModule, ContextBuilderModule, LlmProviderModule],
+  imports: [PrismaModule, ChaptersModule, ScenesModule, ContextBuilderModule, LlmProviderModule, GenerationReferencesModule],
   controllers: [AiDraftsController, GlobalAiDraftsController],
   providers: [AiDraftsService, ProjectProfileDraftGenerationService],
   exports: [AiDraftsService],

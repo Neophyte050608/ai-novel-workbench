@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { GeneratedDraftStatus, Prisma } from '@prisma/client';
+import { GeneratedDraftStatus, Prisma, type GenerationTask, type GenerationTaskAttempt } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { ChaptersService } from '../chapters/chapters.service';
 import { ScenesService } from '../scenes/scenes.service';
@@ -9,7 +9,9 @@ import { RegenerateAiDraftDto } from './dto/regenerate-ai-draft.dto';
 import { UpdateAiDraftDto } from './dto/update-ai-draft.dto';
 import { buildProjectProfileProjectUpdatePayload, sanitizeProjectProfilePayload } from './project-profile-payload';
 import { fields, validateWrite, writeSchemas } from '../../common/validation/write-input';
-import { lockDraft } from '../../infrastructure/prisma/row-lock';
+import { lockChapter, lockDraft, lockProject, lockScene } from '../../infrastructure/prisma/row-lock';
+import { GenerationReferencesService, sceneTaskTargets, type SceneTaskType } from '../generation/generation-references.service';
+import type { GenerationOutput } from '../generation/generation.contracts';
 
 type DraftListQuery = { targetType?: string; targetId?: string; status?: string };
 type JsonRecord = Record<string, unknown>;
@@ -55,7 +57,22 @@ export class AiDraftsService {
     private readonly prisma: PrismaService,
     private readonly chaptersService: ChaptersService = new ChaptersService(prisma),
     private readonly scenesService: ScenesService = new ScenesService(prisma),
+    private readonly generationReferences: GenerationReferencesService = new GenerationReferencesService(prisma),
   ) {}
+
+  listTaskDrafts(projectId: string, taskId: string) {
+    return this.prisma.generatedDraft.findMany({ where: { projectId, sourceTaskId: taskId }, orderBy: [{ createdAt: 'asc' }, { outputIndex: 'asc' }] });
+  }
+
+  auditPage(projectId: string, after?: string) {
+    return this.prisma.generatedDraft.findMany({ where: { projectId, ...(after ? { id: { gt: after } } : {}) }, orderBy: { id: 'asc' }, take: 100 });
+  }
+
+  async getHistoricalDraft(projectId: string, id: string) {
+    const draft = await this.prisma.generatedDraft.findFirst({ where: { id, projectId } });
+    if (!draft) throw new NotFoundException('historical draft not found in project');
+    return draft;
+  }
 
   async listDrafts(projectId: string, query: DraftListQuery = {}) {
     await this.ensureProject(projectId);
@@ -78,6 +95,10 @@ export class AiDraftsService {
     await this.ensureProject(projectId);
     await this.ensurePreviousDraftBoundary(projectId, dto.previousDraftId);
     await this.ensureSourceTaskBoundary(projectId, dto.sourceTaskId);
+    if (dto.sourceTaskId) {
+      const task = await this.generationReferences.task(projectId, dto.sourceTaskId);
+      if (task.sceneId || task.inputFrozenAt) throw new BadRequestException('standard generated drafts must be created by generation completion');
+    }
 
     return this.prisma.generatedDraft.create({
       data: {
@@ -123,6 +144,12 @@ export class AiDraftsService {
   async applyDraft(projectId: string, draftId: string, dto: ApplyAiDraftDto = {}) {
     validateWrite(dto, fields('', { activate: 'boolean' }));
     return this.changePendingDraft(projectId, draftId, async (client, draft) => {
+      if (draft.sourceAttemptId) {
+        const references = this.generationReferences.withClient(client);
+        await references.validateDraftSource(projectId, draft);
+        const task = await references.task(projectId, draft.sourceTaskId!);
+        await references.target(projectId, task.chapterId!, task.sceneId!);
+      }
       if (!supportedApplyTargets.has(draft.targetType)) throw new BadRequestException(`Applying targetType ${draft.targetType} is not supported in AI Draft P1`);
       const applied = await this.applyToTarget(client, draft, dto);
       return client.generatedDraft.update({
@@ -140,6 +167,7 @@ export class AiDraftsService {
   async regenerateDraft(projectId: string, draftId: string, dto: RegenerateAiDraftDto = {}) {
     validateWrite(dto, fields('feedback'));
     return this.changePendingDraft(projectId, draftId, async (client, draft) => {
+      if (draft.sourceAttemptId) throw new BadRequestException('standard generation feedback requires a new generation task');
       const feedback = dto.feedback?.trim() || draft.feedback?.trim() || null;
       if (!feedback) throw new BadRequestException('feedback is required to create a regenerated mock draft');
       await client.generatedDraft.update({
@@ -166,11 +194,48 @@ export class AiDraftsService {
   private async changePendingDraft<T>(projectId: string, draftId: string, change: (client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) => Promise<T>): Promise<T> {
     const normalizedId = requiredTrimmed(draftId, 'draftId');
     return this.prisma.$transaction(async (tx) => {
+      const first = await this.getDraft(projectId, normalizedId);
+      await lockProject(tx, projectId, first.targetType === 'project_profile');
+      if (first.targetId && ['scene_plan', 'scene_version'].includes(first.targetType)) {
+        const scene = await this.scenesService.withClient(tx).getHistoricalScene(projectId, first.targetId);
+        if (scene) {
+          await lockChapter(tx, projectId, scene.chapterId);
+          await lockScene(tx, projectId, scene.id);
+        }
+      } else if (first.targetId && ['chapter_version', 'chapter_summary'].includes(first.targetType)) {
+        await lockChapter(tx, projectId, first.targetId, true);
+      }
       await lockDraft(tx, projectId, normalizedId);
       const scoped = new AiDraftsService(tx as unknown as PrismaService);
       const draft = await scoped.getPendingDraft(projectId, normalizedId);
       return change(tx as unknown as TxClient, draft);
     });
+  }
+
+  /** Called only inside the Task-locked completion transaction; no HTTP DTO accepts these source fields. */
+  async createGenerationOutputs(client: Prisma.TransactionClient, task: GenerationTask, attempt: GenerationTaskAttempt, outputs: GenerationOutput[]) {
+    const type = task.type as SceneTaskType;
+    let supersession = 'none';
+    if (task.sourceDraftId) {
+      await lockDraft(client, task.projectId, task.sourceDraftId);
+      const source = await client.generatedDraft.findFirst({ where: { id: task.sourceDraftId, projectId: task.projectId } });
+      if (source && !source.deletedAt && source.status === 'pending' && source.updatedAt.getTime() === task.sourceDraftUpdatedAt?.getTime()) {
+        await client.generatedDraft.update({ where: { id: source.id }, data: { status: 'superseded', supersededAt: new Date() } });
+        supersession = 'superseded';
+      } else supersession = 'source_changed';
+    }
+    const results = [];
+    for (const [outputIndex, output] of outputs.entries()) {
+      const source = { sourceTaskId: task.id, sourceAttemptId: attempt.id, outputIndex, targetType: sceneTaskTargets[type], targetId: task.sceneId };
+      await this.generationReferences.withClient(client).validateDraftSource(task.projectId, source, true);
+      if (!output.payload || typeof output.payload !== 'object' || Array.isArray(output.payload)) throw new BadRequestException('generated payload must be an object');
+      if (type === 'generateScene' && (typeof output.payload.content !== 'string' || !output.payload.content.trim())) throw new BadRequestException('scene body requires content');
+      results.push(await client.generatedDraft.create({ data: {
+        projectId: task.projectId, ...source, draftType: type, payload: output.payload, textPreview: output.textPreview,
+        previousDraftId: task.sourceDraftId, generationMetadata: { supersession }, status: 'pending',
+      } }));
+    }
+    return results;
   }
 
   private async applyToTarget(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
@@ -197,7 +262,7 @@ export class AiDraftsService {
     const payload = jsonObject(draft.payload);
     const content = requiredTrimmed(payload.content, 'payload.content');
     const service = this.scenesService.withClient(client);
-    const version = await service.createVersion(draft.projectId, scene.id, {
+    const version = await service.createGeneratedVersion(draft.projectId, scene.id, {
         content,
         source: 'ai',
         sourceType: 'generated_draft',
@@ -205,7 +270,7 @@ export class AiDraftsService {
         wordCount: typeof payload.wordCount === 'number' ? payload.wordCount : this.countWords(content),
         changeSummary: optionalStringFromPayload(payload, 'changeSummary') ?? draft.textPreview ?? 'applied from AI draft',
         basedOnVersionId: nullableStringFromPayload(payload, 'basedOnVersionId') ?? undefined,
-    });
+    }, draft.id);
     if (dto.activate === true) await service.activateVersion(draft.projectId, scene.id, version.id);
     return { type: 'scene_version', id: version.id };
   }
@@ -214,7 +279,7 @@ export class AiDraftsService {
     const scene = await this.ensureSceneBoundary(client, draft.projectId, draft.targetId, 'scene_plan targetId');
     const payload = jsonObject(draft.payload);
     const service = this.scenesService.withClient(client);
-    const plan = await service.createPlan(draft.projectId, scene.id, {
+    const plan = await service.createGeneratedPlan(draft.projectId, scene.id, {
         chapterPlanId: nullableStringFromPayload(payload, 'chapterPlanId') ?? undefined,
         title: nullableStringFromPayload(payload, 'title') ?? undefined,
         goal: nullableStringFromPayload(payload, 'goal') ?? undefined,
@@ -229,7 +294,7 @@ export class AiDraftsService {
         orderIndex: typeof payload.orderIndex === 'number' ? payload.orderIndex : undefined,
         sourceType: 'generated_draft',
         sourceId: draft.id,
-    });
+    }, draft.id);
     if (dto.activate === true) await service.activatePlan(draft.projectId, scene.id, plan.id);
     return { type: 'scene_plan', id: plan.id };
   }

@@ -1,5 +1,7 @@
 # AI 小说工作台架构优先级与文档索引（2026-12-01）
 
+> 2026-12-03 状态更新：最新进度、排期与验收条件见 [项目进度与开发计划](project-progress-and-plan-2026-12-03.md)。草稿应用事务化、前后端加固和前端职责拆分已交付；本文保留 12 月 1 日的优先级依据，下文旧状态应结合顶部更新阅读。
+
 > 目的：把当前项目里的历史规划、真实代码状态、Persona / AI 工作操作系统启发，收敛成一个可执行的优先级入口。  
 > 本文不是替代所有模块文档，而是作为“下一步看什么、先做什么、哪些暂缓”的导航页。
 
@@ -32,8 +34,10 @@ docs/superpowers/   较重的实施计划/规格草稿
 
 ### 2.1 当前项目状态与后续路线
 
+- `docs/development/project-progress-and-plan-2026-12-03.md`
+  - 当前代码状态、最近交付、开发计划表与里程碑。
 - `docs/development/ai-novel-workbench-current-state-2026-11-28.md`
-  - 当前代码状态分析。
+  - 11 月 28 日代码状态快照。
   - 覆盖 Project、Planning、Chapter、Scene、实体、Relationships、AI Draft、Context Builder、LLM Provider、Generation 等。
   - 核心结论：项目已有结构化工作台地基，但真正 AI 生成闭环尚未完成。
 
@@ -171,12 +175,12 @@ Persona 最值得吸收的不是具体技术，而是产品架构思想：
 |---|---|---|
 | Chapter Workspace | 已有较完整 UI 工作流 | 方向正确，应继续收敛为主入口 |
 | Scene Workspace | 已有全局场景管理 | 应保留为全局维护面，不作为日常写作主入口 |
-| GeneratedDraft | 已有 schema / service / UI 审阅 | 需要补事务一致性与生成审计链 |
+| GeneratedDraft | 已有 schema / service / UI 审阅，应用事务与并发保护已交付 | 需要补任务/尝试业务引用与生成审计链；反馈重生成仍为 mock |
 | Context Builder | 已有结构化上下文与 ContextSnapshot | purpose 覆盖少，需要按真实生成入口扩展 |
 | Generation | schema 有，service 仍偏 placeholder | 必须打通最小闭环 |
 | Prompt | schema 有，service 较薄 | 需要 PromptRenderService 与默认 prompt seed |
 | LLM Provider | 已有 provider 服务 | 可作为 Generation pipeline 的模型调用层 |
-| MemoryRecord | 设计成熟，代码未落 | P2 落 schema / API / listForContext |
+| MemoryRecord | 已有设计方向，代码未落 | P2 先补正式设计，再落 schema / API / listForContext |
 | Needs Review | 局部有 AI Draft 面板 | 后续做轻量统一入口 |
 | shared-types / contracts | 较薄 | 后续只搬稳定契约，不要变共享垃圾桶 |
 
@@ -187,6 +191,8 @@ Persona 最值得吸收的不是具体技术，而是产品架构思想：
 ### P0：地基补洞，马上该做
 
 #### P0-1. `GeneratedDraft.apply` 事务化
+
+**2026-12-03 已完成**：同事务领域写入、草稿行锁、pending 状态校验和失败回滚；见 [后端修复记录](backend-review-fixes-2026-12-03.md)。后续复用并守住此边界。
 
 目标：
 
@@ -208,13 +214,17 @@ apps/api/src/modules/ai-drafts/ai-drafts.service.spec.ts
 
 #### P0-2. 明确 AI 不能直接写 canonical
 
+**边界已落实于现有草稿应用路径**：生成链新增时继续补对应服务/架构测试，不将已有应用事务重复排为开发任务。
+
 需要通过 service 测试/架构约束守住：
 
 ```text
 AI 输出 -> GeneratedDraft / Proposal -> 用户确认 -> 正式领域表
 ```
 
-#### P0-3. 给 `GeneratedDraft.sourceTaskId` 补真实关系
+#### P0-3. 完善生成来源业务引用与校验
+
+**2026-12-03 方案修正**：sourceTaskId 已有普通字段、索引与项目归属校验，不要求补数据库外键。待补场景目标、具体 attempt、输入/结果来源及所有写入路径的统一校验；按用户偏好采用业务引用方案，见 [ADR 0009](../adr/0009-generation-business-references.md)。
 
 最小补：
 
@@ -379,16 +389,18 @@ ContinuityIssue
 当前推荐路线：
 
 ```text
-1. 修 GeneratedDraft.apply 事务
-2. 补 GeneratedDraft.sourceTaskId relation
-3. 实现 generate_scene_plan 最小闭环
-4. ChapterWorkspace 加“生成场景计划”入口
-5. 扩展 generate_scene 正文草稿
+已完成：GeneratedDraft.apply 事务与并发保护、前端职责整理和前后端加固。
+
+接下来：
+1. 补草稿任务关系、场景目标与 attempt/render 追溯
+2. 实现 PromptRender 与 generate_scene_plan 上下文
+3. 实现 generate_scene_plan 任务与章节内审阅入口
+4. 接事件/SSE、终态查询与真实反馈重生成
+5. 扩展 generate_scene 正文、摘要与交接草稿
 6. 做 ChapterWorkspaceView projection
 7. 落 MemoryRecord / EvidenceRef / MemoryRecordEntity
-8. 做 MemoryProposal
-9. 做 Needs Review
-10. 做 Continuity Review
+8. 做 MemoryProposal 与轻量 Needs Review
+9. 做 Continuity Review
 ```
 
 核心策略：

@@ -12,7 +12,7 @@ import { UpdateSceneSummaryDto } from './dto/update-scene-summary.dto';
 import { CreateSceneHandoffDto } from './dto/create-scene-handoff.dto';
 import { UpdateSceneHandoffDto } from './dto/update-scene-handoff.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
-import { lockScene } from '../../infrastructure/prisma/row-lock';
+import { lockChapter, lockProject, lockScene } from '../../infrastructure/prisma/row-lock';
 
 const sceneOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 const childOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
@@ -73,11 +73,27 @@ export class ScenesService {
   constructor(private readonly prisma: PrismaService) {}
 
   private transactionClient = false;
+  private generatedDraftSource?: string;
 
   withClient(client: unknown) {
     const service = new ScenesService(client as PrismaService);
     service.transactionClient = true;
     return service;
+  }
+
+  getHistoricalScene(projectId: string, sceneId: string) {
+    return this.prisma.scene.findFirst({ where: { id: sceneId, projectId } });
+  }
+
+  getHistoricalResult(projectId: string, type: 'scene_plan' | 'scene_version', id: string) {
+    return type === 'scene_plan'
+      ? this.prisma.scenePlan.findFirst({ where: { id, projectId } })
+      : this.prisma.sceneVersion.findFirst({ where: { id, projectId } });
+  }
+
+  auditResultPage(projectId: string, type: 'scene_plan' | 'scene_version', after?: string) {
+    const query = { where: { projectId, ...(after ? { id: { gt: after } } : {}) }, orderBy: { id: 'asc' as const }, take: 100 };
+    return type === 'scene_plan' ? this.prisma.scenePlan.findMany(query) : this.prisma.sceneVersion.findMany(query);
   }
 
   private inTransaction<T>(work: (service: ScenesService) => Promise<T>): Promise<T> {
@@ -125,8 +141,7 @@ export class ScenesService {
   }
 
   async deleteScene(projectId: string, sceneId: string) {
-    await this.getScene(projectId, sceneId);
-    return this.prisma.scene.update({ where: { id: sceneId }, data: { deletedAt: new Date() } });
+    return this.changeSceneLifecycle(projectId, sceneId, { deletedAt: new Date() });
   }
 
   async confirmScene(projectId: string, sceneId: string) {
@@ -135,8 +150,18 @@ export class ScenesService {
   }
 
   async archiveScene(projectId: string, sceneId: string) {
-    await this.getScene(projectId, sceneId);
-    return this.prisma.scene.update({ where: { id: sceneId }, data: { canonStatus: 'archived' } });
+    return this.changeSceneLifecycle(projectId, sceneId, { canonStatus: 'archived' });
+  }
+
+  private changeSceneLifecycle(projectId: string, sceneId: string, data: { deletedAt?: Date; canonStatus?: string }) {
+    return this.inTransaction(async (service) => {
+      const first = await service.getScene(projectId, sceneId);
+      await lockProject(service.prisma, projectId);
+      await lockChapter(service.prisma, projectId, first.chapterId);
+      await lockScene(service.prisma, projectId, sceneId);
+      await service.getScene(projectId, sceneId);
+      return service.prisma.scene.update({ where: { id: sceneId }, data: data as any });
+    });
   }
 
   async restoreScene(projectId: string, sceneId: string) {
@@ -215,6 +240,7 @@ export class ScenesService {
 
   async createPlan(projectId: string, sceneId: string, dto: CreateScenePlanDto) {
     this.validatePlanBody(dto, false);
+    this.assertGeneratedSource(dto);
     const scene = await this.getScene(projectId, sceneId);
     await this.ensureChapterPlanBoundary(projectId, scene.chapterId, dto.chapterPlanId);
     return this.prisma.scenePlan.create({
@@ -225,6 +251,13 @@ export class ScenesService {
   async updatePlan(projectId: string, planId: string, dto: UpdateScenePlanDto) {
     this.validatePlanBody(dto, true);
     const plan = await this.getPlan(projectId, planId);
+    if (dto.sourceType?.trim() === 'generated_draft' && plan.sourceType !== 'generated_draft') {
+      throw new BadRequestException('generated provenance cannot be introduced by plan update');
+    }
+    if (plan.sourceType === 'generated_draft' && (
+      dto.sourceId !== undefined && dto.sourceId !== plan.sourceId ||
+      dto.sourceType !== undefined && dto.sourceType !== plan.sourceType
+    )) throw new BadRequestException('generated plan provenance is immutable');
     await this.ensureChapterPlanBoundary(projectId, plan.chapterId, dto.chapterPlanId ?? undefined);
     const data = this.normalizePlanData(dto);
     assertWritableData(data);
@@ -266,6 +299,7 @@ export class ScenesService {
 
   async createVersion(projectId: string, sceneId: string, dto: CreateSceneVersionDto) {
     this.validateVersionBody(dto, false);
+    this.assertGeneratedSource(dto);
     const content = dto.content.trim();
     const scene = await this.getScene(projectId, sceneId);
     await this.ensureVersionBoundary(projectId, scene.chapterId, sceneId, dto.basedOnVersionId, false, 'basedOnVersionId');
@@ -280,6 +314,26 @@ export class ScenesService {
         wordCount: dto.wordCount ?? this.countWords(content),
       },
     });
+  }
+
+  private assertGeneratedSource(dto: { sourceType?: string; sourceId?: string }) {
+    if (dto.sourceType?.trim() === 'generated_draft' && (!this.transactionClient || dto.sourceId?.trim() !== this.generatedDraftSource)) {
+      throw new BadRequestException('generated provenance requires transactional draft application');
+    }
+  }
+
+  createGeneratedPlan(projectId: string, sceneId: string, dto: CreateScenePlanDto, draftId: string) {
+    if (!this.transactionClient) throw new BadRequestException('draft application requires transaction');
+    const service = this.withClient(this.prisma);
+    service.generatedDraftSource = draftId;
+    return service.createPlan(projectId, sceneId, { ...dto, sourceType: 'generated_draft', sourceId: draftId });
+  }
+
+  createGeneratedVersion(projectId: string, sceneId: string, dto: CreateSceneVersionDto, draftId: string) {
+    if (!this.transactionClient) throw new BadRequestException('draft application requires transaction');
+    const service = this.withClient(this.prisma);
+    service.generatedDraftSource = draftId;
+    return service.createVersion(projectId, sceneId, { ...dto, sourceType: 'generated_draft', sourceId: draftId });
   }
 
   async updateVersion(projectId: string, versionId: string, dto: UpdateSceneVersionDto) {

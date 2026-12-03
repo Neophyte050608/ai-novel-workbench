@@ -11,6 +11,7 @@ import { UpdateChapterDto } from './dto/update-chapter.dto';
 import { UpdateChapterSummaryDto } from './dto/update-chapter-summary.dto';
 import { UpdateChapterVersionDto } from './dto/update-chapter-version.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { lockChapter, lockProject } from '../../infrastructure/prisma/row-lock';
 
 const chapterOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 const latestVersionOrderBy = [{ createdAt: 'desc' as const }];
@@ -111,12 +112,24 @@ export class ChaptersService {
     if (Object.values(data).every((value) => value === undefined)) {
       throw new BadRequestException('request body must include at least one writable field');
     }
+    if (dto.status !== undefined) {
+      return this.prisma.$transaction(async (tx) => {
+        await lockProject(tx, projectId);
+        await lockChapter(tx, projectId, chapterId, true);
+        await this.withClient(tx).getChapter(projectId, chapterId);
+        return tx.chapter.update({ where: { id: chapterId }, data });
+      });
+    }
     return this.prisma.chapter.update({ where: { id: chapterId }, data });
   }
 
   async deleteChapter(projectId: string, chapterId: string) {
-    await this.getChapter(projectId, chapterId);
-    return this.prisma.chapter.update({ where: { id: chapterId }, data: { deletedAt: new Date(), status: ChapterStatus.archived } });
+    return this.prisma.$transaction(async (tx) => {
+      await lockProject(tx, projectId);
+      await lockChapter(tx, projectId, chapterId, true);
+      await this.withClient(tx).getChapter(projectId, chapterId);
+      return tx.chapter.update({ where: { id: chapterId }, data: { deletedAt: new Date(), status: ChapterStatus.archived } });
+    });
   }
 
   async reorderChapters(projectId: string, dto: ReorderChaptersDto) {

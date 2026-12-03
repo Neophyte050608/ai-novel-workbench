@@ -7,15 +7,17 @@
 如果要了解当前项目主线、优先级、已有计划分别记在哪里，先看：
 
 ```text
-docs/development/architecture-priorities-2026-12-01.md
+docs/development/project-progress-and-plan-2026-12-03.md
 ```
 
-它会导航到：
+它包含最新模块进度、交付与验证边界、按依赖排序的开发计划表和里程碑，并导航到：
 
 - 当前项目状态与后续路线
 - Chapter Workspace / Scene / AI Draft / Context Builder / Generation / Memory 等模块文档
 - 外部调研和历史计划
 - P0 / P1 / P2 / P3 优先级
+
+[架构优先级索引（2026-12-01）](development/architecture-priorities-2026-12-01.md) 保留架构依据与模块导航；最新任务状态以 [项目进度与开发计划](development/project-progress-and-plan-2026-12-03.md) 和 [任务拆分](development/task-breakdown.md) 为准。
 
 ## 目录分工
 

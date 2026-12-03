@@ -1,0 +1,268 @@
+import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { PrismaClient } from '@prisma/client';
+import { GenerationService } from '../src/modules/generation/generation.service';
+import { AiDraftsService } from '../src/modules/ai-drafts/ai-drafts.service';
+import { ScenesService } from '../src/modules/scenes/scenes.service';
+import { ChaptersService } from '../src/modules/chapters/chapters.service';
+import { GenerationReferencesService } from '../src/modules/generation/generation-references.service';
+import { GenerationTraceService } from '../src/modules/generation/generation-trace.service';
+import { ProjectsService } from '../src/modules/projects/projects.service';
+
+async function main() {
+  const url = new URL(process.env.DATABASE_URL!);
+  assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
+  const schema = `generation_trace_${Date.now()}`;
+  const admin = new PrismaClient();
+  await admin.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
+  url.searchParams.set('schema', schema);
+  const db = new PrismaClient({ datasources: { db: { url: url.toString() } } });
+  const checks: string[] = [];
+  try {
+    const deploy = spawnSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: url.toString() }, encoding: 'utf8' });
+    assert.equal(deploy.status, 0, deploy.stderr);
+    const p = await db.project.create({ data: { title: 'trace test' } });
+    const q = await db.project.create({ data: { title: 'other' } });
+    const chapters = new ChaptersService(db as any);
+    const scenes = new ScenesService(db as any);
+    const refs = new GenerationReferencesService(db as any);
+    const drafts = new AiDraftsService(db as any, chapters, scenes, refs);
+    const gen = new GenerationService(db as any, refs, drafts);
+    const chapter = await chapters.createChapter(p.id, { title: 'chapter', orderIndex: 0 });
+    const scene = await scenes.createScene(p.id, chapter.id, { title: 'scene', orderIndex: 0 });
+    await assert.rejects(scenes.createPlan(p.id, scene.id, { sourceType: 'generated_draft', sourceId: 'fake', outline: 'forged provenance' }));
+    await assert.rejects(scenes.createVersion(p.id, scene.id, { sourceType: 'generated_draft', sourceId: 'fake', content: 'forged provenance' }));
+    await assert.rejects(scenes.createPlan(p.id, scene.id, { sourceType: ' generated_draft ', sourceId: 'fake', outline: 'forged' }));
+    await assert.rejects(scenes.createVersion(p.id, scene.id, { sourceType: ' generated_draft ', sourceId: 'fake', content: 'forged' }));
+    const manualPlan = await scenes.createPlan(p.id, scene.id, { outline: 'manual' });
+    await assert.rejects(scenes.updatePlan(p.id, manualPlan.id, { sourceType: 'generated_draft', sourceId: 'fake' }));
+    const provider = await db.lLMProvider.create({ data: { projectId: p.id, name: 'mock', model: 'model-a', type: 'mock' } });
+    const template = await db.promptTemplate.create({ data: { projectId: p.id, name: 'scene', domain: 'scene', task: 'plan' } });
+    const version = await db.promptVersion.create({ data: { promptTemplateId: template.id, version: 'scene.plan.v1.0.0', systemPrompt: 'system', userPrompt: 'user' } });
+    const snapshot = await db.contextSnapshot.create({ data: { projectId: p.id, purpose: 'generate_scene_plan', targetType: 'scene', targetId: scene.id, sceneId: scene.id, chapterId: chapter.id, payload: { goal: 'frozen' } } });
+    const input = { chapterId: chapter.id, sceneId: scene.id, type: 'generateScenePlan' as const, input: { guidance: 'write' } };
+    const freeze = { contextSnapshotId: snapshot.id, promptVersionId: version.id, providerId: provider.id, renderedSystem: 'system', renderedUser: 'user', variables: { goal: 'frozen' }, effectiveConfig: { model: 'model-a', temperature: 0.4, providerType: 'mock' } };
+    const secretTask = await gen.createSceneTask(p.id, input);
+    await assert.rejects(gen.freezeInput(p.id, secretTask.id, { ...freeze, variables: { apiKey: 'sentinel' } }), /secret/i);
+    assert.equal(await db.promptRender.count({ where: { generationTaskId: secretTask.id } }), 0);
+    assert.equal((await db.generationTask.findUniqueOrThrow({ where: { id: secretTask.id } })).inputFrozenAt, null);
+    const makeTask = async (extra: object = {}) => {
+      const task = await gen.createSceneTask(p.id, { ...input, ...extra });
+      await gen.freezeInput(p.id, task.id, freeze);
+      return task;
+    };
+    const task = await gen.createSceneTask(p.id, { ...input, requestKey: 'same-request' });
+    assert.equal((await gen.createSceneTask(p.id, { ...input, requestKey: 'same-request' })).id, task.id);
+    await assert.rejects(gen.createSceneTask(p.id, { ...input, requestKey: 'same-request', input: { guidance: 'different' } }));
+    await assert.rejects(gen.createSceneTask(q.id, input));
+    await gen.freezeInput(p.id, task.id, freeze);
+    const frozenTask = await db.generationTask.findUniqueOrThrow({ where: { id: task.id } });
+    assert.equal((frozenTask.effectiveConfig as any).baseUrl, null);
+    await assert.rejects(gen.freezeInput(p.id, task.id, { ...freeze, renderedUser: 'changed' }));
+    const first = await gen.beginAttempt(p.id, task.id);
+    await gen.failAttempt(p.id, task.id, first.id, { code: 'timeout', message: 'timed out' }, 'partial');
+    const second = await gen.beginAttempt(p.id, task.id);
+    assert.equal(second.attemptNo, 2);
+    assert.equal(first.requestHash, second.requestHash);
+    const completion = { requestHash: second.requestHash!, rawOutputText: '{"outline":"raw"}', outputs: [{ payload: { outline: 'raw' }, textPreview: 'preview' }] };
+    const races = await Promise.all([gen.completeAttempt(p.id, task.id, second.id, completion), gen.completeAttempt(p.id, task.id, second.id, completion)]);
+    assert.equal(races[0].drafts[0].id, races[1].drafts[0].id);
+    assert.equal(await db.generatedDraft.count({ where: { sourceAttemptId: second.id } }), 1);
+    const foreignOutput = await db.generatedDraft.create({ data: { projectId: q.id, targetType: 'scene_plan', draftType: 'corrupt', sourceAttemptId: second.id, outputIndex: 99, payload: { private: 'foreign' } } });
+    await assert.rejects(gen.completeAttempt(p.id, task.id, second.id, completion), /boundary|project/i);
+    await db.generatedDraft.delete({ where: { id: foreignOutput.id } });
+    assert.equal((await gen.beginAttempt(p.id, task.id)).id, second.id);
+    const safeTrace = await gen.getTrace(p.id, task.id);
+    assert.ok(!('rawOutputText' in safeTrace.attempts[0]));
+    const foreignSnapshot = await db.contextSnapshot.create({ data: { projectId: q.id, purpose: 'generate_scene', payload: {} } });
+    await db.generationTask.update({ where: { id: task.id }, data: { contextSnapshotId: foreignSnapshot.id } });
+    await assert.rejects(gen.getTrace(p.id, task.id), /boundary|project/i);
+    await db.generationTask.update({ where: { id: task.id }, data: { contextSnapshotId: snapshot.id } });
+    await assert.rejects(gen.createSceneTask(p.id, { ...input, input: { bad: { nested: undefined } } as any }));
+    await assert.rejects(gen.freezeInput(p.id, task.id, { ...freeze, effectiveConfig: { ...freeze.effectiveConfig, temperature: NaN } }));
+    await assert.rejects(gen.completeAttempt(p.id, task.id, second.id, { ...completion, rawOutputText: 'different' }));
+    const draft = races[0].drafts[0];
+    await assert.rejects(drafts.createDraft(p.id, { targetType: 'scene_plan', targetId: scene.id, draftType: 'plan', sourceTaskId: task.id, payload: { outline: 'forged' } }));
+    await drafts.updateDraft(p.id, draft.id, { payload: { outline: 'edited' } });
+    assert.equal((await db.generationTaskAttempt.findUniqueOrThrow({ where: { id: second.id } })).rawOutputText, completion.rawOutputText);
+    const applyRace = await Promise.allSettled([drafts.applyDraft(p.id, draft.id), drafts.applyDraft(p.id, draft.id)]);
+    assert.equal(applyRace.filter((r) => r.status === 'fulfilled').length, 1);
+    const plan = await db.scenePlan.findFirstOrThrow({ where: { sourceId: draft.id } });
+    assert.equal(plan.outline, 'edited');
+    await assert.rejects(scenes.updatePlan(p.id, plan.id, { sourceId: 'forged' }));
+    const trace = await gen.getTrace(p.id, task.id, true);
+    assert.equal(trace.attempts.length, 2);
+    assert.equal(trace.drafts[0].appliedTargetId, plan.id);
+    assert.equal(trace.input.promptRender.renderedUser, 'user');
+    assert.equal((await new GenerationTraceService(db as any).fromSceneResult(p.id, 'scene_plan', plan.id)).task.id, task.id);
+    await assert.rejects(gen.getTrace(q.id, task.id));
+    checks.push('indexed references, frozen retry input, raw output, idempotent completion, transactional apply and trace');
+    const cancelTask = await makeTask();
+    const ca = await gen.beginAttempt(p.id, cancelTask.id);
+    await Promise.allSettled([gen.cancelTask(p.id, cancelTask.id), gen.completeAttempt(p.id, cancelTask.id, ca.id, { ...completion, requestHash: ca.requestHash! })]);
+    const ct = await db.generationTask.findUniqueOrThrow({ where: { id: cancelTask.id } });
+    assert.ok(['canceled', 'succeeded'].includes(ct.status));
+    assert.equal(await db.generatedDraft.count({ where: { sourceTaskId: ct.id } }), ct.status === 'succeeded' ? 1 : 0);
+    checks.push('cancel/complete race preserves one terminal outcome');
+    const lateTask = await makeTask();
+    const lateAttempt = await gen.beginAttempt(p.id, lateTask.id);
+    await gen.cancelTask(p.id, lateTask.id);
+    await gen.failAttempt(p.id, lateTask.id, lateAttempt.id, { code: 'parse_error', message: 'late invalid output' }, 'late invalid raw');
+    assert.equal((await db.generationTaskAttempt.findUniqueOrThrow({ where: { id: lateAttempt.id } })).rawOutputText, 'late invalid raw');
+    assert.equal((await db.generationTask.findUniqueOrThrow({ where: { id: lateTask.id } })).status, 'canceled');
+    const sourceTask = await makeTask();
+    const sa = await gen.beginAttempt(p.id, sourceTask.id);
+    const source = (await gen.completeAttempt(p.id, sourceTask.id, sa.id, { ...completion, requestHash: sa.requestHash! })).drafts[0];
+    const feedbackTask = await makeTask({ sourceDraftId: source.id, previousTaskId: sourceTask.id, input: { feedback: 'stronger' } });
+    assert.equal((feedbackTask.input as any).sourceDraftSnapshot.payload.outline, 'raw');
+    const fa = await gen.beginAttempt(p.id, feedbackTask.id);
+    await drafts.updateDraft(p.id, source.id, { textPreview: 'edited during generation' });
+    const candidate = (await gen.completeAttempt(p.id, feedbackTask.id, fa.id, { ...completion, requestHash: fa.requestHash! })).drafts[0];
+    assert.equal((await drafts.getDraft(p.id, source.id)).status, 'pending');
+    assert.equal((candidate.generationMetadata as any).supersession, 'source_changed');
+    const cleanFeedback = await makeTask({ sourceDraftId: source.id, previousTaskId: sourceTask.id, input: { feedback: 'again' } });
+    const cfa = await gen.beginAttempt(p.id, cleanFeedback.id);
+    await gen.completeAttempt(p.id, cleanFeedback.id, cfa.id, { ...completion, requestHash: cfa.requestHash! });
+    assert.equal((await drafts.getDraft(p.id, source.id)).status, 'superseded');
+    checks.push('feedback keeps edited drafts and supersedes only unchanged pending drafts');
+    const beforeBegin = await makeTask();
+    const originalSnapshot = await db.contextSnapshot.findUniqueOrThrow({ where: { id: snapshot.id } });
+    await db.contextSnapshot.update({ where: { id: snapshot.id }, data: { sceneId: 'wrong-scene' } });
+    await assert.rejects(gen.beginAttempt(p.id, beforeBegin.id), /snapshot|context/i);
+    await db.contextSnapshot.update({ where: { id: snapshot.id }, data: { sceneId: originalSnapshot.sceneId } });
+    checks.push('frozen context references are revalidated before retry');
+    const rollbackTask = await makeTask();
+    const ra = await gen.beginAttempt(p.id, rollbackTask.id);
+    await assert.rejects(gen.completeAttempt(p.id, rollbackTask.id, ra.id, {
+      ...completion, requestHash: ra.requestHash!, outputs: [{ payload: { outline: 'valid' } }, { payload: null as any }],
+    }));
+    assert.equal(await db.generatedDraft.count({ where: { sourceTaskId: rollbackTask.id } }), 0);
+    assert.equal((await db.generationTask.findUniqueOrThrow({ where: { id: rollbackTask.id } })).status, 'running');
+    await gen.failAttempt(p.id, rollbackTask.id, ra.id, { code: 'parse_error', message: 'bad output' }, 'original invalid output');
+    const retry = await gen.beginAttempt(p.id, rollbackTask.id);
+    await gen.completeAttempt(p.id, rollbackTask.id, ra.id, { ...completion, requestHash: ra.requestHash! });
+    assert.equal(await db.generatedDraft.count({ where: { sourceAttemptId: ra.id } }), 0);
+    assert.equal((await db.generationTaskAttempt.findUniqueOrThrow({ where: { id: ra.id } })).rawOutputText, 'original invalid output');
+    await gen.completeAttempt(p.id, rollbackTask.id, retry.id, { ...completion, requestHash: retry.requestHash! });
+    checks.push('output failure rolls back, stale execution cannot publish or overwrite original response');
+    const raceScene = await scenes.createScene(p.id, chapter.id, { title: 'race', orderIndex: 1 });
+    const raceSnapshot = await db.contextSnapshot.create({ data: { projectId: p.id, purpose: 'generate_scene_plan', chapterId: chapter.id, sceneId: raceScene.id, targetType: 'scene', targetId: raceScene.id, payload: {} } });
+    const raceTask = await gen.createSceneTask(p.id, { ...input, sceneId: raceScene.id });
+    await gen.freezeInput(p.id, raceTask.id, { ...freeze, contextSnapshotId: raceSnapshot.id });
+    const raceAttempt = await gen.beginAttempt(p.id, raceTask.id);
+    await Promise.all([
+      gen.completeAttempt(p.id, raceTask.id, raceAttempt.id, { ...completion, requestHash: raceAttempt.requestHash! }),
+      scenes.deleteScene(p.id, raceScene.id),
+    ]);
+    const raceFinal = await db.generationTask.findUniqueOrThrow({ where: { id: raceTask.id } });
+    assert.equal(await db.generatedDraft.count({ where: { sourceTaskId: raceTask.id } }), raceFinal.status === 'succeeded' ? 1 : 0);
+    const raceDraft = await db.generatedDraft.findFirst({ where: { sourceTaskId: raceTask.id } });
+    if (raceDraft) {
+      await assert.rejects(drafts.applyDraft(p.id, raceDraft.id));
+      await drafts.discardDraft(p.id, raceDraft.id);
+    }
+    checks.push('delete/complete competition shares lifecycle locks, invalid target drafts can still be discarded');
+    const bodyScene = await scenes.createScene(p.id, chapter.id, { title: 'body', orderIndex: 2 });
+    const bodySnapshot = await db.contextSnapshot.create({ data: { projectId: p.id, purpose: 'generate_scene', chapterId: chapter.id, sceneId: bodyScene.id, targetType: 'scene', targetId: bodyScene.id, payload: { knownSecrets: ['fiction'] } } });
+    const bodyTask = await gen.createSceneTask(p.id, { ...input, sceneId: bodyScene.id, type: 'generateScene' });
+    await gen.freezeInput(p.id, bodyTask.id, { ...freeze, contextSnapshotId: bodySnapshot.id });
+    const ba = await gen.beginAttempt(p.id, bodyTask.id);
+    const bodyResponse = { requestHash: ba.requestHash!, rawOutputText: 'original body', outputs: [{ payload: { content: 'original body' } }] };
+    await assert.rejects(gen.completeAttempt(p.id, bodyTask.id, ba.id, { ...bodyResponse, outputs: [{ payload: { content: { set: 'bad' } } as any }] }));
+    const bodyDraft = (await gen.completeAttempt(p.id, bodyTask.id, ba.id, bodyResponse)).drafts[0];
+    const bodyApplied = await drafts.applyDraft(p.id, bodyDraft.id, { activate: true });
+    const bodyVersion = await scenes.getVersion(p.id, bodyApplied.appliedTargetId!);
+    const revisedBody = await scenes.updateVersion(p.id, bodyVersion.id, { content: 'human revision' });
+    const bodyTrace = await new GenerationTraceService(db as any).fromSceneResult(p.id, 'scene_version', revisedBody.id);
+    assert.equal(bodyTrace.task.id, bodyTask.id);
+    assert.equal((await db.generationTaskAttempt.findUniqueOrThrow({ where: { id: ba.id } })).rawOutputText, 'original body');
+    checks.push('body provenance survives apply and human revision, invalid payload cannot publish');
+    const rollbackDraftTask = await makeTask();
+    const rda = await gen.beginAttempt(p.id, rollbackDraftTask.id);
+    const rollbackDraft = (await gen.completeAttempt(p.id, rollbackDraftTask.id, rda.id, { ...completion, requestHash: rda.requestHash! })).drafts[0];
+    await scenes.archiveScene(p.id, scene.id);
+    await assert.rejects(drafts.applyDraft(p.id, rollbackDraft.id));
+    await scenes.restoreScene(p.id, scene.id);
+    await chapters.updateChapter(p.id, chapter.id, { status: 'archived' });
+    await assert.rejects(drafts.applyDraft(p.id, rollbackDraft.id));
+    await chapters.updateChapter(p.id, chapter.id, { status: 'draft' });
+    const failingDb: any = new Proxy(db, {
+      get(target, key) {
+        if (key === '$transaction') return (fn: any) => target.$transaction((tx) => fn(new Proxy(tx, {
+          get(client, property) {
+            if (property === 'generatedDraft') return new Proxy(client.generatedDraft, {
+              get(model, operation) {
+                if (operation === 'update') return async () => { throw new Error('injected final draft state failure'); };
+                return Reflect.get(model, operation);
+              },
+            });
+            return Reflect.get(client, property);
+          },
+        })));
+        return Reflect.get(target, key);
+      },
+    });
+    await assert.rejects(new AiDraftsService(failingDb, chapters, scenes, refs).applyDraft(p.id, rollbackDraft.id, { activate: true }));
+    assert.equal(await db.scenePlan.count({ where: { sourceId: rollbackDraft.id } }), 0);
+    assert.equal((await drafts.getDraft(p.id, rollbackDraft.id)).status, 'pending');
+    checks.push('standard generated draft application rolls back target and state together');
+    const chapterDrafts = await Promise.all(['chapter candidate A', 'chapter candidate B'].map((content) => drafts.createDraft(p.id, {
+      targetType: 'chapter_version', targetId: chapter.id, draftType: 'write', payload: { content },
+    })));
+    const chapterApplications = await Promise.allSettled(chapterDrafts.map((draft) => drafts.applyDraft(p.id, draft.id, { activate: true })));
+    assert.equal(chapterApplications.filter((r) => r.status === 'fulfilled').length, 2, JSON.stringify(chapterApplications));
+    checks.push('different chapter drafts can concurrently apply and activate without lock upgrade deadlock');
+    const activeTask = await makeTask();
+    const activeAttempt = await gen.beginAttempt(p.id, activeTask.id);
+    await db.chapter.update({ where: { id: chapter.id }, data: { status: 'archived' } });
+    const archived = await gen.completeAttempt(p.id, activeTask.id, activeAttempt.id, { ...completion, requestHash: activeAttempt.requestHash! });
+    assert.equal(archived.status, 'failed');
+    await db.chapter.update({ where: { id: chapter.id }, data: { status: 'draft' } });
+    const projects = new ProjectsService(db as any);
+    const parentTask = await makeTask();
+    const parentAttempt = await gen.beginAttempt(p.id, parentTask.id);
+    await projects.remove(p.id);
+    assert.equal((await gen.completeAttempt(p.id, parentTask.id, parentAttempt.id, { ...completion, requestHash: parentAttempt.requestHash! })).status, 'failed');
+    await assert.rejects(gen.getTrace(p.id, parentTask.id));
+    const retainedAudit = await gen.auditReferences(p.id);
+    assert.ok(!retainedAudit.some((issue) => issue.id === task.id && issue.field === 'input'));
+    await db.project.update({ where: { id: p.id }, data: { deletedAt: null } });
+    checks.push('archived chapter and deleted project block publication and ordinary trace access');
+    const deleteTask = await makeTask();
+    const da = await gen.beginAttempt(p.id, deleteTask.id);
+    await scenes.deleteScene(p.id, scene.id);
+    const deleted = await gen.completeAttempt(p.id, deleteTask.id, da.id, { ...completion, requestHash: da.requestHash! });
+    assert.equal(deleted.status, 'failed');
+    assert.equal(await db.generatedDraft.count({ where: { sourceTaskId: deleteTask.id } }), 0);
+    assert.equal((await db.generationTaskAttempt.findUniqueOrThrow({ where: { id: da.id } })).rawOutputText, completion.rawOutputText);
+    assert.ok((await gen.getTrace(p.id, task.id)).warnings.some((w) => w.code === 'target_unavailable'));
+    checks.push('deleted target retains audit output but cannot receive a draft');
+    const corrupt = await db.generatedDraft.create({ data: { projectId: p.id, targetType: 'scene_plan', targetId: scene.id, draftType: 'legacy', sourceTaskId: 'missing', payload: {} } });
+    const corruptTask = await db.generationTask.create({ data: { projectId: p.id, chapterId: chapter.id, sceneId: 'missing-scene', type: 'generateScenePlan', previousTaskId: 'missing-task' } });
+    const corruptPlan = await db.scenePlan.create({ data: { projectId: p.id, chapterId: chapter.id, sceneId: scene.id, sourceType: 'generated_draft', sourceId: 'missing-draft' } });
+    const corruptApplied = await db.generatedDraft.create({ data: { projectId: p.id, targetType: 'scene_plan', targetId: scene.id, draftType: 'manual', payload: {}, status: 'applied', appliedTargetType: 'scene_plan', appliedTargetId: 'missing-result' } });
+    const before = await db.generatedDraft.count();
+    const audit = await gen.auditReferences(p.id);
+    assert.ok(audit.some((issue) => issue.id === corrupt.id && issue.code === 'missing_reference'));
+    assert.ok(audit.some((issue) => issue.id === corruptTask.id && issue.code === 'missing_reference' && issue.field === 'sceneId'));
+    assert.ok(audit.some((issue) => issue.id === corruptPlan.id && issue.code === 'missing_reference' && issue.field === 'sourceId'));
+    assert.ok(audit.some((issue) => issue.id === corruptApplied.id && issue.code === 'missing_reference' && issue.field === 'appliedTargetId'));
+    await db.generationTask.update({ where: { id: task.id }, data: { contextSnapshotId: foreignSnapshot.id } });
+    const boundaryAudit = await gen.auditReferences(p.id);
+    assert.ok(boundaryAudit.some((issue) => issue.id === task.id && issue.code === 'project_mismatch'));
+    await db.generationTask.update({ where: { id: task.id }, data: { contextSnapshotId: snapshot.id } });
+    assert.equal(await db.generatedDraft.count(), before);
+    const attemptMismatch = await db.generationTaskAttempt.create({ data: { taskId: task.id, projectId: q.id, attemptNo: 99, status: 'failed' } });
+    await assert.rejects(gen.getTrace(p.id, task.id));
+    await db.generationTaskAttempt.delete({ where: { id: attemptMismatch.id } });
+    const foreignKeys = await db.$queryRaw<Array<{ table_name: string; column_name: string }>>`SELECT kcu.table_name,kcu.column_name FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name AND tc.constraint_schema=kcu.constraint_schema WHERE tc.constraint_type='FOREIGN KEY' AND tc.table_schema=${schema}`;
+    assert.ok(!foreignKeys.some((key) => ['sourceAttemptId', 'previousTaskId', 'sourceDraftId'].includes(key.column_name) || key.table_name === 'GenerationTask' && key.column_name === 'sceneId'));
+    checks.push('read-only orphan audit and business-reference migration');
+    console.log(`Generation traceability: ${checks.length} integration groups passed\n${checks.join('\n')}`);
+  } finally {
+    await db.$disconnect();
+    await admin.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
+    await admin.$disconnect();
+  }
+}
+main().catch((error) => { console.error(error); process.exitCode = 1; });
