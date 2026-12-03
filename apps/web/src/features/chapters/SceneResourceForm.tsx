@@ -13,7 +13,7 @@ const sceneSourceOptions = [
 
 export function SceneResourceForm({ editing, formApiSetter, currentVersionId, sceneVersionOptions, sceneOptions, onDirty }: { editing: EditingSceneResourceState; formApiSetter: (api: FormApi) => void; currentVersionId?: string | null; sceneVersionOptions: SelectOption[]; sceneOptions: SelectOption[]; onDirty: () => void }) {
   const values = resourceInitialValues(editing, currentVersionId);
-  return <Form key={`${editing.kind}:${editing.mode}:${editing.mode === 'edit' ? editing.item.id : 'new'}`} initValues={values} getFormApi={formApiSetter} labelPosition="top" onValueChange={onDirty}>
+  return <Form key={editing.formKey ?? `${editing.kind}:${editing.mode}:${editing.mode === 'edit' ? editing.item.id : 'new'}`} initValues={values} getFormApi={formApiSetter} labelPosition="top" onValueChange={onDirty}>
     {editing.kind === 'plan' ? <>
       <Form.Input field="title" label="标题" />
       <Form.TextArea field="goal" label="目标" autosize={{ minRows: 4, maxRows: 10 }} textareaStyle={longTextareaStyle} />

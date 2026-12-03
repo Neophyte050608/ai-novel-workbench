@@ -93,11 +93,18 @@ export function useSceneChildSession({ projectId, sceneId, scenes, config, profi
     setSaving(true);
     setSaveError(undefined);
     try {
-      await saveChild(projectId, editingItem.sceneId, config.kind, editingItem.item, input);
+      const saved = await saveChild(projectId, editingItem.sceneId, config.kind, editingItem.item, input);
       if (mountedResourceSession.current !== session) return;
       Notification.success({ title: `${config.title} 已保存` });
       setEditingItem((current) => {
-        if (current !== submitted) return current;
+        if (current !== submitted) {
+          if (current && current.item.id === submitted.item.id && isDraft(submitted.item)) {
+            // Preserve the mounted form and its newer values, but subsequent
+            // saves must update the record already created by this submission.
+            return { ...current, item: saved, formKey: current.formKey ?? current.item.id };
+          }
+          return current;
+        }
         unsavedGuard.resetDirty(config.kind);
         setChangedFields(new Set());
         return undefined;

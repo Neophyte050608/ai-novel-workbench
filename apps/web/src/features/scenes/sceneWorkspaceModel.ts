@@ -22,7 +22,7 @@ export type SelectOption = { label: string; value: string };
 export type SceneField = { key: string; label: string; long?: boolean; options?: SelectOption[]; placeholder?: string };
 
 export type DraftChild = { id: string; fields: Record<string, unknown> };
-export type EditingChildState = { item: SceneChild | DraftChild; projectId: string; sceneId: string; kind: SceneChildKind };
+export type EditingChildState = { item: SceneChild | DraftChild; projectId: string; sceneId: string; kind: SceneChildKind; formKey?: string };
 
 const sceneStatusOptions = statusOptions(['planned', 'writing', 'reviewing', 'done'] as const);
 

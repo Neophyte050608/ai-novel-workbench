@@ -61,3 +61,28 @@ it('rejects business layout and token definitions in global patches', () => {
   assert.match(checkGlobalStyles('app/app.css', ':root { --spirit-canvas: red; }')!, /designTokens/);
   assert.equal(checkGlobalStyles('app/app.css', '.book-spirit-header { display: flex; }'), undefined);
 });
+
+it('handles comments, import options and type-only named specifiers without false positives', () => {
+  const source = `import { /* 'reads' */ useChapterWorkspaceReads } from '../chapters/hooks/useChapterWorkspaceReads';
+    const api = import(/* async */ '../chapters/api', { with: { type: 'json' } });
+    import { type Chapter } from '../chapters/types';
+    // import { internal } from '../chapters/ignored';
+    const copy = "import('../chapters/also-ignored')";`;
+  const targets = importTargets(source, 'features/scenes/example.ts', '/web/src');
+  assert.equal(targets.length, 3);
+  assert.ok(targets.some(({ target, typeOnly }) => target.endsWith('/types') && typeOnly));
+  assert.equal(targets.filter(({ target, typeOnly }) => checkImportBoundary('features/scenes/example.ts', target, typeOnly)).length, 1);
+});
+
+it('enforces CSS imports and all global spirit token definitions', () => {
+  for (const source of [
+    `@import url('../chapters/chapterWorkspace.css');`,
+    `@import /* shared? */ "../chapters/chapterWorkspace.css" screen;`,
+  ]) {
+    const targets = importTargets(source, 'features/scenes/example.css', '/web/src');
+    assert.equal(targets.length, 1);
+    assert.match(checkImportBoundary('features/scenes/example.css', targets[0].target)!, /stylesheet/);
+  }
+  assert.match(checkGlobalStyles('app/new.css', ':root { --spirit-paper: red; }')!, /designTokens/);
+  assert.match(checkGlobalStyles('app/new.css', '.spirit-relation-board { display: grid; }')!, /feature/);
+});

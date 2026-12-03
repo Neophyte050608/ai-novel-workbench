@@ -45,7 +45,7 @@ export function SceneChildSection({ projectId, sceneId, scenes, config, profile,
           <Text strong type="danger">{saveError.title}</Text>
           <Paragraph style={{ margin: 'var(--spirit-space-2) 0 0', whiteSpace: 'pre-wrap' }}>{saveError.message}</Paragraph>
         </div> : null}
-        <Form key={editingItem.item.id} initValues={formValues(isDraft(editingItem.item) ? editingItem.item.fields : editingItem.item, config)} getFormApi={setFormApi} labelPosition="top" onValueChange={(_, changedValue) => markChanged(changedValue)}><SceneFieldsForm fields={config.fields} requiredFields={config.requiredFields ?? []} jsonFields={config.jsonFields ?? []} lookupOptions={childLookupOptions} /></Form>
+        <Form key={editingItem.formKey ?? editingItem.item.id} initValues={formValues(isDraft(editingItem.item) ? editingItem.item.fields : editingItem.item, config)} getFormApi={setFormApi} labelPosition="top" onValueChange={(_, changedValue) => markChanged(changedValue)}><SceneFieldsForm fields={config.fields} requiredFields={config.requiredFields ?? []} jsonFields={config.jsonFields ?? []} lookupOptions={childLookupOptions} /></Form>
       </> : null}
     </EditorDialog>
   </section>;

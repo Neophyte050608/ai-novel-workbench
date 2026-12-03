@@ -49,7 +49,6 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
   const mountedProject = useRef<typeof projectLifetime>();
   useLayoutEffect(() => { mountedProject.current = projectLifetime; return () => { mountedProject.current = undefined; }; }, [projectLifetime]);
   const refreshAllChapterProgress = useCallback(async (items: Chapter[]) => {
-    const scope = chapterScope.current;
     const lifetime = mountedProject.current;
     const request = ++allProgressRequest.current;
     try {
@@ -58,7 +57,12 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
         const { profiles } = await loadSceneProfiles(projectId, scenes, progressSnapshot.current[chapter.id]?.profiles);
         return [chapter.id, buildSceneProgress(scenes, profiles, Boolean(chapterProfile?.currentSummary))] as const;
       }));
-      if (chapterScope.current === scope && mountedProject.current === lifetime && allProgressRequest.current === request) setChapterProgress((current) => ({ ...Object.fromEntries(entries), ...(scope.id && current[scope.id] ? { [scope.id]: current[scope.id] } : {}) }));
+      if (mountedProject.current === lifetime && allProgressRequest.current === request) {
+        setChapterProgress((current) => {
+          const selectedId = chapterScope.current.id;
+          return { ...Object.fromEntries(entries), ...(selectedId && current[selectedId] ? { [selectedId]: current[selectedId] } : {}) };
+        });
+      }
     } catch {
       // 单章详情会展示具体错误；左侧进度失败时保持已有数据。
     }

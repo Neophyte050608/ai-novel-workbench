@@ -3,14 +3,14 @@ import type { Scene, SceneHandoff, SceneInput, ScenePlan, SceneProfile, SceneSum
 import type { Chapter, ChapterInput, ChapterProfile, ChapterSummary, ChapterSummaryInput } from './types';
 
 
-export type EditingSummaryState = { mode: 'create'; chapterId: string; currentVersionId?: string | null } | { mode: 'edit'; chapterId: string; currentVersionId?: string | null; summary: ChapterSummary };
+export type EditingSummaryState = ({ mode: 'create'; chapterId: string; currentVersionId?: string | null } | { mode: 'edit'; chapterId: string; currentVersionId?: string | null; summary: ChapterSummary }) & { formKey?: string };
 export type EditingAiDraftState = { draft: GeneratedDraft; payloadText: string; textPreview: string; feedback: string };
 export type DraftActionBusy = { draftId: string; action: 'apply' | 'discard' | 'regenerate' | 'edit' };
 export type DetailTab = 'flow' | 'body' | 'summaries' | 'versions' | 'overview';
 export type SceneDetailTab = 'plan' | 'version' | 'summary' | 'handoff';
 export type SceneResourceKind = 'plan' | 'version' | 'summary' | 'handoff';
 export type SceneResourceItem = ScenePlan | SceneVersion | SceneSummary | SceneHandoff;
-export type EditingSceneResourceState = ({ kind: SceneResourceKind; mode: 'create' } | { kind: SceneResourceKind; mode: 'edit'; item: SceneResourceItem }) & { sceneId: string; currentVersionId?: string | null };
+export type EditingSceneResourceState = ({ kind: SceneResourceKind; mode: 'create' } | { kind: SceneResourceKind; mode: 'edit'; item: SceneResourceItem }) & { sceneId: string; currentVersionId?: string | null; formKey?: string };
 export type SceneProgress = {
   scenes: Scene[];
   profiles: Record<string, SceneProfile | undefined>;

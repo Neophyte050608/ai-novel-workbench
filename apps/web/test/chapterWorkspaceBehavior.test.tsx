@@ -27,7 +27,7 @@ const hooks = registerHooks({
         ? raw.replace(/import \{.*?\} from 'date-fns-tz';/, `import tz from 'date-fns-tz';
 const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zonedTimeToUtc: dateFnsZonedTimeToUtc } = tz;`) : raw;
       const format = /(^|\n)\s*(?:import\s|export\s)/.test(source) ? 'module' : 'commonjs';
-      return { format, source, shortCircuit: true };
+      return { format, source: file.pathname.endsWith('/form/utils.js') ? source.replace("import AsyncValidator from 'async-validator';", "import AsyncValidatorModule from 'async-validator'; const AsyncValidator = AsyncValidatorModule.default ?? AsyncValidatorModule;") : source, shortCircuit: true };
     }
     const result = nextLoad(url, context);
     if (url.endsWith('/utils/date-fns-extra.js')) {
@@ -120,6 +120,28 @@ test('scene child save keeps later edits open and dirty', async () => {
   assert.equal((screen.getByLabelText('子资源正文') as HTMLInputElement).value, '提交之后的新修改');
 });
 
+test('saving a new scene child again after later edits updates the saved record', async () => {
+  const pending = deferred<unknown>();
+  const writes: { method: string; path: string }[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'POST' || init?.method === 'PATCH') {
+      writes.push({ method: init.method, path: input });
+      return Response.json(writes.length === 1 ? await pending.promise : { id: 'saved-version', content: '更新正文' });
+    }
+    return Response.json([]);
+  });
+  render(<ChildSessionHarness />);
+  fireEvent.click(screen.getByRole('button', { name: '打开子资源' }));
+  fireEvent.click(screen.getByRole('button', { name: '提交子资源' }));
+  await waitFor(() => assert.equal(writes.length, 1));
+  fireEvent.change(screen.getByLabelText('子资源正文'), { target: { value: '更新正文' } });
+  await act(async () => { pending.resolve({ id: 'saved-version', content: '提交正文' }); });
+  fireEvent.click(screen.getByRole('button', { name: '提交子资源' }));
+  await waitFor(() => assert.equal(writes.length, 2));
+  assert.deepEqual(writes.map(write => write.method), ['POST', 'PATCH']);
+  assert.ok(writes[1].path.endsWith('/scene-versions/saved-version'));
+});
+
 const projectId = 'novel';
 const chapters: Chapter[] = ['a', 'b'].map((id, orderIndex) => ({
   id, projectId, title: `Chapter ${id.toUpperCase()}`, orderIndex, status: 'draft', createdAt: '', updatedAt: '',
@@ -144,6 +166,7 @@ const draft = { id: 'plan-draft', projectId, targetType: 'scene_plan', targetId:
   payload: { goal: 'New scene goal' }, status: 'pending', createdAt: updatedAt, updatedAt };
 
 function setup(options: {
+  withoutChapterId?: boolean;
   getProfile?: (chapter: Chapter) => ChapterProfile | Promise<ChapterProfile>;
   save?: Promise<unknown>;
   withDraft?: boolean;
@@ -153,7 +176,7 @@ function setup(options: {
   scenePlans?: unknown[];
   sceneCurrentPlanId?: string;
 } = {}) {
-  window.history.replaceState(null, '', `/?view=workspace&projectId=${projectId}&section=chapters&chapterId=a&chapterTab=body`);
+  window.history.replaceState(null, '', `/?view=workspace&projectId=${projectId}&section=chapters${options.withoutChapterId ? '' : '&chapterId=a'}&chapterTab=body`);
   const calls: { path: string; method: string; body?: unknown }[] = [];
   let applied = false;
   const originalFetch = globalThis.fetch;
@@ -194,6 +217,106 @@ const notes = () => screen.getByRole<HTMLInputElement>('textbox', { name: '版�
 const save = () => fireEvent.click(screen.getByRole('button', { name: '保存为新章节版本' }));
 const switchToB = () => fireEvent.click(screen.getByRole('button', { name: /Chapter B/ }));
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+
+test('automatic first-chapter selection retains progress for other chapters', async () => {
+  const delayed = deferred<ChapterProfile>();
+  setup({ withoutChapterId: true, getProfile: chapter => chapter.id === 'b' ? delayed.promise : profile(chapter) });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  await act(async () => { delayed.resolve(profile(chapters[1])); });
+  await waitFor(() => assert.ok(screen.getByRole('button', { name: /Chapter B/ }).classList.contains('is-blocked')));
+  fireEvent.click(screen.getAllByRole('button', { name: '有阻塞' })[0]);
+  assert.ok(screen.getByRole('button', { name: /Chapter B/ }));
+});
+
+test('chapter summary keeps edits made during save and next save updates the created summary', async () => {
+  const calls = setup();
+  const existingFetch = globalThis.fetch;
+  const pending = deferred<unknown>();
+  const writes: { method: string; path: string }[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if ((input.endsWith('/summaries') || input.includes('/chapter-summaries/')) && (init?.method === 'POST' || init?.method === 'PATCH')) {
+      writes.push({ method: init.method, path: input });
+      return Response.json(writes.length === 1 ? await pending.promise : { id: 'saved-summary', summary: '新摘要' });
+    }
+    return existingFetch(input, init);
+  });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  tab('章节摘要');
+  fireEvent.click(screen.getByRole('button', { name: /新增章节摘要/ }));
+  const textarea = await screen.findByRole('textbox', { name: '章节摘要' });
+  fireEvent.change(textarea, { target: { value: '提交摘要' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(writes.length, 1));
+  fireEvent.change(textarea, { target: { value: '新摘要' } });
+  await act(async () => { pending.resolve({ id: 'saved-summary', summary: '提交摘要' }); });
+  assert.equal(screen.getByRole('textbox', { name: '章节摘要' }), textarea);
+  assert.equal((textarea as HTMLTextAreaElement).value, '新摘要');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(writes.length, 2));
+  assert.deepEqual(writes.map(write => write.method), ['POST', 'PATCH']);
+  assert.ok(writes[1].path.endsWith('/chapter-summaries/saved-summary'));
+  assert.ok(calls.length > 0);
+});
+
+test('chapter scene resource preserves later edits and updates its created plan', async () => {
+  setup({ withDraft: true });
+  const existingFetch = globalThis.fetch;
+  const pending = deferred<unknown>();
+  const writes: { method: string; path: string }[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if ((input.endsWith('/scenes/scene-a/plans') || input.endsWith('/scene-plans/saved-plan'))
+      && (init?.method === 'POST' || init?.method === 'PATCH')) {
+      writes.push({ method: init.method, path: input });
+      return Response.json(writes.length === 1 ? await pending.promise : { id: 'saved-plan', goal: '新目标' });
+    }
+    return existingFetch(input, init);
+  });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  tab('写作流');
+  fireEvent.click(screen.getByRole('button', { name: /新增计划/ }));
+  const textarea = await screen.findByRole('textbox', { name: '目标' });
+  fireEvent.change(textarea, { target: { value: '提交目标' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(writes.length, 1));
+  fireEvent.change(textarea, { target: { value: '新目标' } });
+  await act(async () => { pending.resolve({ id: 'saved-plan', goal: '提交目标' }); });
+  assert.equal(screen.getByRole('textbox', { name: '目标' }), textarea);
+  assert.equal((textarea as HTMLTextAreaElement).value, '新目标');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(writes.length, 2));
+  assert.deepEqual(writes.map(write => write.method), ['POST', 'PATCH']);
+  assert.ok(writes[1].path.endsWith('/scene-plans/saved-plan'));
+});
+
+test('late summary create cannot adopt a newly opened summary session', async () => {
+  setup();
+  const existingFetch = globalThis.fetch;
+  const pending = deferred<unknown>();
+  let submitted = false;
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (input.endsWith('/summaries') && init?.method === 'POST') {
+      submitted = true;
+      return Response.json(await pending.promise);
+    }
+    return existingFetch(input, init);
+  });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  tab('章节摘要');
+  fireEvent.click(screen.getByRole('button', { name: /新增章节摘要/ }));
+  fireEvent.change(await screen.findByRole('textbox', { name: '章节摘要' }), { target: { value: '第一份' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.ok(submitted));
+  mock.method(window, 'confirm', () => true);
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  await waitFor(() => assert.equal(screen.queryByRole('textbox', { name: '章节摘要' }), null));
+  fireEvent.click(screen.getByRole('button', { name: /新增章节摘要/ }));
+  const next = await screen.findByRole('textbox', { name: '章节摘要' });
+  fireEvent.change(next, { target: { value: '独立的新摘要' } });
+  await act(async () => { pending.resolve({ id: 'first-summary', summary: '第一份' }); });
+  assert.ok(screen.getByRole('heading', { name: '新增章节摘要' }));
+  assert.equal(screen.getByRole('textbox', { name: '章节摘要' }), next);
+  assert.equal((next as HTMLTextAreaElement).value, '独立的新摘要');
+});
 
 test('current scene plan exposes every writing field without changing saved records', async () => {
   const fields = {

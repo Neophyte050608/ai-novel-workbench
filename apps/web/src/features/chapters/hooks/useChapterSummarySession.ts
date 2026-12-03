@@ -31,11 +31,17 @@ export function useChapterSummarySession({ projectId, selectedChapter, chapterSc
     try {
       const values = await summaryFormApi.validate() as Record<string, unknown>;
       const input = normalizeSummaryInput(values);
-      await (editingSummary.mode === 'create' ? createChapterSummary(projectId, editingSummary.chapterId, input) : updateChapterSummary(projectId, editingSummary.summary.id, input));
+      const saved = await (editingSummary.mode === 'create' ? createChapterSummary(projectId, editingSummary.chapterId, input) : updateChapterSummary(projectId, editingSummary.summary.id, input));
       Notification.success({ title: '章节摘要已保存' });
       if (chapterScope.current !== scope) return;
       setEditingSummary((current) => {
-        if (current !== submitted) return current;
+        if (current !== submitted) {
+          if (current?.mode === 'create' && submitted.mode === 'create' && submitted.formKey
+            && current.formKey === submitted.formKey) {
+            return { ...current, mode: 'edit', summary: saved };
+          }
+          return current;
+        }
         unsavedGuard.resetDirty('summary');
         return undefined;
       });
@@ -46,6 +52,11 @@ export function useChapterSummarySession({ projectId, selectedChapter, chapterSc
     } finally {
       if (chapterScope.current === scope) setSummarySaving(false);
     }
+  }
+
+  function markSummaryDirty() {
+    unsavedGuard.markDirty('summary');
+    setEditingSummary(current => current ? { ...current } : current);
   }
 
   async function handleSummaryAction(summary: ChapterSummary, action: 'confirm' | 'archive' | 'restore' | 'delete') {
@@ -82,5 +93,5 @@ export function useChapterSummarySession({ projectId, selectedChapter, chapterSc
     }
   }
 
- return { editingSummary, setEditingSummary, summarySaving, setSummaryFormApi, rollingUpSummary, saveSummary, handleSummaryAction, handleRollupSummaryFromScenes };
+ return { editingSummary, setEditingSummary, summarySaving, setSummaryFormApi, rollingUpSummary, saveSummary, markSummaryDirty, handleSummaryAction, handleRollupSummaryFromScenes };
 }

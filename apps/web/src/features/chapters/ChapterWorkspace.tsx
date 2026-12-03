@@ -79,6 +79,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   // Server profiles supply the default text; editing creates a separate snapshot.
   const selectedSceneRef = useRef<string>();
   const mainPanelRef = useRef<HTMLDivElement | null>(null);
+  const editorSequence = useRef(0);
   const [stampedSummaryId, setStampedSummaryId] = useState<string>();
   const [stampedSceneResourceId, setStampedSceneResourceId] = useState<string>();
   const [sceneFilter, setSceneFilter] = useState<'all' | 'blocked' | 'no-body' | 'no-summary' | 'no-handoff'>('all');
@@ -97,7 +98,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   const currentProgress = selectedChapterId ? chapterProgress[selectedChapterId] : undefined;
   const { draftContent, draftSummary, editBody, latestBody, replaceBody, saveAndActivate, setSaveAndActivate, savingVersion, setSavingVersion, includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, setAssembling, handleSaveVersion, handleActivateVersion, handlePreviewVersion, handleAssembleFromScenes } = useChapterBodySession({ projectId, selectedChapter, profile, profileLoading, chapterScope, currentProgress, unsavedGuard, refreshChapters, refreshProfile, setActiveTab, clearInlineError, keepInlineError });
 
-  const { editingSummary, setEditingSummary, summarySaving, setSummaryFormApi, rollingUpSummary, saveSummary, handleSummaryAction, handleRollupSummaryFromScenes } = useChapterSummarySession({ projectId, selectedChapter, chapterScope, unsavedGuard, clearInlineError, keepInlineError, refreshProfile, setActiveTab });
+  const { editingSummary, setEditingSummary, summarySaving, setSummaryFormApi, rollingUpSummary, saveSummary, markSummaryDirty, handleSummaryAction, handleRollupSummaryFromScenes } = useChapterSummarySession({ projectId, selectedChapter, chapterScope, unsavedGuard, clearInlineError, keepInlineError, refreshProfile, setActiveTab });
   const selectedScene = useMemo(() => chapterScenes.find((scene) => scene.id === selectedSceneId), [chapterScenes, selectedSceneId]);
   const { selectedSceneProfile, sceneDetailError, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, editingSceneResource, setEditingSceneResource, setResourceFormApi, resourceSaveError, setResourceSaveError, refreshSelectedSceneDetail, saveSceneResource, handleResourceDelete, handleResourceLifecycle, handleActivateSceneResource } = useChapterSceneResources({ projectId, selectedChapterId, selectedSceneId, selectedScene, chapterScope, selectedSceneRef, unsavedGuard, setSaving, onProfileLoaded: (id, profile) => setSceneProfiles((current) => ({ ...current, [id]: profile })), refreshAfterSceneChange });
   useLayoutEffect(() => {
@@ -340,7 +341,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
             onCreateScene={() => { if (selectedChapter) setEditingScene({ mode: 'create', chapterId: selectedChapter.id }); }}
             onEditScene={(scene) => setEditingScene({ mode: 'edit', scene, chapterId: scene.chapterId })}
             onDeleteScene={handleDeleteScene}
-            onCreateResource={(kind) => { setResourceSaveError(undefined); if (selectedScene) setEditingSceneResource({ kind, mode: 'create', sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId }); }}
+            onCreateResource={(kind) => { setResourceSaveError(undefined); if (selectedScene) setEditingSceneResource({ kind, mode: 'create', sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId, formKey: `resource-${++editorSequence.current}` }); }}
             onEditResource={(kind, item) => { setResourceSaveError(undefined); if (selectedScene) setEditingSceneResource({ kind, mode: 'edit', item, sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId }); }}
             onDeleteResource={handleResourceDelete}
             onActivateResource={handleActivateSceneResource}
@@ -350,7 +351,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
             }}
           /> : null}
           {activeTab === 'body' ? <ChapterBodyPanel content={draftContent} setContent={(content) => editBody({ content })} changeSummary={draftSummary} setChangeSummary={(summary) => editBody({ summary })} saveAndActivate={saveAndActivate} setSaveAndActivate={setSaveAndActivate} saving={savingVersion} onSave={() => handleSaveVersion(saveAndActivate)} currentVersion={currentVersion} includeSceneTitles={includeSceneTitles} setIncludeSceneTitles={setIncludeSceneTitles} assembleActivate={assembleActivate} setAssembleActivate={setAssembleActivate} assembling={assembling} onAssemble={handleAssembleFromScenes} hardBlockerCount={currentProgress?.hardBlockers.length ?? 0} /> : null}
-          {activeTab === 'summaries' ? <ChapterSummaryPanel summaries={profile?.summaries ?? []} currentSummary={profile?.currentSummary} currentVersionId={profile?.chapter.currentVersionId ?? selectedChapter.currentVersionId} rollingUp={rollingUpSummary} stampedSummaryId={stampedSummaryId} onCreate={() => setEditingSummary({ mode: 'create', chapterId: selectedChapter.id, currentVersionId: selectedChapter.currentVersionId })} onEdit={(summary) => setEditingSummary({ mode: 'edit', summary, chapterId: selectedChapter.id })} onAction={async (summary, action) => {
+          {activeTab === 'summaries' ? <ChapterSummaryPanel summaries={profile?.summaries ?? []} currentSummary={profile?.currentSummary} currentVersionId={profile?.chapter.currentVersionId ?? selectedChapter.currentVersionId} rollingUp={rollingUpSummary} stampedSummaryId={stampedSummaryId} onCreate={() => setEditingSummary({ mode: 'create', chapterId: selectedChapter.id, currentVersionId: selectedChapter.currentVersionId, formKey: `summary-${++editorSequence.current}` })} onEdit={(summary) => setEditingSummary({ mode: 'edit', summary, chapterId: selectedChapter.id })} onAction={async (summary, action) => {
             const ok = await handleSummaryAction(summary, action);
             if (ok && action === 'confirm') setStampedSummaryId(summary.id);
           }} onRollup={handleRollupSummaryFromScenes} /> : null}
@@ -400,7 +401,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
           <Text strong type="danger">{resourceSaveError.title}</Text>
           <Paragraph style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{resourceSaveError.message}</Paragraph>
         </div> : null}
-        <SceneResourceForm editing={editingSceneResource} formApiSetter={setResourceFormApi} currentVersionId={editingSceneResource.currentVersionId} sceneVersionOptions={sceneVersions.map((version) => ({ value: version.id, label: versionLabel(version) }))} sceneOptions={sceneOptions} onDirty={() => { setResourceSaveError(undefined); unsavedGuard.markDirty('scene-resource'); }} />
+        <SceneResourceForm editing={editingSceneResource} formApiSetter={setResourceFormApi} currentVersionId={editingSceneResource.currentVersionId} sceneVersionOptions={sceneVersions.map((version) => ({ value: version.id, label: versionLabel(version) }))} sceneOptions={sceneOptions} onDirty={() => { setResourceSaveError(undefined); unsavedGuard.markDirty('scene-resource'); setEditingSceneResource(current => current ? { ...current } : current); }} />
       </> : null}
     </EditorDialog>
 
@@ -428,7 +429,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     </EditorDialog>
 
     <EditorDialog title={editingSummary?.mode === 'create' ? '新增章节摘要' : '编辑章节摘要'} visible={Boolean(editingSummary)} onCancel={() => closeSheet('summary', () => setEditingSummary(undefined))} size="wide" footer={<SheetFooter onCancel={() => closeSheet('summary', () => setEditingSummary(undefined))} onSave={saveSummary} saving={summarySaving} />}>
-      {editingSummary ? <Form key={editingSummary.mode === 'create' ? 'new-summary' : editingSummary.summary.id} initValues={summaryInitialValues(editingSummary, editingSummary.currentVersionId)} getFormApi={setSummaryFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('summary')}>
+      {editingSummary ? <Form key={editingSummary.formKey ?? (editingSummary.mode === 'create' ? 'new-summary' : editingSummary.summary.id)} initValues={summaryInitialValues(editingSummary, editingSummary.currentVersionId)} getFormApi={setSummaryFormApi} labelPosition="top" onValueChange={markSummaryDirty}>
         <Form.TextArea field="summary" label="章节摘要" rules={[{ required: true, message: '请填写章节摘要' }]} autosize={{ minRows: 5, maxRows: 12 }} />
         <Form.Input field="chapterVersionId" label="关联章节正文版本（可选）" />
         <Form.TextArea field="keyEventsText" label="关键事件（可选）" placeholder={'例如：主角离开故乡'} extraText="可以每行写一条，也可以粘贴 JSON。" autosize={{ minRows: 3, maxRows: 8 }} />

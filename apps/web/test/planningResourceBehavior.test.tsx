@@ -58,10 +58,39 @@ const { useUnsavedChangesGuard } = await import('../src/shared/hooks/useUnsavedC
 const { PlanningWorkspace } = await import('../src/features/planning/PlanningWorkspace');
 const { SubResourceSections } = await import('../src/features/entities/SubResourceSection');
 const { EntityRelationsPanel } = await import('../src/features/entities/EntityRelationsPanel');
+const { SceneChildSection } = await import('../src/features/scenes/SceneChildSection');
+const { childConfigs } = await import('../src/features/scenes/sceneWorkspaceModel');
 canvas.mock.restore();
 hooks.deregister();
 
 afterEach(() => { cleanup(); mock.restoreAll(); window.localStorage.clear(); });
+
+test('new scene version keeps its live form after create and updates the same record on next save', async () => {
+  const first = deferred<unknown>();
+  const writes: { method: string; path: string; body: { content?: string } }[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'POST' || init?.method === 'PATCH') {
+      writes.push({ method: init.method, path: input, body: JSON.parse(String(init.body)) });
+      return reply(writes.length === 1 ? await first.promise : { id: 'saved-version', content: '之后的新正文' });
+    }
+    return reply([]);
+  });
+  render(<SceneChildSection projectId="novel" sceneId="scene-a" scenes={[]} config={childConfigs.versions} onChanged={() => undefined} />);
+  fireEvent.click(screen.getByRole('button', { name: /新增正文版本/ }));
+  const textarea = await screen.findByRole('textbox', { name: '正文' });
+  fireEvent.change(textarea, { target: { value: '第一次提交正文' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(writes.length, 1));
+  fireEvent.change(textarea, { target: { value: '之后的新正文' } });
+  await act(async () => { first.resolve({ id: 'saved-version', content: '第一次提交正文' }); });
+  assert.equal(screen.getByRole('textbox', { name: '正文' }), textarea, 'the editor must not remount');
+  assert.equal((textarea as HTMLTextAreaElement).value, '之后的新正文');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(writes.length, 2));
+  assert.deepEqual(writes.map(write => write.method), ['POST', 'PATCH']);
+  assert.ok(writes[1].path.endsWith('/scene-versions/saved-version'));
+  assert.equal(writes[1].body.content, '之后的新正文');
+});
 
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((res) => { resolve = res; }); return { promise, resolve }; }
 function reply(data: unknown, status = 200) { return new Response(JSON.stringify(data), { status }); }

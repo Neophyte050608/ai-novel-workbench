@@ -90,7 +90,13 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
       Notification.success({ title: `${resourceTitle[editingSceneResource.kind]}已保存` });
       if (chapterScope.current !== scope || selectedSceneRef.current !== sceneAtStart) return;
       setEditingSceneResource((current) => {
-        if (current !== submitted) return current;
+        if (current !== submitted) {
+          if (current?.mode === 'create' && submitted.mode === 'create' && submitted.formKey
+            && current.formKey === submitted.formKey) {
+            return { ...current, mode: 'edit', item: result };
+          }
+          return current;
+        }
         unsavedGuard.resetDirty('scene-resource');
         return undefined;
       });

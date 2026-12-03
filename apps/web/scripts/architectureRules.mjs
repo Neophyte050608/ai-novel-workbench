@@ -1,4 +1,5 @@
 import { dirname, join, normalize, relative } from 'node:path';
+import ts from 'typescript';
 
 const publicTargets = {
   'chapters:ai-drafts': ['api', 'types'],
@@ -51,31 +52,55 @@ export function checkImportBoundary(from, target, typeOnly = false) {
 }
 
 export function importTargets(source, from, srcRoot) {
-  // Cover static imports, re-exports and literal dynamic imports. The latter
-  // must obey the same boundary as an eager import.
-  const patterns = [
-    /\b(import|export)\s+(type\s+)?(?:[^'";]+?\s+from\s+)?['"]([^'"]+)['"]/g,
-    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-  ];
   const targets = [];
-  for (const [index, pattern] of patterns.entries()) {
-    for (const match of source.matchAll(pattern)) {
-      const specifier = index === 0 ? match[3] : match[1];
-      if (!specifier.startsWith('.')) continue;
-      const target = normalize(join(dirname(join(srcRoot, from)), specifier));
-      const rel = relative(srcRoot, target);
-      if (rel.startsWith('..')) continue;
-      targets.push({ target: rel, typeOnly: index === 0 && Boolean(match[2]) });
-    }
+  function add(specifier, typeOnly = false) {
+    if (!specifier.startsWith('.')) return;
+    const target = normalize(join(dirname(join(srcRoot, from)), specifier));
+    const rel = relative(srcRoot, target);
+    if (rel.startsWith('..')) return;
+    targets.push({ target: rel, typeOnly });
   }
+  if (from.endsWith('.css')) {
+    // CSS imports may be quoted directly or wrapped in url(), followed by a
+    // media/layer condition. Comments are whitespace, never import syntax.
+    const css = source.replace(/\/\*[\s\S]*?\*\//g, ' ');
+    for (const match of css.matchAll(/@import\s+(?:url\(\s*(?:['"]([^'"]+)['"]|([^)\s]+))\s*\)|['"]([^'"]+)['"])/gi)) {
+      add(match[1] ?? match[2] ?? match[3]);
+    }
+    return targets;
+  }
+  const ast = ts.createSourceFile(from, source, ts.ScriptTarget.Latest, true,
+    from.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  function visit(node) {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      const named = clause?.namedBindings;
+      const typeOnly = Boolean(clause?.isTypeOnly || (!clause?.name && named
+        && ts.isNamedImports(named) && named.elements.length > 0 && named.elements.every(item => item.isTypeOnly)));
+      add(node.moduleSpecifier.text, typeOnly);
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      const named = node.exportClause;
+      add(node.moduleSpecifier.text, Boolean(node.isTypeOnly || (named
+        && ts.isNamedExports(named) && named.elements.length > 0 && named.elements.every(item => item.isTypeOnly))));
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
+      && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) {
+      add(node.arguments[0].text);
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
+      && ts.isStringLiteral(node.argument.literal)) {
+      add(node.argument.literal.text, true);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
   return targets;
 }
 
 export function checkGlobalStyles(file, source) {
   if (file === 'app/designTokens.css') return;
   if (!file.startsWith('app/') || !file.endsWith('.css')) return;
-  if (/--spirit-(?:canvas|ink|page-gutter)\s*:/.test(source)) return 'theme tokens belong to designTokens.css';
-  if (/\.(?:spirit-(?:chapter|scene|planning|entity|character|dossier|library|project-ai)|project-(?:shelf|create)|planning-workspace|chapter-workspace)/.test(source)) {
+  const css = source.replace(/\/\*[\s\S]*?\*\//g, '');
+  if (/--spirit-[\w-]+\s*:/.test(css)) return 'theme tokens belong to designTokens.css';
+  if (/\.(?:spirit-(?:chapter|scene|planning|plan-|entity|character|world-|assets|dossier|library|shelf|project-ai|ai-create|create-|relation|provider|settings)|project-(?:shelf|create)|planning-workspace|chapter-workspace)/.test(css)) {
     return 'business selectors must belong to their feature stylesheet';
   }
 }
