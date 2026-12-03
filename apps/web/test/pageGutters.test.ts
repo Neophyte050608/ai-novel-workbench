@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-const css=()=>readFileSync(new URL('../src/app/prototypeTheme.css',import.meta.url),'utf8');
+import { compactStyle, readStyle } from './styleSources';
+const css=()=>compactStyle(readStyle('app/app.css') + readStyle('features/projects/shelf/shelfPaper.css'));
 test('all pages share fluid outer boundaries without section-specific width caps',()=>{
  assert.doesNotMatch(css(),/max-width:(1360|1800)px/);
  assert.match(readFileSync(new URL('../src/app/designTokens.css',import.meta.url),'utf8'),/--spirit-page-gutter:/);

@@ -57,6 +57,8 @@ const canvas = mock.method(window.HTMLCanvasElement.prototype, 'getContext', () 
 const { ChapterWorkspace } = await import('../src/features/chapters/ChapterWorkspace');
 const { ChapterNavigator } = await import('../src/features/chapters/ChapterNavigator');
 const { SceneWorkspace } = await import('../src/features/scenes/SceneWorkspace');
+const { useSceneChildSession } = await import('../src/features/scenes/useSceneChildSession');
+const { childConfigs } = await import('../src/features/scenes/sceneWorkspaceModel');
 const { useProjectNavigation } = await import('../src/features/projects/workspace/useProjectNavigation');
 canvas.mock.restore();
 hooks.deregister();
@@ -65,6 +67,57 @@ afterEach(() => {
   cleanup();
   mock.restoreAll();
   window.localStorage.clear();
+});
+
+function ChildSessionHarness({ sceneId = 'scene-a' }: { sceneId?: string }) {
+  const [content, setContent] = React.useState('提交正文');
+  const session = useSceneChildSession({
+    projectId: 'novel', sceneId, scenes: [], config: childConfigs.versions, onChanged: () => undefined,
+  });
+  return <div>
+    <div data-testid="child-rows">{session.list.items.map(item => item.id).join(',')}</div>
+    <div data-testid="child-dirty">{String(session.editor.unsavedGuard.isDirty('versions'))}</div>
+    <div data-testid="child-editing">{String(Boolean(session.editor.editingItem))}</div>
+    <button onClick={() => {
+      session.editor.setEditingItem({ item: { id: 'local-new', fields: {} }, projectId: 'novel', sceneId, kind: 'versions' });
+      session.editor.setFormApi({ validate: async () => ({ content, source: 'user' }) });
+    }}>打开子资源</button>
+    <input aria-label="子资源正文" value={content} onChange={event => {
+      setContent(event.target.value);
+      session.actions.markChanged({ content: event.target.value });
+    }} />
+    <button onClick={session.actions.saveItem}>提交子资源</button>
+  </div>;
+}
+
+test('scene child session ignores prior-scene list responses', async () => {
+  const old = deferred<unknown>();
+  mock.method(globalThis, 'fetch', async (input: string) => new Response(JSON.stringify(
+    input.includes('scene-a') ? await old.promise : [{ id: 'version-b', content: 'B' }],
+  )));
+  const { rerender } = render(<ChildSessionHarness />);
+  rerender(<ChildSessionHarness sceneId="scene-b" />);
+  await waitFor(() => assert.equal(screen.getByTestId('child-rows').textContent, 'version-b'));
+  await act(async () => { old.resolve([{ id: 'version-a', content: 'A' }]); });
+  assert.equal(screen.getByTestId('child-rows').textContent, 'version-b');
+});
+
+test('scene child save keeps later edits open and dirty', async () => {
+  const pending = deferred<unknown>();
+  let submitted = false;
+  mock.method(globalThis, 'fetch', async (_input: string, init?: RequestInit) => {
+    if (init?.method === 'POST') { submitted = true; return new Response(JSON.stringify(await pending.promise)); }
+    return new Response('[]');
+  });
+  render(<ChildSessionHarness />);
+  fireEvent.click(screen.getByRole('button', { name: '打开子资源' }));
+  fireEvent.click(screen.getByRole('button', { name: '提交子资源' }));
+  await waitFor(() => assert.ok(submitted));
+  fireEvent.change(screen.getByLabelText('子资源正文'), { target: { value: '提交之后的新修改' } });
+  await act(async () => { pending.resolve({ id: 'saved-version' }); });
+  assert.equal(screen.getByTestId('child-editing').textContent, 'true');
+  assert.equal(screen.getByTestId('child-dirty').textContent, 'true');
+  assert.equal((screen.getByLabelText('子资源正文') as HTMLInputElement).value, '提交之后的新修改');
 });
 
 const projectId = 'novel';

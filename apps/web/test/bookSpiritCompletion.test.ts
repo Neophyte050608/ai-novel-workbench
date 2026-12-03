@@ -17,16 +17,16 @@ test('standalone scene has explicit quiet writing scope and draft copy remains t
   assert.doesNotMatch(chapters, /P1|新草稿 mock/);
   assert.match(chapters, /不会调用 AI|未调用 AI/);
 });
-test('completion stylesheet provides keyboard focus and small screen containment', () => {
-  assert.match(source('main.tsx'), /completion.css/);
-  const css = source('app/completion.css');
+test('app stylesheet provides keyboard focus and small screen containment', () => {
+  assert.match(source('main.tsx'), /app.css/);
+  const css = source('app/app.css');
   assert.match(css, /focus-visible/);
   assert.match(css, /max-width:600px/);
   assert.match(css, /prefers-reduced-motion/);
 });
 
 test('mobile rail can shrink so its horizontal nav scroll is reachable', () => {
-  const css = source('app/completion.css');
-  assert.match(css, /spirit-workbench-rail[^}]*min-width:0/);
-  assert.match(css, /spirit-workbench-nav[^}]*max-width:100%/);
+  const css = source('shared/ui/workbench/workbenchShell.css');
+  assert.match(css, /spirit-workbench-rail[^}]*min-width:\s*0/);
+  assert.match(css, /spirit-workbench-nav[^}]*max-width:\s*100%/);
 });

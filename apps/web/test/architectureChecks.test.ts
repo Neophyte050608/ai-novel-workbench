@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { checkImportBoundary, checkGlobalStyles, importTargets } from '../scripts/architectureRules.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 
@@ -32,4 +33,31 @@ it('keeps global app.css below the global-style budget', () => {
   const source = readFileSync(path.join(root, 'apps/web/src/app/app.css'), 'utf8');
   const lineCount = source.split('\n').length;
   assert.ok(lineCount <= 900, `app.css should stay below 900 lines after style ownership split, got ${lineCount}`);
+});
+
+it('allows scoped resource APIs and workspace composition, while rejecting internals and cross-feature CSS', () => {
+  assert.equal(checkImportBoundary('features/scenes/useSceneWorkspace.ts', 'features/chapters/api'), undefined);
+  assert.equal(checkImportBoundary('features/projects/workspace/ProjectWorkspace.tsx', 'features/chapters/ChapterWorkspace'), undefined);
+  assert.equal(checkImportBoundary('features/scenes/sceneWorkspaceModel.ts', 'features/chapters/types', true), undefined);
+  assert.match(checkImportBoundary('features/scenes/useSceneWorkspace.ts', 'features/chapters/writingModels')!, /internal/);
+  assert.match(checkImportBoundary('features/projects/workspace/ProjectWorkspace.tsx', 'features/entities/entityPaper.css')!, /stylesheet/);
+  assert.match(checkImportBoundary('features/projects/shelf/ProjectShelf.tsx', 'features/chapters/ChapterWorkspace')!, /composition/);
+  assert.match(checkImportBoundary('shared/ui/Example.tsx', 'features/scenes/api')!, /shared/);
+  assert.match(checkImportBoundary('features/scenes/Example.tsx', 'features/chapters/types')!, /import type/);
+});
+
+it('checks re-exports and dynamic imports using the same boundaries', () => {
+  const source = `export { useChapterWorkspaceReads } from '../chapters/hooks/useChapterWorkspaceReads';
+    const api = import('../chapters/api');
+    import type { Chapter } from '../chapters/types';`;
+  const targets = importTargets(source, 'features/scenes/example.ts', '/web/src');
+  assert.equal(targets.length, 3);
+  assert.ok(targets.some(({ target, typeOnly }) => target.endsWith('/types') && typeOnly));
+  assert.equal(targets.filter(({ target, typeOnly }) => checkImportBoundary('features/scenes/example.ts', target, typeOnly)).length, 1);
+});
+
+it('rejects business layout and token definitions in global patches', () => {
+  assert.match(checkGlobalStyles('app/new.css', '.spirit-chapter-layout { display: grid; }')!, /feature/);
+  assert.match(checkGlobalStyles('app/app.css', ':root { --spirit-canvas: red; }')!, /designTokens/);
+  assert.equal(checkGlobalStyles('app/app.css', '.book-spirit-header { display: flex; }'), undefined);
 });

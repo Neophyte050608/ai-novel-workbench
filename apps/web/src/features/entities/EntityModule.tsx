@@ -1,6 +1,4 @@
 import { useMemo, useState } from 'react';
-import './characterDirectory.css';
-import './worldDossiers.css';
 import './entityPaper.css';
 import { Button, Form, Input, Notification, Popconfirm, Select, Skeleton, Space, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit, IconPlus, IconSearch } from '@douyinfe/semi-icons';

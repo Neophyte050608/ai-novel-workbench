@@ -246,3 +246,5 @@ function formatDate(value?: string) {
   if (!value) return '';
   return new Date(value).toLocaleString('zh-CN', { hour12: false });
 }
+import '../../shared/ui/workbench/workbenchShell.css';
+import '../../shared/ui/workbench/formLayout.css';

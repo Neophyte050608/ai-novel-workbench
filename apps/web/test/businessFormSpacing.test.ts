@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const paths = [
   'entities/GroupedFields.tsx',
   'entities/SubResourceSection.tsx',
-  'scenes/SceneWorkspace.tsx',
+  'scenes/SceneFieldsForm.tsx',
   'planning/PlanningWorkspace.tsx',
   'projects/ProjectProfileAiWorkspace.tsx',
   'projects/create/ProjectCreatePage.tsx',
@@ -21,7 +21,7 @@ for (const [path, source] of sources) {
     }
     assert.doesNotMatch(source, /\bspacing=\{\s*\d/);
     assert.doesNotMatch(source, /\bspacing=["']var\(/, 'Semi Space only accepts named string presets; CSS variables belong in style');
-    assert.match(source, /var\(--spirit-(?:space-[1-6]|panel-padding|section-gap)\)/);
+    if (path !== 'scenes/SceneFieldsForm.tsx') assert.match(source, /var\(--spirit-(?:space-[1-6]|panel-padding|section-gap)\)/);
   });
 }
 

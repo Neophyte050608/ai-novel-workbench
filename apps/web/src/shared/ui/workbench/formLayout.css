@@ -1,0 +1,38 @@
+/* formLayout: scoped styles and responsive variants. */
+
+.spirit-form-groups {
+  display: grid;
+  gap: var(--spirit-section-gap);
+  width: 100%;
+}
+
+.spirit-form-group {
+  min-width: 0;
+  width: 100%;
+}
+
+.spirit-form-group>.semi-typography {
+  margin: 0 0 var(--spirit-space-3);
+}
+
+.spirit-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  column-gap: var(--spirit-space-4);
+  row-gap: 0;
+}
+
+.spirit-form-grid>.semi-form-field {
+  min-width: 0;
+  padding-block: var(--spirit-space-2);
+}
+
+.spirit-form-grid .semi-form-field-label {
+  margin-bottom: var(--spirit-space-2);
+}
+
+@media (max-width:600px) {
+  .spirit-form-grid {
+    grid-template-columns: 1fr;
+  }
+}

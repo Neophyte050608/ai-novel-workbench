@@ -1,4 +1,6 @@
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
+import './bookSpiritPrimitives.css';
+import './bookSpiritMotion.css';
 import { Button, Typography } from '@douyinfe/semi-ui';
 import { t } from '../../i18n';
 import bookSpiritHero from '../../../assets/book-spirit/optimized/book-spirit-character-hero.png';

@@ -1,4 +1,5 @@
 import { confirmUnsavedNavigation } from '../../shared/hooks/unsavedChangesRegistry';
+import './entityPaper.css';
 import { useState } from 'react';
 import { Button, Space } from '@douyinfe/semi-ui';
 import { t } from '../../shared/i18n';

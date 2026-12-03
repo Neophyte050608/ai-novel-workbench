@@ -27,3 +27,5 @@ export function EditorDialog({ size = 'standard', footer = null, ...props }: Edi
   };
   return <Modal {...modalProps} />;
 }
+import '../semi/semiTheme.css';
+import './formLayout.css';

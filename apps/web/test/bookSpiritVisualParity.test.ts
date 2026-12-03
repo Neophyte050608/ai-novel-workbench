@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { allStyles, compactStyle, readStyle } from './styleSources';
 const read=(p:string)=>readFileSync(new URL(`../src/${p}`,import.meta.url),'utf8');
 test('runtime declares the paper & ink palette in both themes',()=>{
  const css=read('app/designTokens.css');
  for(const value of ['#f3eee5','#fbf8f1','#fdfaf4','#2b2a30','#b5473a','#1a1917','#26231f','#2a2722','#ece5d8']) assert.ok(css.includes(value),value);
  assert.ok(css.includes('#7358ad'),'#7358ad');
- assert.match(read('main.tsx'),/prototypeTheme.css/);
+ assert.match(read('main.tsx'),/semiTheme.css/);
  assert.match(css,/--spirit-font-serif:/);
  assert.match(css,/--semi-color-primary:/);
 });
 test('reference shelf has no rotating orbital ornament',()=>{
- const css=read('app/prototypeTheme.css');
+ const css=compactStyle(readStyle('features/projects/shelf/shelfPaper.css'));
  assert.match(css,/\.spirit-shelf-orbit\{display:none/);
 });
 test('shelf restores reference welcome, real book spines and selected front page',()=>{
@@ -26,13 +27,13 @@ test('bookshelf has one create entry, including when empty',()=>{
  assert.doesNotMatch(shelf,/<ShelfDetail[^>]*onCreate=/);
 });
 test('visual alignment covers portal theme and shared paper surfaces',()=>{
- const css=read('app/designTokens.css')+read('app/prototypeTheme.css');
+ const css=compactStyle(allStyles());
  assert.match(css,/body\[theme-mode=dark\]/);
  assert.match(css,/--semi-color-default:/);
  assert.match(css,/--semi-color-tertiary:/);
  assert.match(css,/--semi-font-family:/);
  assert.match(css,/\.spirit-workbench-nav__item\.is-active/);
- assert.match(css,/\.semi-card[^}]*transform:none!important/);
+ assert.match(css,/\.semi-card[^}]*transform:none\s*!important/);
  assert.match(css,/\.spirit-project-ai-workspace__review/);
 });
 test('dossier has a single AI entry rather than repeated top and banner actions',()=>{
@@ -41,6 +42,6 @@ test('dossier has a single AI entry rather than repeated top and banner actions'
  assert.doesNotMatch(banner,/<Button/);
 });
 test('AI review portal uses paper colors without requiring the App ancestor',()=>{
- const css=read('app/prototypeTheme.css');
- assert.match(css, /\n\.spirit-project-ai-workspace__review\{background:var\(--spirit-paper\)!important/);
+ const css=readStyle('features/projects/aiFolioPaper.css');
+ assert.match(css, /\.spirit-project-ai-workspace__review\s*\{\s*background:\s*var\(--spirit-paper\)\s*!important/);
 });

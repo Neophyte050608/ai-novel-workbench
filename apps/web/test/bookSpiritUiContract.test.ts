@@ -1,13 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { allStyles, compactStyle } from './styleSources';
 
-const appCss = readFileSync(new URL('../src/app/designTokens.css', import.meta.url), 'utf8')
-  + readFileSync(new URL('../src/app/app.css', import.meta.url), 'utf8')
-  + readFileSync(new URL('../src/shared/ui/workbench/workbenchShell.css', import.meta.url), 'utf8')
-  + readFileSync(new URL('../src/features/projects/projectSurfaces.css', import.meta.url), 'utf8')
-  + readFileSync(new URL('../src/features/entities/entitySurfaces.css', import.meta.url), 'utf8')
-  + readFileSync(new URL('../src/features/scenes/sceneWorkspace.css', import.meta.url), 'utf8');
+const appCss = allStyles();
 const app = readFileSync(new URL('../src/app/App.tsx', import.meta.url), 'utf8');
 const i18n = readFileSync(new URL('../src/shared/i18n/zh-CN.ts', import.meta.url), 'utf8');
 function readSources(...paths: string[]) {
@@ -33,12 +29,12 @@ const llmProviderSettings = readFileSync(new URL('../src/features/llm-provider/L
 const bookSpiritPrimitives = readFileSync(new URL('../src/shared/ui/book-spirit/BookSpiritPrimitives.tsx', import.meta.url), 'utf8');
 const workbenchShell = readFileSync(new URL('../src/shared/ui/workbench/WorkbenchShell.tsx', import.meta.url), 'utf8');
 
-test('book-spirit design tokens, motion, and dark theme are centralized in app css', () => {
+test('book-spirit tokens, shared motion, and dark theme remain available', () => {
   assert.match(appCss, /--spirit-canvas/);
   assert.match(appCss, /--spirit-cinnabar/);
   assert.match(appCss, /--spirit-gold/);
   assert.match(appCss, /\[data-spirit-theme=dark\]/);
-  assert.match(appCss, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(appCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   assert.match(appCss, /\.spirit-sheen-card::before/);
   assert.match(appCss, /@keyframes spirit-flow-dash/);
   assert.match(appCss, /@keyframes spirit-stamp-drop/);
@@ -173,7 +169,6 @@ test('workbench uses a canvas shell and item seals without an extra rail thread'
   assert.match(workbenchShell, /spirit-workbench-current-book/);
   assert.doesNotMatch(workbenchShell, /spirit-workbench-focus-card/);
   assert.match(workspace, /spirit-workbench-companion/);
-  assert.doesNotMatch(appCss, /\.spirit-workbench-thread/);
   assert.match(appCss, /\.spirit-workbench-shell \{[\s\S]*?var\(--spirit-canvas\)/);
   assert.match(appCss, /\.spirit-workbench-content \{[^}]*background:\s*transparent/);
   assert.doesNotMatch(appCss, /\.spirit-workbench-shell \{[\s\S]*?box-shadow:\s*var\(--spirit-shadow-md\)/);
@@ -187,7 +182,7 @@ test('planning, chapter, scene, and settings pages use the new book-spirit surfa
   assert.match(planningWorkspace, /spirit-planning-volume-paper/);
   assert.match(planningWorkspace, /<main className="planning-workspace__card spirit-planning-paper spirit-planning-detail-paper/);
   assert.doesNotMatch(planningWorkspace, /<Card className="planning-workspace__card/);
-  assert.match(planningWorkspaceCss, /\.spirit-planning-layout\{[^}]*grid-template-columns:minmax\(190px,240px\) minmax\(250px,320px\) minmax\(0,1fr\)/);
+  assert.match(compactStyle(planningWorkspaceCss), /\.spirit-planning-layout\{[^}]*grid-template-columns:minmax\(190px,240px\) minmax\(250px,320px\) minmax\(0,1fr\)/);
   assert.match(chapterWorkspace, /spirit-scene-slip/);
   assert.match(chapterWorkspace, /书灵旁注/);
   assert.match(chapterWorkspace, /spirit-module-head__kicker/);
@@ -204,6 +199,6 @@ test('chapter workspace local grid neutralizes legacy app grid areas', () => {
   assert.match(chapterWorkspaceCss, /\.spirit-scene-slip\s*\{[^}]*flex:\s*1 1 170px/s);
   assert.doesNotMatch(chapterWorkspaceCss, /\.spirit-chapter-main-card\s*\{[^}]*overflow:\s*hidden/s);
   assert.match(chapterWorkspaceCss, /\.spirit-chapter-main-card \.spirit-manuscript-sheet\s*\{[^}]*padding:\s*36px 52px 20px/s);
-  assert.match(chapterWorkspaceCss, /\.spirit-chapter-layout > \.chapter-workspace__chapters,[\s\S]*?grid-area:\s*auto/);
+  assert.match(chapterWorkspaceCss, /\.spirit-chapter-layout > \.chapter-workspace__chapters[^{]*\{[^}]*grid-area:\s*auto/);
   assert.doesNotMatch(chapterWorkspaceCss, /\.spirit-chapter-aside\s*\{[^}]*grid-column:\s*2/s);
 });

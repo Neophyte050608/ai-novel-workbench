@@ -166,15 +166,6 @@ export function jsonText(value: unknown) {
   return JSON.stringify(value, null, 2);
 }
 
-export function itemsFromResponse<T>(response: unknown): T[] {
-  if (Array.isArray(response)) return response as T[];
-  if (!response || typeof response !== 'object') return [];
-  const record = response as Record<string, unknown>;
-  if (Array.isArray(record.items)) return record.items as T[];
-  if (Array.isArray(record.data)) return record.data as T[];
-  return [];
-}
-
 export function displayValue(value: unknown): string {
   if (value === undefined || value === null || value === '') return '';
   if (typeof value === 'string') return value;

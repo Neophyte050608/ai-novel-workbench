@@ -1,6 +1,3 @@
-import '../../scenes/sceneWorkspace.css';
-import '../../entities/entitySurfaces.css';
-import '../projectSurfaces.css';
 import { readEntityModuleState, writeEntityModuleState, type WorkspaceSection } from '../../../shared/navigation/workspaceLocation';
 import { RelationshipWorkspace } from '../../relationships/RelationshipWorkspace';
 import { WorkbenchShell } from '../../../shared/ui/workbench';

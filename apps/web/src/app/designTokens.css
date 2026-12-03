@@ -1,41 +1,181 @@
-/* Paper & ink palette (docs/design/book-spirit-paper-ink.md); lilac is reserved for AI / book spirit. */
-:root,body:not([theme-mode=dark]),.book-spirit-app[data-spirit-theme=light]{
- --spirit-canvas:#f3eee5;--spirit-canvas-soft:#ece5d8;--spirit-surface:#fbf8f1;--spirit-paper:#fdfaf4;--spirit-paper-2:#f6f1e6;--spirit-rail:#f7f3ea;
- --spirit-surface-glass:rgba(251,248,241,.94);--spirit-surface-hover:#f1ebdf;
- --spirit-ink:#2b2a30;--spirit-ink-2:#5d5a63;--spirit-ink-3:#6a6570;--spirit-ink-wet:#a29d96;
- --spirit-lilac:#7358ad;--spirit-lilac-2:#8d9be8;--spirit-lilac-soft:rgba(115,88,173,.10);--spirit-lilac-border:rgba(115,88,173,.35);--spirit-lilac-glow:rgba(141,155,232,.35);
- --spirit-gold:#a58449;--spirit-gold-text:#785a24;--spirit-gold-bright:#b79961;--spirit-gold-soft:rgba(165,132,73,.13);--spirit-gold-border:rgba(165,132,73,.35);
- --spirit-cinnabar:#b5473a;--spirit-cinnabar-text:#963a2f;--spirit-cinnabar-deep:#963a2f;--spirit-cinnabar-soft:rgba(181,71,58,.10);--spirit-cinnabar-border:rgba(181,71,58,.32);
- --spirit-spine-1:#3b3a40;--spirit-spine-2:#5b6b62;--spirit-spine-3:#4a4f6b;--spirit-spine-text:#f6efe2;
- --spirit-jade:#527b72;--spirit-jade-soft:rgba(82,123,114,.1);--spirit-jade-border:rgba(82,123,114,.32);
- --spirit-azure-soft:transparent;--spirit-border:#e3dccf;--spirit-border-strong:#cfc5b3;
- --spirit-shadow-sm:0 1px 0 rgba(255,255,255,.7) inset,0 10px 30px -18px rgba(70,52,30,.35);--spirit-shadow-md:0 18px 40px -20px rgba(70,52,30,.40);
- --spirit-shadow-gold:0 12px 40px -20px rgba(165,132,73,.35);--spirit-shadow-lilac:0 18px 40px -18px rgba(90,80,170,.45);--spirit-sheen-color:rgba(165,132,73,.08);
- --spirit-font-serif:'Noto Serif SC','Source Han Serif SC','Songti SC','STSong','SimSun',serif;
- --semi-color-primary:#2b2a30;--semi-color-primary-hover:#3d3b44;--semi-color-primary-active:#1e1d22;
- --semi-color-primary-light-default:rgba(43,42,48,.06);--semi-color-primary-light-hover:rgba(43,42,48,.10);--semi-color-primary-light-active:rgba(43,42,48,.14);
- --semi-color-text-0:#2b2a30;--semi-color-text-1:#5d5a63;--semi-color-text-2:#5d5a63;--semi-color-text-3:#6a6570;
- --semi-color-bg-0:#fbf8f1;--semi-color-bg-1:#fbf8f1;--semi-color-bg-2:#fdfaf4;--semi-color-border:#e3dccf;--semi-color-fill-0:rgba(43,42,48,.04);
-}
-body[theme-mode=dark],.book-spirit-app[data-spirit-theme=dark]{
- --spirit-canvas:#1a1917;--spirit-canvas-soft:#23211e;--spirit-surface:#26231f;--spirit-paper:#2a2722;--spirit-paper-2:#2d2a25;--spirit-rail:#221f1c;
- --spirit-surface-glass:rgba(38,35,31,.94);--spirit-surface-hover:#322e28;
- --spirit-ink:#ece5d8;--spirit-ink-2:#b9b0a2;--spirit-ink-3:#9a9184;--spirit-ink-wet:#6f685f;
- --spirit-lilac:#b6a2ee;--spirit-lilac-2:#9fb0ff;--spirit-lilac-soft:rgba(182,162,238,.12);--spirit-lilac-border:rgba(182,162,238,.35);--spirit-lilac-glow:rgba(159,176,255,.40);
- --spirit-gold:#d4b170;--spirit-gold-text:#d4b170;--spirit-gold-bright:#e5c78f;--spirit-gold-soft:rgba(212,177,112,.13);--spirit-gold-border:rgba(212,177,112,.35);
- --spirit-cinnabar:#e07a6a;--spirit-cinnabar-text:#f09a8a;--spirit-cinnabar-deep:#c4604f;--spirit-cinnabar-soft:rgba(224,122,106,.13);--spirit-cinnabar-border:rgba(224,122,106,.35);
- --spirit-spine-1:#3b3a40;--spirit-spine-2:#5b6b62;--spirit-spine-3:#4a4f6b;--spirit-spine-text:#f6efe2;
- --spirit-jade:#9bc7b8;--spirit-jade-soft:rgba(155,199,184,.12);--spirit-jade-border:rgba(155,199,184,.32);
- --spirit-border:#3a352e;--spirit-border-strong:#4d463c;--spirit-shadow-sm:0 10px 30px -16px rgba(0,0,0,.7);--spirit-shadow-md:0 18px 40px -16px rgba(0,0,0,.75);
- --spirit-shadow-gold:0 12px 40px -20px rgba(212,177,112,.30);--spirit-shadow-lilac:0 18px 44px -16px rgba(120,110,230,.45);--spirit-sheen-color:rgba(212,177,112,.08);
- --spirit-font-serif:'Noto Serif SC','Source Han Serif SC','Songti SC','STSong','SimSun',serif;
- --semi-color-primary:#ece5d8;--semi-color-primary-hover:#f6f0e4;--semi-color-primary-active:#fffaf0;--semi-color-primary-light-default:rgba(236,229,216,.08);--semi-color-primary-light-hover:rgba(236,229,216,.12);--semi-color-primary-light-active:rgba(236,229,216,.16);
- --semi-color-text-0:#ece5d8;--semi-color-text-1:#b9b0a2;--semi-color-text-2:#b9b0a2;--semi-color-text-3:#9a9184;
- --semi-color-bg-0:#26231f;--semi-color-bg-1:#26231f;--semi-color-bg-2:#2a2722;--semi-color-border:#3a352e;--semi-color-fill-0:rgba(236,229,216,.06);
-}
-/* Shared spacing: alter these values, not each page. */
-:root{--spirit-space-1:4px;--spirit-space-2:8px;--spirit-space-3:12px;--spirit-space-4:16px;--spirit-space-5:24px;--spirit-space-6:32px;--spirit-page-gutter:32px;--spirit-page-padding-block:24px;--spirit-section-gap:24px;--spirit-panel-padding:24px;--spirit-radius:4px;--spirit-radius-paper:6px;--spirit-font-body:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif}
-@media(max-width:1080px){:root{--spirit-page-gutter:24px}}
-@media(max-width:600px){:root{--spirit-page-gutter:16px;--spirit-page-padding-block:16px;--spirit-section-gap:16px;--spirit-panel-padding:16px}}
+/* designTokens: scoped styles and responsive variants. */
 
-:root{--spirit-motion-fast:160ms;--spirit-motion-page:360ms;--spirit-motion-stamp:420ms;--spirit-motion-ease:cubic-bezier(.2,.7,.2,1)}
+:root,body:not([theme-mode=dark]),.book-spirit-app[data-spirit-theme=light] {
+  --spirit-canvas: #f3eee5;
+  --spirit-canvas-soft: #ece5d8;
+  --spirit-surface: #fbf8f1;
+  --spirit-paper: #fdfaf4;
+  --spirit-paper-2: #f6f1e6;
+  --spirit-rail: #f7f3ea;
+  --spirit-surface-glass: rgba(251,248,241,.94);
+  --spirit-surface-hover: #f1ebdf;
+  --spirit-ink: #2b2a30;
+  --spirit-ink-2: #5d5a63;
+  --spirit-ink-3: #6a6570;
+  --spirit-ink-wet: #a29d96;
+  --spirit-lilac: #7358ad;
+  --spirit-lilac-2: #8d9be8;
+  --spirit-lilac-soft: rgba(115,88,173,.10);
+  --spirit-lilac-border: rgba(115,88,173,.35);
+  --spirit-lilac-glow: rgba(141,155,232,.35);
+  --spirit-gold: #a58449;
+  --spirit-gold-text: #785a24;
+  --spirit-gold-bright: #b79961;
+  --spirit-gold-soft: rgba(165,132,73,.13);
+  --spirit-gold-border: rgba(165,132,73,.35);
+  --spirit-cinnabar: #b5473a;
+  --spirit-cinnabar-text: #963a2f;
+  --spirit-cinnabar-deep: #963a2f;
+  --spirit-cinnabar-soft: rgba(181,71,58,.10);
+  --spirit-cinnabar-border: rgba(181,71,58,.32);
+  --spirit-spine-1: #3b3a40;
+  --spirit-spine-2: #5b6b62;
+  --spirit-spine-3: #4a4f6b;
+  --spirit-spine-text: #f6efe2;
+  --spirit-jade: #527b72;
+  --spirit-jade-soft: rgba(82,123,114,.1);
+  --spirit-jade-border: rgba(82,123,114,.32);
+  --spirit-azure-soft: transparent;
+  --spirit-border: #e3dccf;
+  --spirit-border-strong: #cfc5b3;
+  --spirit-shadow-sm: 0 1px 0 rgba(255,255,255,.7) inset,0 10px 30px -18px rgba(70,52,30,.35);
+  --spirit-shadow-md: 0 18px 40px -20px rgba(70,52,30,.40);
+  --spirit-shadow-gold: 0 12px 40px -20px rgba(165,132,73,.35);
+  --spirit-shadow-lilac: 0 18px 40px -18px rgba(90,80,170,.45);
+  --spirit-sheen-color: rgba(165,132,73,.08);
+  --spirit-font-serif: 'Noto Serif SC','Source Han Serif SC','Songti SC','STSong','SimSun',serif;
+  --semi-color-primary: #2b2a30;
+  --semi-color-primary-hover: #3d3b44;
+  --semi-color-primary-active: #1e1d22;
+  --semi-color-primary-light-default: rgba(43,42,48,.06);
+  --semi-color-primary-light-hover: rgba(43,42,48,.10);
+  --semi-color-primary-light-active: rgba(43,42,48,.14);
+  --semi-color-text-0: #2b2a30;
+  --semi-color-text-1: #5d5a63;
+  --semi-color-text-2: #5d5a63;
+  --semi-color-text-3: #6a6570;
+  --semi-color-bg-0: #fbf8f1;
+  --semi-color-bg-1: #fbf8f1;
+  --semi-color-bg-2: #fdfaf4;
+  --semi-color-border: #e3dccf;
+  --semi-color-fill-0: rgba(43,42,48,.04);
+}
+
+body[theme-mode=dark],.book-spirit-app[data-spirit-theme=dark] {
+  --spirit-canvas: #1a1917;
+  --spirit-canvas-soft: #23211e;
+  --spirit-surface: #26231f;
+  --spirit-paper: #2a2722;
+  --spirit-paper-2: #2d2a25;
+  --spirit-rail: #221f1c;
+  --spirit-surface-glass: rgba(38,35,31,.94);
+  --spirit-surface-hover: #322e28;
+  --spirit-ink: #ece5d8;
+  --spirit-ink-2: #b9b0a2;
+  --spirit-ink-3: #9a9184;
+  --spirit-ink-wet: #6f685f;
+  --spirit-lilac: #b6a2ee;
+  --spirit-lilac-2: #9fb0ff;
+  --spirit-lilac-soft: rgba(182,162,238,.12);
+  --spirit-lilac-border: rgba(182,162,238,.35);
+  --spirit-lilac-glow: rgba(159,176,255,.40);
+  --spirit-gold: #d4b170;
+  --spirit-gold-text: #d4b170;
+  --spirit-gold-bright: #e5c78f;
+  --spirit-gold-soft: rgba(212,177,112,.13);
+  --spirit-gold-border: rgba(212,177,112,.35);
+  --spirit-cinnabar: #e07a6a;
+  --spirit-cinnabar-text: #f09a8a;
+  --spirit-cinnabar-deep: #c4604f;
+  --spirit-cinnabar-soft: rgba(224,122,106,.13);
+  --spirit-cinnabar-border: rgba(224,122,106,.35);
+  --spirit-spine-1: #3b3a40;
+  --spirit-spine-2: #5b6b62;
+  --spirit-spine-3: #4a4f6b;
+  --spirit-spine-text: #f6efe2;
+  --spirit-jade: #9bc7b8;
+  --spirit-jade-soft: rgba(155,199,184,.12);
+  --spirit-jade-border: rgba(155,199,184,.32);
+  --spirit-border: #3a352e;
+  --spirit-border-strong: #4d463c;
+  --spirit-shadow-sm: 0 10px 30px -16px rgba(0,0,0,.7);
+  --spirit-shadow-md: 0 18px 40px -16px rgba(0,0,0,.75);
+  --spirit-shadow-gold: 0 12px 40px -20px rgba(212,177,112,.30);
+  --spirit-shadow-lilac: 0 18px 44px -16px rgba(120,110,230,.45);
+  --spirit-sheen-color: rgba(212,177,112,.08);
+  --spirit-font-serif: 'Noto Serif SC','Source Han Serif SC','Songti SC','STSong','SimSun',serif;
+  --semi-color-primary: #ece5d8;
+  --semi-color-primary-hover: #f6f0e4;
+  --semi-color-primary-active: #fffaf0;
+  --semi-color-primary-light-default: rgba(236,229,216,.08);
+  --semi-color-primary-light-hover: rgba(236,229,216,.12);
+  --semi-color-primary-light-active: rgba(236,229,216,.16);
+  --semi-color-text-0: #ece5d8;
+  --semi-color-text-1: #b9b0a2;
+  --semi-color-text-2: #b9b0a2;
+  --semi-color-text-3: #9a9184;
+  --semi-color-bg-0: #26231f;
+  --semi-color-bg-1: #26231f;
+  --semi-color-bg-2: #2a2722;
+  --semi-color-border: #3a352e;
+  --semi-color-fill-0: rgba(236,229,216,.06);
+}
+
+:root {
+  --spirit-space-1: 4px;
+  --spirit-space-2: 8px;
+  --spirit-space-3: 12px;
+  --spirit-space-4: 16px;
+  --spirit-space-5: 24px;
+  --spirit-space-6: 32px;
+  --spirit-page-gutter: 32px;
+  --spirit-page-padding-block: 24px;
+  --spirit-section-gap: 24px;
+  --spirit-panel-padding: 24px;
+  --spirit-radius: 4px;
+  --spirit-radius-paper: 6px;
+  --spirit-font-body: 'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;
+}
+
+@media (max-width:1080px) {
+  :root {
+    --spirit-page-gutter: 24px;
+  }
+}
+
+@media (max-width:600px) {
+  :root {
+    --spirit-page-gutter: 16px;
+    --spirit-page-padding-block: 16px;
+    --spirit-section-gap: 16px;
+    --spirit-panel-padding: 16px;
+  }
+}
+
+:root {
+  --spirit-motion-fast: 160ms;
+  --spirit-motion-page: 360ms;
+  --spirit-motion-stamp: 420ms;
+  --spirit-motion-ease: cubic-bezier(.2,.7,.2,1);
+  --semi-font-family: var(--spirit-font-body);
+  --semi-color-default: var(--spirit-surface);
+  --semi-color-default-hover: var(--spirit-lilac-soft);
+  --semi-color-default-active: var(--spirit-lilac-soft);
+  --semi-color-tertiary: var(--spirit-ink-2);
+  --semi-color-tertiary-hover: var(--spirit-ink);
+  --semi-color-tertiary-light-default: var(--spirit-surface);
+  --semi-color-tertiary-light-hover: var(--spirit-lilac-soft);
+  --semi-color-tertiary-light-active: var(--spirit-lilac-soft);
+}
+
+body {
+  --semi-font-family: var(--spirit-font-body);
+  --semi-color-default: var(--spirit-surface);
+  --semi-color-default-hover: var(--spirit-lilac-soft);
+  --semi-color-default-active: var(--spirit-lilac-soft);
+  --semi-color-tertiary: var(--spirit-ink-2);
+  --semi-color-tertiary-hover: var(--spirit-ink);
+  --semi-color-tertiary-light-default: var(--spirit-surface);
+  --semi-color-tertiary-light-hover: var(--spirit-lilac-soft);
+  --semi-color-tertiary-light-active: var(--spirit-lilac-soft);
+}

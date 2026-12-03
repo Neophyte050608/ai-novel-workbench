@@ -1,4 +1,5 @@
 import { Form, Select, Space, Tag, Typography } from '@douyinfe/semi-ui';
+import '../../shared/ui/workbench/formLayout.css';
 import { t } from '../../shared/i18n';
 import { statusColor } from '../../shared/ui/StatusTag';
 import { EmptyFieldsFold, ReadingField } from '../../shared/ui/book-spirit';

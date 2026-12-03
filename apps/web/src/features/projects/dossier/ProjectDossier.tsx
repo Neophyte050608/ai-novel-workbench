@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import './dossier.css';
 import { Button, Form, Modal, Notification, Popconfirm, Select, Space, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit } from '@douyinfe/semi-icons';
 import { t } from '../../../shared/i18n';

@@ -21,7 +21,7 @@ test('read-only dossier does not truncate filled text',()=>{
 
 test('read-only dossier follows prototype paper layout instead of a nested card shell',()=>{
  const dossierSource=source();
- const css=readFileSync(new URL('../src/features/projects/projectSurfaces.css',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../src/features/projects/dossier/dossier.css',import.meta.url),'utf8');
  const tocSource=readFileSync(new URL('../src/features/projects/dossier/DossierToc.tsx',import.meta.url),'utf8');
  assert.match(dossierSource,/请书灵补全卷宗/);
  assert.match(dossierSource,/规模策略/);
@@ -36,6 +36,6 @@ test('read-only dossier follows prototype paper layout instead of a nested card 
  assert.match(css,/\.spirit-dossier__group-card \{[^}]*padding: 18px 32px 8px/s);
 });
 test('workspace shares fluid outer boundaries with the bookshelf',()=>{
- const css=readFileSync(new URL('../src/app/prototypeTheme.css',import.meta.url),'utf8');
- assert.match(css,/book-spirit-content\{max-width:none/);
+ const css=readFileSync(new URL('../src/app/app.css',import.meta.url),'utf8');
+ assert.match(css,/book-spirit-content\s*\{\s*max-width:\s*none/);
 });

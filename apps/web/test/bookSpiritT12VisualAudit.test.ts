@@ -1,29 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { allStyles, compactStyle } from './styleSources';
 
 function source(path: string) {
   return readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 }
 
-const allCss = [
-  'app/designTokens.css',
-  'app/app.css',
-  'app/completion.css',
-  'app/prototypeTheme.css',
-  'app/businessLayout.css',
-  'shared/ui/workbench/editorDialog.css',
-  'shared/ui/book-spirit/bookSpiritMotion.css',
-  'shared/ui/book-spirit/paperPrimitives.css',
-  'features/projects/projectSurfaces.css',
-  'features/entities/entitySurfaces.css',
-  'features/entities/characterDirectory.css',
-  'features/planning/planningPaper.css',
-  'features/scenes/sceneWorkspace.css',
-  'features/chapters/chapterWorkspace.css',
-  'features/relationships/relationships.css',
-  'features/settings/settingsPaper.css',
-].map(source).join('\n');
+const allCss = allStyles();
 
 const createPage = source('features/projects/create/ProjectCreatePage.tsx');
 const aiCreatePanel = source('features/projects/ProjectProfileAiCreatePanel.tsx');
@@ -58,9 +42,10 @@ test('T12 reduced motion disables all looping book-spirit animations', () => {
 });
 
 test('T12 mobile viewport guards against full-page horizontal overflow', () => {
-  assert.match(allCss, /html:has\(\.book-spirit-app\),\s*body:has\(\.book-spirit-app\)/);
+  assert.match(allCss, /html:has\(\.book-spirit-app\)/);
+  assert.match(allCss, /body:has\(\.book-spirit-app\)/);
   assert.match(allCss, /overflow-x:\s*clip/);
   assert.match(allCss, /@media\s*\(max-width:\s*600px\)/);
-  assert.match(allCss, /\.book-spirit-content\{[^}]*max-width:\s*100vw/s);
-  assert.match(allCss, /\.project-create-page \.ai-create-workspace\{[^}]*overflow-x:\s*clip/s);
+  assert.match(compactStyle(allCss), /\.book-spirit-content\{[^}]*max-width:\s*100vw/s);
+  assert.match(compactStyle(allCss), /\.project-create-page \.ai-create-workspace\{[^}]*overflow-x:\s*clip/s);
 });

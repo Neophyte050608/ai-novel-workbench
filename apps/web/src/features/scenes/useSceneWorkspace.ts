@@ -9,7 +9,7 @@ import { listCharacters, listLocations } from '../entities/api';
 import type { Character, Location } from '../entities/types';
 import { createScene, deleteScene, getSceneProfile, listScenes, updateScene } from './api';
 import type { Scene, SceneInput, SceneProfile } from './types';
-import { itemsFromResponse } from '../chapters/writingModels';
+import { itemsFromResponse } from '../../shared/api/itemsFromResponse';
 
 type FormApi = { validate: () => Promise<unknown> };
 type SelectOption = { label: string; value: string };

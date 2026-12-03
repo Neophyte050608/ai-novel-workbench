@@ -1,3 +1,5 @@
+/* paperPrimitives: scoped styles and responsive variants. */
+
 .spirit-canon {
   display: inline-grid;
   place-items: center;
@@ -216,8 +218,11 @@
   .spirit-reading {
     grid-template-columns: 1fr;
   }
-
   .spirit-reading__toggle.semi-button {
     grid-column: 1;
   }
+}
+
+.ai-draft-entry.spirit-light-card {
+  display: block;
 }

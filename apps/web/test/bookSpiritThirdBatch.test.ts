@@ -29,19 +29,19 @@ test('planning has explicit selected paper rows and no development-scope copy', 
 test('world and planning sheets have theme-safe responsive, quiet styles', () => {
   const entity = source('features/entities/EntityModule.tsx');
   const planning = source('features/planning/PlanningWorkspace.tsx');
-  assert.match(entity, /import '\.\/worldDossiers.css'/);
+  assert.match(entity, /import '\.\/entityPaper.css'/);
   assert.match(planning, /import '\.\/planningPaper.css'/);
-  for (const path of ['features/entities/worldDossiers.css', 'features/planning/planningPaper.css']) {
+  for (const path of ['features/entities/entityPaper.css', 'features/planning/planningPaper.css']) {
     const css = source(path);
     assert.match(css, /var\(--spirit-(?:surface|paper)\)/);
     assert.match(css, /focus-visible/);
     assert.match(css, /@media.*max-width/);
     assert.match(css, /prefers-reduced-motion/);
-    assert.match(css, /transform:none!important/);
+    assert.match(css, /transform:\s*none\s*!important/);
   }
 });
 
 test('planning tablet layout resets the legacy full-width first column', () => {
   const css = source('features/planning/planningPaper.css');
-  assert.match(css, /planning-workspace__card:first-child\{grid-column:auto/);
+  assert.match(css, /planning-workspace__card:first-child\s*\{\s*grid-column:\s*auto/);
 });

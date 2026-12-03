@@ -45,7 +45,7 @@ test('conversion preserves clearing semantics without promoting summaries to can
 });
 
 test('keeps ChapterWorkspace focused as a composition container', () => {
-  const source = readFileSync('/Users/bytedance/bits/My/ai-novel-workbench/apps/web/src/features/chapters/ChapterWorkspace.tsx', 'utf8');
+  const source = readFileSync(new URL('../src/features/chapters/ChapterWorkspace.tsx', import.meta.url), 'utf8');
   const lineCount = source.split('\n').length;
   assert.ok(lineCount <= 850, `ChapterWorkspace should stay below 850 lines, got ${lineCount}`);
   assert.match(source, /ChapterBodyPanel/);

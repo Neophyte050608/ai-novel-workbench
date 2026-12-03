@@ -31,7 +31,7 @@ test('character blank fields delegate the collapsed missing summary to EmptyFiel
 test('generic entity dossiers use flat roster sorting and paper bands', () => {
   const moduleSource = readFileSync(new URL('../src/features/entities/EntityModule.tsx', import.meta.url), 'utf8');
   const rosterSource = readFileSync(new URL('../src/features/entities/CharacterRoster.tsx', import.meta.url), 'utf8');
-  const cssSource = readFileSync(new URL('../src/features/entities/characterDirectory.css', import.meta.url), 'utf8');
+  const cssSource = readFileSync(new URL('../src/features/entities/entityPaper.css', import.meta.url), 'utf8');
   assert.match(moduleSource, /GenericEntityRoster/);
   assert.match(moduleSource, /entityGlyph\(config\.kind\)/);
   assert.match(moduleSource, /spirit-entity-band--\$\{config\.kind\}/);

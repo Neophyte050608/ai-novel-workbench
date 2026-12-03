@@ -21,11 +21,11 @@ test('density uses a definition list and complete reading sections, with shared 
  assert.match(source,/<dl className="spirit-dossier__metadata"/);
  assert.match(source,/<ReadingField/);
  assert.match(source,/className="spirit-form-grid"/);
- const css=read('app/businessLayout.css');
+ const css=read('shared/ui/workbench/formLayout.css');
  assert.match(css,/\.spirit-form-grid/);
- assert.match(css,/grid-template-columns:1fr/);
- const paragraphRule=css.match(/\.spirit-dossier__reading \.semi-typography-paragraph\{([^}]*)\}/)![1];
- assert.match(paragraphRule,/max-width:none/);
- assert.match(paragraphRule,/width:100%/);
- assert.match(read('main.tsx'),/businessLayout.css/);
+ assert.match(css,/grid-template-columns:\s*1fr/);
+ const paragraphRule=read('features/projects/dossier/dossier.css').match(/\.spirit-dossier__reading \.semi-typography-paragraph\s*\{([^}]*)\}/)![1];
+ assert.match(paragraphRule,/max-width:\s*none/);
+ assert.match(paragraphRule,/width:\s*100%/);
+ assert.match(read('main.tsx'),/formLayout.css/);
 });

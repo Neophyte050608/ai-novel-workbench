@@ -1,0 +1,87 @@
+/* semiTheme: scoped styles and responsive variants. */
+
+.semi-card {
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.semi-card:hover {
+  transform: rotate(0deg) scale(1.005);
+}
+
+.book-spirit-app .semi-card {
+  background: var(--spirit-surface);
+  border-color: var(--spirit-border);
+  box-shadow: var(--spirit-shadow-sm);
+}
+
+.book-spirit-app .semi-card-header {
+  border-bottom-color: var(--spirit-border);
+}
+
+@media (max-width:600px) {
+  .book-spirit-app .semi-modal {
+    max-width: calc(100vw - 24px);
+  }
+}
+
+.book-spirit-app .semi-button-danger:is(.semi-button-light,.semi-button-borderless,.semi-button-tertiary,.semi-button-outline),
+.book-spirit-app .semi-button-danger.semi-button-light,
+.book-spirit-app .semi-button-danger.semi-button-borderless,
+.book-spirit-app .semi-button-danger.semi-button-outline {
+  background: transparent;
+  border: 1px solid var(--spirit-cinnabar-border);
+  color: var(--spirit-cinnabar-text);
+  box-shadow: none;
+}
+
+.book-spirit-app .semi-button-danger:is(.semi-button-light,.semi-button-borderless,.semi-button-tertiary,.semi-button-outline):hover {
+  background: var(--spirit-cinnabar-soft);
+  border-color: var(--spirit-cinnabar);
+}
+
+.book-spirit-app[data-spirit-theme=dark] .semi-button-primary.semi-button-solid,
+body[theme-mode=dark] .semi-button-primary.semi-button-solid {
+  color: var(--spirit-canvas);
+}
+
+.book-spirit-app .semi-card {
+  border-radius: var(--spirit-radius);
+  transform: none !important;
+}
+
+.book-spirit-app .semi-card:hover {
+  transform: none !important;
+}
+
+.book-spirit-app .semi-button {
+  border-radius: 5px;
+  font-weight: 500;
+}
+
+.book-spirit-app :is(.semi-input-wrapper,.semi-select,.semi-input-textarea-wrapper) {
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius);
+  background: var(--spirit-paper);
+}
+
+.book-spirit-app :is(.semi-input,.semi-input-textarea) {
+  color: var(--spirit-ink);
+  font-family: var(--semi-font-family);
+  line-height: 1.7;
+}
+
+.book-spirit-app .semi-input-textarea-wrapper {
+  padding: 8px 12px;
+}
+
+.semi-modal-content {
+  background: var(--spirit-paper) !important;
+  color: var(--spirit-ink);
+  border-radius: var(--spirit-radius);
+}
+
+.semi-modal-header,
+.semi-modal-footer {
+  background: var(--spirit-surface);
+  border-color: var(--spirit-border);
+}

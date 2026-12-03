@@ -20,7 +20,15 @@
 
 ## 样式归属
 
-全局 CSS 只保留 app 外壳、基础主题和全局 Semi 修正。共享组件样式放在 `shared/ui`，领域样式放在对应 `features` 目录。`app.css` 有预算测试，避免重新变成全部业务样式的堆放处。
+`app/designTokens.css` 统一主题、排版、间距、动效与 Semi 变量；`app/app.css` 只保留应用外壳和基础页面规则。Semi 控件和 portal 适配位于 `shared/ui/semi`，共享表单、书灵、工作台与对话框样式位于对应 `shared/ui`。领域入口加载自己的 CSS，`ProjectWorkspace` 不替其他领域加载样式。
+
+删除按阶段堆叠的全局修正文件，领域规则收敛到模块自己的布局、状态与断点。`app.css` 预算和全局业务选择器检查同时生效，不能压缩行数规避归属限制。详见 [ADR 0008](../adr/0008-frontend-style-ownership-and-feature-entries.md)。
+
+## 章节与场景职责
+
+`useChapterWorkspaceReads` 拥有列表、详情、场景进度与人物/地点目录；正文、摘要、场景资源、AI 草稿继续由现有会话 Hook 拥有。`SceneWorkspace` 组合场景维护视图，`sceneWorkspaceModel` 管理字段和转换，`useSceneChildSession` 管理子资源读取和编辑。保存、激活和删除的完成结果必须校验当前会话。
+
+跨领域检查按具体 API、类型与组合入口登记，并覆盖 re-export 和 dynamic import。列表响应解析统一使用 shared；场景不再为通用解析依赖章节内部模型。
 
 ## 检查命令
 

@@ -2,10 +2,12 @@
 
 ## 页面结构
 
-- 左侧使用固定导航，主内容区统一 `24px` padding。
+- 工作台宽屏导航 rail 为 `220px`；应用内容边界使用 `--spirit-page-gutter` 与 `--spirit-page-padding-block`，断点值统一定义在 tokens。
 - 工作台使用 `shared/ui/workbench/WorkbenchShell` 组织导航和内容；领域模块可使用 `ModuleShell` 展示标题、描述与主操作，不再使用已移除的 `PageHeader`。
-- 纸页圆角统一 `var(--spirit-radius-paper)`（6px），内容块间距统一 `16px`。
-- 全局 CSS 只保留 app 外壳、主题 token 和全局 Semi 修正；共享组件样式放在 `shared/ui`，领域样式放在对应 `features` 目录。
+- 纸页使用 `--spirit-radius-paper`，控件和部分阅读卡使用 `--spirit-radius`。保留原型各页的布局节奏，通用间距取现有 space、panel、section tokens。
+- 全局 CSS 只保留 app 外壳和主题 tokens。Semi/portal 适配、共享组件样式放在 `shared/ui`，领域入口加载对应 `features` CSS；不得由工作台组合容器代为导入。
+- 以正式纸墨原型和当前交互约定为准，整合样式不新增页面流程。修改比例或覆盖关系后复查浏览器，包括深色、窄屏和弹窗。
+- 不在章节主卡使用 `overflow:hidden` 掩盖布局问题；纸条列表使用内部横向滚动，筛选可以换行。
 
 ## 按钮摆放
 

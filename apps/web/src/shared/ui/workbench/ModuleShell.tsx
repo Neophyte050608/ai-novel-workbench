@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import './workbenchShell.css';
 import { Typography } from '@douyinfe/semi-ui';
 
 const { Title, Text } = Typography;
