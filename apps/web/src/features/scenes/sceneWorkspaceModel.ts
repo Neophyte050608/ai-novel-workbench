@@ -1,4 +1,5 @@
 import { statusLabel, statusOptions } from '../../shared/i18n/status';
+import { formatDate as formatSharedDate } from '../../shared/i18n/formatDate';
 import type { Chapter } from '../chapters/types';
 import type { Scene, SceneHandoff, SceneHandoffInput, SceneInput, ScenePlan, ScenePlanInput, SceneSummary, SceneSummaryInput, SceneVersion, SceneVersionInput } from './types';
 
@@ -319,6 +320,5 @@ export function countText(value: string) {
 }
 
 export function formatDate(value?: string) {
-  if (!value) return '';
-  return new Date(value).toLocaleString('zh-CN', { hour12: false });
+  return formatSharedDate(value, '');
 }

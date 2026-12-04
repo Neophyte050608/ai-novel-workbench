@@ -1,4 +1,4 @@
-import type { CSSProperties, PointerEvent, ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import './bookSpiritPrimitives.css';
 import './bookSpiritMotion.css';
 import { Button, Typography } from '@douyinfe/semi-ui';
@@ -38,13 +38,7 @@ export function SpiritStamp({ children, active = false }: { children: ReactNode;
 }
 
 export function SheenCard({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
-  function handlePointerMove(event: PointerEvent<HTMLElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
-    event.currentTarget.style.setProperty('--spirit-sheen-x', `${event.clientX - rect.left}px`);
-    event.currentTarget.style.setProperty('--spirit-sheen-y', `${event.clientY - rect.top}px`);
-  }
-
-  return <section className={['spirit-sheen-card', className].filter(Boolean).join(' ')} style={style} onPointerMove={handlePointerMove}>{children}</section>;
+  return <section className={['spirit-sheen-card', className].filter(Boolean).join(' ')} style={style}>{children}</section>;
 }
 
 export function BookSpiritRitualStage({ active, title, description }: { active: boolean; title: string; description: string }) {

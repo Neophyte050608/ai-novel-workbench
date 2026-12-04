@@ -1,5 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
-import { ProjectCreatePage } from '../features/projects/create/ProjectCreatePage';
+import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
 import { ProjectShelf } from '../features/projects/shelf/ProjectShelf';
 import type { CreateProjectInput, UpdateProjectInput } from '../features/projects/types';
 import { useProjectCollection } from '../features/projects/useProjectCollection';
@@ -8,6 +7,7 @@ import type { useProjectNavigation } from '../features/projects/workspace/usePro
 import type { WorkspaceSection } from '../shared/navigation/workspaceLocation';
 
 type Navigation = ReturnType<typeof useProjectNavigation>;
+const ProjectCreatePage = lazy(() => import('../features/projects/create/ProjectCreatePage').then((module) => ({ default: module.ProjectCreatePage })));
 
 export function NovelWorkspacePage({ location, navigate, openShelf, openCreate, openWorkspace, openSection, chapterHistoryKey }: Navigation) {
   const collection = useProjectCollection(location.projectId);
@@ -85,7 +85,9 @@ export function NovelWorkspacePage({ location, navigate, openShelf, openCreate, 
   if (location.view === 'manual-create') {
     return (
       <main className="project-create-page">
-        <ProjectCreatePage {...collection.createProps} onBack={backToShelf} onCreate={handleCreate} onCreateFromInput={handleCreateFromInput} />
+        <Suspense fallback={<div role="status" style={{ padding: 32 }}>正在打开新书页……</div>}>
+          <ProjectCreatePage {...collection.createProps} onBack={backToShelf} onCreate={handleCreate} onCreateFromInput={handleCreateFromInput} />
+        </Suspense>
       </main>
     );
   }

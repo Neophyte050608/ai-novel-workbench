@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Network, type Edge, type Node } from 'vis-network';
-import { DataSet } from 'vis-data';
+import { Network, type Edge, type Node } from 'vis-network/esnext';
+import { DataSet } from 'vis-data/esnext';
 import type { Character, Relationship } from '../entities/types';
-import { relationshipTypeOptionsFor } from '../entities/relationships';
+import { characterRelationLabel as relationLabel } from '../entities/relationships';
 import {
-  buildEgoGraph,
   type CharacterRelationSelection,
   type EgoGraph,
-  type EgoOptions,
 } from './graphModel';
 
 export type { CharacterRelationSelection } from './graphModel';
@@ -18,8 +16,8 @@ export interface CharacterRelationCanvasProps {
   selected: CharacterRelationSelection;
   onSelect: (selection: CharacterRelationSelection) => void;
   onFocusChange: (characterId: string) => void;
-  egoOptions: EgoOptions;
-  themeKey?: string;
+  graph: EgoGraph;
+  focusId: string;
 }
 
 interface Palette {
@@ -43,9 +41,6 @@ interface CanvasRuntime {
   hoveredNodeId?: string;
 }
 
-const relationLabels = new Map(relationshipTypeOptionsFor('character').map((option) => [option.value, option.label]));
-function relationLabel(value: string) { return relationLabels.get(value) ?? value; }
-
 function readPalette(element: HTMLElement): Palette {
   const style = getComputedStyle(element);
   // Defaults are only for an unthemed host; normal rendering reads inherited tokens.
@@ -56,8 +51,6 @@ function readPalette(element: HTMLElement): Palette {
     gold: token('gold', '#a58449'), cinnabar: token('cinnabar', '#b5473a'),
   };
 }
-
-function alpha(opacity: number) { return opacity; }
 
 function connectedToFocus(edge: Relationship, focusId: string) {
   return edge.sourceId === focusId || edge.targetId === focusId;
@@ -103,7 +96,7 @@ function syncGraph(runtime: CanvasRuntime, graph: EgoGraph, relationships: Relat
       x: egoNode.x,
       y: egoNode.y,
       fixed: true,
-      opacity: alpha(nodeOpacity),
+      opacity: nodeOpacity,
       margin: { top: egoNode.tier === 2 ? 7 : 10, right: egoNode.tier === 2 ? 7 : 10, bottom: egoNode.tier === 2 ? 7 : 10, left: egoNode.tier === 2 ? 7 : 10 },
       color: {
         background: focused ? palette.ink : palette.surface,
@@ -142,7 +135,7 @@ function syncGraph(runtime: CanvasRuntime, graph: EgoGraph, relationships: Relat
         highlight: palette.cinnabar,
         hover: palette.cinnabar,
         inherit: false,
-        opacity: alpha(edgeOpacity),
+        opacity: edgeOpacity,
       },
       width: active ? Math.max(2.4, 0.6 + strength * 0.22) : focusEdge ? 0.6 + strength * 0.22 : 1,
       font: { color: palette.ink, background: palette.surface, size: 12, strokeWidth: 0, multi: false, align: 'horizontal' },
@@ -168,13 +161,13 @@ function focusAnimation(runtime: CanvasRuntime) {
   return runtime.reducedMotion ? false : { duration: 400, easingFunction: 'easeInOutQuad' as const };
 }
 
-export function CharacterRelationCanvas({ characters, relationships, selected, onSelect, onFocusChange, egoOptions, themeKey }: CharacterRelationCanvasProps) {
+export function CharacterRelationCanvas({ characters, relationships, selected, onSelect, onFocusChange, graph, focusId }: CharacterRelationCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const runtimeRef = useRef<CanvasRuntime | null>(null);
-  const graph = useMemo(() => buildEgoGraph(characters, relationships, egoOptions), [characters, relationships, egoOptions]);
   const charactersById = useMemo(() => new Map(characters.map((character) => [character.id, character])), [characters]);
-  const latest = useRef({ graph, selected, onSelect, onFocusChange, relationships, charactersById, focusId: egoOptions.focusId });
-  latest.current = { graph, selected, onSelect, onFocusChange, relationships, charactersById, focusId: egoOptions.focusId };
+  const latest = useRef({ graph, selected, onSelect, onFocusChange, relationships, charactersById, focusId });
+  latest.current = { graph, selected, onSelect, onFocusChange, relationships, charactersById, focusId };
+  const hasNodes = graph.nodes.length > 0;
 
   const refreshRef = useRef<() => void>(() => {});
   refreshRef.current = () => {
@@ -215,7 +208,6 @@ export function CharacterRelationCanvas({ characters, relationships, selected, o
         const id = String(nodeId);
         latest.current.onSelect({ kind: 'character', id });
         latest.current.onFocusChange(id);
-        window.setTimeout(() => network.fit({ animation: focusAnimation(runtime) }), 0);
         return;
       }
       latest.current.onSelect(edgeId !== undefined ? { kind: 'relationship', id: String(edgeId) } : null);
@@ -259,7 +251,7 @@ export function CharacterRelationCanvas({ characters, relationships, selected, o
     resizeObserver.observe(container);
     const themeObserver = new MutationObserver(updateTheme);
     for (let ancestor: HTMLElement | null = container; ancestor; ancestor = ancestor.parentElement) {
-      themeObserver.observe(ancestor, { attributes: true, attributeFilter: ['data-spirit-theme', 'class', 'style'] });
+      themeObserver.observe(ancestor, { attributes: true, attributeFilter: ['data-spirit-theme', 'data-theme', 'theme-mode', 'class', 'style'] });
     }
     resize();
     return () => {
@@ -277,16 +269,13 @@ export function CharacterRelationCanvas({ characters, relationships, selected, o
     };
   }, []);
 
+  useEffect(() => { refreshRef.current(); }, [graph, selected, relationships, charactersById]);
+
+  // Selecting an edge or changing a filter must preserve the reader's pan/zoom.
   useEffect(() => {
     const runtime = runtimeRef.current;
-    if (runtime && containerRef.current) {
-      runtime.palette = readPalette(containerRef.current);
-      runtime.fitted = false;
-      runtime.renderedNodes.clear();
-      runtime.renderedEdges.clear();
-    }
-    refreshRef.current();
-  }, [graph, selected, themeKey]);
+    if (runtime && hasNodes) runtime.network.fit({ animation: focusAnimation(runtime) });
+  }, [focusId, hasNodes]);
 
   const zoom = (factor: number) => {
     const runtime = runtimeRef.current;

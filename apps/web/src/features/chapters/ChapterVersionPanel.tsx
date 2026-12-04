@@ -1,7 +1,8 @@
 import { Button, Space, Typography } from '@douyinfe/semi-ui';
 import { VersionSourceMark } from '../../shared/ui/book-spirit';
 import type { ChapterVersion } from './types';
-import { countWords, EmptyState, formatDate, shortId } from './ChapterWorkspaceParts';
+import { EmptyState } from './ChapterWorkspaceParts';
+import { countWords, formatDate, shortId } from './chapterDisplay';
 
 const { Text, Paragraph } = Typography;
 

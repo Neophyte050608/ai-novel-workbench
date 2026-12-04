@@ -88,9 +88,7 @@ function record(id: string, name: string, summary: string, type: string, status:
   return { id, name, summary, type: displayOptionLabel(worldItemTypeOptions, type), status: statusLabel(status, ''), importance, updatedAt: new Date().toISOString(), fields: { name, title: name, summary, importance, ...values } };
 }
 
-export function formatDate(value: string) {
-  return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' }).format(new Date(value));
-}
+export { formatEntityDate as formatDate } from '../../shared/i18n/formatDate';
 
 export function compactText(value: unknown) {
   if (value === null || value === undefined || value === '') return t('common.notFilled');

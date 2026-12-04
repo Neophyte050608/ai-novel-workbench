@@ -22,7 +22,7 @@ type UseSceneWorkspaceOptions = {
 };
 
 export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: UseSceneWorkspaceOptions) {
-  const initialLocation = useMemo(() => readInitialNovelLocation(), [projectId]);
+  const initialLocation = useMemo(() => readInitialNovelLocation(), []);
   const initialMatchesProject = initialLocation.projectId === projectId;
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [chaptersLoading, setChaptersLoading] = useState(false);
@@ -210,12 +210,12 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
   async function saveScene() {
     if (!formApi || !editingScene) return;
     if (editingScene.chapterId !== appliedChapterIdRef.current.trim()) {
-      Notification.warning({ title: '章节已切换', content: '请重新打开编辑抽屉后再保存。' });
+      Notification.warning({ title: '章节已切换', content: '请重新打开编辑窗口后再保存。' });
       setEditingScene(undefined);
       return;
     }
     if (editingScene.mode === 'edit' && editingScene.scene.id !== selectedIdRef.current) {
-      Notification.warning({ title: '场景已切换', content: '请重新打开编辑抽屉后再保存。' });
+      Notification.warning({ title: '场景已切换', content: '请重新打开编辑窗口后再保存。' });
       setEditingScene(undefined);
       return;
     }

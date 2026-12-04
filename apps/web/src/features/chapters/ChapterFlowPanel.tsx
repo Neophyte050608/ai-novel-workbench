@@ -5,7 +5,8 @@ import { IconPlus } from '@douyinfe/semi-icons';
 import { CanonMark, replayAnimation, SpiritLantern, SpiritSealTag, spiritMotion, VersionSourceMark } from '../../shared/ui/book-spirit';
 import type { Scene, SceneHandoff, ScenePlan, SceneProfile, SceneSummary, SceneVersion } from '../scenes/types';
 import { displayValue, type SceneDetailTab, type SceneResourceItem, type SceneResourceKind } from './writingModels';
-import { countWords, EmptyState, entityLabel, shortText, versionLabel } from './ChapterWorkspaceParts';
+import { EmptyState } from './ChapterWorkspaceParts';
+import { countWords, entityLabel, shortText, versionLabel } from './chapterDisplay';
 
 const { Title, Text, Paragraph } = Typography;
 const sceneTabs: SceneDetailTab[] = ['plan', 'version', 'summary', 'handoff'];

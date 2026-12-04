@@ -3,7 +3,8 @@ import { IconPlus } from '@douyinfe/semi-icons';
 import { useEffect, useRef } from 'react';
 import { CanonMark, replayAnimation, SpiritSealTag, spiritMotion } from '../../shared/ui/book-spirit';
 import type { ChapterSummary } from './types';
-import { EmptyState, formatDate, shortId } from './ChapterWorkspaceParts';
+import { EmptyState } from './ChapterWorkspaceParts';
+import { formatDate, shortId } from './chapterDisplay';
 
 const { Text, Paragraph } = Typography;
 

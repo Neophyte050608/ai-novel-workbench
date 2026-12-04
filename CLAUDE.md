@@ -20,7 +20,7 @@ Use pnpm `9.15.0` from the repository root. `pnpm start:dev` bootstraps missing 
 | `pnpm build` | Build the NestJS API and the Vite web app |
 | `pnpm typecheck` | Type-check both apps |
 | `pnpm lint` | Run Web ESLint and architecture checks; API lint remains a placeholder |
-| `pnpm test:web` | Run all web helper/UI contract tests through the API package's `tsx` runner |
+| `pnpm test:web` | Run all web helper/UI contract and behavior tests through the web package's `tsx` runner |
 | `pnpm db:generate` | Regenerate Prisma Client after schema changes |
 | `pnpm db:migrate --name <name>` | Create and apply a development migration (`prisma migrate dev`) |
 | `pnpm db:deploy` | Apply existing Prisma migrations without creating one |
@@ -28,16 +28,16 @@ Use pnpm `9.15.0` from the repository root. `pnpm start:dev` bootstraps missing 
 
 The web app runs on `http://localhost:5173`; Vite proxies `/api` to `http://localhost:3000` (health: `/api/health`). Compose exposes PostgreSQL on `55432` and Redis on `6380`.
 
-There is no root `test` script. Use the API package's `tsx` runner for both sets of tests:
+There is no root `test` script. Run API specs in the API package and web tests through their own runner:
 
 ```sh
 # All API service specs and all web helper/UI contract tests
-(cd apps/api && pnpm exec tsx --test src/modules/*/*.spec.ts)
-(cd apps/api && pnpm exec tsx --test ../web/test/*.test.ts)
+(cd apps/api && pnpm exec tsx --test "src/**/*.spec.ts")
+pnpm test:web
 
 # One spec file, or one test by name
 pnpm --filter @ai-novel/api exec tsx --test src/modules/context-builder/context-builder.service.spec.ts
-pnpm --filter @ai-novel/api exec tsx --test --test-name-pattern 'defaults to use_ai' ../web/test/projectProfileDraftReview.test.ts
+pnpm --filter @ai-novel/web exec tsx --test --test-name-pattern 'defaults to use_ai' test/projectProfileDraftReview.test.ts
 ```
 
 `pnpm --filter @ai-novel/api test:llm-provider` is a separate smoke test that writes to a migrated database. Run it against the local dev database.

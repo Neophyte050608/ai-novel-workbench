@@ -3,7 +3,8 @@ import { BookSpiritAvatar, SpiritLightCard, SpiritSealTag } from '../../shared/u
 import type { GeneratedDraft } from '../ai-drafts/types';
 import { draftPayloadPreview, draftTargetLabel, nextSuggestions, type DraftActionBusy, type NextSuggestion, type SceneProgress, type WritingIssue } from './writingModels';
 import type { Chapter, ChapterProfile } from './types';
-import { EmptyState, formatDate } from './ChapterWorkspaceParts';
+import { EmptyState } from './ChapterWorkspaceParts';
+import { formatDate } from './chapterDisplay';
 
 const { Text, Paragraph } = Typography;
 

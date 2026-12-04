@@ -1,17 +1,5 @@
 /* relationships: scoped styles and responsive variants. */
 
-.spirit-relationship-map-shell {
-  display: grid;
-  gap: 12px;
-}
-
-.spirit-relationship-map-shell__head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
 .spirit-relation-toolbar {
   display: grid;
   gap: 12px;

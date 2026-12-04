@@ -118,27 +118,12 @@
   border: 1px solid var(--spirit-border);
   border-radius: var(--spirit-radius-paper);
   box-shadow: var(--spirit-shadow-sm);
-  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.spirit-sheen-card::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
-  background: radial-gradient(320px circle at var(--spirit-sheen-x, 50%) var(--spirit-sheen-y, 40%), var(--spirit-sheen-color), transparent 65%);
-  transition: opacity 0.25s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .spirit-sheen-card:hover {
   border-color: var(--spirit-gold-border);
   box-shadow: var(--spirit-shadow-gold);
-  transform: translateY(-1px);
-}
-
-.spirit-sheen-card:hover::before {
-  opacity: 1;
 }
 
 .spirit-sheen-card > * {

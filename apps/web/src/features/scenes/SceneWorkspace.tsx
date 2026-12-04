@@ -51,11 +51,11 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
     <section className="spirit-module-head" style={{ marginBottom: 'var(--spirit-space-4)' }}>
       <div className="spirit-module-head__copy">
         <span className="spirit-module-head__kicker">执笔创作</span>
-        <Title heading={3} className="spirit-module-head__title" style={{ margin: '0' }}>场景库</Title>
-        <Text type="tertiary" className="spirit-module-head__description">跨章节检索与批量维护场景；日常写作请从“章节写作”进入，在章节上下文内完成场景写作闭环。</Text>
+        <Title heading={3} className="spirit-module-head__title" style={{ margin: '0' }}>场景工坊</Title>
+        <Text type="tertiary" className="spirit-module-head__description">跨章节检索与维护场景。要继续写作，可回到“章节执笔”，在当前章节中整理场景、正文和交接。</Text>
       </div>
       <Space>
-        <Button onClick={() => onOpenChapter?.(appliedChapterId, selectedId)} disabled={!appliedChapterId}>去章节写作继续写本章</Button>
+        <Button onClick={() => onOpenChapter?.(appliedChapterId, selectedId)} disabled={!appliedChapterId}>回章节执笔继续写本章</Button>
         <Button theme="solid" type="primary" icon={<IconPlus />} onClick={openCreateScene} disabled={!appliedChapterId}>新增场景</Button>
       </Space>
     </section>

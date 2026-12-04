@@ -42,6 +42,8 @@ export function EntityRelationsPanel({ projectId, entityType, entityId, entityNa
   const [targetsLoading, setTargetsLoading] = useState(false);
   const relationshipQuery = useRef(createEntityQuery()).current;
   const targetQuery = useRef(createEntityQuery()).current;
+  const currentTargetType = useRef(targetType);
+  currentTargetType.current = targetType;
 
 
   const refreshRelationships = useCallback(async () => {
@@ -64,17 +66,17 @@ export function EntityRelationsPanel({ projectId, entityType, entityId, entityNa
       data: (options) => {
         setTargetOptions(options);
         // A retry must not overwrite an in-progress relationship draft.
-        setTargetId((current) => current ?? options.find((option) => option.type === targetType && !(option.type === entityType && option.id === entityId))?.id);
+        setTargetId((current) => current ?? options.find((option) => option.type === currentTargetType.current && !(option.type === entityType && option.id === entityId))?.id);
       },
     });
-  }, [entityId, entityType, projectId, targetQuery, targetType]);
+  }, [entityId, entityType, projectId, targetQuery]);
 
   useEffect(() => {
     setTargetOptions([]);
     setTargetId(undefined);
     refreshTargets();
     return () => targetQuery.invalidate();
-  }, [entityId, entityType, projectId, targetQuery]);
+  }, [refreshTargets, targetQuery]);
 
   useEffect(() => {
     setRelationships([]);

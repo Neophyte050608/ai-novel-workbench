@@ -180,7 +180,7 @@
 
 .spirit-dossier__dots {
   display: grid;
-  grid-template-columns: repeat(10, 5px);
+  grid-template-columns: repeat(20, 5px);
   gap: 3px;
 }
 

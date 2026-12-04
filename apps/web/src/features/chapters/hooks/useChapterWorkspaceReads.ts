@@ -10,6 +10,7 @@ import { getChapterProfile, listChapters, listVolumes } from '../api';
 import type { Chapter, ChapterProfile, VolumeLite } from '../types';
 import { loadSceneProfiles } from '../sceneResourceOperations';
 import { buildSceneProgress, type SceneProgress } from '../writingModels';
+import { mapConcurrent } from '../../../shared/async/mapConcurrent';
 
 type Options = {
   projectId: string;
@@ -51,13 +52,15 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
   const refreshAllChapterProgress = useCallback(async (items: Chapter[]) => {
     const lifetime = mountedProject.current;
     const request = ++allProgressRequest.current;
+    const cancelled = () => mountedProject.current !== lifetime || allProgressRequest.current !== request;
     try {
-      const entries = await Promise.all(items.map(async (chapter) => {
+      // Read chapters in bounded batches; a stale refresh must stop scheduling work.
+      const entries = await mapConcurrent(items, 2, async (chapter) => {
         const [chapterProfile, scenes] = await Promise.all([getChapterProfile(projectId, chapter.id), listScenes(projectId, chapter.id)]);
-        const { profiles } = await loadSceneProfiles(projectId, scenes, progressSnapshot.current[chapter.id]?.profiles);
+        const { profiles } = await loadSceneProfiles(projectId, scenes, progressSnapshot.current[chapter.id]?.profiles, cancelled);
         return [chapter.id, buildSceneProgress(scenes, profiles, Boolean(chapterProfile?.currentSummary))] as const;
-      }));
-      if (mountedProject.current === lifetime && allProgressRequest.current === request) {
+      }, cancelled);
+      if (entries && !cancelled()) {
         setChapterProgress((current) => {
           const selectedId = chapterScope.current.id;
           return { ...Object.fromEntries(entries), ...(selectedId && current[selectedId] ? { [selectedId]: current[selectedId] } : {}) };
@@ -120,7 +123,7 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
     setProgressLoading(true);
     try {
       const scenes = await listScenes(projectId, chapterId);
-      const { profiles, errors } = await loadSceneProfiles(projectId, scenes, knownSceneProfiles.current);
+      const { profiles, errors } = await loadSceneProfiles(projectId, scenes, knownSceneProfiles.current, () => !isCurrent());
       if (!isCurrent()) return;
       const nextProgress = buildSceneProgress(scenes, profiles, Boolean(profile?.currentSummary));
       setChapterScenes(scenes);

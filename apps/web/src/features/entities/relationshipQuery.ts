@@ -1,12 +1,13 @@
 import type { PaginatedResponse } from '../../shared/api/types';
 import type { Relationship, RelationshipListQuery } from './types';
+import { listRelationships } from './api';
 
 /** Domain pagination: reject unstable snapshots rather than claiming a partial list is complete. */
 export async function loadAllRelationships(
   projectId: string,
   query: RelationshipListQuery,
   cancelled: () => boolean = () => false,
-  list: (projectId: string, query: RelationshipListQuery) => Promise<PaginatedResponse<Relationship>> = async (id, params) => (await import('./api')).listRelationships(id, params),
+  list: (projectId: string, query: RelationshipListQuery) => Promise<PaginatedResponse<Relationship>> = listRelationships,
 ): Promise<Relationship[] | null> {
   const items = new Map<string, Relationship>();
   let total: number | undefined;

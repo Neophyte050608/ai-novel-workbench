@@ -65,3 +65,14 @@ test('beforeunload is canceled only while a mounted session is dirty', () => {
   window.dispatchEvent(after);
   assert.equal(after.defaultPrevented, false);
 });
+
+test('dirty checks see changes synchronously before React rerenders', () => {
+  const { result } = setup();
+  const session = result.current.first;
+  act(() => {
+    session.markDirty('draft');
+    assert.equal(session.isDirty('draft'), true);
+    session.resetDirty('draft');
+    assert.equal(session.isDirty('draft'), false);
+  });
+});

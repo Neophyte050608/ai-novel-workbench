@@ -54,8 +54,9 @@ export function useSceneChildSession({ projectId, sceneId, scenes, config, profi
   }, [config.kind, config.title, projectId, sceneId]);
 
   useEffect(() => {
+    const requestCounter = resourceRequest;
     refresh();
-    return () => { resourceRequest.current++; };
+    return () => { requestCounter.current++; };
   }, [refresh]);
 
   useEffect(() => {
@@ -76,7 +77,7 @@ export function useSceneChildSession({ projectId, sceneId, scenes, config, profi
     const session = mountedResourceSession.current;
     const submitted = editingItem;
     if (editingItem.projectId !== projectId || editingItem.sceneId !== sceneId || editingItem.kind !== config.kind) {
-      Notification.warning({ title: `${config.title} 上下文已变化`, content: '请重新打开编辑抽屉后再保存。' });
+      Notification.warning({ title: `${config.title} 上下文已变化`, content: '请重新打开编辑窗口后再保存。' });
       setEditingItem(undefined);
       setChangedFields(new Set());
       return;

@@ -26,7 +26,10 @@ export function useProjectCollection(projectId?: string) {
   const changeVersion = useRef(0);
 
   const projectsQuery = useQuery({ queryKey: queryKeys.projects(), queryFn: async () => itemsFromResponse<Project>(await listProjects()) });
-  const taxonomyQuery = useQuery({ queryKey: queryKeys.taxonomies(), queryFn: async () => ({ genres: await listGenres(), tags: await listTags() }) });
+  const taxonomyQuery = useQuery({ queryKey: queryKeys.taxonomies(), queryFn: async () => {
+    const [genres, tags] = await Promise.all([listGenres(), listTags()]);
+    return { genres, tags };
+  } });
   const loading = projectsQuery.isLoading || taxonomyQuery.isLoading;
 
   useEffect(() => { if (projectsQuery.data) setProjects(projectsQuery.data); }, [projectsQuery.data]);

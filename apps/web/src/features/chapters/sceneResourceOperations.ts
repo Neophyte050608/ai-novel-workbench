@@ -2,15 +2,16 @@ import { getSceneProfile, createScenePlan, updateScenePlan, createSceneVersion, 
 import type { Scene, SceneProfile, ScenePlanInput, SceneVersionInput, SceneSummaryInput, SceneHandoffInput } from '../scenes/types';
 import type { EditingSceneResourceState } from './writingModels';
 import { normalizeNullableFields, normalizeString, parseStructuredField, stripUndefined } from './writingModels';
+import { mapConcurrent } from '../../shared/async/mapConcurrent';
 
 export type SceneProfileLoad = { profiles: Record<string, SceneProfile | undefined>; errors: Record<string, string> };
-export async function loadSceneProfiles(projectId: string, scenes: Scene[], known: Record<string, SceneProfile | undefined> = {}): Promise<SceneProfileLoad> {
+export async function loadSceneProfiles(projectId: string, scenes: Scene[], known: Record<string, SceneProfile | undefined> = {}, cancelled: () => boolean = () => false): Promise<SceneProfileLoad> {
   const profiles = { ...known };
   const errors: Record<string, string> = {};
-  await Promise.all(scenes.map(async (scene) => {
+  await mapConcurrent(scenes, 4, async (scene) => {
     try { profiles[scene.id] = await getSceneProfile(projectId, scene.id); }
     catch (error) { errors[scene.id] = String((error as Error).message ?? error); }
-  }));
+  }, cancelled);
   return { profiles, errors };
 }
 

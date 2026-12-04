@@ -152,6 +152,11 @@ export function relationshipTypeOptionsFor(targetType: RelationshipTargetType) {
   return relationshipTypeOptionsByTargetType[targetType] ?? defaultRelationshipTypeOptions;
 }
 
+const characterRelationLabels = new Map(relationshipTypeOptionsFor('character').map(({ value, label }) => [value, label]));
+export function characterRelationLabel(value: string) {
+  return characterRelationLabels.get(value) ?? value;
+}
+
 export function dedicatedRelationshipRouteFor(sourceType: RelationshipTargetType, targetType: RelationshipTargetType) {
   return dedicatedRelationshipRoutes.find((route) => {
     const sameOrder = route.sourceType === sourceType && route.targetType === targetType;

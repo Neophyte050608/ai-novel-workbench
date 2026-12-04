@@ -1,18 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Button, Checkbox, RadioGroup, Select, Slider, Spin, Tag, Typography } from '@douyinfe/semi-ui';
 import { StatusTag } from '../../shared/ui/StatusTag';
 import { ModuleShell } from '../../shared/ui/workbench/ModuleShell';
-import { relationshipTypeOptionsFor } from '../entities/relationships';
+import { characterRelationLabel as relationLabel } from '../entities/relationships';
 import type { Character, Relationship } from '../entities/types';
-import { CharacterRelationCanvas } from './CharacterRelationCanvas';
 import { buildEgoGraph, selectVisibleFocusRelationships, type EgoOptions } from './graphModel';
 import { loadCharacterRelationshipData } from './relationshipData';
 import './relationships.css';
 
 const { Text } = Typography;
 type Selection = { kind: 'character' | 'relationship'; id: string } | null;
-const relationLabels = new Map(relationshipTypeOptionsFor('character').map((option) => [option.value, option.label]));
-function relationLabel(value: string) { return relationLabels.get(value) ?? value; }
+const CharacterRelationCanvas = lazy(() => import('./CharacterRelationCanvas').then((module) => ({ default: module.CharacterRelationCanvas })));
 
 function compareName(a: Character | undefined, b: Character | undefined) {
   return (a?.name ?? a?.id ?? '').localeCompare(b?.name ?? b?.id ?? '', 'zh-Hans-CN');
@@ -33,11 +31,10 @@ export function RelationshipWorkspace({ projectId, onOpenCharacter }: { projectI
   const [revision, setRevision] = useState(0);
   const [selection, setSelection] = useState<Selection>(null);
   const [focusCharacterId, setFocusCharacterId] = useState<string>('');
-  const [depth, setDepth] = useState<1 | 2>(2);
+  const [depth, setDepth] = useState<1 | 2>(1);
   const [confirmedOnly, setConfirmedOnly] = useState(false);
   const [minImportance, setMinImportance] = useState(0);
   const [selectedRelationTypes, setSelectedRelationTypes] = useState<string[]>([]);
-  const [themeKey, setThemeKey] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -49,16 +46,6 @@ export function RelationshipWorkspace({ projectId, onOpenCharacter }: { projectI
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [projectId, revision]);
-
-  useEffect(() => {
-    const update = () => setThemeKey(`${document.documentElement.getAttribute('data-spirit-theme')}:${document.documentElement.getAttribute('data-theme')}:${document.body.getAttribute('theme-mode')}:${Date.now()}`);
-    const observer = new MutationObserver(update);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-spirit-theme', 'data-theme', 'class'] });
-    observer.observe(document.body, { attributes: true, attributeFilter: ['theme-mode', 'data-spirit-theme', 'class'] });
-    const media = window.matchMedia?.('(prefers-color-scheme: dark)');
-    media?.addEventListener('change', update);
-    return () => { observer.disconnect(); media?.removeEventListener('change', update); };
-  }, []);
 
   const characterById = useMemo(() => new Map(data.characters.map((character) => [character.id, character])), [data.characters]);
   const relationOptions = useMemo(() => [...new Set(data.relationships.map((relationship) => relationship.relationType))]
@@ -120,7 +107,9 @@ export function RelationshipWorkspace({ projectId, onOpenCharacter }: { projectI
       <div className="spirit-relation-layout">
         <section className="spirit-relation-board" aria-label="聚焦人物关系图">
           <div className="spirit-relation-board-head"><span>{data.characters.length} 位人物 · 当前显示 {egoGraph.nodes.length} 位 / {egoGraph.edgeIds.length} 条关系</span><small>拖动画布平移 · 滚轮缩放 · 点击姓名切换焦点</small></div>
-          <CharacterRelationCanvas characters={data.characters} relationships={data.relationships} selected={selection} onSelect={setSelection} onFocusChange={setFocusCharacterId} egoOptions={egoOptions} themeKey={themeKey} />
+          <Suspense fallback={<div className="spirit-relation-loading" role="status"><Spin /><p>正在打开关系图……</p></div>}>
+            <CharacterRelationCanvas characters={data.characters} relationships={data.relationships} selected={selection} onSelect={setSelection} onFocusChange={setFocusCharacterId} graph={egoGraph} focusId={focusCharacterId} />
+          </Suspense>
           <div className="spirit-relation-legend"><span>实线：已确认</span><span>虚线：草稿</span><span>线越粗关系越强</span></div>
           {egoGraph.hiddenRing2 > 0 ? <p className="spirit-relation-note">另有 {egoGraph.hiddenRing2} 位二度人物未显示，可提高重要度门槛或切换焦点。</p> : null}
           {!egoGraph.edgeIds.length ? <p className="spirit-relation-note">当前聚焦与筛选条件下没有可显示关系。可降低重要度门槛或切换焦点。</p> : null}

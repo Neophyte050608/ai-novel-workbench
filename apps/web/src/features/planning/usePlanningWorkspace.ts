@@ -23,7 +23,7 @@ type UsePlanningWorkspaceOptions = {
 };
 
 export function usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, normalizeVolumeInput, normalizePlanInput, onChaptersChanged }: UsePlanningWorkspaceOptions) {
-  const initialLocation = useMemo(() => readInitialNovelLocation(), [projectId]);
+  const initialLocation = useMemo(() => readInitialNovelLocation(), []);
   const initialMatchesProject = initialLocation.projectId === projectId;
   const [volumes, setVolumes] = useState<Volume[]>([]);
   const [plans, setPlans] = useState<ChapterPlan[]>([]);

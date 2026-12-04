@@ -49,6 +49,7 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
   const listPending = useRef(false);
 
   useLayoutEffect(() => {
+    const requests = { list: listRequest, profile: profileRequest, mutation };
     currentScope.current = scope;
     currentId.current = initial.selectedId;
     setActiveScope(scope);
@@ -67,9 +68,9 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
     resetDirty(dirtyKey);
     return () => {
       currentScope.current = undefined;
-      listRequest.current++;
-      profileRequest.current++;
-      mutation.current++;
+      requests.list.current++;
+      requests.profile.current++;
+      requests.mutation.current++;
       listPending.current = false;
     };
   }, [initial, resetDirty, scope]);
@@ -117,6 +118,7 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
 
   useEffect(() => {
     if (activeScope !== scope || !isPersistedEntityId(selectedId)) return;
+    const requestCounter = profileRequest;
     const request = ++profileRequest.current;
     loadProfile(scope.projectId, scope.kind, selectedId)
       .then((next) => {
@@ -129,7 +131,7 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
       .catch(() => {
         // Background enrichment must not replace a usable base list or change its error state.
       });
-    return () => { profileRequest.current++; };
+    return () => { requestCounter.current++; };
   }, [activeScope, loadProfile, profileRevision, scope, selectedId]);
 
   useEffect(() => {

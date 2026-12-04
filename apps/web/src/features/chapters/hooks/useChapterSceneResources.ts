@@ -25,6 +25,7 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
   const [resourceFormApi, setResourceFormApi] = useState<FormApi>();
   const [resourceSaveError, setResourceSaveError] = useState<{ title: string; message: string }>();
   useLayoutEffect(() => {
+    const requestCounter = sceneDetailRequest;
     selectedSceneRef.current = selectedSceneId;
     sceneDetailRequest.current++;
     setSceneDetailError(undefined);
@@ -35,8 +36,8 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
     setSceneHandoffs([]);
     setEditingSceneResource(undefined);
     setResourceSaveError(undefined);
-    return () => { sceneDetailRequest.current++; };
-  }, [selectedChapterId, selectedSceneId]);
+    return () => { requestCounter.current++; };
+  }, [selectedChapterId, selectedSceneId, selectedSceneRef]);
 
 
   useEffect(() => {

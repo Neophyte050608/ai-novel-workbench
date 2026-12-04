@@ -2,7 +2,7 @@ import { Button, Checkbox, Space, Typography } from '@douyinfe/semi-ui';
 import { SpiritPrimaryButton, SpiritSealTag } from '../../shared/ui/book-spirit';
 import type { SceneProgress } from './writingModels';
 import type { Chapter, ChapterProfile, ChapterVersion } from './types';
-import { countWords, formatDate, inputStyle, shortId, textareaStyle } from './ChapterWorkspaceParts';
+import { countWords, formatDate, inputStyle, shortId, textareaStyle } from './chapterDisplay';
 
 const { Text, Paragraph } = Typography;
 

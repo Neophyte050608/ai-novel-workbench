@@ -1,9 +1,11 @@
 import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
 import './planningPaper.css';
 import { useState } from 'react';
+import { formatDate as formatSharedDate } from '../../shared/i18n/formatDate';
 import { Button, Form, Popconfirm, Select, Skeleton, Space, Switch, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit, IconPlus } from '@douyinfe/semi-icons';
-import { StatusTag, statusLabel, statusOptions } from '../../shared/ui/StatusTag';
+import { StatusTag } from '../../shared/ui/StatusTag';
+import { statusLabel, statusOptions } from '../../shared/i18n/status';
 import { noVolumeId, usePlanningWorkspace } from './usePlanningWorkspace';
 import type { ChapterPlan, ChapterPlanInput, Volume, VolumeInput } from './types';
 
@@ -28,7 +30,7 @@ export function PlanningWorkspace({ projectId, onChaptersChanged }: { projectId:
         <Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingPlan({ mode: 'create' })}>新增章节计划</Button>
       </Space>
     </section>
-    <div className="spirit-module-note"><b>铺卷策略</b>左侧是分卷书签，中列是章节轴线，右侧展开当前计划纸页；三块各自落在画布上，不再套进同一张大卡片。</div>
+    <div className="spirit-module-note">先选择分卷，再整理章节计划。计划准备好后，可将它创建为正式章节。</div>
 
     <div className="planning-workspace__grid spirit-planning-layout">
       <aside className="planning-workspace__card spirit-planning-paper spirit-planning-volume-paper">
@@ -243,8 +245,7 @@ function displayValue(value: unknown): string {
 }
 
 function formatDate(value?: string) {
-  if (!value) return '';
-  return new Date(value).toLocaleString('zh-CN', { hour12: false });
+  return formatSharedDate(value, '');
 }
 import '../../shared/ui/workbench/workbenchShell.css';
 import '../../shared/ui/workbench/formLayout.css';

@@ -4,7 +4,7 @@ import { registerUnsavedSession } from './unsavedChangesRegistry';
 const defaultMessage = '当前表单有未保存的修改，确定要放弃这些修改吗？';
 
 export function useUnsavedChangesGuard(message = defaultMessage) {
-  const [dirtyKeys, setDirtyKeys] = useState<Record<string, boolean>>({});
+  const [, setDirtyKeys] = useState<Record<string, boolean>>({});
   const dirty = useRef<Record<string, boolean>>({});
   const currentMessage = useRef(message);
   currentMessage.current = message;
@@ -38,7 +38,7 @@ export function useUnsavedChangesGuard(message = defaultMessage) {
     delete next[key];
     replaceDirty(next);
   }, [replaceDirty]);
-  const isDirty = useCallback((key = 'default') => Boolean(dirty.current[key]), [dirtyKeys]);
+  const isDirty = useCallback((key = 'default') => Boolean(dirty.current[key]), []);
   const confirmDiscard = useCallback((key = 'default') => {
     return !dirty.current[key] || typeof window === 'undefined' || window.confirm(currentMessage.current);
   }, []);

@@ -54,3 +54,21 @@ test('canon status and current/history remain independent filters', () => {
   assert.deepEqual(filterCharacterRelationships(rows, { canonStatus: 'confirmed', current: 'false', relationType: '' }).map(r => r.id), ['a']);
   assert.deepEqual(filterCharacterRelationships(rows, { canonStatus: 'archived', current: 'true', relationType: '' }).map(r => r.id), ['b']);
 });
+
+test('loads the independent character and relationship catalogs concurrently', async () => {
+  let finishCharacters!: (value: Character[]) => void;
+  const characters = new Promise<Character[]>((resolve) => { finishCharacters = resolve; });
+  let relationshipsStarted = false;
+  const loading = loadCharacterRelationshipData('p1', () => false, {
+    characters: () => characters,
+    relationships: async () => {
+      relationshipsStarted = true;
+      return { items: [], total: 0, page: 1, pageSize: 100 };
+    },
+  });
+  await Promise.resolve();
+  const startedBeforeCharacters = relationshipsStarted;
+  finishCharacters([]);
+  await loading;
+  assert.equal(startedBeforeCharacters, true);
+});

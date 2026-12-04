@@ -1,7 +1,7 @@
 import { Button, Popconfirm, Skeleton, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconPlus } from '@douyinfe/semi-icons';
 import { t } from '../../../shared/i18n';
-import { statusLabel } from '../../../shared/ui/StatusTag';
+import { statusLabel } from '../../../shared/i18n/status';
 import { BookSpiritEmptyState, BookSpiritHeroArt, BookSpiritInlineEmpty, SheenCard, SpiritPrimaryButton, SpiritSealTag, SpiritStamp } from '../../../shared/ui/book-spirit';
 import { displayText } from '../../../shared/i18n/displayText';
 import type { Project, TaxonomyItem } from '../types';

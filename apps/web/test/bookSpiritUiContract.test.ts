@@ -35,7 +35,7 @@ test('book-spirit tokens, shared motion, and dark theme remain available', () =>
   assert.match(appCss, /--spirit-gold/);
   assert.match(appCss, /\[data-spirit-theme=dark\]/);
   assert.match(appCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
-  assert.match(appCss, /\.spirit-sheen-card::before/);
+  assert.match(appCss, /\.spirit-sheen-card/);
   assert.match(appCss, /@keyframes spirit-flow-dash/);
   assert.match(appCss, /@keyframes spirit-stamp-drop/);
 });
@@ -80,8 +80,11 @@ test('entity archive, relation map, and assets keep their book-spirit surfaces',
     assert.ok(entityModule.includes(`className="spirit-entity-${surface}"`));
   }
   assert.match(entityModule, /spirit-relationship-map-shell/);
+  const entityStyles = readFileSync(new URL('../src/features/entities/entityPaper.css', import.meta.url), 'utf8');
+  assert.match(entityStyles, /\.spirit-relationship-map-shell \{[^}]*display: grid/s);
+  assert.match(entityStyles, /\.spirit-relationship-map-shell__head \{[^}]*display: flex/s);
   assert.match(entityModule, /<EntityRelationsPanel\b/);
-  assert.match(entityModule, /名录策略/);
+  assert.doesNotMatch(entityModule, /名录策略|档案策略/);
   assert.match(entityModule, /BookSpiritInlineEmpty/);
   assert.match(assetsModule, /spirit-assets-module/);
   assert.match(appCss, /\.spirit-entity-layout \{[^}]*grid-template-columns: 380px minmax\(0, 1fr\)/s);
@@ -103,11 +106,10 @@ test('project dossier AI workspace is the redesigned entry for existing novels',
 });
 
 test('book-spirit motion is implemented as visible interaction structures, not static hooks', () => {
-  assert.match(bookSpiritPrimitives, /onPointerMove/);
-  assert.match(bookSpiritPrimitives, /--spirit-sheen-x/);
+  assert.doesNotMatch(bookSpiritPrimitives, /onPointerMove|--spirit-sheen-x/);
   assert.match(bookSpiritPrimitives, /BookSpiritRitualStage/);
   assert.match(bookSpiritPrimitives, /spirit-ritual-thread/);
-  assert.match(appCss, /radial-gradient\(320px circle at var\(--spirit-sheen-x/);
+  assert.doesNotMatch(appCss, /radial-gradient\(320px circle at var\(--spirit-sheen-x/);
   assert.match(appCss, /@keyframes spirit-ink-drop/);
   assert.match(appCss, /@keyframes spirit-slip-unfurl/);
   assert.match(aiWorkspace, /ProfileAiInput/);

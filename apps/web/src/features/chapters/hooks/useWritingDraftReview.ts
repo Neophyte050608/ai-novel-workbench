@@ -28,7 +28,11 @@ export function useWritingDraftReview(projectId: string, unsavedGuard: ReturnTyp
     }
   }, [projectId]);
 
-  useEffect(() => { refreshAiDrafts(); return () => { requestRef.current++; }; }, [refreshAiDrafts]);
+  useEffect(() => {
+    const requestCounter = requestRef;
+    void refreshAiDrafts();
+    return () => { requestCounter.current++; };
+  }, [refreshAiDrafts]);
 
   async function handleApplyAiDraft(draft: GeneratedDraft, activate: boolean) {
     setDraftActionBusy({ draftId: draft.id, action: 'apply' });

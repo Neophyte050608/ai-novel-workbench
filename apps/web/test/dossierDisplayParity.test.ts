@@ -24,7 +24,7 @@ test('read-only dossier follows prototype paper layout instead of a nested card 
  const css=readFileSync(new URL('../src/features/projects/dossier/dossier.css',import.meta.url),'utf8');
  const tocSource=readFileSync(new URL('../src/features/projects/dossier/DossierToc.tsx',import.meta.url),'utf8');
  assert.match(dossierSource,/请书灵补全卷宗/);
- assert.match(dossierSource,/规模策略/);
+ assert.doesNotMatch(dossierSource,/规模策略/);
  assert.match(dossierSource,/spirit-dossier__banner-top/);
  assert.match(dossierSource,/<dl className="spirit-dossier__metadata"/);
  assert.match(tocSource,/spirit-dossier-toc__head/);

@@ -11,7 +11,7 @@
     "build": "pnpm -r build",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
-    "test:web": "pnpm --filter @ai-novel/api exec tsx --test \"../web/test/*.test.ts\" \"../web/test/*.test.tsx\"",
+    "test:web": "pnpm --filter @ai-novel/web test",
     "db:migrate": "pnpm --filter @ai-novel/api prisma:migrate",
     "db:generate": "pnpm --filter @ai-novel/api prisma:generate",
     "start:dev": "./scripts/dev.sh",
@@ -23,5 +23,11 @@
   },
   "devDependencies": {
     "typescript": "^5.7.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "vis-network>uuid": "^11.1.1",
+      "vis-data>uuid": "^11.1.1"
+    }
   }
 }

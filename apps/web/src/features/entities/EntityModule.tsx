@@ -3,7 +3,7 @@ import './entityPaper.css';
 import { Button, Form, Input, Notification, Popconfirm, Select, Skeleton, Space, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit, IconPlus, IconSearch } from '@douyinfe/semi-icons';
 import { t } from '../../shared/i18n';
-import { statusLabel } from '../../shared/ui/StatusTag';
+import { statusLabel } from '../../shared/i18n/status';
 import { BookSpiritInlineEmpty, SheenCard, SpiritSealTag, EmptyFieldsFold, ImportanceTicks, ReadingField } from '../../shared/ui/book-spirit';
 import { ModuleShell } from '../../shared/ui/workbench/ModuleShell';
 import { splitSubResourceConfigs, subResourceConfigs } from './config';
@@ -65,7 +65,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
   const listEmpty = <EntityEmptyState title={emptyTitle} description={emptyDescription} hasActiveSearch={hasActiveSearch} onClear={clearFilter} onCreate={handleAdd} addLabel={config.addLabel} />;
   const detailEmpty = <EntityEmptyState title={t('common.detailPlaceholder')} description={t('modules.noSelectionDescription')} />;
   const errorEmpty = loadError ? <div role="alert"><Text type="danger">{t('modules.loadErrorTitle', { module: config.title })}：{loadError}</Text><Button onClick={() => { void retry(); }}>重试</Button></div> : undefined;
-  const moduleNote = isLocation ? <>地点按所属上级组成舆图。筛选时保留命中地点的上级，可通过档案顶部的路径或下辖地点跳转。</> : isCharacter ? <><b>名录策略</b>按重要度分层：核心 / 要角 / 配角 / 路人；每行只放名字、定位、重要度刻度、生命与正史标记。搜索会同时匹配名字、定位和设定，筛选结果不再和左侧总数混淆。</> : <><b>档案策略</b>左侧保留可跳转的清单或树，右侧只展开当前档案纸页；归档与草稿状态留在行内标记，不另起后台表格。</>;
+  const moduleNote = isLocation ? <>可通过档案顶部的路径或下辖地点跳转；搜索结果会保留地点的上级。</> : isCharacter ? <>人物按重要度分为核心、要角、配角和路人。可搜索名字、定位或设定，点击人物查看完整档案。</> : <>从左侧选择条目查看档案；可搜索、筛选，或新增记录。</>;
   const relations = selected ? <>
     <section className="spirit-relationship-map-shell">
       {!isLocation ? <div className="spirit-relationship-map-shell__head"><SpiritSealTag tone="gold">关系记录</SpiritSealTag><Text type="tertiary" size="small">{isCharacter ? '维护与当前档案相关的关系；全书人物连线请前往关系脉络。' : '维护这份档案关联的关系；专用成员、规则等记录保留在下方。'}</Text></div> : null}

@@ -1516,3 +1516,15 @@ button.spirit-entity-tree-row__toggle:hover {
     padding-inline: 6px;
   }
 }
+
+.spirit-relationship-map-shell {
+  display: grid;
+  gap: 12px;
+}
+
+.spirit-relationship-map-shell__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}

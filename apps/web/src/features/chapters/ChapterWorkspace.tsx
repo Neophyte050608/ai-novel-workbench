@@ -8,7 +8,8 @@ import { ChapterSummaryPanel } from './ChapterSummaryPanel';
 import { ChapterVersionPanel } from './ChapterVersionPanel';
 import { AiDraftEntry, AiDraftPanel, ContextPanel } from './ChapterContextPanel';
 import { SceneResourceForm } from './SceneResourceForm';
-import { EmptyState, SheetFooter, fieldLabelStyle, textareaStyle, versionLabel } from './ChapterWorkspaceParts';
+import { EmptyState, SheetFooter } from './ChapterWorkspaceParts';
+import { fieldLabelStyle, textareaStyle, versionLabel } from './chapterDisplay';
 import { useChapterWorkspaceReads } from './hooks/useChapterWorkspaceReads';
 import { useChapterSceneResources } from './hooks/useChapterSceneResources';
 import { useChapterSummarySession } from './hooks/useChapterSummarySession';
@@ -22,7 +23,7 @@ import { Button, Form, Notification, Popconfirm, Select, Skeleton, Space, Typogr
 import { IconPlus } from '@douyinfe/semi-icons';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
 import { readInitialNovelLocation } from '../../shared/navigation/workspaceLocation';
-import { statusOptions } from '../../shared/ui/StatusTag';
+import { statusOptions } from '../../shared/i18n/status';
 import { SpiritPrimaryButton, replayAnimation, spiritMotion } from '../../shared/ui/book-spirit';
 
 import type { GeneratedDraft } from '../ai-drafts/types';
@@ -47,8 +48,8 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   const initialLocation = useMemo(() => readInitialNovelLocation(), []);
   const initialMatchesProject = initialLocation.projectId === projectId;
   const [selectedChapterId, setSelectedChapterId] = useState<string | undefined>(() => initialMatchesProject ? initialLocation.chapterId : undefined);
-  const selectionScope = useMemo(() => ({ id: selectedChapterId }), [projectId, selectedChapterId]);
-  const chapterScope = useRef<typeof selectionScope>({ id: undefined });
+  const selectionScope = useMemo(() => ({ projectId, id: selectedChapterId }), [projectId, selectedChapterId]);
+  const chapterScope = useRef<typeof selectionScope>({ projectId, id: undefined });
   const [activeTab, setActiveTabLocal] = useState<DetailTab>(() => initialMatchesProject ? initialLocation.chapterTab ?? 'flow' : 'flow');
   const [sceneTab, setSceneTabLocal] = useState<SceneDetailTab>(() => initialMatchesProject ? initialLocation.sceneTab ?? 'plan' : 'plan');
   function setActiveTab(tab: DetailTab) {
@@ -112,7 +113,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     setEditingScene(undefined);
     setEditingChapter(undefined);
     setSaving(false);
-    return () => { chapterScope.current = { id: undefined }; };
+    return () => { chapterScope.current = { projectId: selectionScope.projectId, id: undefined }; };
   }, [selectionScope, replaceBody, resetDirty, resetSelection, setAssembling, setSavingVersion]);
 
 
@@ -275,14 +276,14 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     <section className="spirit-module-head spirit-chapter-hero">
       <div className="spirit-module-head__copy">
         <span className="spirit-module-head__kicker">执笔创作</span>
-        <Title heading={3} className="spirit-module-head__title" style={{ margin: 0 }}>章节写作</Title>
-        <Text type="tertiary" className="spirit-module-head__description">在第 N 章内完成场景计划、场景正文、摘要交接、章节装配和章节摘要闭环。</Text>
+        <Title heading={3} className="spirit-module-head__title" style={{ margin: 0 }}>章节执笔</Title>
+        <Text type="tertiary" className="spirit-module-head__description">选择章节，整理场景计划、撰写正文，再补齐摘要和交接，装配成完整章节。</Text>
       </div>
       <Space className="spirit-module-head__actions">
         <SpiritPrimaryButton icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</SpiritPrimaryButton>
       </Space>
     </section>
-    <div className="spirit-module-note"><b>写作策略</b>章节按卷分组，默认展开当前卷；每章四个小点依次表示「场景正文 / 摘要 / 交接 / 当前正文」。左侧朱线表示阻塞，书灵旁注会指出下一步。</div>
+    <div className="spirit-module-note">章节旁四个小点依次表示「场景正文 / 摘要 / 交接 / 当前正文」。悬停查看详情，书灵旁注会提示尚需补全的内容。</div>
 
     {inlineError ? <div role="alert" style={{ marginBottom: 16, padding: 12, border: '1px solid var(--semi-color-danger)', borderRadius: 'var(--spirit-radius-paper)', background: 'var(--semi-color-danger-light-default)' }}>
       <Text strong type="danger">{inlineError.title}</Text>

@@ -1,6 +1,7 @@
 import { Form, Select, Typography } from '@douyinfe/semi-ui';
 import { resourceInitialValues, type EditingSceneResourceState } from './writingModels';
-import { longTextareaStyle, type SelectOption, writingTextareaStyle } from './ChapterWorkspaceParts';
+import type { SelectOption } from './ChapterWorkspaceParts';
+import { longTextareaStyle, writingTextareaStyle } from './chapterDisplay';
 
 const { Text } = Typography;
 type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];

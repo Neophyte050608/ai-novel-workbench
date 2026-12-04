@@ -1,12 +1,10 @@
+import { isRecordValue as isRecord } from './itemsFromResponse';
+
 const API_BASE = import.meta.env?.VITE_API_BASE ?? '/api';
 
 type ApiEnvelope<T> =
   | { success: true; data: T }
   | { success: false; error?: { message?: string }; message?: string };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object';
-}
 
 function normalizePayload<T>(payload: unknown): T {
   if (!isRecord(payload)) return payload as T;
