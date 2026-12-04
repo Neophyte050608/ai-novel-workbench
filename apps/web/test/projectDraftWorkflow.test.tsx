@@ -11,6 +11,7 @@ import { buildProjectUpdateInput, getFilledProjectDossierItems, getUnfilledProje
 import { useProjectProfileDrafts, type ProjectProfileDraftApi } from '../src/features/projects/dossier/useProjectProfileDrafts';
 import { buildProjectProfileDraftEditorState, buildProjectProfileSelectedPayload, getProjectProfileDraftFieldStatus } from '../src/features/projects/projectProfileDraftReview';
 import type { Project } from '../src/features/projects/types';
+import { createProject } from '../src/features/projects/api';
 
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -532,6 +533,19 @@ test('dossier projection retains populated fields and update only clears nullabl
 test('reviewed creation preserves adopted profile fields and removes unknown candidate fields', () => {
   const input = buildReviewedProjectCreateInput({ title: ' 新书 ', mainPlot: ' 主线 ', premise: ' 前提 ', worldview: '世界', estimatedChapters: 60, wordsPerChapter: 3000, genreIds: ['g'], tagIds: ['t'], compressedStory: 'raw', id: 'candidate' } as never);
   assert.deepEqual(input, { title: '新书', status: 'planning', genreIds: ['g'], primaryGenreId: 'g', tagIds: ['t'], mainPlot: '主线', premise: '前提', worldview: '世界', estimatedChapters: 60, wordsPerChapter: 3000 });
+});
+
+test('reviewed creation sends the candidate ID as a route parameter', async () => {
+  const fetch = mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ id: 'created' }), {
+    headers: { 'Content-Type': 'application/json' },
+  }));
+  try {
+    await createProject(buildReviewedProjectCreateInput({ title: '审阅后的新书', profileCandidateId: 'candidate/a' }));
+    assert.match(String(fetch.mock.calls[0].arguments[0]), /\/ai-drafts\/project-profile\/candidate%2Fa\/create-project$/);
+    assert.deepEqual(JSON.parse(String(fetch.mock.calls[0].arguments[1]?.body)), { title: '审阅后的新书', status: 'planning' });
+  } finally {
+    fetch.mock.restore();
+  }
 });
 
 test('saving review edits updates only draft payload and never applies formal project data', async () => {

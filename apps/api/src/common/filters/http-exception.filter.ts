@@ -45,7 +45,7 @@ function normalizeHttpResponse(exception: HttpExceptionLike): { code: string; me
     return {
       code: typeof payload.error === 'string' ? payload.error : exceptionName,
       message,
-      details: payload.message,
+      details: payload.details ?? payload.message,
     };
   }
 

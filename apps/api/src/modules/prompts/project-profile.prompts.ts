@@ -4,6 +4,14 @@ export const projectProfilePromptVersions = {
   reimagine: 'novel.reimagineProfile.v1.0.0',
 } as const;
 
+export type ProjectProfileIntent = keyof typeof projectProfilePromptVersions;
+
+export const projectProfileUserTemplates = {
+  create: '作者提供的资料：\n{{context}}\n请输出新书方案 JSON。',
+  revise: '{{profileRevisionInput}}',
+  reimagine: '{{profileRevisionInput}}',
+} as const;
+
 export function createProfileMessages(context: Record<string, unknown>) {
   return [
     { role: 'system' as const, content: [
@@ -14,8 +22,8 @@ export function createProfileMessages(context: Record<string, unknown>) {
       '不输出项目 ID、status、metadata、genreIds、tagIds 或来源字段。',
       'estimatedChapters 和 wordsPerChapter 为正整数，其他字段为中文字符串或 null。',
     ].join('\n') },
-    { role: 'user' as const, content: `作者提供的资料：\n${JSON.stringify(context, null, 2)}\n请输出新书方案 JSON。` },
-  ];
+    { role: 'user' as const, content: projectProfileUserTemplates.create.replace('{{context}}', () => JSON.stringify(context, null, 2)) },
+  ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
 }
 
 export function reviseProfileMessages(intent: 'revise' | 'reimagine', instruction: string, fieldKeys: readonly string[], context: Record<string, unknown>, candidate?: Record<string, unknown>) {
@@ -35,5 +43,5 @@ export function reviseProfileMessages(intent: 'revise' | 'reimagine', instructio
       'estimatedChapters 和 wordsPerChapter 必须为正整数，其他字段为字符串。note/question 不属于小说字段。',
     ].join('\n') },
     { role: 'user' as const, content: JSON.stringify({ instruction, allowedFields: fieldKeys, currentNovel: context, ...(candidate ? { candidateReference: candidate } : {}) }, null, 2) },
-  ];
+  ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
 }

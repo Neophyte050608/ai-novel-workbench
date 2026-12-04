@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { confirmedAssets } from '../../common/queries/confirmed-assets';
 import { CreateCharacterDto } from './dto/create-character.dto';
 import { UpdateCharacterDto } from './dto/update-character.dto';
 import { CreateCharacterStateDto } from './dto/create-character-state.dto';
@@ -46,6 +47,14 @@ function assertNonNegativeInteger(value: number | undefined, field: string) {
 @Injectable()
 export class CharactersService {
   constructor(private readonly prisma: PrismaService) {}
+
+  listForContext(projectId: string, take: number) {
+    return this.prisma.character.findMany(confirmedAssets(projectId, take));
+  }
+
+  findConfirmedForContext(projectId: string, id: string) {
+    return this.prisma.character.findFirst({ where: { id, projectId, deletedAt: null, canonStatus: 'confirmed' } });
+  }
 
   async listCharacters(projectId: string) {
     await this.ensureProject(projectId);

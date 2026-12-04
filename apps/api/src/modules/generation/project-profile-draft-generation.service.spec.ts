@@ -5,7 +5,7 @@ import { test } from 'node:test';
 
 type AnyRecord = Record<string, any>;
 
-function createService(options: { providerText?: string; providers?: AnyRecord[] } = {}) {
+function createService(options: { providerText?: string } = {}) {
   const createdDrafts: AnyRecord[] = [];
   const contextBuilder = {
     previewCalls: [] as AnyRecord[],
@@ -31,44 +31,35 @@ function createService(options: { providerText?: string; providers?: AnyRecord[]
       };
     },
   };
-  const aiDrafts = {
-    async createDraft(projectId: string, dto: AnyRecord, metadata?: AnyRecord) {
-      const draft = { id: `draft-${createdDrafts.length + 1}`, projectId, status: 'pending', ...dto, generationMetadata: metadata };
-      createdDrafts.push(draft);
-      return draft;
-    },
-  };
   const llmProvider = {
     generateCalls: [] as AnyRecord[],
     generateGlobalCalls: [] as AnyRecord[],
-    async generateText(projectId: string, input: AnyRecord) {
-      this.generateCalls.push({ projectId, input });
-      if (!options.providers?.length && options.providers !== undefined) throw new BadRequestException('No enabled LLM provider is available');
-      return {
-        provider: { id: input.providerId ?? 'provider-1', model: input.model ?? 'novel-model' },
-        result: { text: options.providerText ?? '{"title":"星海遗民","logline":"少女追索星门王座。","estimatedChapters":30}' },
+  };
+  const execution = {
+    async execute(input: AnyRecord) {
+      const projectId = input.context?.projectId ?? null;
+      if (projectId) llmProvider.generateCalls.push({ projectId, input });
+      else llmProvider.generateGlobalCalls.push({ input });
+      const { payload, textPreview, metadata } = input.parse(options.providerText ?? '{"title":"星海遗民"}');
+      const draft = {
+        id: `draft-${createdDrafts.length + 1}`, projectId, status: 'pending', payload, textPreview,
+        targetType: 'project_profile', targetId: projectId, draftType: projectId ? 'update' : 'create',
+        generationMetadata: metadata, sourceTaskId: 'task-1', sourceAttemptId: 'attempt-1',
       };
-    },
-    async generateGlobalText(input: AnyRecord) {
-      this.generateGlobalCalls.push({ input });
-      if (!options.providers?.length && options.providers !== undefined) throw new BadRequestException('No enabled LLM provider is available');
-      return {
-        provider: { id: input.providerId ?? 'provider-1', model: input.model ?? 'novel-model' },
-        result: { text: options.providerText ?? '{"title":"星海遗民","logline":"少女追索星门王座。","estimatedChapters":30}' },
-      };
+      createdDrafts.push(draft);
+      return draft;
     },
   };
 
   return {
     contextBuilder,
-    aiDrafts,
     llmProvider,
     createdDrafts,
-    service: new ProjectProfileDraftGenerationService(contextBuilder as any, aiDrafts as any, llmProvider as any),
+    service: new ProjectProfileDraftGenerationService(contextBuilder as any, execution as any),
   };
 }
 
-async function testCreatesNewProjectProfileCandidateWithoutPersistingDraft() {
+async function testCreatesNewProjectProfileCandidateWithTraceReferences() {
   const { service, llmProvider, createdDrafts } = createService({
     providerText: JSON.stringify({
       compressedStory: '少女在废土拾得会说话的星星，踏上寻找星门的旅程；冲突升级后她发现星星是旧王朝核心；中期转折揭示自己是钥匙；高潮中她拒绝复辟并重启星门；结局里幸存者建立新航线。',
@@ -85,8 +76,9 @@ async function testCreatesNewProjectProfileCandidateWithoutPersistingDraft() {
   });
 
   assert.equal(llmProvider.generateGlobalCalls[0].input.temperature, 0.5);
-  assert.equal(llmProvider.generateGlobalCalls[0].input.metadata.purpose, 'generate_project_profile');
-  assert.equal(createdDrafts.length, 0);
+  assert.equal(llmProvider.generateGlobalCalls[0].input.payload.purpose, 'generate_project_profile');
+  assert.equal(createdDrafts.length, 1);
+  assert.equal(candidate.sourceTaskId, 'task-1');
   assert.equal(candidate.payload.compressedStory, '少女在废土拾得会说话的星星，踏上寻找星门的旅程；冲突升级后她发现星星是旧王朝核心；中期转折揭示自己是钥匙；高潮中她拒绝复辟并重启星门；结局里幸存者建立新航线。');
   assert.equal(candidate.payload.title, '星海遗民');
   assert.equal(candidate.payload.estimatedChapters, 30);
@@ -145,7 +137,7 @@ async function testDoesNotCreateDraftWithoutAllowedPayloadFields() {
 }
 
 async function run() {
-  await testCreatesNewProjectProfileCandidateWithoutPersistingDraft();
+  await testCreatesNewProjectProfileCandidateWithTraceReferences();
   await testCreatesProjectProfileDraftFromProviderJson();
   await testDoesNotCreateDraftWhenProviderOutputIsInvalidJson();
   await testDoesNotCreateDraftWithoutAllowedPayloadFields();
@@ -206,4 +198,10 @@ test('existing request rejects missing/controlled fields and malformed output be
     await assert.rejects(next.service.createProjectProfileDraft('p', { instruction: '修改简介', fieldKeys: ['summary'] }));
     assert.equal(next.createdDrafts.length, 0);
   }
+});
+
+test('profile revision rejects chapter counts outside PostgreSQL integer range', async () => {
+  const { service, createdDrafts } = createService({ providerText: '{"changes":{"estimatedChapters":2147483648}}' });
+  await assert.rejects(service.createProjectProfileDraft('p', { instruction: '调整章节数', fieldKeys: ['estimatedChapters'] }), /32-bit integer/);
+  assert.equal(createdDrafts.length, 0);
 });

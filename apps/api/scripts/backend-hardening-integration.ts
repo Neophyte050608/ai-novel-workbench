@@ -67,6 +67,48 @@ async function main() {
     const stateRace = await Promise.allSettled([drafts.applyDraft(p.id, raced.id), drafts.discardDraft(p.id, raced.id)]);
     assert.equal(stateRace.filter((result) => result.status === 'fulfilled').length, 1);
     passed.push('P1-03 apply/discard race has one successful transition');
+    const profile = await projects.update(p.id, { summary: 'original summary', tone: 'original tone' });
+    const revision = await drafts.createDraft(p.id, {
+      targetType: 'project_profile', targetId: p.id, draftType: 'update', payload: { summary: 'AI summary' },
+    }, {
+      intent: 'revise', fieldKeys: ['summary', 'tone'], currentValues: { summary: profile.summary, tone: profile.tone }, clearFieldKeys: [],
+    });
+    await assert.rejects(drafts.updateDraft(p.id, revision.id, { payload: { summary: '  ' } }), /clear/i);
+    await projects.update(p.id, { tone: 'manual tone' });
+    await drafts.applyDraft(p.id, revision.id);
+    assert.equal((await projects.get(p.id)).tone, 'manual tone');
+    const outdated = await drafts.createDraft(p.id, {
+      targetType: 'project_profile', targetId: p.id, draftType: 'update', payload: { summary: 'stale suggestion' },
+    }, {
+      intent: 'revise', fieldKeys: ['summary'], currentValues: { summary: 'AI summary' }, clearFieldKeys: [],
+    });
+    await projects.update(p.id, { summary: 'manual summary' });
+    await assert.rejects(drafts.applyDraft(p.id, outdated.id), { status: 409 });
+    assert.equal((await drafts.getDraft(p.id, outdated.id)).status, 'pending');
+    assert.equal((await projects.get(p.id)).summary, 'manual summary');
+    const clear = await drafts.createDraft(p.id, {
+      targetType: 'project_profile', targetId: p.id, draftType: 'update', payload: { summary: null },
+    }, {
+      intent: 'revise', fieldKeys: ['summary'], currentValues: { summary: 'manual summary' }, clearFieldKeys: ['summary'],
+    });
+    await drafts.applyDraft(p.id, clear.id);
+    assert.equal((await projects.get(p.id)).summary, null);
+    passed.push('profile application preserves manual edits and requires explicit field clears');
+    const singleConnectionUrl = new URL(url);
+    singleConnectionUrl.searchParams.set('connection_limit', '1');
+    singleConnectionUrl.searchParams.set('pool_timeout', '1');
+    const singleConnection = new PrismaClient({ datasources: { db: { url: singleConnectionUrl.toString() } } });
+    try {
+      const singleConnectionDrafts = new AiDraftsService(singleConnection as any);
+      const draft = await singleConnectionDrafts.createDraft(p.id, {
+        targetType: 'project_profile', targetId: p.id, draftType: 'update', payload: { logline: 'single connection' },
+      });
+      await singleConnectionDrafts.applyDraft(p.id, draft.id);
+      assert.equal((await projects.get(p.id)).logline, 'single connection');
+    } finally {
+      await singleConnection.$disconnect();
+    }
+    passed.push('draft lifecycle runs with a single database connection');
     const failure = await drafts.createDraft(p.id, { targetType: 'scene_version', targetId: scene.id, draftType: 'write', payload: { content: 'must rollback' } });
     const beforeFailure = await scenes.getScene(p.id, scene.id);
     const failingDb: any = new Proxy(db, {
@@ -90,6 +132,23 @@ async function main() {
     assert.equal((await scenes.getScene(p.id, scene.id)).currentVersionId, beforeFailure.currentVersionId);
     assert.equal((await drafts.getDraft(p.id, failure.id)).status, 'pending');
     passed.push('P1-03 target insert and activation roll back on final status failure');
+    const failChapterActivation = (client: object): any => new Proxy(client, {
+      get(target, key, receiver) {
+        if (key === '$transaction') return (fn: any) => db.$transaction((tx) => fn(failChapterActivation(tx)));
+        if (key === 'chapter') return new Proxy(db.chapter, {
+          get(model, operation) {
+            if (operation === 'update') return async () => { throw new Error('injected chapter activation failure'); };
+            return Reflect.get(model, operation);
+          },
+        });
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const chapterVersionCount = await db.chapterVersion.count({ where: { chapterId: chapter.id } });
+    await assert.rejects(new ChaptersService(failChapterActivation(db)).assembleFromScenes(p.id, chapter.id, { activate: true }), /injected chapter activation failure/);
+    assert.equal(await db.chapterVersion.count({ where: { chapterId: chapter.id } }), chapterVersionCount);
+    await assert.rejects(chapters.assembleFromScenes(p.id, chapter.id, { changeSummary: 42 } as any), { status: 400 });
+    passed.push('chapter assembly validates input and rolls back the new version if activation fails');
     const summary = await scenes.createSummary(p.id, scene.id, { summary: 'confirmed original' });
     await scenes.confirmSummary(p.id, summary.id);
     assert.equal((await scenes.updateSummary(p.id, summary.id, { summary: 'new candidate' })).canonStatus, 'draft');
@@ -129,10 +188,21 @@ async function main() {
     passed.push('P2-02 independent connections create one chapter per plan');
     const local = await db.lLMProvider.create({ data: { projectId: p.id, name: 'scoped', model: 'scoped', type: 'magpie', isDefault: true } });
     await db.lLMProvider.create({ data: { name: 'global', model: 'global', type: 'magpie', isDefault: true } });
-    const providers = new LlmProviderService(db as any, { generateText: async () => ({ text: 'ok' }) } as any, {} as any);
+    const providers = new LlmProviderService(db as any, { generateText: async () => ({ text: 'ok' }) } as any, { hasSecret: async () => false } as any);
     const generation = await providers.generateText(p.id, { messages: [] });
     assert.equal(generation.provider.id, local.id);
     passed.push('P2-03 actual PostgreSQL null sorting prefers project provider');
+    const providerInputs = ['A', 'B', 'C'].map((name) => ({ projectId: q.id, name, model: 'scoped', isDefault: true }));
+    const configured = await Promise.all(providerInputs.map((input) => providers.create(input)));
+    assert.equal(await db.lLMProvider.count({ where: { projectId: q.id, deletedAt: null, isDefault: true } }), 1);
+    await Promise.all([
+      providers.setDefault(configured[0].id),
+      providers.update(configured[1].id, { isDefault: true }),
+      providers.setDefault(configured[2].id),
+    ]);
+    assert.equal(await db.lLMProvider.count({ where: { projectId: q.id, deletedAt: null, isDefault: true } }), 1);
+    assert.equal(await db.lLMProvider.count({ where: { projectId: null, deletedAt: null, isDefault: true } }), 1);
+    passed.push('concurrent provider creation and default switches keep one default per scope');
     const locations = new LocationsService(db as any);
     const a = await locations.createLocation(p.id, { name: 'A' });
     const b = await locations.createLocation(p.id, { name: 'B', parentId: a.id });

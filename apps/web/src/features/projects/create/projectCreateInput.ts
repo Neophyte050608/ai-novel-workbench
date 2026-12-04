@@ -16,6 +16,7 @@ export function buildProjectCreateInput(values: CreateProjectInput & { idea?: st
 
 export function buildReviewedProjectCreateInput(values: CreateProjectInput): CreateProjectInput {
   const input: CreateProjectInput = { title: values.title.trim(), status: 'planning', genreIds: values.genreIds, primaryGenreId: values.genreIds?.[0], tagIds: values.tagIds };
+  if (values.profileCandidateId) input.profileCandidateId = values.profileCandidateId;
   const textFields = ['subtitle', 'logline', 'summary', 'premise', 'coreIdea', 'mainPlot', 'intro', 'storySeed', 'worldview', 'eraBackground', 'targetLength', 'language', 'writingStyle', 'tone', 'pov', 'protagonist'] as const;
   for (const key of textFields) {
     const value = values[key];

@@ -36,6 +36,7 @@ enum GenerationTaskType {
   polishChapter
   summarizeChapter
   extractFacts
+  generateProjectProfile
 }
 
 enum GenerationTaskStatus {
@@ -1363,7 +1364,7 @@ model PromptRender {
 
 model ContextSnapshot {
   id             String   @id @default(cuid())
-  projectId      String
+  projectId      String?
   purpose        String
   targetType     String?
   targetId       String?
@@ -1377,7 +1378,7 @@ model ContextSnapshot {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project         Project?         @relation(fields: [projectId], references: [id], onDelete: Cascade)
   generationTasks GenerationTask[]
 
   @@index([projectId, purpose, createdAt])
@@ -1411,7 +1412,7 @@ model LLMProvider {
 
 model GeneratedDraft {
   id                 String               @id @default(cuid())
-  projectId          String
+  projectId          String?
   targetType         String
   targetId           String?
   draftType          String
@@ -1433,7 +1434,7 @@ model GeneratedDraft {
   updatedAt          DateTime             @updatedAt
   deletedAt          DateTime?
 
-  project       Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project       Project?         @relation(fields: [projectId], references: [id], onDelete: Cascade)
   previousDraft GeneratedDraft?  @relation("GeneratedDraftSupersession", fields: [previousDraftId], references: [id], onDelete: SetNull)
   nextDrafts    GeneratedDraft[] @relation("GeneratedDraftSupersession")
 
@@ -1460,7 +1461,7 @@ model SecretCredential {
 
 model GenerationTask {
   id                   String               @id @default(cuid())
-  projectId            String
+  projectId            String?
   chapterId            String?
   sceneId              String?
   previousTaskId       String?
@@ -1486,7 +1487,7 @@ model GenerationTask {
   startedAt            DateTime?
   finishedAt           DateTime?
 
-  project         Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project         Project?                @relation(fields: [projectId], references: [id], onDelete: Cascade)
   chapter         Chapter?                @relation(fields: [chapterId], references: [id], onDelete: SetNull)
   contextSnapshot ContextSnapshot?        @relation(fields: [contextSnapshotId], references: [id], onDelete: SetNull)
   promptVersion   PromptVersion?          @relation(fields: [promptVersionId], references: [id], onDelete: SetNull)

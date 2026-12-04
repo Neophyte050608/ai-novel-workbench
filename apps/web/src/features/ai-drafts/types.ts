@@ -55,6 +55,9 @@ export interface RegenerateAiDraftInput {
 }
 
 export interface GeneratedProjectProfileCandidate {
+  id?: string;
+  sourceTaskId?: string | null;
+  sourceAttemptId?: string | null;
   targetType: 'project_profile';
   draftType: 'create';
   payload: unknown;

@@ -1,5 +1,7 @@
 import type { Prisma } from '@prisma/client';
-import type { SceneTaskType } from './generation-references.service';
+
+export const sceneTaskTargets = { generateScenePlan: 'scene_plan', generateScene: 'scene_version' } as const;
+export type SceneTaskType = keyof typeof sceneTaskTargets;
 
 export type CreateSceneTaskInput = {
   chapterId: string;

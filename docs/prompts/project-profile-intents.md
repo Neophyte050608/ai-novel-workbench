@@ -6,7 +6,7 @@
 - `novel.reviseProfile.v1.0.0`：依据当前小说修改指定档案字段。
 - `novel.reimagineProfile.v1.0.0`：作者显式请求主线替代方案。
 
-文本入口：`apps/api/src/modules/prompts/project-profile.prompts.ts`。本轮从业务服务提取文本，未实现 PromptVersion seed/通用渲染平台或 A1 全链路迁移。
+文本入口为 `apps/api/src/modules/prompts/project-profile.prompts.ts`。首次执行时按意图建立全局模板和不可变版本。实际发给模型的两条消息、输入哈希和参数随任务保存。此次接入沿用上述 Prompt 文本和版本。
 
 ## 创建
 

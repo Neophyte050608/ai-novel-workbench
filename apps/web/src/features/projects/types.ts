@@ -45,6 +45,7 @@ export interface Project {
 
 export interface CreateProjectInput {
   title: string;
+  profileCandidateId?: string;
   subtitle?: string | null;
   status?: string;
   genreIds?: string[];
@@ -69,4 +70,4 @@ export interface CreateProjectInput {
   protagonist?: string | null;
 }
 
-export type UpdateProjectInput = Partial<CreateProjectInput>;
+export type UpdateProjectInput = Partial<Omit<CreateProjectInput, 'profileCandidateId'>>;

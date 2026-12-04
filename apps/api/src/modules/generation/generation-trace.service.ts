@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
-import { GenerationReferencesService } from './generation-references.service';
+import { GenerationReferencesService } from '../generation-references/generation-references.service';
 import { PromptsService } from '../prompts/prompts.service';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
@@ -24,13 +24,31 @@ export class GenerationTraceService {
     return this.assembleTrace(projectId, taskId, expand);
   }
 
-  private async assembleTrace(projectId: string, taskId: string, expand = false) {
+  getGlobalProfileTrace(taskId: string, expand = false) {
+    return this.assembleTrace(null, taskId, expand);
+  }
+
+  async getProjectCreationTrace(projectId: string, expand = false) {
+    await this.references.ensureProject(projectId);
+    const candidate = await this.drafts.findNewProjectSource(projectId);
+    if (!candidate?.sourceTaskId) throw new NotFoundException('Project creation has no generation trace');
+    return this.getGlobalProfileTrace(candidate.sourceTaskId, expand);
+  }
+
+  private async assembleTrace(projectId: string | null, taskId: string, expand = false) {
     const task = await this.references.task(projectId, taskId);
+    if (projectId === null && task.type !== 'generateProjectProfile') throw new NotFoundException('new project generation task not found');
     const warnings: TraceWarning[] = [];
-    const target = task.sceneId ? await this.references.historyScene(projectId, task.sceneId) : null;
-    if (task.sceneId && (!target || target.deletedAt || target.canonStatus === 'archived')) warnings.push({ code: 'target_unavailable', id: task.sceneId });
+    const target = projectId && task.sceneId ? await this.references.historyScene(projectId, task.sceneId) : null;
+    if (projectId && task.sceneId) {
+      const chapter = target ? await this.references.historyChapter(projectId, target.chapterId) : null;
+      if (!target || target.deletedAt || target.canonStatus === 'archived' || target.chapterId !== task.chapterId
+        || !chapter || chapter.deletedAt || chapter.status === 'archived') {
+        warnings.push({ code: 'target_unavailable', id: task.sceneId });
+      }
+    }
     const attempts = await this.prisma.generationTaskAttempt.findMany({ where: { taskId }, orderBy: { attemptNo: 'asc' } });
-    if (attempts.some((attempt) => attempt.projectId && attempt.projectId !== projectId)) throw new NotFoundException('attempt project boundary mismatch');
+    if (attempts.some((attempt) => attempt.projectId !== projectId && (attempt.projectId !== null || task.inputFrozenAt))) throw new NotFoundException('attempt project boundary mismatch');
     const drafts = await this.drafts.listTaskDrafts(projectId, taskId);
     const render = await this.prompts.getRender(taskId);
     let snapshot: Awaited<ReturnType<ContextBuilderService['getSnapshot']>> | null = null;
@@ -49,17 +67,18 @@ export class GenerationTraceService {
       const hash = generationRequestHash({ messages: [{ role: 'system', content: render.renderedSystem }, { role: 'user', content: render.renderedUser }], config: task.effectiveConfig, context: snapshot.payload });
       if (hash !== render.renderedHash || attempts.some((attempt) => attempt.requestHash && attempt.requestHash !== hash)) warnings.push({ code: 'input_integrity_mismatch', id: task.id });
     }
-    if (!task.inputFrozenAt) warnings.push({ code: 'legacy_incomplete', id: task.id });
+    if (!task.inputFrozenAt && task.type !== 'generateProjectProfile') warnings.push({ code: 'legacy_incomplete', id: task.id });
     for (const draft of drafts) {
       if (!draft.sourceAttemptId) warnings.push({ code: 'legacy_incomplete', id: draft.id, field: 'sourceAttemptId' });
       else if (!attempts.some((attempt) => attempt.id === draft.sourceAttemptId)) warnings.push({ code: 'missing_reference', id: draft.id, field: 'sourceAttemptId' });
-      warnings.push(...await this.checkAppliedResult(projectId, draft));
+      if (projectId) warnings.push(...await this.checkAppliedResult(projectId, draft));
     }
     return {
-      task: { id: task.id, projectId, chapterId: task.chapterId, sceneId: task.sceneId, type: task.type, status: task.status, previousTaskId: task.previousTaskId, sourceDraftId: task.sourceDraftId, inputFrozenAt: task.inputFrozenAt },
+      task: { id: task.id, projectId, chapterId: task.chapterId, sceneId: task.sceneId, type: task.type, status: task.status, previousTaskId: task.previousTaskId, sourceDraftId: task.sourceDraftId, inputFrozenAt: task.inputFrozenAt, error: task.type === 'generateProjectProfile' ? task.error : undefined },
       target,
       input: {
         promptVersionId: task.promptVersionId,
+        providerId: task.providerId,
         contextSnapshot: snapshot ? (expand ? snapshot : { id: snapshot.id, purpose: snapshot.purpose, sourceRefs: snapshot.sourceRefs, tokenEstimate: snapshot.tokenEstimate }) : null,
         promptRender: render ? (expand ? render : { id: render.id, promptVersionId: render.promptVersionId, renderedHash: render.renderedHash }) : null,
         effectiveConfig: task.effectiveConfig,

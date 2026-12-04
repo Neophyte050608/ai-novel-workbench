@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { confirmedAssets } from '../../common/queries/confirmed-assets';
 import { CreateWorldRuleDto } from './dto/create-world-rule.dto';
 import { UpdateWorldRuleDto } from './dto/update-world-rule.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
@@ -34,6 +35,10 @@ function assertNonNegativeInteger(value: number | undefined, field: string) {
 @Injectable()
 export class WorldRulesService {
   constructor(private readonly prisma: PrismaService) {}
+
+  listForContext(projectId: string, take: number) {
+    return this.prisma.worldRule.findMany(confirmedAssets(projectId, take));
+  }
 
   async listWorldRules(projectId: string) {
     await this.ensureProject(projectId);

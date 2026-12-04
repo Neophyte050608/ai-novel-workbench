@@ -8,7 +8,9 @@ Context Builder 在 AI 生成前，把项目内结构化资料组装成一次性
 
 Context Builder 不是“写章节专用”的工具，而是所有 AI 创作任务的资料包层。它的长期职责是按 `purpose` 为不同 AI 任务构建不同上下文，例如：创建小说基础信息、生成角色、生成地点、生成势力、生成世界规则、生成分卷、生成章节计划、生成场景计划、写场景正文、写章节正文、总结摘要和抽取记忆。
 
-P1 先实现正文链路中最靠近生成的两个 purpose：`generate_chapter` 和 `generate_scene`。其他 purpose 先在矩阵中定义读取策略，后续随 AI 功能逐个接入。
+P1 已实现 `generate_project_profile`、`generate_chapter`、`generate_scene_plan` 和 `generate_scene`。其余 purpose 已定义读取策略，随对应 AI 功能接入。
+
+Context Builder 通过 Projects、Planning、Chapters、Scenes、AiDrafts 和各设定模块的查询方法读取资料，持有 `ContextSnapshot` 的读写职责。快照可使用调用方的事务客户端保存或读取。新书方案使用全局快照，已有项目继续使用项目归属。
 
 P1 的目标是：
 
@@ -56,14 +58,12 @@ type BuildContextDto = {
 };
 ```
 
-P1 代码实现 `generate_chapter` 和 `generate_scene`。其他 purpose 先作为设计矩阵中的策略边界，后续随对应 AI 功能逐个实现；未实现 purpose 必须返回清晰错误，不允许悄悄 fallback 到章节/场景上下文。
-
-P1 代码采用 purpose registry/strategy 分发构建逻辑：已实现 purpose 绑定到对应 builder，未实现 purpose 统一返回 `Context purpose <x> is not implemented in P1`。
+P1 按 purpose 分派到对应的构建器。未实现的 purpose 返回 400 和 `Context purpose <x> is not implemented in P1`。
 
 
 ## Purpose Matrix / AI 任务上下文矩阵
 
-Context Builder 应按 AI 任务 purpose 选择资料，不同任务不能共用一套“全量项目上下文”。下面矩阵用于指导后续扩展，P1 代码只实现 `generate_chapter` 与 `generate_scene`。
+Context Builder 应按 AI 任务 purpose 选择资料。下面矩阵同时包含已实现的读取范围与后续策略。
 
 | purpose | 用途 | 主要输入 | 默认读取 | 默认不读取 | 输出目标 |
 |---|---|---|---|---|---|
@@ -74,7 +74,7 @@ Context Builder 应按 AI 任务 purpose 选择资料，不同任务不能共用
 | `generate_world_rules` | 生成世界规则 | premise / worldview / genre | Project 设定、confirmed 世界规则/物种/能力/道具 | 章节全文、未确认规则草稿 | `GeneratedDraft world_rule[]` |
 | `generate_volume` | 生成分卷 / StoryUnit | Project / target volume count | Project 主线、confirmed assets、已有 Volume、前文摘要 | pending draft 默认不读 | `GeneratedDraft volume[]` |
 | `generate_chapter_plan` | 生成章节计划 | Volume / Chapter / previous summaries | Project、Volume、上一章 confirmed ChapterSummary、相关角色/地点/势力/规则 | 历史正文全文 | `GeneratedDraft chapter_plan` |
-| `generate_scene_plan` | 生成场景计划 | ChapterPlan / Chapter / scene count | ChapterPlan、Chapter 目标、前文摘要、相关资产 | 全量章节正文 | `GeneratedDraft scene_plan[]` |
+| `generate_scene_plan` | 为已有场景生成计划 | Scene ID，可选 Chapter ID | Project、Chapter、ChapterPlan、Scene、当前计划、前序场景摘要与交接、相关资产 | 历史正文和未选中的草稿 | `GeneratedDraft scene_plan[]` |
 | `generate_scene` | 写场景正文 | Scene / ScenePlan | Project、Chapter、ChapterPlan、Scene、ScenePlan、前序 SceneSummary/Handoff、相关角色/地点 | 未确认 draft、无关全文 | `GeneratedDraft scene_version` |
 | `generate_chapter` | 写章节正文 | Chapter / Scenes | Project、Volume、ChapterPlan、Scenes、ScenePlan、confirmed SceneSummary/Handoff、前 1-3 章摘要 | 全历史正文、未确认草稿 | `GeneratedDraft chapter_version` |
 | `summarize_chapter` | 生成章节摘要 | ChapterVersion / SceneSummary | 当前 ChapterVersion、SceneSummary、ChapterPlan、SceneHandoff | 无关资产全集 | `GeneratedDraft chapter_summary` |
@@ -116,9 +116,11 @@ Context Builder 应按 AI 任务 purpose 选择资料，不同任务不能共用
 - confirmed 项目级基础资产：角色、地点、势力、物种、世界规则、世界条目、道具、能力；P1 按 importance/创建时间取有限数量，不做复杂检索。
 - 显式纳入的 pending drafts。
 
-### generate_scene
+### generate_scene_plan 与 generate_scene
 
-`generate_scene` 必须提供 `sceneId`。上下文包含：
+两者必须提供 `sceneId`。如果同时传入 `chapterId`，必须与场景实际所属章节一致。已归档或软删除的场景及章节不可作为目标。两者复用同一组场景资料，快照分别保存各自的 `purpose`，供生成任务冻结输入时校验。
+
+上下文包含：
 
 - Project 基础信息。
 - 当前 Chapter 元信息。

@@ -4,6 +4,7 @@ import { homedir } from 'os';
 import { join } from 'path';
 import { LLMProvider, LLMProviderType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { lockProviderDefaults } from '../../infrastructure/prisma/row-lock';
 import { DatabaseSecretStore } from '../../infrastructure/secrets/database-secret-store.service';
 import { MagpieAdapter } from './adapters/magpie.adapter';
 import { MockAdapter } from './adapters/mock.adapter';
@@ -22,6 +23,8 @@ const SENSITIVE_KEY_PATTERN = /(api[-_]?key|gateway[-_]?key|secret|token|passwor
 type LlmProviderResponse = Omit<LLMProvider, 'secretRef'> & {
   hasGatewayKey: boolean;
 };
+
+type TextRequest = { messages: LlmMessage[]; providerId?: string; model?: string; temperature?: number; maxTokens?: number; metadata?: Record<string, string | undefined> };
 
 @Injectable()
 export class LlmProviderService {
@@ -59,8 +62,9 @@ export class LlmProviderService {
 
     const provider = await this.prisma.$transaction(async (tx) => {
       if (isDefault) {
+        await lockProviderDefaults(tx, dto.projectId ?? null);
         await tx.lLMProvider.updateMany({
-          where: { projectId: dto.projectId ?? null, deletedAt: null },
+          where: { projectId: dto.projectId ?? null, deletedAt: null, isDefault: true },
           data: { isDefault: false },
         });
       }
@@ -115,15 +119,16 @@ export class LlmProviderService {
       if (dto.isDefault !== undefined) {
         const isDefault = this.requiredBoolean(dto.isDefault, 'isDefault');
         data.isDefault = isDefault;
+        await lockProviderDefaults(tx, existing.projectId);
         if (isDefault) {
           await tx.lLMProvider.updateMany({
-            where: { projectId: existing.projectId, deletedAt: null, id: { not: id } },
+            where: { projectId: existing.projectId, deletedAt: null, isDefault: true, id: { not: id } },
             data: { isDefault: false },
           });
         }
       }
 
-      const updated = await tx.lLMProvider.update({ where: { id }, data });
+      const updated = await tx.lLMProvider.update({ where: { id, deletedAt: null }, data });
       if (clearGatewayKey && updated.secretRef) {
         await this.secretStore.deleteSecretWithClient(tx, updated.secretRef);
       } else if (gatewayKey && updated.secretRef) {
@@ -139,8 +144,9 @@ export class LlmProviderService {
   async remove(id: string): Promise<LlmProviderResponse> {
     const existing = await this.findProvider(id);
     const provider = await this.prisma.$transaction(async (tx) => {
+      await lockProviderDefaults(tx, existing.projectId);
       const updated = await tx.lLMProvider.update({
-        where: { id },
+        where: { id, deletedAt: null },
         data: { deletedAt: new Date(), isEnabled: false, isDefault: false },
       });
 
@@ -158,13 +164,14 @@ export class LlmProviderService {
     const existing = await this.findProvider(id);
 
     const provider = await this.prisma.$transaction(async (tx) => {
+      await lockProviderDefaults(tx, existing.projectId);
       await tx.lLMProvider.updateMany({
-        where: { projectId: existing.projectId, deletedAt: null, id: { not: id } },
+        where: { projectId: existing.projectId, deletedAt: null, isDefault: true, id: { not: id } },
         data: { isDefault: false },
       });
 
       return tx.lLMProvider.update({
-        where: { id },
+        where: { id, deletedAt: null },
         data: { isDefault: true, isEnabled: true },
       });
     });
@@ -172,14 +179,38 @@ export class LlmProviderService {
     return this.toResponse(provider);
   }
 
-  async generateText(projectId: string, input: { messages: LlmMessage[]; providerId?: string; model?: string; temperature?: number; maxTokens?: number; metadata?: Record<string, string | undefined> }) {
+  async generateText(projectId: string, input: TextRequest) {
     const provider = await this.resolveGenerationProvider(projectId, input.providerId, input.model);
     return this.generateWithProvider(provider, input, { projectId });
   }
 
-  async generateGlobalText(input: { messages: LlmMessage[]; providerId?: string; model?: string; temperature?: number; maxTokens?: number; metadata?: Record<string, string | undefined> }) {
+  async generateGlobalText(input: TextRequest) {
     const provider = await this.resolveGlobalGenerationProvider(input.providerId, input.model);
     return this.generateWithProvider(provider, input, {});
+  }
+
+  async prepareTextGeneration(projectId: string | null, input: TextRequest) {
+    const provider = projectId === null
+      ? await this.resolveGlobalGenerationProvider(input.providerId, input.model)
+      : await this.resolveGenerationProvider(projectId, input.providerId, input.model);
+    const base = provider.baseUrl ? new URL(provider.baseUrl) : null;
+    const timeoutMs = (provider.config as { timeoutMs?: unknown } | null)?.timeoutMs;
+    return {
+      providerId: provider.id,
+      config: {
+        providerType: provider.type,
+        model: provider.model,
+        baseUrl: base ? `${base.origin}${base.pathname}` : null,
+        ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
+        ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
+        ...(typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? { timeoutMs } : {}),
+      },
+      execute: async (taskId: string) => {
+        const metadata = projectId === null ? { taskId } : { taskId, projectId };
+        const { result } = await this.generateWithProvider(provider, input, metadata);
+        return result;
+      },
+    };
   }
 
   async testProvider(id: string) {

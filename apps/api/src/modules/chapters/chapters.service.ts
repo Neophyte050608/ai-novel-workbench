@@ -10,8 +10,11 @@ import { ReorderChaptersDto } from './dto/reorder-chapters.dto';
 import { UpdateChapterDto } from './dto/update-chapter.dto';
 import { UpdateChapterSummaryDto } from './dto/update-chapter-summary.dto';
 import { UpdateChapterVersionDto } from './dto/update-chapter-version.dto';
-import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { fields, validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { lockChapter, lockProject } from '../../infrastructure/prisma/row-lock';
+import { ProjectsService } from '../projects/projects.service';
+import { PlanningService } from '../planning/planning.service';
+import { ScenesService } from '../scenes/scenes.service';
 
 const chapterOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 const latestVersionOrderBy = [{ createdAt: 'desc' as const }];
@@ -67,10 +70,15 @@ function pickAllowedFields<T extends Record<string, unknown>>(data: T, fields: s
 
 @Injectable()
 export class ChaptersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly scenes: ScenesService = new ScenesService(prisma),
+    private readonly projects: ProjectsService = new ProjectsService(prisma),
+    private readonly planning: PlanningService = new PlanningService(prisma),
+  ) {}
 
   withClient(client: unknown) {
-    return new ChaptersService(client as PrismaService);
+    return new ChaptersService(client as PrismaService, this.scenes.withClient(client), this.projects, this.planning);
   }
 
   async listChapters(projectId: string) {
@@ -98,6 +106,26 @@ export class ChaptersService {
     const chapter = await this.prisma.chapter.findFirst({ where: { id: chapterId, projectId, deletedAt: null } });
     if (!chapter) throw new NotFoundException(`Chapter ${chapterId} not found in project ${projectId}`);
     return chapter;
+  }
+
+  getHistoricalChapter(projectId: string, chapterId: string) {
+    return this.prisma.chapter.findFirst({ where: { id: chapterId, projectId }, select: { status: true, deletedAt: true } });
+  }
+
+  findConfirmedSummary(projectId: string, chapterId: string) {
+    return this.prisma.chapterSummary.findFirst({
+      where: { projectId, chapterId, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestVersionOrderBy,
+    });
+  }
+
+  async listPreviousConfirmedSummaries(projectId: string, beforeOrderIndex: number, take: number) {
+    if (take === 0) return [];
+    const chapters = await this.prisma.chapter.findMany({
+      where: { projectId, orderIndex: { lt: beforeOrderIndex }, deletedAt: null, status: { not: 'archived' } },
+      orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }], take,
+    });
+    const summaries = await Promise.all(chapters.reverse().map((chapter) => this.findConfirmedSummary(projectId, chapter.id)));
+    return summaries.filter((summary) => summary !== null);
   }
 
   async updateChapter(projectId: string, chapterId: string, dto: UpdateChapterDto) {
@@ -207,40 +235,38 @@ export class ChaptersService {
   }
 
   async assembleFromScenes(projectId: string, chapterId: string, dto: AssembleChapterFromScenesDto = {}) {
-    const chapter = await this.getChapter(projectId, chapterId);
-    const scenes = await this.prisma.scene.findMany({ where: { projectId, chapterId: chapter.id, deletedAt: null }, orderBy: chapterOrderBy });
-    if (scenes.length === 0) throw new BadRequestException('cannot assemble chapter without scenes');
+    validateWrite(dto, fields('changeSummary', { includeSceneTitles: 'boolean', activate: 'boolean' }), false);
+    return this.prisma.$transaction(async (tx) => {
+      await lockProject(tx, projectId);
+      await lockChapter(tx, projectId, chapterId, true);
+      const scoped = this.withClient(tx);
+      const chapter = await scoped.getChapter(projectId, chapterId);
+      const scenes = await scoped.scenes.listChapterScenes(projectId, chapter.id);
+      if (scenes.length === 0) throw new BadRequestException('cannot assemble chapter without scenes');
 
-    const parts: string[] = [];
-    for (const scene of scenes as SceneForAssembly[]) {
-      if (!scene.currentVersionId) {
-        throw new BadRequestException(`Scene ${this.sceneLabel(scene)} is missing currentVersionId`);
+      const parts: string[] = [];
+      for (const scene of scenes) {
+        if (!scene.currentVersionId) throw new BadRequestException(`Scene ${this.sceneLabel(scene)} is missing currentVersionId`);
+        const version = await scoped.scenes.findActiveVersionContent(projectId, scene);
+        if (!version) throw new BadRequestException(`Scene ${this.sceneLabel(scene)} currentVersionId does not point to an active SceneVersion`);
+        const content = version.content.trim();
+        const title = scene.title?.trim() || `场景 ${scene.orderIndex}`;
+        parts.push(dto.includeSceneTitles ? [`## ${title}`, content].filter(Boolean).join('\n\n') : content);
       }
-      const version = await this.prisma.sceneVersion.findFirst({
-        where: { id: scene.currentVersionId, projectId, chapterId: chapter.id, sceneId: scene.id, deletedAt: null },
-        select: { id: true, content: true },
+
+      const version = await tx.chapterVersion.create({
+        data: {
+          chapterId: chapter.id,
+          source: ChapterVersionSource.user,
+          content: parts.join('\n\n'),
+          changeSummary: dto.changeSummary?.trim() || 'assembled from current scene versions',
+        },
       });
-      if (!version) {
-        throw new BadRequestException(`Scene ${this.sceneLabel(scene)} currentVersionId does not point to an active SceneVersion`);
+      if (dto.activate === true) {
+        await tx.chapter.update({ where: { id: chapter.id }, data: { currentVersionId: version.id } });
       }
-      const content = version.content.trim();
-      parts.push(dto.includeSceneTitles ? [scene.title?.trim() ? `## ${scene.title.trim()}` : `## 场景 ${scene.orderIndex}`, content].filter(Boolean).join('\n\n') : content);
-    }
-
-    const version = await this.prisma.chapterVersion.create({
-      data: {
-        chapterId: chapter.id,
-        source: ChapterVersionSource.user,
-        content: parts.join('\n\n'),
-        changeSummary: dto.changeSummary?.trim() || 'assembled from current scene versions',
-      },
+      return version;
     });
-
-    if (dto.activate === true) {
-      await this.prisma.chapter.update({ where: { id: chapter.id }, data: { currentVersionId: version.id } });
-    }
-
-    return version;
   }
 
   async listSummaries(projectId: string, chapterId: string) {
@@ -305,7 +331,7 @@ export class ChaptersService {
 
   async rollupSummaryFromScenes(projectId: string, chapterId: string) {
     const chapter = await this.getChapter(projectId, chapterId);
-    const scenes = await this.prisma.scene.findMany({ where: { projectId, chapterId: chapter.id, deletedAt: null }, orderBy: chapterOrderBy });
+    const scenes = await this.scenes.listChapterScenes(projectId, chapter.id);
     if (scenes.length === 0) throw new BadRequestException('cannot roll up chapter summary without scenes');
 
     const parts: string[] = [];
@@ -314,11 +340,8 @@ export class ChaptersService {
     const newFacts: Prisma.InputJsonValue[] = [];
     const sourceSummaryIds: string[] = [];
 
-    for (const scene of scenes as SceneForAssembly[]) {
-      const summary = await this.prisma.sceneSummary.findFirst({
-        where: { projectId, chapterId: chapter.id, sceneId: scene.id, canonStatus: 'confirmed', deletedAt: null },
-        orderBy: latestVersionOrderBy,
-      });
+    for (const scene of scenes) {
+      const summary = await this.scenes.findConfirmedSummary(projectId, chapter.id, scene.id);
       if (!summary) throw new BadRequestException(`Scene ${this.sceneLabel(scene)} has no confirmed SceneSummary; confirm a scene summary before rolling up`);
       sourceSummaryIds.push(summary.id);
       parts.push(`## ${scene.title?.trim() || `场景 ${scene.orderIndex}`}\n${summary.summary.trim()}`);
@@ -349,7 +372,7 @@ export class ChaptersService {
     const [currentVersion, versions, scenes, summaries, latestSummary, currentSummary] = await Promise.all([
       chapter.currentVersionId ? this.prisma.chapterVersion.findFirst({ where: { id: chapter.currentVersionId, chapterId: chapter.id } }) : null,
       this.prisma.chapterVersion.findMany({ where: { chapterId: chapter.id }, orderBy: latestVersionOrderBy }),
-      this.prisma.scene.findMany({ where: { projectId, chapterId: chapter.id, deletedAt: null }, orderBy: chapterOrderBy }),
+      this.scenes.listChapterScenes(projectId, chapter.id),
       this.prisma.chapterSummary.findMany({ where: { projectId, chapterId: chapter.id, deletedAt: null }, orderBy: latestVersionOrderBy }),
       this.prisma.chapterSummary.findFirst({ where: { projectId, chapterId: chapter.id, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestVersionOrderBy }),
       chapter.currentVersionId
@@ -373,13 +396,13 @@ export class ChaptersService {
       },
       readiness: {
         hasCurrentVersion: Boolean(currentVersion),
-        canAssembleFromScenes: scenes.length > 0 && (scenes as SceneForAssembly[]).every((scene) => Boolean(scene.currentVersionId)),
+        canAssembleFromScenes: scenes.length > 0 && scenes.every((scene) => Boolean(scene.currentVersionId)),
       },
     };
   }
 
   private async ensureProject(projectId: string) {
-    const project = await this.prisma.project.findFirst({ where: { id: projectId, deletedAt: null }, select: { id: true } });
+    const project = await this.projects.getActiveProject(projectId, this.prisma);
     if (!project) throw new NotFoundException(`Project ${projectId} not found`);
   }
 
@@ -394,7 +417,7 @@ export class ChaptersService {
   private async ensureVolumeBoundary(projectId: string, volumeId?: string | null) {
     if (volumeId === undefined || volumeId === null) return;
     assertStringField(volumeId, 'volumeId');
-    const volume = await this.prisma.volume.findFirst({ where: { id: volumeId.trim(), projectId, deletedAt: null }, select: { id: true } });
+    const volume = await this.planning.findActiveVolume(projectId, volumeId.trim(), this.prisma);
     if (!volume) throw new BadRequestException('volumeId must belong to the project');
   }
 

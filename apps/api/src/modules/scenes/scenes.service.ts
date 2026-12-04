@@ -102,7 +102,57 @@ export class ScenesService {
 
   async listScenes(projectId: string, chapterId: string) {
     await this.ensureChapterBoundary(projectId, chapterId);
+    return this.listChapterScenes(projectId, chapterId);
+  }
+
+  listChapterScenes(projectId: string, chapterId: string) {
     return this.prisma.scene.findMany({ where: { projectId, chapterId, deletedAt: null }, orderBy: sceneOrderBy });
+  }
+
+  async findPlanForContext(projectId: string, scene: Pick<SceneBoundary, 'chapterId' | 'id' | 'currentPlanId'>) {
+    const where = { projectId, chapterId: scene.chapterId, sceneId: scene.id, deletedAt: null } as const;
+    if (scene.currentPlanId) {
+      const current = await this.prisma.scenePlan.findFirst({ where: { ...where, id: scene.currentPlanId } });
+      if (current && current.canonStatus !== 'archived') return current;
+    }
+    const confirmed = await this.prisma.scenePlan.findFirst({ where: { ...where, canonStatus: 'confirmed' }, orderBy: latestOrderBy });
+    return confirmed ?? this.prisma.scenePlan.findFirst({ where: { ...where, canonStatus: 'draft' }, orderBy: latestOrderBy });
+  }
+
+  findActiveVersionContent(projectId: string, scene: Pick<SceneBoundary, 'chapterId' | 'id' | 'currentVersionId'>) {
+    if (!scene.currentVersionId) return null;
+    return this.prisma.sceneVersion.findFirst({
+      where: { projectId, chapterId: scene.chapterId, sceneId: scene.id, id: scene.currentVersionId, deletedAt: null },
+      select: { content: true },
+    });
+  }
+
+  findConfirmedSummary(projectId: string, chapterId: string, sceneId: string) {
+    return this.prisma.sceneSummary.findFirst({
+      where: { projectId, chapterId, sceneId, canonStatus: 'confirmed', deletedAt: null },
+      orderBy: latestOrderBy,
+    });
+  }
+
+  findConfirmedHandoff(projectId: string, chapterId: string, sceneId: string) {
+    return this.prisma.sceneHandoff.findFirst({
+      where: { projectId, chapterId, sceneId, canonStatus: 'confirmed', deletedAt: null },
+      orderBy: latestOrderBy,
+    });
+  }
+
+  listConfirmedSummaries(projectId: string, chapterId: string, sceneIds: string[]) {
+    return this.prisma.sceneSummary.findMany({
+      where: { projectId, chapterId, sceneId: { in: sceneIds }, canonStatus: 'confirmed', deletedAt: null },
+      orderBy: latestOrderBy,
+    });
+  }
+
+  listConfirmedHandoffs(projectId: string, chapterId: string, sceneIds: string[]) {
+    return this.prisma.sceneHandoff.findMany({
+      where: { projectId, chapterId, sceneId: { in: sceneIds }, canonStatus: 'confirmed', deletedAt: null },
+      orderBy: latestOrderBy,
+    });
   }
 
   async getScene(projectId: string, sceneId: string) {

@@ -5,9 +5,14 @@ import { GenerationService } from '../src/modules/generation/generation.service'
 import { AiDraftsService } from '../src/modules/ai-drafts/ai-drafts.service';
 import { ScenesService } from '../src/modules/scenes/scenes.service';
 import { ChaptersService } from '../src/modules/chapters/chapters.service';
-import { GenerationReferencesService } from '../src/modules/generation/generation-references.service';
+import { GenerationReferencesService } from '../src/modules/generation-references/generation-references.service';
 import { GenerationTraceService } from '../src/modules/generation/generation-trace.service';
 import { ProjectsService } from '../src/modules/projects/projects.service';
+import { ContextBuilderService } from '../src/modules/context-builder/context-builder.service';
+import { ProjectProfileDraftGenerationService } from '../src/modules/generation/project-profile-draft-generation.service';
+import { ProjectProfileExecutionService } from '../src/modules/generation/project-profile-execution.service';
+import { LlmProviderService } from '../src/modules/llm-provider/llm-provider.service';
+import { PromptsService } from '../src/modules/prompts/prompts.service';
 
 async function main() {
   const url = new URL(process.env.DATABASE_URL!);
@@ -39,7 +44,99 @@ async function main() {
     const provider = await db.lLMProvider.create({ data: { projectId: p.id, name: 'mock', model: 'model-a', type: 'mock' } });
     const template = await db.promptTemplate.create({ data: { projectId: p.id, name: 'scene', domain: 'scene', task: 'plan' } });
     const version = await db.promptVersion.create({ data: { promptTemplateId: template.id, version: 'scene.plan.v1.0.0', systemPrompt: 'system', userPrompt: 'user' } });
-    const snapshot = await db.contextSnapshot.create({ data: { projectId: p.id, purpose: 'generate_scene_plan', targetType: 'scene', targetId: scene.id, sceneId: scene.id, chapterId: chapter.id, payload: { goal: 'frozen' } } });
+    const context = new ContextBuilderService(db as any);
+    const traceService = new GenerationTraceService(db as any);
+    const globalProvider = await db.lLMProvider.create({ data: { name: 'global mock', model: 'global-model', type: 'mock', isDefault: true } });
+    const revisionOutput = '{"changes":{"summary":"提案简介"}}';
+    let failure: 'none' | 'parse' | 'provider' | 'delete' = 'none';
+    const profileProvider = new LlmProviderService(db as any, {} as any, {} as any, {
+      generateText: async ({ provider: actualProvider, metadata, messages }: any) => {
+        const running = await db.generationTask.findUniqueOrThrow({ where: { id: metadata.taskId }, include: { promptRender: true, attempts: true } });
+        assert.equal(running.status, 'running');
+        assert.equal(running.promptRender?.renderedUser, messages[1].content);
+        assert.equal(running.attempts[0].status, 'running');
+        assert.equal(running.model, actualProvider.model);
+        if (failure === 'provider') throw new Error('mock provider failed');
+        if (failure === 'delete') await new ProjectsService(db as any).remove(running.projectId!);
+        return {
+          text: failure === 'parse' ? 'malformed response' : running.projectId ? revisionOutput : '{"title":"新书候选"}',
+          tokenUsage: { totalTokens: 23 },
+        };
+      },
+    } as any);
+    const profile = new ProjectProfileDraftGenerationService(
+      context, new ProjectProfileExecutionService(db as any, context, drafts, profileProvider, new PromptsService(db as any)),
+    );
+    const profileDraft = await profile.createProjectProfileDraft(p.id, { instruction: '补写简介', fieldKeys: ['summary'] });
+    assert.ok(profileDraft.sourceTaskId && profileDraft.sourceAttemptId);
+    const profileTrace = await gen.getTrace(p.id, profileDraft.sourceTaskId, true);
+    assert.equal(profileTrace.task.type, 'generateProjectProfile');
+    assert.equal(profileTrace.task.status, 'succeeded');
+    assert.equal(profileTrace.attempts[0].rawOutputText, revisionOutput);
+    assert.equal(profileTrace.input.providerId, provider.id);
+    assert.equal(profileTrace.input.contextSnapshot.projectId, p.id);
+    assert.deepEqual(profileTrace.warnings, []);
+    assert.match(profileTrace.input.promptRender.renderedUser, /补写简介/);
+    assert.equal(profileTrace.drafts[0].id, profileDraft.id);
+    await drafts.applyDraft(p.id, profileDraft.id);
+    assert.equal((await db.project.findUniqueOrThrow({ where: { id: p.id } })).summary, '提案简介');
+    await assert.rejects(traceService.getGlobalProfileTrace(profileDraft.sourceTaskId), { status: 404 });
+    await assert.rejects(drafts.createProjectFromCandidate(profileDraft.id, { title: 'wrong scope' }), { status: 404 });
+    const projectCount = await db.project.count();
+    const [newBook, alternative] = await Promise.all([
+      profile.createNewProjectProfileCandidate({ idea: '写灯塔故事', model: 'author-selected-model' }),
+      profile.createNewProjectProfileCandidate({ idea: '写小镇故事' }),
+    ]);
+    assert.notEqual(newBook.id, alternative.id);
+    assert.equal(await db.project.count(), projectCount);
+    assert.equal(await db.promptVersion.count({ where: { version: 'novel.createProfile.v1.0.0' } }), 1);
+    const candidateTrace = await traceService.getGlobalProfileTrace(newBook.sourceTaskId!, true);
+    assert.equal(candidateTrace.task.projectId, null);
+    assert.equal(candidateTrace.input.providerId, globalProvider.id);
+    assert.equal((candidateTrace.input.effectiveConfig as any).model, 'author-selected-model');
+    assert.equal(candidateTrace.input.contextSnapshot.targetType, 'new_project');
+    assert.equal(candidateTrace.drafts[0].status, 'pending');
+    assert.deepEqual(candidateTrace.warnings, []);
+    await assert.rejects(gen.getTrace(p.id, newBook.sourceTaskId!), { status: 404 });
+    await assert.rejects(drafts.applyDraft(p.id, newBook.id), { status: 404 });
+    await assert.rejects(drafts.createProjectFromCandidate(newBook.id, { title: '' }), { status: 400 });
+    assert.equal(await db.project.count(), projectCount);
+    const projectCreations = await Promise.all([
+      drafts.createProjectFromCandidate(newBook.id, { title: '作者审核后的新书' }),
+      drafts.createProjectFromCandidate(newBook.id, { title: '作者审核后的新书' }),
+    ]);
+    assert.equal(projectCreations[0].id, projectCreations[1].id);
+    assert.equal(await db.project.count(), projectCount + 1);
+    const appliedCandidate = (await traceService.getGlobalProfileTrace(newBook.sourceTaskId!)).drafts[0];
+    assert.equal(appliedCandidate.appliedTargetId, projectCreations[0].id);
+    assert.equal(appliedCandidate.status, 'applied');
+    assert.equal((await traceService.getProjectCreationTrace(projectCreations[0].id)).task.id, newBook.sourceTaskId);
+    await assert.rejects(traceService.getProjectCreationTrace(q.id), { status: 404 });
+    failure = 'parse';
+    await assert.rejects(profile.createNewProjectProfileCandidate({ idea: 'bad response' }), { status: 400 });
+    const failedParse = await db.generationTask.findFirstOrThrow({ where: { projectId: null, type: 'generateProjectProfile', status: 'failed' } });
+    const failureTrace = await traceService.getGlobalProfileTrace(failedParse.id, true);
+    assert.equal(failureTrace.attempts[0].rawOutputText, 'malformed response');
+    assert.equal((failureTrace.attempts[0].error as any).code, 'parse_error');
+    assert.equal(failureTrace.drafts.length, 0);
+    failure = 'provider';
+    await assert.rejects(profile.createProjectProfileDraft(p.id, { instruction: '补写简介', fieldKeys: ['summary'] }), { status: 502 });
+    const failedProvider = await db.generationTask.findFirstOrThrow({ where: { projectId: p.id, type: 'generateProjectProfile', status: 'failed' } });
+    assert.equal((failedProvider.error as any).code, 'provider_failed');
+    failure = 'delete';
+    const disposable = await new ProjectsService(db as any).create({ title: 'delete during generation' });
+    await assert.rejects(profile.createProjectProfileDraft(disposable.id, { instruction: '补写简介', fieldKeys: ['summary'] }), { status: 404 });
+    const deletedProfileTask = await db.generationTask.findFirstOrThrow({ where: { projectId: disposable.id, type: 'generateProjectProfile' }, include: { attempts: true } });
+    assert.equal(deletedProfileTask.status, 'failed');
+    assert.equal(deletedProfileTask.attempts[0].rawOutputText, revisionOutput);
+    assert.equal(await db.generatedDraft.count({ where: { sourceTaskId: deletedProfileTask.id } }), 0);
+    checks.push('project profile revision and global new-book provenance, concurrent creation, failures and scope isolation');
+    const snapshot = await context.createSnapshot(p.id, { purpose: 'generate_scene_plan', chapterId: chapter.id, sceneId: scene.id });
+    assert.equal(snapshot.targetId, scene.id);
+    assert.equal(snapshot.chapterId, chapter.id);
+    const otherChapter = await chapters.createChapter(p.id, { title: 'other chapter' });
+    await assert.rejects(context.createSnapshot(p.id, { purpose: 'generate_scene_plan', chapterId: otherChapter.id, sceneId: scene.id }), /chapter/i);
+    assert.equal(await db.contextSnapshot.count({ where: { projectId: p.id, purpose: 'generate_scene_plan' } }), 1);
     const input = { chapterId: chapter.id, sceneId: scene.id, type: 'generateScenePlan' as const, input: { guidance: 'write' } };
     const freeze = { contextSnapshotId: snapshot.id, promptVersionId: version.id, providerId: provider.id, renderedSystem: 'system', renderedUser: 'user', variables: { goal: 'frozen' }, effectiveConfig: { model: 'model-a', temperature: 0.4, providerType: 'mock' } };
     const secretTask = await gen.createSceneTask(p.id, input);
@@ -146,7 +243,7 @@ async function main() {
     await gen.completeAttempt(p.id, rollbackTask.id, retry.id, { ...completion, requestHash: retry.requestHash! });
     checks.push('output failure rolls back, stale execution cannot publish or overwrite original response');
     const raceScene = await scenes.createScene(p.id, chapter.id, { title: 'race', orderIndex: 1 });
-    const raceSnapshot = await db.contextSnapshot.create({ data: { projectId: p.id, purpose: 'generate_scene_plan', chapterId: chapter.id, sceneId: raceScene.id, targetType: 'scene', targetId: raceScene.id, payload: {} } });
+    const raceSnapshot = await context.createSnapshot(p.id, { purpose: 'generate_scene_plan', chapterId: chapter.id, sceneId: raceScene.id });
     const raceTask = await gen.createSceneTask(p.id, { ...input, sceneId: raceScene.id });
     await gen.freezeInput(p.id, raceTask.id, { ...freeze, contextSnapshotId: raceSnapshot.id });
     const raceAttempt = await gen.beginAttempt(p.id, raceTask.id);
@@ -163,7 +260,7 @@ async function main() {
     }
     checks.push('delete/complete competition shares lifecycle locks, invalid target drafts can still be discarded');
     const bodyScene = await scenes.createScene(p.id, chapter.id, { title: 'body', orderIndex: 2 });
-    const bodySnapshot = await db.contextSnapshot.create({ data: { projectId: p.id, purpose: 'generate_scene', chapterId: chapter.id, sceneId: bodyScene.id, targetType: 'scene', targetId: bodyScene.id, payload: { knownSecrets: ['fiction'] } } });
+    const bodySnapshot = await context.createSnapshot(p.id, { purpose: 'generate_scene', chapterId: chapter.id, sceneId: bodyScene.id });
     const bodyTask = await gen.createSceneTask(p.id, { ...input, sceneId: bodyScene.id, type: 'generateScene' });
     await gen.freezeInput(p.id, bodyTask.id, { ...freeze, contextSnapshotId: bodySnapshot.id });
     const ba = await gen.beginAttempt(p.id, bodyTask.id);
@@ -185,6 +282,10 @@ async function main() {
     await scenes.restoreScene(p.id, scene.id);
     await chapters.updateChapter(p.id, chapter.id, { status: 'archived' });
     await assert.rejects(drafts.applyDraft(p.id, rollbackDraft.id));
+    await assert.rejects(context.createSnapshot(p.id, { purpose: 'generate_scene_plan', sceneId: scene.id }), /chapter/i);
+    const archivedTrace = await gen.getTrace(p.id, rollbackDraftTask.id);
+    assert.equal(archivedTrace.target?.id, scene.id);
+    assert.ok(archivedTrace.warnings.some((warning) => warning.code === 'target_unavailable' && warning.id === scene.id));
     await chapters.updateChapter(p.id, chapter.id, { status: 'draft' });
     const failingDb: any = new Proxy(db, {
       get(target, key) {

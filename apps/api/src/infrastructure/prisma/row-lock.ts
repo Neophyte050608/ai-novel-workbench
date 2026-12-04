@@ -3,8 +3,9 @@ import { Prisma } from '@prisma/client';
 type LockClient = Pick<Prisma.TransactionClient, '$queryRaw'>;
 
 /** Table names are fixed here; IDs are always bound parameters. */
-export async function lockDraft(client: LockClient, projectId: string, draftId: string) {
-  await client.$queryRaw(Prisma.sql`SELECT id FROM "GeneratedDraft" WHERE id = ${draftId} AND "projectId" = ${projectId} FOR UPDATE`);
+export async function lockDraft(client: LockClient, projectId: string | null, draftId: string) {
+  const scope = projectId === null ? Prisma.sql`"projectId" IS NULL` : Prisma.sql`"projectId" = ${projectId}`;
+  await client.$queryRaw(Prisma.sql`SELECT id FROM "GeneratedDraft" WHERE id = ${draftId} AND ${scope} FOR UPDATE`);
 }
 
 export async function lockChapterPlan(client: LockClient, projectId: string, planId: string) {
@@ -35,4 +36,13 @@ export async function lockGenerationTask(client: LockClient, projectId: string, 
 
 export async function lockGenerationRequest(client: LockClient, projectId: string, requestKey: string) {
   await client.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`generation:${projectId}:${requestKey}`}, 0))::text`);
+}
+
+export async function lockProviderDefaults(client: LockClient, projectId: string | null) {
+  const scope = projectId === null ? 'provider-default:global' : `provider-default:project:${projectId}`;
+  await client.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${scope}, 0))::text`);
+}
+
+export async function lockPromptTemplate(client: LockClient, templateId: string) {
+  await client.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`prompt-template:${templateId}`}, 0))::text`);
 }

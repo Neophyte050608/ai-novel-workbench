@@ -1,5 +1,13 @@
 # Generation A1：内部用例与追溯 API
 
+## 项目档案生成
+
+- `POST /api/ai-drafts/generation/project-profile` 保存全局任务、快照、实际 Prompt、尝试和待审候选。返回原有候选字段以及 `id`、`sourceTaskId`、`sourceAttemptId`。
+- `POST /api/projects/:projectId/ai-drafts/generation/project-profile` 使用同一追溯模型保存项目内修订草稿。草稿来源指向成功的任务和尝试，编辑和应用沿用已有字段范围与冲突检查。
+- `POST /api/ai-drafts/project-profile/:draftId/create-project` 接收审阅后的 `CreateProjectDto`。在同一事务内创建项目并登记候选的应用目标，相同候选重试返回已创建的项目。
+- `GET /api/generation-tasks/:taskId/trace?expand=true|false` 仅查询全局新书任务。`GET /api/projects/:projectId/generation-tasks/project-creation/trace?expand=true|false` 从正式项目反查新书来源。已有项目修订继续走下面的项目任务追溯。
+- 模型调用前已经保存实际消息、快照和非敏感模型配置。解析失败保留已收到的模型文本。已经创建并记录终态的失败任务通过响应中的 `error.details.taskId` 查询。
+
 ## 读接口
 
 `GET /api/projects/:projectId/generation-tasks/:taskId/trace?expand=true|false`
@@ -11,7 +19,7 @@
 - 返回只含非敏感 Provider 配置；不包含 gatewayKey、secretRef 或密钥。
 - 项目或任务不可见/不存在返回 404；不合法 expand 返回 400。
 - 错误跨项目输入引用被拒绝；同项目缺失历史节点通过 warnings 说明，不生成虚假记录。
-- 软删除场景保留历史 trace，普通已删除 Project 仍拒绝访问。
+- 软删除场景保留历史 trace。场景或父章节已归档、已删除或缺失时返回 `target_unavailable`；已删除项目返回 404。
 
 warnings 包括 missing_reference、legacy_incomplete、target_unavailable、input_integrity_mismatch、reference_cycle。ID 是诊断字段，不是未来作者 UI 的展示文案。
 
@@ -30,6 +38,8 @@ warnings 包括 missing_reference、legacy_incomplete、target_unavailable、inp
 
 模型与输出解析接入属于 A2–A6。调用方先解析并校验输出；解析错误调用 failAttempt 保存原文。无效 completion 入参被拒绝，不假装生成成功。
 
+场景计划和正文任务均通过 `ContextBuilderService.createSnapshot` 获取快照，分别使用 `generate_scene_plan`、`generate_scene`，并传入目标 `sceneId`。
+
 输入 hash 规范为 `generation-input.v1`：递归按对象键排序的 JSON，数组顺序保留，以 SHA-256 计算 messages、有效配置和 ContextSnapshot.payload。它用于审计一致性，不是缓存键或输出确定性承诺。
 
 新场景草稿来源只由完成用例写入。通用 Draft POST 不接受标准场景任务来源；通用 ScenePlan/SceneVersion POST 不允许声明 generated_draft 来源。应用通过内部事务入口创建正式记录；编辑源自 AI 的计划不允许篡改其创建来源。正文修订仍生成新版本并记录父版本。
@@ -47,8 +57,8 @@ pnpm exec tsx scripts/generation-reference-audit.ts <projectId>
 ## 验证命令
 
 ```sh
-pnpm exec tsx scripts/generation-traceability-integration.ts
-pnpm exec tsx --test src/modules/**/*.spec.ts
+node --env-file=.env --import tsx scripts/generation-traceability-integration.ts
+pnpm exec tsx --test 'src/**/*.spec.ts'
 ```
 
 集成脚本只允许本地 PostgreSQL，建立独立 schema，执行全部迁移，运行测试后删除临时 schema；不调用真实模型、不写既有小说。

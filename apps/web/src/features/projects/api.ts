@@ -7,7 +7,9 @@ export function listProjects() {
 }
 
 export function createProject(input: CreateProjectInput) {
-  return apiPost<Project>('/projects', input);
+  const { profileCandidateId, ...data } = input;
+  const path = profileCandidateId ? `/ai-drafts/project-profile/${encodeURIComponent(profileCandidateId)}/create-project` : '/projects';
+  return apiPost<Project>(path, data);
 }
 
 export function getProject(id: string) {

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
@@ -36,6 +37,22 @@ function uniqueIds(ids?: string[]) {
 export class ProjectsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  getActiveProject(projectId: string, client: Prisma.TransactionClient = this.prisma) {
+    return client.project.findFirst({ where: { id: projectId, deletedAt: null } });
+  }
+
+  async getContextTaxonomy(projectId: string) {
+    const [genres, tags] = await Promise.all([
+      this.prisma.projectGenre.findMany({ where: { projectId }, include: { genre: true }, orderBy: { createdAt: 'asc' } }),
+      this.prisma.projectTag.findMany({ where: { projectId }, include: { tag: true }, orderBy: { createdAt: 'asc' } }),
+    ]);
+    return { genres, tags };
+  }
+
+  updateProfile(projectId: string, data: Prisma.ProjectUpdateInput, client: Prisma.TransactionClient) {
+    return client.project.update({ where: { id: projectId, deletedAt: null }, data });
+  }
+
   list() {
     return this.prisma.project.findMany({
       where: { deletedAt: null },
@@ -44,8 +61,8 @@ export class ProjectsService {
     });
   }
 
-  async get(id: string) {
-    const project = await this.prisma.project.findFirst({
+  async get(id: string, client: Prisma.TransactionClient = this.prisma) {
+    const project = await client.project.findFirst({
       where: { id, deletedAt: null },
       include: projectInclude,
     });
@@ -57,14 +74,14 @@ export class ProjectsService {
     return project;
   }
 
-  async create(dto: CreateProjectDto) {
+  async create(dto: CreateProjectDto, client: Prisma.TransactionClient = this.prisma) {
     this.validateCreate(dto);
     const { data, genreIds, tagIds, primaryGenreId } = splitRelations(dto);
     const normalizedGenreIds = uniqueIds(genreIds);
     const normalizedTagIds = uniqueIds(tagIds);
-    await this.validateRelations(normalizedGenreIds, normalizedTagIds, primaryGenreId);
+    await this.validateRelations(normalizedGenreIds, normalizedTagIds, primaryGenreId, client);
 
-    return this.prisma.project.create({
+    return client.project.create({
       data: {
         ...data,
         title: dto.title.trim(),
@@ -148,20 +165,20 @@ export class ProjectsService {
     };
   }
 
-  private async validateRelations(genreIds?: string[], tagIds?: string[], primaryGenreId?: string) {
+  private async validateRelations(genreIds?: string[], tagIds?: string[], primaryGenreId?: string, client: Prisma.TransactionClient = this.prisma) {
     if (primaryGenreId && (!genreIds || !genreIds.includes(primaryGenreId))) {
       throw new BadRequestException('primaryGenreId must be included in genreIds');
     }
 
     if (genreIds?.length) {
-      const count = await this.prisma.genre.count({ where: { id: { in: genreIds }, isEnabled: true, deletedAt: null } });
+      const count = await client.genre.count({ where: { id: { in: genreIds }, isEnabled: true, deletedAt: null } });
       if (count !== genreIds.length) {
         throw new BadRequestException('genreIds contains unknown or disabled genre');
       }
     }
 
     if (tagIds?.length) {
-      const count = await this.prisma.tag.count({ where: { id: { in: tagIds }, isEnabled: true, deletedAt: null } });
+      const count = await client.tag.count({ where: { id: { in: tagIds }, isEnabled: true, deletedAt: null } });
       if (count !== tagIds.length) {
         throw new BadRequestException('tagIds contains unknown or disabled tag');
       }

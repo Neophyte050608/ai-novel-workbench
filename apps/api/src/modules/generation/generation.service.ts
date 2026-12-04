@@ -5,9 +5,9 @@ import { lockDraft, lockGenerationRequest, lockGenerationTask } from '../../infr
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import { PromptsService } from '../prompts/prompts.service';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
-import { GenerationReferencesService, sceneTaskTargets, type SceneTaskType } from './generation-references.service';
+import { GenerationReferencesService } from '../generation-references/generation-references.service';
 import { generationRequestHash, stableJson } from './generation-input';
-import type { CompleteGenerationAttempt, CreateSceneTaskInput, FreezeGenerationInput } from './generation.contracts';
+import { sceneTaskTargets, type CompleteGenerationAttempt, type CreateSceneTaskInput, type FreezeGenerationInput } from '../generation-references/generation.contracts';
 import { GenerationTraceService } from './generation-trace.service';
 import { fields, validateWrite } from '../../common/validation/write-input';
 
@@ -87,7 +87,7 @@ export class GenerationService {
     return this.prisma.$transaction(async (tx) => {
       const { task } = await this.locked(tx, projectId, taskId);
       const prompts = this.prompts.withClient(tx);
-      const snapshot = await this.context.withClient(tx).getSnapshot(projectId, input.contextSnapshotId);
+      const snapshot = await this.context.getSnapshot(projectId, input.contextSnapshotId, tx);
       const purpose = task.type === 'generateScenePlan' ? 'generate_scene_plan' : 'generate_scene';
       if (snapshot.purpose !== purpose || snapshot.targetType !== 'scene' || snapshot.targetId !== task.sceneId || snapshot.sceneId !== task.sceneId || snapshot.chapterId !== task.chapterId) throw new BadRequestException('context snapshot target/purpose mismatch');
       const provider = await this.references.withClient(tx).provider(projectId, input.providerId);
@@ -119,7 +119,7 @@ export class GenerationService {
       const config = task.effectiveConfig as Record<string, unknown>;
       if (provider.type !== config.providerType && config.providerType || provider.baseUrl !== config.baseUrl && config.baseUrl !== undefined || provider.model !== config.model) throw new ConflictException('provider changed; create a new task');
       const render = await this.prompts.withClient(tx).getRender(task.id);
-      const snapshot = await this.context.withClient(tx).getSnapshot(projectId, task.contextSnapshotId!);
+      const snapshot = await this.context.getSnapshot(projectId, task.contextSnapshotId!, tx);
       if (snapshot.sceneId !== task.sceneId || snapshot.chapterId !== task.chapterId || snapshot.purpose !== (task.type === 'generateScenePlan' ? 'generate_scene_plan' : 'generate_scene')) throw new ConflictException('frozen context snapshot mismatch');
       await this.prompts.withClient(tx).getVersionForProject(projectId, task.promptVersionId!);
       if (!render || render.promptVersionId !== task.promptVersionId || render.renderedHash !== generationRequestHash({ messages: [{ role: 'system', content: render.renderedSystem }, { role: 'user', content: render.renderedUser }], config, context: snapshot.payload })) throw new ConflictException('frozen input integrity mismatch');

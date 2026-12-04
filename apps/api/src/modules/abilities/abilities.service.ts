@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { confirmedAssets } from '../../common/queries/confirmed-assets';
 import { CreateAbilityDto } from './dto/create-ability.dto';
 import { UpdateAbilityDto } from './dto/update-ability.dto';
 import { CreateAbilityRuleDto } from './dto/create-ability-rule.dto';
@@ -17,6 +18,10 @@ function assertNonNegativeInteger(value: number | undefined, field: string) { if
 @Injectable()
 export class AbilitiesService {
   constructor(private readonly prisma: PrismaService) {}
+
+  listForContext(projectId: string, take: number) {
+    return this.prisma.ability.findMany(confirmedAssets(projectId, take));
+  }
 
   async listAbilities(projectId: string) { await this.ensureProject(projectId); return this.prisma.ability.findMany({ where: { projectId, deletedAt: null }, orderBy: abilityOrderBy }); }
   async getAbility(projectId: string, abilityId: string) { await this.ensureProject(projectId); const ability = await this.prisma.ability.findFirst({ where: { id: abilityId, projectId, deletedAt: null } }); if (!ability) throw new NotFoundException(`Ability ${abilityId} not found in project ${projectId}`); return ability; }

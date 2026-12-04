@@ -107,6 +107,7 @@ export function ProjectCreatePage({ genres, tags, setFormApi, creating, onBack, 
     if (!canCreateCandidate) return;
     try {
       const input = buildProjectCreateInputFromDraftState(draftEditorState, { genreIds, tagIds }) as CreateProjectInput;
+      if (candidate?.sourceTaskId) input.profileCandidateId = candidate.id;
       onCreateFromInput(input);
     } catch (error) {
       Notification.warning({ title: '无法创建小说', content: String((error as Error).message ?? error) });

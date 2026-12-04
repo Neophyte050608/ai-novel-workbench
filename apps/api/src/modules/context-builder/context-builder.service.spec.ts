@@ -76,8 +76,10 @@ function createPrismaStub() {
 
   const matches = (row: AnyRecord, where: AnyRecord = {}): boolean => Object.entries(where).every(([key, value]) => {
     if (value === undefined) return true;
+    if (key === 'OR') return value.some((condition: AnyRecord) => matches(row, condition));
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       if ('in' in value) return value.in.includes(row[key]);
+      if ('not' in value) return row[key] !== value.not;
       if ('lt' in value) return row[key] < value.lt;
       if ('lte' in value) return row[key] <= value.lte;
       if ('gt' in value) return row[key] > value.gt;

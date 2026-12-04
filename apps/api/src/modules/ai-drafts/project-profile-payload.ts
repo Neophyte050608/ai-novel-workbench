@@ -49,7 +49,7 @@ export function sanitizeProjectProfilePayload(payload: Record<string, unknown>, 
       continue;
     }
     if (numberFields.has(field)) {
-      if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) continue;
+      if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0 || value > 2147483647) continue;
       next[field] = value;
     }
   }

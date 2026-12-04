@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { CanonStatus, ChapterStatus } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateChapterPlanDto } from './dto/create-chapter-plan.dto';
 import { CreateVolumeDto } from './dto/create-volume.dto';
@@ -70,6 +71,18 @@ function pickAllowedFields<T extends Record<string, unknown>>(data: T, fields: s
 @Injectable()
 export class PlanningService {
   constructor(private readonly prisma: PrismaService) {}
+
+  findActiveVolume(projectId: string, volumeId: string, client: Prisma.TransactionClient = this.prisma) {
+    return client.volume.findFirst({ where: { id: volumeId, projectId, deletedAt: null } });
+  }
+
+  async findChapterPlanForContext(projectId: string, chapterId: string) {
+    const where = { projectId, chapterId, deletedAt: null } as const;
+    const orderBy = { createdAt: 'desc' } as const;
+    const confirmed = await this.prisma.chapterPlan.findFirst({ where: { ...where, canonStatus: 'confirmed' }, orderBy });
+    if (confirmed) return confirmed;
+    return this.prisma.chapterPlan.findFirst({ where: { ...where, canonStatus: 'draft' }, orderBy });
+  }
 
   async listVolumes(projectId: string) {
     await this.ensureProject(projectId);

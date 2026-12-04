@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { confirmedAssets } from '../../common/queries/confirmed-assets';
 import { CreateFactionDto } from './dto/create-faction.dto';
 import { UpdateFactionDto } from './dto/update-faction.dto';
 import { ListFactionsQueryDto } from './dto/list-factions-query.dto';
@@ -67,6 +68,10 @@ function parsePositiveInteger(value: string | undefined, fallback: number, field
 @Injectable()
 export class FactionsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  listForContext(projectId: string, take: number) {
+    return this.prisma.faction.findMany(confirmedAssets(projectId, take));
+  }
 
   async listFactions(projectId: string, query: ListFactionsQueryDto = {}) {
     await this.ensureProject(projectId);

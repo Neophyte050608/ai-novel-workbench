@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { GeneratedDraftStatus, Prisma, type GenerationTask, type GenerationTaskAttempt } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { ChaptersService } from '../chapters/chapters.service';
@@ -10,12 +10,14 @@ import { UpdateAiDraftDto } from './dto/update-ai-draft.dto';
 import { buildProjectProfileProjectUpdatePayload, sanitizeProjectProfilePayload } from './project-profile-payload';
 import { fields, validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { lockChapter, lockDraft, lockProject, lockScene } from '../../infrastructure/prisma/row-lock';
-import { GenerationReferencesService, sceneTaskTargets, type SceneTaskType } from '../generation/generation-references.service';
-import type { GenerationOutput } from '../generation/generation.contracts';
+import { GenerationReferencesService } from '../generation-references/generation-references.service';
+import { sceneTaskTargets, type GenerationOutput, type SceneTaskType } from '../generation-references/generation.contracts';
+import { ProjectsService } from '../projects/projects.service';
+import { CreateProjectDto } from '../projects/dto/create-project.dto';
 
 type DraftListQuery = { targetType?: string; targetId?: string; status?: string };
 type JsonRecord = Record<string, unknown>;
-type TxClient = Omit<PrismaService, '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>;
+type TxClient = Prisma.TransactionClient;
 
 const draftStatuses = new Set<string>(Object.values(GeneratedDraftStatus));
 const supportedApplyTargets = new Set(['chapter_version', 'scene_version', 'scene_plan', 'chapter_summary', 'project_profile']);
@@ -58,14 +60,35 @@ export class AiDraftsService {
     private readonly chaptersService: ChaptersService = new ChaptersService(prisma),
     private readonly scenesService: ScenesService = new ScenesService(prisma),
     private readonly generationReferences: GenerationReferencesService = new GenerationReferencesService(prisma),
+    private readonly projects: ProjectsService = new ProjectsService(prisma),
   ) {}
 
-  listTaskDrafts(projectId: string, taskId: string) {
+  listTaskDrafts(projectId: string | null, taskId: string) {
     return this.prisma.generatedDraft.findMany({ where: { projectId, sourceTaskId: taskId }, orderBy: [{ createdAt: 'asc' }, { outputIndex: 'asc' }] });
+  }
+
+  findNewProjectSource(projectId: string) {
+    return this.prisma.generatedDraft.findFirst({
+      where: { projectId: null, targetType: 'project_profile', draftType: 'create', status: 'applied', appliedTargetType: 'project_profile', appliedTargetId: projectId, deletedAt: null },
+      select: { sourceTaskId: true },
+    });
   }
 
   auditPage(projectId: string, after?: string) {
     return this.prisma.generatedDraft.findMany({ where: { projectId, ...(after ? { id: { gt: after } } : {}) }, orderBy: { id: 'asc' }, take: 100 });
+  }
+
+  listForContext(projectId: string, selectedIds: string[], targetId?: string) {
+    if (!selectedIds.length && !targetId) return [];
+    return this.prisma.generatedDraft.findMany({
+      where: {
+        projectId, status: 'pending', deletedAt: null,
+        ...(selectedIds.length && targetId
+          ? { OR: [{ id: { in: selectedIds } }, { targetId }] }
+          : targetId ? { targetId } : { id: { in: selectedIds } }),
+      },
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+    });
   }
 
   async getHistoricalDraft(projectId: string, id: string) {
@@ -97,7 +120,7 @@ export class AiDraftsService {
     await this.ensureSourceTaskBoundary(projectId, dto.sourceTaskId);
     if (dto.sourceTaskId) {
       const task = await this.generationReferences.task(projectId, dto.sourceTaskId);
-      if (task.sceneId || task.inputFrozenAt) throw new BadRequestException('standard generated drafts must be created by generation completion');
+      if (task.sceneId || task.inputFrozenAt || task.type === 'generateProjectProfile') throw new BadRequestException('standard generated drafts must be created by generation completion');
     }
 
     return this.prisma.generatedDraft.create({
@@ -120,8 +143,8 @@ export class AiDraftsService {
   async getDraft(projectId: string, draftId: string) {
     await this.ensureProject(projectId);
     const draft = await this.prisma.generatedDraft.findFirst({ where: { id: draftId.trim(), projectId, deletedAt: null } });
-    if (!draft) throw new NotFoundException(`GeneratedDraft ${draftId} not found in project ${projectId}`);
-    return draft;
+    if (!draft || draft.projectId !== projectId || draft.projectId === null) throw new NotFoundException(`GeneratedDraft ${draftId} not found in project ${projectId}`);
+    return { ...draft, projectId: draft.projectId };
   }
 
   async updateDraft(projectId: string, draftId: string, dto: UpdateAiDraftDto) {
@@ -151,8 +174,10 @@ export class AiDraftsService {
       if (draft.sourceAttemptId) {
         const references = this.generationReferences.withClient(client);
         await references.validateDraftSource(projectId, draft);
-        const task = await references.task(projectId, draft.sourceTaskId!);
-        await references.target(projectId, task.chapterId!, task.sceneId!);
+        if (draft.targetType !== 'project_profile') {
+          const task = await references.task(projectId, draft.sourceTaskId!);
+          await references.target(projectId, task.chapterId!, task.sceneId!);
+        }
       }
       if (!supportedApplyTargets.has(draft.targetType)) throw new BadRequestException(`Applying targetType ${draft.targetType} is not supported in AI Draft P1`);
       const applied = await this.applyToTarget(client, draft, dto);
@@ -202,7 +227,8 @@ export class AiDraftsService {
   private async changePendingDraft<T>(projectId: string, draftId: string, change: (client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) => Promise<T>): Promise<T> {
     const normalizedId = requiredTrimmed(draftId, 'draftId');
     return this.prisma.$transaction(async (tx) => {
-      const first = await this.getDraft(projectId, normalizedId);
+      const scoped = new AiDraftsService(tx as unknown as PrismaService);
+      const first = await scoped.getDraft(projectId, normalizedId);
       await lockProject(tx, projectId, first.targetType === 'project_profile');
       if (first.targetId && ['scene_plan', 'scene_version'].includes(first.targetType)) {
         const scene = await this.scenesService.withClient(tx).getHistoricalScene(projectId, first.targetId);
@@ -214,18 +240,19 @@ export class AiDraftsService {
         await lockChapter(tx, projectId, first.targetId, true);
       }
       await lockDraft(tx, projectId, normalizedId);
-      const scoped = new AiDraftsService(tx as unknown as PrismaService);
       const draft = await scoped.getPendingDraft(projectId, normalizedId);
-      return change(tx as unknown as TxClient, draft);
+      return change(tx, draft);
     });
   }
 
   /** Called only inside the Task-locked completion transaction; no HTTP DTO accepts these source fields. */
   async createGenerationOutputs(client: Prisma.TransactionClient, task: GenerationTask, attempt: GenerationTaskAttempt, outputs: GenerationOutput[]) {
     const type = task.type as SceneTaskType;
+    const projectId = task.projectId;
+    if (!projectId) throw new BadRequestException('scene generation requires a project');
     let supersession = 'none';
     if (task.sourceDraftId) {
-      await lockDraft(client, task.projectId, task.sourceDraftId);
+      await lockDraft(client, projectId, task.sourceDraftId);
       const source = await client.generatedDraft.findFirst({ where: { id: task.sourceDraftId, projectId: task.projectId } });
       if (source && !source.deletedAt && source.status === 'pending' && source.updatedAt.getTime() === task.sourceDraftUpdatedAt?.getTime()) {
         await client.generatedDraft.update({ where: { id: source.id }, data: { status: 'superseded', supersededAt: new Date() } });
@@ -235,7 +262,7 @@ export class AiDraftsService {
     const results = [];
     for (const [outputIndex, output] of outputs.entries()) {
       const source = { sourceTaskId: task.id, sourceAttemptId: attempt.id, outputIndex, targetType: sceneTaskTargets[type], targetId: task.sceneId };
-      await this.generationReferences.withClient(client).validateDraftSource(task.projectId, source, true);
+      await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
       if (!output.payload || typeof output.payload !== 'object' || Array.isArray(output.payload)) throw new BadRequestException('generated payload must be an object');
       if (type === 'generateScene' && (typeof output.payload.content !== 'string' || !output.payload.content.trim())) throw new BadRequestException('scene body requires content');
       results.push(await client.generatedDraft.create({ data: {
@@ -244,6 +271,44 @@ export class AiDraftsService {
       } }));
     }
     return results;
+  }
+
+  async createProfileGenerationOutput(
+    client: Prisma.TransactionClient,
+    taskId: string,
+    attemptId: string,
+    projectId: string | null,
+    output: { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject },
+  ) {
+    const source = { targetType: 'project_profile', targetId: projectId, sourceTaskId: taskId, sourceAttemptId: attemptId, outputIndex: 0 };
+    await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
+    return client.generatedDraft.create({
+      data: {
+        ...source, projectId, draftType: projectId === null ? 'create' : 'update',
+        payload: output.payload, textPreview: output.textPreview, generationMetadata: output.metadata,
+      },
+    });
+  }
+
+  async createProjectFromCandidate(draftId: string, input: CreateProjectDto) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockDraft(tx, null, draftId);
+      const draft = await tx.generatedDraft.findFirst({
+        where: { id: draftId, projectId: null, targetType: 'project_profile', targetId: null, draftType: 'create', deletedAt: null },
+      });
+      if (!draft) throw new NotFoundException('New project candidate not found');
+      await this.generationReferences.withClient(tx).validateDraftSource(null, draft);
+      if (draft.status === 'applied' && draft.appliedTargetId) {
+        return this.projects.get(draft.appliedTargetId, tx);
+      }
+      if (draft.status !== 'pending') throw new ConflictException('Only a pending candidate can create a project');
+      const project = await this.projects.create(input, tx);
+      await tx.generatedDraft.update({
+        where: { id: draft.id },
+        data: { status: 'applied', appliedTargetType: 'project_profile', appliedTargetId: project.id, appliedAt: new Date() },
+      });
+      return project;
+    });
   }
 
   private async applyToTarget(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
@@ -328,12 +393,22 @@ export class AiDraftsService {
     if (draft.targetId && draft.targetId !== draft.projectId) {
       throw new BadRequestException('project_profile targetId must match projectId');
     }
-    this.assertProfileRevisionScope(draft, draft.payload);
+    const revision = this.assertProfileRevisionScope(draft, draft.payload);
     const data = buildProjectProfileProjectUpdatePayload(sanitizeProjectProfilePayload(jsonObject(draft.payload), { requireWritableField: true }));
     if (Object.keys(data).length === 0) throw new BadRequestException('payload must include at least one writable project profile field');
-    const project = await client.project.findFirst({ where: { id: draft.projectId, deletedAt: null } });
+    const project = await this.projects.getActiveProject(draft.projectId, client);
     if (!project) throw new NotFoundException(`Project ${draft.projectId} not found`);
-    await client.project.update({ where: { id: draft.projectId }, data });
+    const baseline = revision?.currentValues;
+    if (baseline && typeof baseline === 'object' && !Array.isArray(baseline)) {
+      const current: Record<string, unknown> = project;
+      const staleFields = Object.keys(data).filter((key) =>
+        Object.hasOwn(baseline, key) && (current[key] === '' ? null : current[key]) !== baseline[key],
+      );
+      if (staleFields.length) {
+        throw new ConflictException(`项目资料已更新（${staleFields.join(', ')}），请基于当前资料重新生成建议。`);
+      }
+    }
+    await this.projects.updateProfile(draft.projectId, data, client);
     return { type: 'project_profile', id: draft.projectId };
   }
 
@@ -345,11 +420,13 @@ export class AiDraftsService {
     const values = jsonObject(payload);
     if (Object.keys(values).some((key) => !allowed.includes(key))) throw new BadRequestException('profile revision contains unselected fields');
     for (const [key, value] of Object.entries(values)) {
-      if (value === null && (!Array.isArray(metadata.clearFieldKeys) || !metadata.clearFieldKeys.includes(key))) throw new BadRequestException('profile field clear was not requested');
+      const clearing = value === null || (typeof value === 'string' && !value.trim());
+      if (clearing && (key === 'title' || !Array.isArray(metadata.clearFieldKeys) || !metadata.clearFieldKeys.includes(key))) throw new BadRequestException('profile field clear was not requested');
       if (value !== null && (key === 'estimatedChapters' || key === 'wordsPerChapter'
-        ? typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0
+        ? typeof value !== 'number' || !Number.isInteger(value) || value <= 0 || value > 2147483647
         : typeof value !== 'string')) throw new BadRequestException(`profile revision field ${key} has invalid type`);
     }
+    return metadata;
   }
 
   private async getPendingDraft(projectId: string, draftId: string) {
@@ -359,7 +436,7 @@ export class AiDraftsService {
   }
 
   private async ensureProject(projectId: string) {
-    const project = await this.prisma.project.findFirst({ where: { id: projectId, deletedAt: null } });
+    const project = await this.projects.getActiveProject(projectId, this.prisma);
     if (!project) throw new NotFoundException(`Project ${projectId} not found`);
     return project;
   }

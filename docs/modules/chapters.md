@@ -119,7 +119,10 @@ GET    /projects/:projectId/chapters/:chapterId/profile
 3. 对每个 scene 校验并读取 `scene.currentVersionId` 对应的未删除 SceneVersion。
 4. 拼接 SceneVersion.content，生成新的 ChapterVersion。
 5. `includeSceneTitles=true` 时，在每个场景正文前加入轻量 markdown 标题。
-6. `activate=true` 时，创建后同步设置为 Chapter 当前版本。
+6. `activate=true` 时，新版本与当前版本指针在同一个事务中写入。激活失败时不保留本次创建的版本。
+7. `includeSceneTitles` 和 `activate` 接受布尔值，`changeSummary` 接受文本。无效类型返回 400。
+
+Chapters 通过 Scenes 服务读取场景、当前场景正文和已确认摘要。组装传递同一个事务客户端，版本写入和激活继续由 Chapters 负责。
 
 ## 章节摘要 ChapterSummary
 

@@ -5,6 +5,7 @@ import { PlanningService } from './planning.service';
 
 @Module({
   imports: [PrismaModule],
+  exports: [PlanningService],
   controllers: [PlanningController],
   providers: [PlanningService],
 })

@@ -13,6 +13,12 @@
 
 本项目按模块推进。每个模块必须有：职责边界、开发规则、任务列表、验收标准。
 
+## 已完成：2026-12-04 后端架构与并发复审
+
+业务目录循环依赖、场景计划快照、卷宗应用保护、单连接草稿事务、章节组装回滚、Provider 默认项竞争和归档目标追溯已修复。验收范围和剩余架构债见 [本轮复审](backend-architecture-audit-2026-12-04.md)。
+
+后续已完成领域查询迁移与项目档案生成追溯。新书、已有卷宗修改和主线重构均通过持久化任务生成，候选在审阅后应用。定向验收见 [交付记录](backend-architecture-debt-delivery-2026-12-04.md)。
+
 ## 当前进度与开发顺序（2026-12-03）
 
 当前状态和后续批次见 [项目进度与开发计划](project-progress-and-plan-2026-12-03.md)。本轮按 `ea8ce9d` 核对任务状态，修正已实现但仍标为待做的条目；下方早期批次记录保留当时的验收范围。
@@ -25,7 +31,7 @@
 | --- | --- | --- | --- |
 | TRACE-1 | 生成任务、草稿与场景结果业务引用 | 已做，P0 | 普通 ID+索引+业务校验；迁移与12组隔离集成通过；见 [A1 交付](generation-traceability-delivery-2026-12-03.md)；未接真实模型/UI |
 | PROMPT-CORE-1 | 场景计划模板 seed、渲染与输入/输出契约 | 待做，P1 | 依赖 TRACE-1；实际模型输入与版本可追溯；结构测试 |
-| CTX-SCENE-PLAN-1 | 场景计划 purpose 的结构化上下文 | 待做，P1 | 复用现有 Context；confirmed、项目边界、显式 draft 和来源测试 |
+| CTX-SCENE-PLAN-1 | 场景计划 purpose 的结构化上下文 | 已做，P1 | 复用现有场景资料，验证项目、父章节和快照 purpose，使用实际快照跑完生成追溯集成 |
 | GEN-SCENE-PLAN-1 | 场景计划任务执行和 pending 草稿 | 待做，P1 | 依赖以上任务；Mock 跑通成功/失败；不写正式计划 |
 | GEN-UI-1 | 章节内任务状态、生成与审阅入口 | 待做，P1 | 依赖生成 API；具体交互先确认；保留请求与编辑会话隔离 |
 | GEN-EVENT-1 | 事件/SSE、终态查询、取消与真实反馈重生成 | 待做，P1 | 依赖任务与 UI；断连可查询；重试不重复草稿；事件契约测试 |
@@ -505,7 +511,7 @@
 | CTX-API-2 | Snapshot API | 已做 | `POST /projects/:projectId/context/snapshots` 可落库，`GET` list/get 可追溯 |
 | CTX-BUILD-1 | generate_chapter 上下文 | 已做 | 读取 Project、Volume、Chapter、ChapterPlan、前 1-3 章 confirmed ChapterSummary、当前章 Summary、Scene 计划/摘要/handoff、confirmed top assets、显式 drafts |
 | CTX-BUILD-2 | generate_scene 上下文 | 已做 | 读取 Project、Chapter、ChapterPlan、Scene、ScenePlan、前序 SceneSummary/Handoff、上一条 handoff、POV 角色、主地点、confirmed top assets、显式 drafts |
-| CTX-BUILD-3 | Purpose registry 边界 | 已做 | 已实现 generate_project_profile/generate_chapter/generate_scene；其他 purpose 返回清晰未实现错误且不 fallback |
+| CTX-BUILD-3 | Purpose registry 边界 | 已做 | 支持 generate_project_profile、generate_chapter、generate_scene_plan、generate_scene，其他 purpose 返回未实现错误 |
 | CTX-RULE-1 | confirmed/deleted/draft 过滤 | 已做 | 默认不读 archived/deleted；基础资产只读 confirmed；pending drafts 默认不进入 |
 | CTX-QA-1 | Service 行为测试 | 已做 | 覆盖项目边界、缺失 chapter/scene、confirmed 过滤、draft 默认排除、selectedDraftIds 纳入、sourceRefs、snapshot 落库 |
 | CTX-UI-1 | Context 预览 UI | 待做 | 已有书灵旁注显示目标/阻塞/建议，但未接 Context Builder 预览 API；来源与预算预览待接 |
@@ -515,7 +521,7 @@
 | 编号 | 任务 | 状态 | 验收标准 |
 |---|---|---|---|
 | CTX-P2-1 | 基础资产生成上下文 | 部分已做 | generate_project_profile 已实现；角色/地点/势力/规则生成 purpose 仍后置 |
-| CTX-P2-2 | 规划生成上下文 | 后置 | 实现 generate_volume / generate_chapter_plan / generate_scene_plan 的上下文策略 |
+| CTX-P2-2 | 规划生成上下文 | 部分已做 | generate_scene_plan 已实现；generate_volume、generate_chapter_plan 后置 |
 | CTX-P2-3 | 摘要与记忆上下文 | 后置 | 实现 summarize_chapter / extract_memory 等 purpose，仍保持 confirmed first 与 sourceRefs 追溯 |
 
 ---
@@ -638,7 +644,7 @@
 
 | 模块 | 优先级 | 说明 |
 |---|---|---|
-| AI 创建小说 | 基础已做 | 已有候选生成与审核创建；通用 Task/Prompt 审计迁移仍待做 |
+| AI 创建小说 | 基础已做 | 全局候选生成与审核创建，支持 Task/Prompt/Attempt 追溯与项目来源反查 |
 | 伏笔 | P2 | 依赖章节和事实台账 |
 | StoryItem / 剧情道具 | 基础已做 | 独立 schema/API/UI；状态演化与记忆关联后续细化 |
 | Location / 地点 | 基础已做 | 独立 schema/API/UI；状态演化与记忆关联后续细化 |

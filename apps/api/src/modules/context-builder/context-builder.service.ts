@@ -1,7 +1,21 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
 import { BuildContextDto, contextPurposes, ContextPurpose } from './dto/build-context.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { ProjectsService } from '../projects/projects.service';
+import { PlanningService } from '../planning/planning.service';
+import { ChaptersService } from '../chapters/chapters.service';
+import { ScenesService } from '../scenes/scenes.service';
+import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
+import { CharactersService } from '../characters/characters.service';
+import { LocationsService } from '../locations/locations.service';
+import { FactionsService } from '../factions/factions.service';
+import { SpeciesService } from '../species/species.service';
+import { WorldRulesService } from '../world-rules/world-rules.service';
+import { WorldItemsService } from '../world-items/world-items.service';
+import { StoryItemsService } from '../story-items/story-items.service';
+import { AbilitiesService } from '../abilities/abilities.service';
 
 type SourceRef = { type: string; id: string; label?: string };
 type JsonRecord = Record<string, any>;
@@ -23,9 +37,6 @@ type BuiltContext = {
 
 const builderVersion = 'context-builder-p1';
 const knownPurposes = new Set<ContextPurpose>(contextPurposes);
-const latestOrderBy = [{ createdAt: 'desc' as const }];
-const chapterOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
-const importanceOrderBy = [{ importance: 'desc' as const }, { createdAt: 'asc' as const }];
 const topAssetLimit = 12;
 
 function trimId(value: string | null | undefined) {
@@ -237,14 +248,29 @@ function pickTag(projectTag: AnyRecord) {
 
 @Injectable()
 export class ContextBuilderService {
-  withClient(client: unknown) { return new ContextBuilderService(client as PrismaService); }
   private readonly purposeBuilders: Partial<Record<ContextPurpose, (project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>) => Promise<BuiltContext>>> = {
     generate_project_profile: (project, dto) => this.buildGenerateProjectProfile(project, dto),
     generate_chapter: (project, dto) => this.buildGenerateChapter(project, dto),
+    generate_scene_plan: (project, dto) => this.buildGenerateScene(project, dto),
     generate_scene: (project, dto) => this.buildGenerateScene(project, dto),
   };
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projects: ProjectsService = new ProjectsService(prisma),
+    private readonly planning: PlanningService = new PlanningService(prisma),
+    private readonly chapters: ChaptersService = new ChaptersService(prisma),
+    private readonly scenes: ScenesService = new ScenesService(prisma),
+    private readonly drafts: AiDraftsService = new AiDraftsService(prisma),
+    private readonly characters: CharactersService = new CharactersService(prisma),
+    private readonly locations: LocationsService = new LocationsService(prisma),
+    private readonly factions: FactionsService = new FactionsService(prisma),
+    private readonly species: SpeciesService = new SpeciesService(prisma),
+    private readonly worldRules: WorldRulesService = new WorldRulesService(prisma),
+    private readonly worldItems: WorldItemsService = new WorldItemsService(prisma),
+    private readonly storyItems: StoryItemsService = new StoryItemsService(prisma),
+    private readonly abilities: AbilitiesService = new AbilitiesService(prisma),
+  ) {}
 
   async preview(projectId: string, dto: BuildContextDto): Promise<BuiltContext> {
     const normalized = this.normalizeDto(dto);
@@ -256,7 +282,25 @@ export class ContextBuilderService {
 
   async createSnapshot(projectId: string, dto: BuildContextDto) {
     const built = await this.preview(projectId, dto);
-    return this.prisma.contextSnapshot.create({
+    return this.saveSnapshot(built);
+  }
+
+  saveNewProjectSnapshot(payload: Prisma.InputJsonObject, client: Prisma.TransactionClient) {
+    return client.contextSnapshot.create({
+      data: {
+        projectId: null,
+        purpose: 'generate_project_profile',
+        targetType: 'new_project',
+        builderVersion,
+        tokenEstimate: Math.ceil(JSON.stringify(payload).length / 4),
+        sourceRefs: [],
+        payload,
+      },
+    });
+  }
+
+  saveSnapshot(built: BuiltContext, client: Prisma.TransactionClient = this.prisma) {
+    return client.contextSnapshot.create({
       data: {
         projectId: built.projectId,
         purpose: built.purpose,
@@ -278,16 +322,16 @@ export class ContextBuilderService {
     return this.prisma.contextSnapshot.findMany({ where: { projectId }, orderBy: [{ createdAt: 'desc' }] });
   }
 
-  async getSnapshot(projectId: string, snapshotId: string) {
-    await this.ensureProject(projectId);
+  async getSnapshot(projectId: string, snapshotId: string, client: Prisma.TransactionClient = this.prisma) {
+    await this.ensureProject(projectId, client);
     const id = trimId(snapshotId);
     if (!id) throw new BadRequestException('snapshotId is required');
-    const snapshot = await this.prisma.contextSnapshot.findFirst({ where: { id, projectId } });
+    const snapshot = await client.contextSnapshot.findFirst({ where: { id, projectId } });
     if (!snapshot) throw new NotFoundException(`ContextSnapshot ${snapshotId} not found in project ${projectId}`);
     return snapshot;
   }
 
-  async getTraceSnapshot(projectId: string, snapshotId: string) {
+  async getTraceSnapshot(projectId: string | null, snapshotId: string) {
     const snapshot = await this.prisma.contextSnapshot.findUnique({ where: { id: snapshotId } });
     if (snapshot && snapshot.projectId !== projectId) throw new BadRequestException('context snapshot project boundary mismatch');
     return snapshot;
@@ -315,10 +359,9 @@ export class ContextBuilderService {
     const refs: SourceRef[] = [];
     addSourceRef(refs, 'project', project.id, project.title);
 
-    const [genres, tags, selectedDrafts] = await Promise.all([
-      this.prisma.projectGenre.findMany({ where: { projectId: project.id }, include: { genre: true }, orderBy: [{ createdAt: 'asc' }] }),
-      this.prisma.projectTag.findMany({ where: { projectId: project.id }, include: { tag: true }, orderBy: [{ createdAt: 'asc' }] }),
-      this.findSelectedDrafts(project.id, dto, ['project', project.id]),
+    const [{ genres, tags }, selectedDrafts] = await Promise.all([
+      this.projects.getContextTaxonomy(project.id),
+      this.findSelectedDrafts(project.id, dto, project.id),
     ]);
 
     genres.forEach((item: AnyRecord) => addSourceRef(refs, 'genre', item.genreId ?? item.genre?.id, item.genre?.name));
@@ -345,13 +388,13 @@ export class ContextBuilderService {
     addSourceRef(refs, 'chapter', chapter.id, chapter.title);
 
     const [volume, chapterPlan, previousChapterSummaries, currentChapterSummary, scenes, assets, selectedDrafts] = await Promise.all([
-      chapter.volumeId ? this.prisma.volume.findFirst({ where: { id: chapter.volumeId, projectId: project.id, deletedAt: null } }) : null,
-      this.findChapterPlan(project.id, chapter.id),
-      this.findPreviousChapterSummaries(project.id, chapter.orderIndex, dto.previousChapterCount),
-      this.prisma.chapterSummary.findFirst({ where: { projectId: project.id, chapterId: chapter.id, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestOrderBy }),
-      this.prisma.scene.findMany({ where: { projectId: project.id, chapterId: chapter.id, deletedAt: null }, orderBy: chapterOrderBy }),
+      chapter.volumeId ? this.planning.findActiveVolume(project.id, chapter.volumeId) : null,
+      this.planning.findChapterPlanForContext(project.id, chapter.id),
+      this.chapters.listPreviousConfirmedSummaries(project.id, chapter.orderIndex, dto.previousChapterCount),
+      this.chapters.findConfirmedSummary(project.id, chapter.id),
+      this.scenes.listChapterScenes(project.id, chapter.id),
       this.findTopAssets(project.id),
-      this.findSelectedDrafts(project.id, dto, ['chapter', chapter.id]),
+      this.findSelectedDrafts(project.id, dto, chapter.id),
     ]);
 
     if (volume) addSourceRef(refs, 'volume', volume.id, volume.title);
@@ -360,12 +403,12 @@ export class ContextBuilderService {
     if (currentChapterSummary) addSourceRef(refs, 'chapter_summary', currentChapterSummary.id);
 
     const sceneContexts = [];
-    for (const scene of scenes.filter((item: AnyRecord) => item.canonStatus !== 'archived')) {
+    for (const scene of scenes.filter((item) => item.canonStatus !== 'archived')) {
       addSourceRef(refs, 'scene', scene.id, scene.title);
       const [scenePlan, summary, handoff] = await Promise.all([
-        this.findScenePlan(project.id, scene),
-        this.prisma.sceneSummary.findFirst({ where: { projectId: project.id, sceneId: scene.id, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestOrderBy }),
-        this.prisma.sceneHandoff.findFirst({ where: { projectId: project.id, sceneId: scene.id, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestOrderBy }),
+        this.scenes.findPlanForContext(project.id, scene),
+        this.scenes.findConfirmedSummary(project.id, chapter.id, scene.id),
+        this.scenes.findConfirmedHandoff(project.id, chapter.id, scene.id),
       ]);
       if (scenePlan) addSourceRef(refs, 'scene_plan', scenePlan.id, scenePlan.title);
       if (summary) addSourceRef(refs, 'scene_summary', summary.id);
@@ -392,8 +435,10 @@ export class ContextBuilderService {
   }
 
   private async buildGenerateScene(project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
-    if (!dto.sceneId) throw new BadRequestException('sceneId is required for generate_scene');
-    const scene = await this.ensureScene(project.id, dto.sceneId);
+    if (!dto.sceneId) throw new BadRequestException(`sceneId is required for ${dto.purpose}`);
+    const scene = await this.scenes.getScene(project.id, dto.sceneId);
+    if (scene.canonStatus === 'archived') throw new NotFoundException(`Scene ${scene.id} not found in project ${project.id}`);
+    if (dto.chapterId && dto.chapterId !== scene.chapterId) throw new BadRequestException('scene does not belong to the supplied chapterId');
     const chapter = await this.ensureChapter(project.id, scene.chapterId);
     const refs: SourceRef[] = [];
     addSourceRef(refs, 'project', project.id, project.title);
@@ -401,13 +446,13 @@ export class ContextBuilderService {
     addSourceRef(refs, 'scene', scene.id, scene.title);
 
     const [chapterPlan, scenePlan, previousScenes, assets, povCharacter, primaryLocation, selectedDrafts] = await Promise.all([
-      this.findChapterPlan(project.id, chapter.id),
-      this.findScenePlan(project.id, scene),
-      this.prisma.scene.findMany({ where: { projectId: project.id, chapterId: chapter.id, deletedAt: null }, orderBy: chapterOrderBy }),
+      this.planning.findChapterPlanForContext(project.id, chapter.id),
+      this.scenes.findPlanForContext(project.id, scene),
+      this.scenes.listChapterScenes(project.id, chapter.id),
       this.findTopAssets(project.id),
-      scene.povCharacterId ? this.prisma.character.findFirst({ where: { id: scene.povCharacterId, projectId: project.id, canonStatus: 'confirmed', deletedAt: null } }) : null,
-      scene.primaryLocationId ? this.prisma.location.findFirst({ where: { id: scene.primaryLocationId, projectId: project.id, canonStatus: 'confirmed', deletedAt: null } }) : null,
-      this.findSelectedDrafts(project.id, dto, ['scene', scene.id]),
+      scene.povCharacterId ? this.characters.findConfirmedForContext(project.id, scene.povCharacterId) : null,
+      scene.primaryLocationId ? this.locations.findConfirmedForContext(project.id, scene.primaryLocationId) : null,
+      this.findSelectedDrafts(project.id, dto, scene.id),
     ]);
 
     if (chapterPlan) addSourceRef(refs, 'chapter_plan', chapterPlan.id, chapterPlan.title);
@@ -417,8 +462,11 @@ export class ContextBuilderService {
 
     const priorScenes = previousScenes.filter((item: AnyRecord) => item.orderIndex < scene.orderIndex && item.canonStatus !== 'archived');
     const priorSceneOrder = new Map(priorScenes.map((item: AnyRecord, index: number) => [item.id, index]));
-    const previousSceneSummariesRaw = await this.prisma.sceneSummary.findMany({ where: { projectId: project.id, chapterId: chapter.id, sceneId: { in: priorScenes.map((item: AnyRecord) => item.id) }, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestOrderBy });
-    const previousSceneHandoffsRaw = await this.prisma.sceneHandoff.findMany({ where: { projectId: project.id, chapterId: chapter.id, sceneId: { in: priorScenes.map((item: AnyRecord) => item.id) }, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestOrderBy });
+    const priorIds = priorScenes.map((item) => item.id);
+    const [previousSceneSummariesRaw, previousSceneHandoffsRaw] = priorIds.length ? await Promise.all([
+      this.scenes.listConfirmedSummaries(project.id, chapter.id, priorIds),
+      this.scenes.listConfirmedHandoffs(project.id, chapter.id, priorIds),
+    ]) : [[], []];
     const previousSceneSummaries = this.latestPerScene(previousSceneSummariesRaw).sort((a, b) => (priorSceneOrder.get(a.sceneId) ?? 0) - (priorSceneOrder.get(b.sceneId) ?? 0));
     const previousSceneHandoffs = this.latestPerScene(previousSceneHandoffsRaw).sort((a, b) => (priorSceneOrder.get(a.sceneId) ?? 0) - (priorSceneOrder.get(b.sceneId) ?? 0));
     const previousHandoff = previousSceneHandoffs[previousSceneHandoffs.length - 1] ?? null;
@@ -469,53 +517,18 @@ export class ContextBuilderService {
     };
   }
 
-  private async ensureProject(projectId: string) {
+  private async ensureProject(projectId: string, client: Prisma.TransactionClient = this.prisma) {
     const id = trimId(projectId);
     if (!id) throw new BadRequestException('projectId is required');
-    const project = await this.prisma.project.findFirst({ where: { id, deletedAt: null } });
+    const project = await this.projects.getActiveProject(id, client);
     if (!project) throw new NotFoundException(`Project ${projectId} not found`);
     return project;
   }
 
   private async ensureChapter(projectId: string, chapterId: string) {
-    const chapter = await this.prisma.chapter.findFirst({ where: { id: chapterId, projectId, deletedAt: null } });
-    if (!chapter) throw new NotFoundException(`Chapter ${chapterId} not found in project ${projectId}`);
+    const chapter = await this.chapters.getChapter(projectId, chapterId);
+    if (chapter.status === 'archived') throw new NotFoundException(`Chapter ${chapterId} not found in project ${projectId}`);
     return chapter;
-  }
-
-  private async ensureScene(projectId: string, sceneId: string) {
-    const scene = await this.prisma.scene.findFirst({ where: { id: sceneId, projectId, deletedAt: null } });
-    if (!scene || scene.canonStatus === 'archived') throw new NotFoundException(`Scene ${sceneId} not found in project ${projectId}`);
-    return scene;
-  }
-
-  private async findChapterPlan(projectId: string, chapterId: string) {
-    const confirmed = await this.prisma.chapterPlan.findFirst({ where: { projectId, chapterId, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestOrderBy });
-    if (confirmed) return confirmed;
-    const plans = await this.prisma.chapterPlan.findMany({ where: { projectId, chapterId, deletedAt: null }, orderBy: latestOrderBy });
-    return plans.find((plan: AnyRecord) => plan.canonStatus !== 'archived') ?? null;
-  }
-
-  private async findScenePlan(projectId: string, scene: AnyRecord) {
-    if (scene.currentPlanId) {
-      const current = await this.prisma.scenePlan.findFirst({ where: { id: scene.currentPlanId, projectId, sceneId: scene.id, deletedAt: null } });
-      if (current && current.canonStatus !== 'archived') return current;
-    }
-    const confirmed = await this.prisma.scenePlan.findFirst({ where: { projectId, sceneId: scene.id, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestOrderBy });
-    if (confirmed) return confirmed;
-    const plans = await this.prisma.scenePlan.findMany({ where: { projectId, sceneId: scene.id, deletedAt: null }, orderBy: latestOrderBy });
-    return plans.find((plan: AnyRecord) => plan.canonStatus !== 'archived') ?? null;
-  }
-
-  private async findPreviousChapterSummaries(projectId: string, beforeOrderIndex: number, count: number) {
-    if (count === 0) return [];
-    const previousChapters = await this.prisma.chapter.findMany({ where: { projectId, orderIndex: { lt: beforeOrderIndex }, deletedAt: null }, orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }], take: count });
-    const summaries = [];
-    for (const chapter of previousChapters.reverse()) {
-      const summary = await this.prisma.chapterSummary.findFirst({ where: { projectId, chapterId: chapter.id, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestOrderBy });
-      if (summary) summaries.push(summary);
-    }
-    return summaries;
   }
 
   private latestPerScene(rows: AnyRecord[]) {
@@ -528,26 +541,20 @@ export class ContextBuilderService {
 
   private async findTopAssets(projectId: string) {
     const [characters, locations, factions, species, worldRules, worldItems, storyItems, abilities] = await Promise.all([
-      this.prisma.character.findMany({ where: { projectId, canonStatus: 'confirmed', deletedAt: null }, orderBy: importanceOrderBy, take: topAssetLimit }),
-      this.prisma.location.findMany({ where: { projectId, canonStatus: 'confirmed', deletedAt: null }, orderBy: importanceOrderBy, take: topAssetLimit }),
-      this.prisma.faction.findMany({ where: { projectId, canonStatus: 'confirmed', deletedAt: null }, orderBy: importanceOrderBy, take: topAssetLimit }),
-      this.prisma.species.findMany({ where: { projectId, canonStatus: 'confirmed', deletedAt: null }, orderBy: importanceOrderBy, take: topAssetLimit }),
-      this.prisma.worldRule.findMany({ where: { projectId, canonStatus: 'confirmed', deletedAt: null }, orderBy: importanceOrderBy, take: topAssetLimit }),
-      this.prisma.worldItem.findMany({ where: { projectId, canonStatus: 'confirmed', deletedAt: null }, orderBy: importanceOrderBy, take: topAssetLimit }),
-      this.prisma.storyItem.findMany({ where: { projectId, canonStatus: 'confirmed', deletedAt: null }, orderBy: importanceOrderBy, take: topAssetLimit }),
-      this.prisma.ability.findMany({ where: { projectId, canonStatus: 'confirmed', deletedAt: null }, orderBy: importanceOrderBy, take: topAssetLimit }),
+      this.characters.listForContext(projectId, topAssetLimit),
+      this.locations.listForContext(projectId, topAssetLimit),
+      this.factions.listForContext(projectId, topAssetLimit),
+      this.species.listForContext(projectId, topAssetLimit),
+      this.worldRules.listForContext(projectId, topAssetLimit),
+      this.worldItems.listForContext(projectId, topAssetLimit),
+      this.storyItems.listForContext(projectId, topAssetLimit),
+      this.abilities.listForContext(projectId, topAssetLimit),
     ]);
     return { characters, locations, factions, species, worldRules, worldItems, storyItems, abilities };
   }
 
-  private async findSelectedDrafts(projectId: string, dto: ReturnType<ContextBuilderService['normalizeDto']>, target: ['project' | 'chapter' | 'scene', string]) {
-    const drafts = await this.prisma.generatedDraft.findMany({ where: { projectId, status: 'pending', deletedAt: null }, orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }] });
-    const selected = new Set(dto.selectedDraftIds);
-    return drafts.filter((draft: AnyRecord) => {
-      if (selected.has(draft.id)) return true;
-      if (!dto.includeDrafts) return false;
-      return draft.targetId === target[1];
-    });
+  private findSelectedDrafts(projectId: string, dto: ReturnType<ContextBuilderService['normalizeDto']>, targetId: string) {
+    return this.drafts.listForContext(projectId, dto.selectedDraftIds, dto.includeDrafts ? targetId : undefined);
   }
 
   private pickAssets(assets: Awaited<ReturnType<ContextBuilderService['findTopAssets']>>) {

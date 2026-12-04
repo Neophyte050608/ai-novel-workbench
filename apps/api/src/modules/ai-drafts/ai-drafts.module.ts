@@ -1,18 +1,16 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../infrastructure/prisma/prisma.module';
 import { ChaptersModule } from '../chapters/chapters.module';
-import { ContextBuilderModule } from '../context-builder/context-builder.module';
-import { LlmProviderModule } from '../llm-provider/llm-provider.module';
 import { ScenesModule } from '../scenes/scenes.module';
-import { AiDraftsController, GlobalAiDraftsController } from './ai-drafts.controller';
+import { AiDraftsController, NewProjectCandidateController } from './ai-drafts.controller';
 import { AiDraftsService } from './ai-drafts.service';
-import { ProjectProfileDraftGenerationService } from './project-profile-draft-generation.service';
-import { GenerationReferencesModule } from '../generation/generation-references.module';
+import { GenerationReferencesModule } from '../generation-references/generation-references.module';
+import { ProjectsModule } from '../projects/projects.module';
 
 @Module({
-  imports: [PrismaModule, ChaptersModule, ScenesModule, ContextBuilderModule, LlmProviderModule, GenerationReferencesModule],
-  controllers: [AiDraftsController, GlobalAiDraftsController],
-  providers: [AiDraftsService, ProjectProfileDraftGenerationService],
+  imports: [PrismaModule, ChaptersModule, ScenesModule, GenerationReferencesModule, ProjectsModule],
+  controllers: [AiDraftsController, NewProjectCandidateController],
+  providers: [AiDraftsService],
   exports: [AiDraftsService],
 })
 export class AiDraftsModule {}

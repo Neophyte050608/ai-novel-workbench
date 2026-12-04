@@ -2,24 +2,23 @@ import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common
 import { AiDraftsService } from './ai-drafts.service';
 import { ApplyAiDraftDto } from './dto/apply-ai-draft.dto';
 import { CreateAiDraftDto } from './dto/create-ai-draft.dto';
-import { ProjectProfileDraftGenerationService } from './project-profile-draft-generation.service';
 import { RegenerateAiDraftDto } from './dto/regenerate-ai-draft.dto';
 import { UpdateAiDraftDto } from './dto/update-ai-draft.dto';
-import { ReviseProjectProfileDto } from './dto/revise-project-profile.dto';
+import { CreateProjectDto } from '../projects/dto/create-project.dto';
 
-@Controller('ai-drafts')
-export class GlobalAiDraftsController {
-  constructor(private readonly projectProfileGeneration: ProjectProfileDraftGenerationService) {}
+@Controller('ai-drafts/project-profile')
+export class NewProjectCandidateController {
+  constructor(private readonly drafts: AiDraftsService) {}
 
-  @Post('generation/project-profile')
-  createNewProjectProfileCandidate(@Body() dto: { idea?: string; userGuidance?: string; providerId?: string; model?: string; temperature?: number }) {
-    return this.projectProfileGeneration.createNewProjectProfileCandidate(dto);
+  @Post(':draftId/create-project')
+  createProject(@Param('draftId') draftId: string, @Body() input: CreateProjectDto) {
+    return this.drafts.createProjectFromCandidate(draftId, input);
   }
 }
 
 @Controller('projects/:projectId/ai-drafts')
 export class AiDraftsController {
-  constructor(private readonly drafts: AiDraftsService, private readonly projectProfileGeneration: ProjectProfileDraftGenerationService) {}
+  constructor(private readonly drafts: AiDraftsService) {}
 
   @Get()
   listDrafts(@Param('projectId') projectId: string, @Query('targetType') targetType?: string, @Query('targetId') targetId?: string, @Query('status') status?: string) {
@@ -29,11 +28,6 @@ export class AiDraftsController {
   @Post()
   createDraft(@Param('projectId') projectId: string, @Body() dto: CreateAiDraftDto) {
     return this.drafts.createDraft(projectId, dto);
-  }
-
-  @Post('generation/project-profile')
-  createProjectProfileDraft(@Param('projectId') projectId: string, @Body() dto: ReviseProjectProfileDto) {
-    return this.projectProfileGeneration.createProjectProfileDraft(projectId, dto);
   }
 
   @Get(':draftId')
