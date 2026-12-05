@@ -1,24 +1,55 @@
 /* ---------- 外壳 ---------- */
-const VIEWS = ['lang', 'shelf', 'dossier', 'chapter', 'chars', 'locs', 'rel', 'memory'];
+const VIEWS = ['lang', 'shelf', 'create', 'dossier', 'prep', 'planning', 'chapter', 'scenes', 'chars', 'locs', 'rel', 'world', 'settings', 'memory'];
+
 function render() {
-  $('#view-lang').innerHTML = V.lang;
-  $('#view-shelf').innerHTML = V.shelf;
-  ['dossier', 'chapter', 'chars', 'locs', 'rel', 'memory'].forEach((v) => ($(`#view-${v}`).innerHTML = V[v]()));
+  const ava = $('#brandAva');
+  if (ava) ava.src = U.img('avatar');
+  $('#view-lang').innerHTML = V.lang();
+  $('#view-shelf').innerHTML = V.shelf();
+  VIEWS.slice(2).forEach((v) => {
+    const el = $(`#view-${v}`);
+    if (el && V[v]) el.innerHTML = V[v]();
+  });
 }
+
 function go(view) {
-  $$('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
-  $$('.view').forEach((v) => v.classList.toggle('on', v.id === `view-${view}`));
-  if (!['lang', 'shelf'].includes(view)) $(`#view-${view}`).innerHTML = V[view]();
-  history.replaceState(null, '', `${location.search}#${view}`);
+  let target = view;
+  if (view.startsWith('world:')) {
+    WD.kind = view.split(':')[1];
+    target = 'world';
+  }
+  if (!VIEWS.includes(target)) target = 'lang';
+  $$('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === target));
+  $$('.view').forEach((v) => v.classList.toggle('on', v.id === `view-${target}`));
+  if (target === 'shelf') $('#view-shelf').innerHTML = V.shelf();
+  else if (target !== 'lang' && V[target]) $(`#view-${target}`).innerHTML = V[target]();
+  history.replaceState(null, '', `${location.search}#${target}`);
   window.scrollTo({ top: 0 });
-  A[`enter_${view}`]?.();
+  A[`enter_${target}`]?.();
 }
+
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-view]'); if (t) go(t.dataset.view);
-  const g = e.target.closest('[data-goto]'); if (g) { const v = V.navView[g.dataset.goto]; v ? go(v) : toast('该模块沿用现有结构，原型未单独展开'); }
+  const t = e.target.closest('[data-view]'); if (t) { go(t.dataset.view); return; }
+  const g = e.target.closest('[data-goto]');
+  if (g) {
+    const v = V.navView[g.dataset.goto];
+    v ? go(v) : toast('该模块沿用统一纸墨结构');
+    return;
+  }
   const r = e.target.closest('[data-replay]'); if (r) A[`demo_${r.dataset.replay}`]?.();
-  if (e.target.closest('[data-action=new-book]')) toast('进入新建小说页（手动 / 请书灵），原型未展开');
+  if (e.target.closest('[data-action=new-book-ai]')) { CR.mode = 'ai'; go('create'); return; }
+  if (e.target.closest('[data-action=new-book-manual]')) { CR.mode = 'manual'; go('create'); return; }
+  const ld = e.target.closest('[data-lang-demo]');
+  if (ld) {
+    if (ld.dataset.langDemo === 'inline') { go('dossier'); DZ.fullEdit = true; DZ.dirty = false; DZ.rerender(); }
+    else if (ld.dataset.langDemo === 'studio') { PR.stage = 'world'; PR.beat = 3; go('prep'); }
+    else if (ld.dataset.langDemo === 'rel-omni') { RG.mode = 'omni'; RG.viewMode = 'graph'; RG.showGhost = true; RG.focusKey = 'character:c0'; RG.sel = null; go('rel'); }
+    else if (ld.dataset.langDemo === 'chapter-ai') { CH.tab = 'flow'; CH.sceneTab = 'version'; go('chapter'); }
+    else if (ld.dataset.langDemo === 'standard') RG.openRelDialog(D.relationships[0]);
+    else if (ld.dataset.langDemo === 'danger') U.confirmDanger('确认删除记录？', '这是朱砂破坏性确认弹窗示例，用于删除小说、章节、实体或关系前的二次防误触。', () => toast('已演示破坏性操作确认'));
+  }
 });
+
 $('#themeBtn').onclick = () => {
   const dark = document.documentElement.dataset.theme !== 'dark';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -63,7 +94,7 @@ A.demo_turn = () => {
 };
 A.demo_condense = () => {
   const s = $('#mo-condense');
-  if (!s.firstChild) s.innerHTML = '<div class="condense"><div class="halo"></div><img src="../../../../apps/web/src/assets/book-spirit/optimized/book-spirit-character-empty.png" alt=""><span></span><span></span><span></span><span></span><span></span><div class="core"></div></div>';
+  if (!s.firstChild) s.innerHTML = `<div class="condense"><div class="halo"></div><img src="${U.img('empty')}" alt=""><span></span><span></span><span></span><span></span><span></span><div class="core"></div></div>`;
   s.firstChild.classList.toggle('running');
 };
 A.demo_reveal = () => {
@@ -98,24 +129,29 @@ A.enter_lang = () => ['settle', 'dissipate', 'stamp', 'lamp', 'turn', 'reveal', 
 
 /* ---------- 书架 ---------- */
 function selectBook(id) {
-  const b = V.books.find((x) => x.id === id);
-  $$('.spine').forEach((s) => s.classList.toggle('on', s.dataset.book === id));
+  const b = V.books.find((x) => x.id === id) || V.books[0];
+  if (!b) return;
+  $$('.spine').forEach((s) => s.classList.toggle('on', s.dataset.book === b.id));
   $('#flyleaf').innerHTML = `<article class="paper flyleaf anim-unfold">
-    <div class="kicker">扉页 · ${b.status}</div>
-    <h2>${b.title}${b.sub ? ` <span class="muted serif" style="font-size:15px;font-weight:400">${b.sub}</span>` : ''}</h2>
-    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="seal">${b.genre}</span>${b.tags.map((t) => `<span class="tag gold">${t}</span>`).join('')}</div>
-    ${b.intro ? `<p class="intro">${b.intro}</p>` : '<p class="intro muted">这本书还是一张白纸。</p>'}
+    <div class="kicker">扉页 · ${U.esc(b.status)}</div>
+    <h2>${U.esc(b.title)}${b.sub ? ` <span class="muted serif" style="font-size:15px;font-weight:400">${U.esc(b.sub)}</span>` : ''}</h2>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="seal">${U.esc(b.genre)}</span>${b.tags.map((t) => `<span class="tag gold">${U.esc(t)}</span>`).join('')}</div>
+    ${b.intro ? `<p class="intro">${U.esc(b.intro)}</p>` : '<p class="intro muted">这本书还是一张白纸。</p>'}
     <div class="stats"><div><b>${b.chapters}</b><span>章</span></div><div><b>${b.chars}</b><span>人物</span></div><div><b>${b.words}</b><span>字</span></div>${b.pending ? `<div><b style="color:var(--light)">${b.pending}</b><span>份草案待审</span></div>` : ''}</div>
-    <button class="btn ink" data-view="chapter">翻开这本书</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+      <button class="btn ink" data-view="dossier">打开卷宗</button>
+      <button class="btn" data-view="chapter">章节执笔</button>
+      <button class="btn light" data-view="prep">书灵推演台</button>
+    </div>
   </article>`;
 }
 A.enter_shelf = () => {
   const rack = $('#rack');
-  if (!rack.children.length) {
-    rack.innerHTML = V.books.map((b, i) => `<button class="spine" data-book="${b.id}" style="--sc:${b.color};height:${[250, 210, 262, 196, 180][i]}px">${b.pending ? '<i class="pend"></i>' : ''}<span class="label">${b.title}</span><span class="seal">${b.genre}</span></button>`).join('');
-    rack.onclick = (e) => { const s = e.target.closest('.spine'); if (s) selectBook(s.dataset.book); };
-  }
-  selectBook($('.spine.on')?.dataset.book || 'wugang');
+  if (!rack) return;
+  $('#rackCount').textContent = `${V.books.length} 部 · 点书脊抽出`;
+  rack.innerHTML = V.books.map((b, i) => `<button class="spine" data-book="${b.id}" style="--sc:${b.color};height:${[250, 210, 262, 196, 180][i % 5]}px">${b.pending ? '<i class="pend"></i>' : ''}<span class="label">${U.esc(b.title)}</span><span class="seal">${U.esc(b.genre)}</span></button>`).join('');
+  rack.onclick = (e) => { const s = e.target.closest('.spine'); if (s) selectBook(s.dataset.book); };
+  selectBook($('.spine.on')?.dataset.book || V.books[0]?.id);
 };
 
 /* ---------- 启动 ---------- */
@@ -123,9 +159,15 @@ render();
 if (location.search.includes('dark')) $('#themeBtn').click();
 const start = location.hash.slice(1);
 go(VIEWS.includes(start) ? start : 'lang');
-/* 截图用的直达参数：?open=sheet|review  ?tab=…  ?depth=2 */
+/* 直达参数：?open=edit|review|prep  ?tab=…  ?depth=2  ?world=rules */
 const QS = new URLSearchParams(location.search);
-if (QS.get('tab')) { CH.tab = RO.tab = MM.mode = QS.get('tab'); go(start); }
+if (QS.get('world')) { WD.kind = QS.get('world'); go('world'); }
+if (QS.get('tab')) { CH.tab = RO.tab = MM.mode = QS.get('tab'); go(start || 'chapter'); }
 if (QS.get('depth')) { RG.depth = 2; go('rel'); }
-if (QS.get('open') === 'sheet') $('#dzAi')?.click();
-if (QS.get('open') === 'review') { $('#dzAi')?.click(); $('#dzSheet').innerHTML = V.dzSheet('review'); U.dzCount(); }
+if (QS.get('rel')) {
+  const rm = QS.get('rel');
+  if (rm === 'ledger') { RG.viewMode = 'ledger'; } else if (['chars', 'omni', 'factions'].includes(rm)) { RG.mode = rm; RG.viewMode = 'graph'; }
+  go('rel');
+}
+if (QS.get('open') === 'edit') { go('dossier'); DZ.fullEdit = true; DZ.dirty = false; DZ.rerender(); }
+if (QS.get('open') === 'review' || QS.get('open') === 'sheet' || QS.get('open') === 'prep') { go('prep'); }
