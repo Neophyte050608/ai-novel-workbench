@@ -8,18 +8,25 @@
 <link rel="stylesheet" href="motion.css">
 <link rel="stylesheet" href="pages.css">
 <link rel="stylesheet" href="pages2.css">
+<link rel="stylesheet" href="pages3.css">
 </head>
 <body>
 <header class="proto-top">
-  <div class="brand"><img src="../../../../apps/web/src/assets/book-spirit/optimized/book-spirit-character-avatar.png" alt="">纸上有灵 <span class="muted small">书灵 UI 方向原型 · v3 真实字段与规模</span></div>
+  <div class="brand"><img id="brandAva" src="../../../../apps/web/src/assets/book-spirit/optimized/book-spirit-character-avatar.png" alt="">纸上有灵 <span class="muted small">书灵 UI 方向原型 · v6 原地执笔 · 推演台 · 全域关系脉络</span></div>
   <nav class="proto-tabs" id="tabs">
     <button data-view="lang">视觉语言</button>
     <button data-view="shelf">书架</button>
+    <button data-view="create">新建小说</button>
     <button data-view="dossier">小说卷宗</button>
+    <button data-view="prep">书灵推演台</button>
+    <button data-view="planning">卷章规划</button>
     <button data-view="chapter">章节执笔</button>
+    <button data-view="scenes">场景工坊</button>
     <button data-view="chars">人物档案</button>
     <button data-view="locs">地点风物</button>
     <button data-view="rel">关系脉络</button>
+    <button data-view="world">世界档案</button>
+    <button data-view="settings">灵枢设置</button>
     <button data-view="memory">记忆册</button>
   </nav>
   <div class="proto-tools">
@@ -30,22 +37,35 @@
 <main>
   <section class="view" id="view-lang"></section>
   <section class="view" id="view-shelf"></section>
+  <section class="view" id="view-create"></section>
   <section class="view" id="view-dossier"></section>
+  <section class="view" id="view-prep"></section>
+  <section class="view" id="view-planning"></section>
   <section class="view" id="view-chapter"></section>
+  <section class="view" id="view-scenes"></section>
   <section class="view" id="view-chars"></section>
   <section class="view" id="view-locs"></section>
   <section class="view" id="view-rel"></section>
+  <section class="view" id="view-world"></section>
+  <section class="view" id="view-settings"></section>
   <section class="view" id="view-memory"></section>
 </main>
 <script src="data.js"></script>
 <script src="shell.js"></script>
 <script src="core.js"></script>
+<script src="dialog.js"></script>
 <script src="views-a.js"></script>
+<script src="v-create.js"></script>
 <script src="v-dossier.js"></script>
+<script src="v-prep.js"></script>
+<script src="v-planning.js"></script>
 <script src="v-chapter.js"></script>
+<script src="v-scenes.js"></script>
 <script src="v-chars.js"></script>
 <script src="v-locs.js"></script>
 <script src="v-rel.js"></script>
+<script src="v-world.js"></script>
+<script src="v-settings.js"></script>
 <script src="v-memory.js"></script>
 <script src="app.js"></script>
 </body>
