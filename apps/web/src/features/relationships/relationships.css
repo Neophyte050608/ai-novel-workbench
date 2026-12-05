@@ -37,9 +37,11 @@
   color: var(--spirit-ink-2);
 }
 
-.spirit-relation-type-filter .semi-checkboxGroup {
+.spirit-relation-type-filter .semi-checkboxGroup-wrapper {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px 14px;
 }
 

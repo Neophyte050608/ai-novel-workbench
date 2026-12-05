@@ -145,6 +145,17 @@
   min-width: 0;
 }
 
+.spirit-settings-layout .spirit-provider-model-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.spirit-settings-layout .spirit-provider-model-head label { margin-bottom: 0; }
+
 .spirit-settings-layout .spirit-provider-fields label {
   display: block;
   margin-bottom: 8px;

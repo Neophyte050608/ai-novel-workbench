@@ -1,6 +1,6 @@
 type AppView = 'shelf' | 'settings';
 type ProjectViewMode = 'shelf' | 'manual-create' | 'workspace';
-export type WorkspaceSection = 'info' | 'planning' | 'chapters' | 'scenes' | 'characters' | 'locations' | 'factions' | 'species' | 'rules' | 'worldItems' | 'assets' | 'relationships';
+export type WorkspaceSection = 'info' | 'preparation' | 'planning' | 'chapters' | 'scenes' | 'characters' | 'locations' | 'factions' | 'species' | 'rules' | 'worldItems' | 'assets' | 'relationships';
 type ChapterTab = 'flow' | 'body' | 'summaries' | 'versions' | 'overview';
 type SceneTab = 'plan' | 'version' | 'summary' | 'handoff';
 type EntityDetailTab = 'overview' | 'relations' | 'identities' | 'states' | 'locationRules' | 'locationFactions';
@@ -19,6 +19,9 @@ export type NovelLocationState = {
   volumeId?: string;
   planId?: string;
   includeArchived?: boolean;
+  preparationKind?: 'characters' | 'locations';
+  preparationQuickEntry?: boolean;
+  preparationFromAiCreate?: boolean;
 };
 
 export type EntityModuleState = {
@@ -32,7 +35,7 @@ const locationStorageKey = 'ai-novel-workbench.location.v1';
 const entityStoragePrefix = 'ai-novel-workbench.entity-module.v1';
 const projectViewModes: ProjectViewMode[] = ['shelf', 'manual-create', 'workspace'];
 const appViews: AppView[] = ['shelf', 'settings'];
-const workspaceSections: WorkspaceSection[] = ['info', 'planning', 'chapters', 'scenes', 'characters', 'locations', 'factions', 'species', 'rules', 'worldItems', 'assets', 'relationships'];
+const workspaceSections: WorkspaceSection[] = ['info', 'preparation', 'planning', 'chapters', 'scenes', 'characters', 'locations', 'factions', 'species', 'rules', 'worldItems', 'assets', 'relationships'];
 const chapterTabs: ChapterTab[] = ['flow', 'body', 'summaries', 'versions', 'overview'];
 const sceneTabs: SceneTab[] = ['plan', 'version', 'summary', 'handoff'];
 const entityDetailTabs: EntityDetailTab[] = ['overview', 'relations', 'identities', 'states'];
@@ -83,6 +86,9 @@ function normalizeLocation(value: NovelLocationState): NovelLocationState {
     volumeId: normalizeString(value.volumeId),
     planId: normalizeString(value.planId),
     includeArchived: typeof value.includeArchived === 'boolean' ? value.includeArchived : undefined,
+    preparationKind: pickAllowed(value.preparationKind, ['characters', 'locations'] as const),
+    preparationQuickEntry: typeof value.preparationQuickEntry === 'boolean' ? value.preparationQuickEntry : undefined,
+    preparationFromAiCreate: typeof value.preparationFromAiCreate === 'boolean' ? value.preparationFromAiCreate : undefined,
   };
 }
 
@@ -105,11 +111,14 @@ export function readUrlLocation(): NovelLocationState {
     volumeId: params.get('volumeId') ?? undefined,
     planId: params.get('planId') ?? undefined,
     includeArchived: includeArchivedParam === null ? undefined : includeArchivedParam === '1' || includeArchivedParam === 'true',
+    preparationKind: pickAllowed(params.get('preparationKind'), ['characters', 'locations'] as const),
+    preparationQuickEntry: params.has('preparationQuickEntry') ? params.get('preparationQuickEntry') === '1' : undefined,
+    preparationFromAiCreate: params.has('preparationFromAiCreate') ? params.get('preparationFromAiCreate') === '1' : undefined,
   });
 }
 
 function removeScopedParams(params: URLSearchParams) {
-  ['app', 'view', 'projectId', 'section', 'chapterId', 'chapterTab', 'sceneId', 'sceneTab', 'volumeId', 'planId', 'includeArchived'].forEach((key) => params.delete(key));
+  ['app', 'view', 'projectId', 'section', 'chapterId', 'chapterTab', 'sceneId', 'sceneTab', 'volumeId', 'planId', 'includeArchived', 'preparationKind', 'preparationQuickEntry', 'preparationFromAiCreate'].forEach((key) => params.delete(key));
 }
 
 function writeUrlLocation(next: NovelLocationState, history: 'push' | 'replace' = 'replace') {
@@ -130,6 +139,9 @@ function writeUrlLocation(next: NovelLocationState, history: 'push' | 'replace' 
   if (next.volumeId) params.set('volumeId', next.volumeId);
   if (next.planId) params.set('planId', next.planId);
   if (next.includeArchived !== undefined) params.set('includeArchived', next.includeArchived ? '1' : '0');
+  if (next.preparationKind) params.set('preparationKind', next.preparationKind);
+  if (next.preparationQuickEntry !== undefined) params.set('preparationQuickEntry', next.preparationQuickEntry ? '1' : '0');
+  if (next.preparationFromAiCreate !== undefined) params.set('preparationFromAiCreate', next.preparationFromAiCreate ? '1' : '0');
 
   const query = params.toString();
   const nextUrl = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;

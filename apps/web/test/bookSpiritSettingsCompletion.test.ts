@@ -14,8 +14,8 @@ test('settings keep the existing entry and groups without roadmap copy or inert 
   assert.match(page, /aria-current=\{section === 'llm-provider' \? 'page' : undefined\}/);
   assert.doesNotMatch(page, /<Button\b/);
   assert.equal((provider.match(/<section\b/g) || []).length, 4);
-  assert.equal((provider.match(/<Button\b/g) || []).length, 3);
-  for (const handler of ['handleDiscover', 'handleTest', 'handleSave']) {
+  assert.equal((provider.match(/<Button\b/g) || []).length, 4);
+  for (const handler of ['handleDiscover', 'handleRefreshModels', 'handleTest', 'handleSave']) {
     assert.match(provider, new RegExp(`onClick=\\{${handler}\\}`));
   }
 });
@@ -59,7 +59,9 @@ test('discovery, saved-key routing, validation and save payload stay unchanged',
   assert.match(provider, /if \(result.baseUrl\) setBaseUrl\(result.baseUrl\)/);
   assert.match(provider, /setDetectedVersion\(result.version\)/);
   assert.match(provider, /setConnectionState\(result.found \? 'detected' : 'failed'\)/);
-  assert.match(provider, /magpieProvider && !gatewayKey\s*\? await testSavedProvider\(magpieProvider.id\)\s*: await testMagpieConnection\(\{ baseUrl, gatewayKey: gatewayKey \|\| undefined, model \}\)/);
+  assert.match(provider, /magpieProvider && !gatewayKey && baseUrl === magpieProvider.baseUrl && model === magpieProvider.model/);
+  assert.match(provider, /await testSavedProvider\(magpieProvider.id\)/);
+  assert.match(provider, /await testMagpieConnection\(\{ baseUrl, gatewayKey: gatewayKey \|\| undefined, model, providerId: magpieProvider\?\.id \}\)/);
   assert.equal((provider.match(/if \(!model\)/g) || []).length, 2);
   assert.match(provider, /Number.isFinite\(parsedTimeout\) \|\| parsedTimeout <= 0/);
   assert.match(provider, /config: \{ timeoutMs: parsedTimeout \},\s*isDefault: true,\s*isEnabled: true/);

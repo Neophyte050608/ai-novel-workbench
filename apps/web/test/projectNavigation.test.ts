@@ -35,6 +35,18 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
+test('AI creation retains preparation entry on a new project and leaving drops its options', () => {
+  const entered = mergeProjectLocation({ app: 'shelf', view: 'manual-create' }, {
+    app: 'shelf', view: 'workspace', projectId: 'new', section: 'preparation', preparationFromAiCreate: true,
+  });
+  assert.equal(entered.preparationFromAiCreate, true);
+  commitNovelLocation({ ...entered, preparationKind: 'locations', preparationQuickEntry: true });
+  const restored = readInitialNovelLocation();
+  assert.equal(restored.preparationKind, 'locations');
+  assert.equal(restored.preparationQuickEntry, true);
+  assert.equal(mergeProjectLocation(entered, { section: 'info' }).preparationFromAiCreate, undefined);
+});
+
 test('a tab patch preserves its chapter and scene scope', () => {
   assert.deepEqual(mergeProjectLocation(chapters, { chapterTab: 'body', planId: 'not-a-chapter-field' }), {
     ...chapters, chapterTab: 'body',

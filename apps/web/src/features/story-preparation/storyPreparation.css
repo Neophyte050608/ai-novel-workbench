@@ -1,0 +1,49 @@
+.story-preparation-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, .8fr) minmax(0, 1.3fr);
+  gap: var(--spirit-section-gap);
+  min-width: 0;
+}
+.story-preparation-console,
+.story-preparation-review {
+  min-width: 0;
+  background: var(--spirit-paper);
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+}
+.story-preparation-console { display: grid; align-content: start; gap: var(--spirit-space-4); padding: var(--spirit-panel-padding); }
+.story-preparation-layout h3 { margin: 0; font-family: var(--spirit-font-serif); color: var(--spirit-ink); }
+.story-preparation-kind { border: 0; padding: 0; margin: 0; display: flex; gap: var(--spirit-space-4); }
+.story-preparation-kind legend { margin-bottom: var(--spirit-space-2); font-weight: 600; }
+.story-preparation-kind label { display: inline-flex; gap: var(--spirit-space-2); align-items: center; }
+.story-preparation-count,
+.story-preparation-picker { display: grid; gap: var(--spirit-space-2); }
+.story-preparation-cast { display: grid; gap: var(--spirit-space-3); }
+.story-preparation-cast > div { padding: var(--spirit-space-3); border: 1px solid var(--spirit-border); border-radius: var(--spirit-radius-paper); }
+.story-preparation-cast p { margin: var(--spirit-space-2) 0; font-size: 13px; }
+.story-preparation-cast details label { display: grid; gap: var(--spirit-space-2); margin-top: var(--spirit-space-2); }
+.story-preparation-cast input { min-width: 0; padding: var(--spirit-space-2); border: 1px solid var(--spirit-border); border-radius: var(--spirit-radius-paper); }
+.story-preparation-count input { width: 100%; box-sizing: border-box; padding: var(--spirit-space-3); border: 1px solid var(--spirit-border); border-radius: var(--spirit-radius-paper); color: var(--spirit-ink); background: var(--spirit-paper-2); font: inherit; }
+.story-preparation-sources .semi-checkbox { display: flex; margin-block: var(--spirit-space-2); }
+.story-preparation-layout summary { cursor: pointer; color: var(--spirit-ink-3); }
+.story-preparation-layout p { margin: var(--spirit-space-2) 0; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.story-preparation-review { display: flex; flex-direction: column; }
+.story-preparation-review > header,
+.story-preparation-review > footer { padding: var(--spirit-panel-padding); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--spirit-space-3); }
+.story-preparation-review > header { border-bottom: 1px solid var(--spirit-border); }
+.story-preparation-review > footer { border-top: 1px solid var(--spirit-border); }
+.story-preparation-empty { margin: auto; padding: 48px 24px; max-width: 440px; text-align: center; color: var(--spirit-ink-3); }
+.story-preparation-cards { display: grid; gap: var(--spirit-space-4); padding: var(--spirit-panel-padding); }
+.story-preparation-card { border: 1px solid var(--spirit-border); border-radius: var(--spirit-radius-paper); min-width: 0; }
+.story-preparation-card > header { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: var(--spirit-space-2); padding: var(--spirit-space-3); border-bottom: 1px solid var(--spirit-border); }
+.story-preparation-card-body { padding: var(--spirit-space-3); }
+.story-preparation-fields { display: grid; gap: var(--spirit-space-3); }
+.story-preparation-existing { display: grid; gap: var(--spirit-space-2); margin-block: var(--spirit-space-3); }
+.story-preparation-endpoints { display: grid; gap: var(--spirit-space-2); padding-block: var(--spirit-space-2); }
+.story-preparation-endpoints > div { display: grid; gap: var(--spirit-space-2); }
+.story-preparation-layout dl { margin: var(--spirit-space-3) 0 0; display: grid; gap: var(--spirit-space-3); }
+.story-preparation-layout dt { font-weight: 600; color: var(--spirit-ink-3); }
+.story-preparation-layout dd { margin: var(--spirit-space-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+.story-preparation-note { background: var(--spirit-gold-soft); padding: var(--spirit-space-3); }
+.story-preparation-error { color: var(--semi-color-danger); }
+@media (max-width: 980px) { .story-preparation-layout { grid-template-columns: minmax(0, 1fr); } .story-preparation-review { min-height: 340px; } }

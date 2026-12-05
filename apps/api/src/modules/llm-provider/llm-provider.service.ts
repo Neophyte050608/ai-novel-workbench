@@ -210,6 +210,14 @@ export class LlmProviderService {
         const { result } = await this.generateWithProvider(provider, input, metadata);
         return result;
       },
+      stream: (taskId: string, abortSignal: AbortSignal) => this.adapterFor(provider.type).streamText({
+        provider,
+        messages: input.messages,
+        temperature: input.temperature,
+        maxTokens: input.maxTokens,
+        abortSignal,
+        metadata: { ...input.metadata, taskId, ...(projectId ? { projectId } : {}) },
+      }),
     };
   }
 
@@ -260,8 +268,7 @@ export class LlmProviderService {
 
   async listMagpieModels(dto: MagpieModelsDto) {
     validateWrite(dto, writeSchemas.providerModels);
-    const baseUrl = this.normalizeBaseUrl(dto.baseUrl);
-    const gatewayKey = this.normalizeGatewayKey(dto.gatewayKey) || DEFAULT_MAGPIE_GATEWAY_KEY;
+    const { baseUrl, gatewayKey } = await this.resolvePreviewConnection(dto);
     const models = await this.magpieAdapter.listModels(baseUrl, gatewayKey);
 
     return {
@@ -273,7 +280,7 @@ export class LlmProviderService {
 
   async testMagpieConnection(dto: TestMagpieConnectionDto) {
     validateWrite(dto, writeSchemas.providerTest);
-    const baseUrl = this.normalizeBaseUrl(dto.baseUrl);
+    const { baseUrl, gatewayKey } = await this.resolvePreviewConnection(dto);
     const model = this.normalizeModel(dto.model);
     const provider: ResolvedLlmProvider = {
       id: 'magpie-preview',
@@ -281,10 +288,18 @@ export class LlmProviderService {
       type: LLMProviderType.magpie,
       baseUrl,
       model,
-      gatewayKey: this.normalizeGatewayKey(dto.gatewayKey) || DEFAULT_MAGPIE_GATEWAY_KEY,
+      gatewayKey,
     };
 
     return this.magpieAdapter.testConnection({ provider });
+  }
+
+  private async resolvePreviewConnection(dto: MagpieModelsDto) {
+    const saved = dto.providerId ? await this.resolveProvider(dto.providerId, true) : undefined;
+    return {
+      baseUrl: this.normalizeBaseUrl(dto.baseUrl ?? saved?.baseUrl),
+      gatewayKey: this.normalizeGatewayKey(dto.gatewayKey) || saved?.gatewayKey || DEFAULT_MAGPIE_GATEWAY_KEY,
+    };
   }
 
   private async findProvider(id: string): Promise<LLMProvider> {
@@ -375,7 +390,11 @@ export class LlmProviderService {
 
     const message = providerError.message || 'LLM provider request failed';
     if (providerError.code === 'TIMEOUT') {
-      return new RequestTimeoutException(message);
+      return new RequestTimeoutException({
+        error: 'TIMEOUT',
+        message: '模型生成超时。请检查 Magpie 服务，或在模型设置中增加请求超时时间后重试。',
+        details: { retryable: true },
+      });
     }
     if (providerError.code === 'AUTH_FAILED' || providerError.code === 'MODEL_NOT_FOUND' || providerError.code === 'INVALID_BASE_URL' || providerError.code === 'MISSING_GATEWAY_KEY') {
       return new BadRequestException(message);

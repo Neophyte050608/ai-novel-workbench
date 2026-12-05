@@ -12,6 +12,9 @@ export interface EntityBase {
 
 export interface Character extends EntityBase {
   name: string;
+  aliases?: string[];
+  roleType?: string | null;
+  fieldStatus?: import('@ai-novel/shared-types').StoryFieldStatus | null;
   kind?: string | null;
   role?: string | null;
   lifeStatus?: string | null;
@@ -30,6 +33,7 @@ export type CharacterInput = Partial<Omit<Character, 'id' | 'projectId' | 'canon
 };
 
 export interface Location extends EntityBase {
+  fieldStatus?: import('@ai-novel/shared-types').StoryFieldStatus | null;
   parentId?: string | null;
   name: string;
   aliases?: string[];
@@ -161,6 +165,7 @@ export interface WorldItem extends EntityBase {
 export type WorldItemInput = Partial<Omit<WorldItem, 'id' | 'projectId' | 'canonStatus' | 'createdAt' | 'updatedAt' | 'deletedAt'>> & { name?: string };
 
 export interface Relationship extends EntityBase {
+  label?: string | null;
   sourceType: RelationshipEntityType;
   sourceId: string;
   targetType: RelationshipEntityType;
@@ -179,6 +184,7 @@ export interface Relationship extends EntityBase {
 export type RelationshipEntityType = 'character' | 'location' | 'faction' | 'species' | 'story_item' | 'ability' | 'world_rule' | 'world_item' | 'chapter' | 'chapter_plan';
 
 export interface RelationshipInput {
+  label?: string;
   sourceType: RelationshipEntityType;
   sourceId: string;
   targetType: RelationshipEntityType;

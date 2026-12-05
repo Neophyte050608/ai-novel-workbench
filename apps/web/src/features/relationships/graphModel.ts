@@ -115,7 +115,7 @@ export function buildEgoGraph(
   const nodes: EgoNode[] = [{ id: opts.focusId, tier: 0, x: 0, y: 0 }];
   const ring1Angles = new Map<string, number>();
   ring1Ids.forEach((id, index) => {
-    const point = ellipsePoint(index, ring1Ids.length, 260, 220);
+    const point = ellipsePoint(index, ring1Ids.length, 185, 170);
     ring1Angles.set(id, point.angle);
     nodes.push({ id, tier: 1, x: point.x, y: point.y });
   });
@@ -143,7 +143,7 @@ export function buildEgoGraph(
     const visibleRing2 = ranked.slice(0, Math.max(0, limit)).sort((a, b) => a.parentAngle - b.parentAngle || b.importance - a.importance || compareText(a.id, b.id));
     hiddenRing2 = Math.max(0, ranked.length - visibleRing2.length);
     visibleRing2.forEach((record, index) => {
-      const point = ellipsePoint(index, visibleRing2.length, 480, 380);
+      const point = ellipsePoint(index, visibleRing2.length, 345, 270);
       nodes.push({ id: record.id, tier: 2, x: point.x, y: point.y });
     });
   }

@@ -1,10 +1,14 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { CanonStatus } from '@prisma/client';
+import { CanonStatus, type Prisma, type Relationship } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateRelationshipDto } from './dto/create-relationship.dto';
 import { ListRelationshipsQueryDto } from './dto/list-relationships-query.dto';
 import { UpdateRelationshipDto } from './dto/update-relationship.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { isCharacterRelationshipType } from '@ai-novel/shared-types';
+import { CharactersService } from '../characters/characters.service';
+import { lockProject } from '../../infrastructure/prisma/row-lock';
+import { storyImportance } from '../../common/validation/story-dossier';
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_PAGE_SIZE = 50;
@@ -67,7 +71,35 @@ function parseOptionalBoolean(value: string | boolean | undefined, field: string
 
 @Injectable()
 export class RelationshipsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly characters: CharactersService = new CharactersService(prisma),
+  ) {}
+
+  async listConfirmedForContext(projectId: string, take: number) {
+    const results: Relationship[] = [];
+    const pageSize = Math.max(take, 25);
+    let cursor: string | undefined;
+    while (results.length < take) {
+      const page: Relationship[] = await this.prisma.relationship.findMany({
+        where: { projectId, deletedAt: null, canonStatus: 'confirmed', isCurrent: true },
+        orderBy: [{ importance: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
+        take: pageSize,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      const ids = [...new Set(page.flatMap((row) => [
+        ...(row.sourceType === 'character' ? [row.sourceId] : []),
+        ...(row.targetType === 'character' ? [row.targetId] : []),
+      ]))];
+      const confirmed = new Set(ids.length ? (await this.characters.listConfirmedIds(projectId, ids)).map((row) => row.id) : []);
+      results.push(...page.filter((row) =>
+        (row.sourceType !== 'character' || confirmed.has(row.sourceId)) &&
+        (row.targetType !== 'character' || confirmed.has(row.targetId))));
+      if (page.length < pageSize) break;
+      cursor = page[page.length - 1].id;
+    }
+    return results.slice(0, take);
+  }
 
   async listRelationships(projectId: string, query: ListRelationshipsQueryDto = {}) {
     await this.ensureProject(projectId);
@@ -92,24 +124,29 @@ export class RelationshipsService {
 
   async createRelationship(projectId: string, dto: CreateRelationshipDto) {
     this.validateCreate(dto);
-    await this.ensureProject(projectId);
     const endpoints = this.getCreateEndpoints(dto);
-    await this.ensureEndpointBoundary(projectId, endpoints.sourceType, endpoints.sourceId);
-    await this.ensureEndpointBoundary(projectId, endpoints.targetType, endpoints.targetId);
-    this.assertDifferentEndpoints(endpoints);
-    await this.ensureNoDuplicate(projectId, endpoints, dto.relationType.trim(), undefined, dto.isCurrent ?? true);
+    this.assertCharacterType(endpoints, dto.relationType);
+    return this.prisma.$transaction(async (tx) => {
+      await lockProject(tx, projectId, true);
+      const scoped = new RelationshipsService(tx as unknown as PrismaService, this.characters);
+      await scoped.ensureProject(projectId);
+      await scoped.ensureEndpointBoundary(projectId, endpoints.sourceType, endpoints.sourceId);
+      await scoped.ensureEndpointBoundary(projectId, endpoints.targetType, endpoints.targetId);
+      return scoped.createRelationshipRecord(projectId, endpoints, dto);
+    });
+  }
 
-    const data = this.normalizeRelationshipData(dto);
+  private async createRelationshipRecord(projectId: string, endpoints: RelationshipEndpoint, dto: CreateRelationshipDto) {
+    this.assertDifferentEndpoints(endpoints);
+    const direction = this.parseDirection(dto.direction);
+    await this.ensureNoDuplicate(projectId, endpoints, dto.relationType.trim(), direction, undefined, dto.isCurrent ?? true);
     return this.prisma.relationship.create({
       data: {
-        ...data,
+        ...this.normalizeRelationshipData(dto),
+        ...endpoints,
         projectId,
-        sourceType: endpoints.sourceType,
-        sourceId: endpoints.sourceId,
-        targetType: endpoints.targetType,
-        targetId: endpoints.targetId,
         relationType: dto.relationType.trim(),
-        direction: dto.direction?.trim() || 'directed',
+        direction,
         canonStatus: this.parseCanonStatus(dto.canonStatus ?? 'draft'),
         isCurrent: dto.isCurrent ?? true,
         importance: dto.importance ?? 0,
@@ -119,13 +156,22 @@ export class RelationshipsService {
 
   async updateRelationship(projectId: string, relationshipId: string, dto: UpdateRelationshipDto) {
     this.validateUpdate(dto);
+    return this.prisma.$transaction(async (tx) => {
+      await lockProject(tx, projectId, true);
+      return new RelationshipsService(tx as unknown as PrismaService, this.characters).updateRelationshipRecord(projectId, relationshipId, dto);
+    });
+  }
+
+  private async updateRelationshipRecord(projectId: string, relationshipId: string, dto: UpdateRelationshipDto) {
     const existing = await this.getRelationship(projectId, relationshipId);
     const endpoints = this.getUpdateEndpoints(existing, dto);
+    if (dto.relationType !== undefined || dto.sourceType !== undefined || dto.targetType !== undefined) this.assertCharacterType(endpoints, dto.relationType ?? existing.relationType);
     await this.ensureEndpointBoundary(projectId, endpoints.sourceType, endpoints.sourceId);
     await this.ensureEndpointBoundary(projectId, endpoints.targetType, endpoints.targetId);
     this.assertDifferentEndpoints(endpoints);
     const desiredIsCurrent = dto.isCurrent ?? existing.isCurrent;
-    await this.ensureNoDuplicate(projectId, endpoints, (dto.relationType ?? existing.relationType).trim(), relationshipId, desiredIsCurrent);
+    const direction = this.parseDirection(dto.direction ?? existing.direction ?? undefined);
+    await this.ensureNoDuplicate(projectId, endpoints, (dto.relationType ?? existing.relationType).trim(), direction, relationshipId, desiredIsCurrent);
 
     const data = this.normalizeRelationshipData(dto);
     return this.prisma.relationship.update({
@@ -141,6 +187,57 @@ export class RelationshipsService {
         canonStatus: dto.canonStatus === undefined ? undefined : this.parseCanonStatus(dto.canonStatus),
       },
     });
+  }
+
+  async createFromStoryDraft(client: Prisma.TransactionClient, projectId: string, sourceId: string, targetId: string,
+    payload: Record<string, unknown>, schemaVersion: unknown) {
+    const relationType = this.storyText(payload.relationType, 'payload.relationType');
+    const endpoints = { sourceType: 'character', targetType: 'character', sourceId, targetId } as const;
+    this.assertDifferentEndpoints(endpoints);
+    if (schemaVersion === 2) this.assertCharacterType(endpoints, relationType);
+    const label = schemaVersion === 2 ? this.storyText(payload.label, 'payload.label') : this.optionalStoryText(payload.label);
+    const description = schemaVersion === 2 ? this.storyText(payload.description, 'payload.description') : this.optionalStoryText(payload.description);
+    for (const id of [sourceId, targetId].sort()) {
+      const character = await this.characters.findStoryRelationshipEndpoint(projectId, id, client);
+      if (character?.canonStatus !== 'confirmed') throw new BadRequestException('relationship endpoints must be confirmed characters in this project');
+    }
+    const scoped = new RelationshipsService(client as PrismaService, this.characters);
+    return scoped.createRelationshipRecord(projectId, endpoints, {
+      ...endpoints, relationType, label, description, direction: this.optionalStoryText(payload.direction),
+      importance: storyImportance(payload.importance), canonStatus: 'confirmed',
+    });
+  }
+
+  async classifyFromStoryDraft(client: Prisma.TransactionClient, projectId: string, id: string,
+    payload: Record<string, unknown>, metadata: Record<string, unknown>) {
+    if (metadata.mode !== 'classify') throw new BadRequestException('关系修订模式无效');
+    await client.$queryRaw`SELECT "id" FROM "Relationship" WHERE "id" = ${id} AND "projectId" = ${projectId} FOR UPDATE`;
+    const relationship = await client.relationship.findFirst({ where: { id, projectId, deletedAt: null } });
+    if (!relationship || relationship.canonStatus === 'archived' || relationship.sourceType !== 'character' || relationship.targetType !== 'character') {
+      throw new BadRequestException('关系目标不可用');
+    }
+    if (relationship.updatedAt.toISOString() !== metadata.baselineUpdatedAt) throw new ConflictException('关系资料已修改，请重新分类');
+    if (payload.sourceKey !== relationship.sourceId || payload.targetKey !== relationship.targetId) throw new BadRequestException('分类不能修改关系端点');
+    const endpoints = this.getUpdateEndpoints(relationship, {});
+    const relationType = this.storyText(payload.relationType, 'relationType');
+    this.assertCharacterType(endpoints, relationType);
+    for (const endpointId of [relationship.sourceId, relationship.targetId].sort()) {
+      const character = await this.characters.findStoryRelationshipEndpoint(projectId, endpointId, client);
+      if (!character || character.canonStatus === 'archived') throw new BadRequestException('关系端点人物不可用');
+    }
+    const scoped = new RelationshipsService(client as PrismaService, this.characters);
+    await scoped.ensureNoDuplicate(projectId, endpoints, relationType, relationship.direction ?? 'directed', id, relationship.isCurrent);
+    return client.relationship.update({ where: { id }, data: { relationType, label: this.storyText(payload.label, 'label') } });
+  }
+
+  private storyText(value: unknown, field: string) {
+    const text = this.optionalStoryText(value);
+    if (!text) throw new BadRequestException(`${field} is required`);
+    return text;
+  }
+
+  private optionalStoryText(value: unknown) {
+    return typeof value === 'string' ? value.trim() || undefined : undefined;
   }
 
   async deleteRelationship(projectId: string, relationshipId: string) {
@@ -172,21 +269,26 @@ export class RelationshipsService {
     if (!entity) throw new BadRequestException(`${type}:${id} must belong to the project and not be deleted`);
   }
 
-  private async ensureNoDuplicate(projectId: string, endpoints: RelationshipEndpoint, relationType: string, excludeId?: string, desiredIsCurrent = true) {
+  private async ensureNoDuplicate(projectId: string, endpoints: RelationshipEndpoint, relationType: string, direction: string, excludeId?: string, desiredIsCurrent = true) {
     if (!desiredIsCurrent) return;
     const duplicate = await this.prisma.relationship.findFirst({
       where: {
         projectId,
-        sourceType: endpoints.sourceType,
-        sourceId: endpoints.sourceId,
-        targetType: endpoints.targetType,
-        targetId: endpoints.targetId,
         relationType,
         isCurrent: true,
         deletedAt: null,
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+        OR: [
+          endpoints,
+          {
+            sourceType: endpoints.targetType, sourceId: endpoints.targetId,
+            targetType: endpoints.sourceType, targetId: endpoints.sourceId,
+            ...(direction === 'bidirectional' ? {} : { direction: 'bidirectional' }),
+          },
+        ],
       },
     });
-    if (duplicate && duplicate.id !== excludeId) throw new ConflictException('active relationship already exists for this source/target/relationType');
+    if (duplicate) throw new ConflictException('active relationship already exists for this source/target/relationType');
   }
 
   private buildListWhere(projectId: string, query: ListRelationshipsQueryDto) {
@@ -294,6 +396,12 @@ export class RelationshipsService {
   }
 
   private normalizeRelationshipData(data: RelationshipData) {
-    return normalizeOptionalStrings(data, ['sourceType', 'sourceId', 'targetType', 'targetId', 'relationType', 'description', 'direction', 'startsAt', 'endsAt', 'canonStatus', 'evidenceType', 'evidenceId']);
+    return normalizeOptionalStrings(data, ['sourceType', 'sourceId', 'targetType', 'targetId', 'relationType', 'label', 'description', 'direction', 'startsAt', 'endsAt', 'canonStatus', 'evidenceType', 'evidenceId']);
+  }
+
+  private assertCharacterType(endpoints: RelationshipEndpoint, relationType: string) {
+    if (endpoints.sourceType === 'character' && endpoints.targetType === 'character' && !isCharacterRelationshipType(relationType.trim())) {
+      throw new BadRequestException('人物关系请选择标准类型，具体称呼填写 label');
+    }
   }
 }

@@ -48,6 +48,7 @@ Chapter -> ChapterVersion -> ChapterSummary
 2. 读者最终看到的一章完整正文必须保存为 ChapterVersion。
 3. `Chapter.currentVersionId` 是当前正文指针；激活版本时必须校验版本属于同 project / chapter。
 4. 手动编辑正文必须创建新的 ChapterVersion。版本 PATCH 返回新修订，保留原内容；编辑当前版本时自动转移 current 指针，编辑历史版本时只创建候选。
+   创建章节省略 `orderIndex` 时会追加至小说末尾。手动指定已占用的序号返回 409。历史同序号章节用创建时间和 ID 确定先后，整书重排可重新分配序号。
 5. Scene 是内部创作颗粒度；SceneVersion 可装配为 ChapterVersion，但 P1 不新增 `ChapterVersionSceneVersion` join 表。
 6. 从场景装配时，只读取当前 Chapter 下未删除 Scene，按 `orderIndex` 排序，取各 Scene 的 `currentVersionId` 对应未删除 SceneVersion.content 拼接。
 7. 如果任一 Scene 缺少 `currentVersionId`，或指向的 SceneVersion 已软删除 / 不属于同 project / chapter / scene，必须返回清晰错误，不生成半成品版本。

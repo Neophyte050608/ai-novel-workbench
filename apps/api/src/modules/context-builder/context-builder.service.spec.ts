@@ -140,6 +140,7 @@ function createPrismaStub() {
     projectTag: makeModel(projectTags, 'project-tag'),
     generatedDraft: makeModel(generatedDrafts, 'draft'),
     contextSnapshot: makeModel(contextSnapshots, 'snapshot'),
+    relationship: makeModel([], 'relationship'),
   };
 
   return { data: { contextSnapshots }, prisma };
@@ -248,9 +249,25 @@ async function testUnimplementedPurposeReturnsP1BoundaryErrorWithoutFallback() {
   const service = new ContextBuilderService(prisma as any);
 
   await assert.rejects(
-    () => service.preview('project-1', { purpose: 'generate_characters' }),
-    (error) => error instanceof BadRequestException && error.message === 'Context purpose generate_characters is not implemented in P1',
+    () => service.preview('project-1', { purpose: 'generate_factions' }),
+    (error) => error instanceof BadRequestException && error.message === 'Context purpose generate_factions is not implemented in P1',
   );
+}
+
+async function testStoryEntityPreviewIncludesConfirmedAssetsAndRequest() {
+  const { prisma } = createPrismaStub();
+  const service = new ContextBuilderService(prisma as any);
+
+  const preview = await service.preview('project-1', { purpose: 'generate_characters', count: 3, userGuidance: '重点构思阻止主角调查的人' });
+
+  assert.equal(preview.purpose, 'generate_characters');
+  assert.deepEqual(preview.payload.request, { kind: 'characters', count: 3, instruction: '重点构思阻止主角调查的人' });
+  assert.equal(preview.payload.confirmed.characters.length, 1);
+  assert.equal(preview.payload.confirmed.characters[0].name, '林眠');
+  assert.equal(preview.payload.confirmed.characters.some((item: AnyRecord) => item.name === '草稿角色'), false);
+  assert.equal(preview.payload.confirmed.locations[0].name, '无光遗迹');
+  assert(hasSourceRef(preview, 'character', 'character-1'));
+  assert(hasSourceRef(preview, 'location', 'location-1'));
 }
 
 async function testMissingSceneAndProjectBoundaryErrors() {
@@ -288,9 +305,30 @@ async function run() {
   await testGenerateScenePreviewIncludesPreviousHandoffAndRelatedAssets();
   await testGenerateProjectProfileUsesOnlyProjectTaxonomyInputAndSelectedDrafts();
   await testUnimplementedPurposeReturnsP1BoundaryErrorWithoutFallback();
+  await testStoryEntityPreviewIncludesConfirmedAssetsAndRequest();
   await testMissingSceneAndProjectBoundaryErrors();
   await testCreateSnapshotPersistsBuiltContext();
+  await testStoryFeedbackResolvesPreviouslyAppliedEndpoints();
   console.log('context builder service behavior tests passed');
+}
+
+async function testStoryFeedbackResolvesPreviouslyAppliedEndpoints() {
+  const { prisma } = createPrismaStub();
+  const source = {
+    id: 'relationship-draft', targetType: 'story_relationship', sourceTaskId: 'round-1', updatedAt: new Date(),
+    payload: { sourceKey: 'c1', targetKey: 'c2', relationType: '对手' },
+  };
+  const drafts = {
+    async listForContext() { return [source]; },
+    async listAppliedStoryCharacters() {
+      return [{ sourceTaskId: 'round-1', payload: { key: 'c1' }, appliedTargetId: 'confirmed-character-1' }];
+    },
+  };
+  const service = new ContextBuilderService(prisma as any, undefined, undefined, undefined, undefined, drafts as any);
+  const sources = await service.getStoryFeedbackSources('project-1', ['relationship-draft'], 'characters');
+  assert.equal((sources[0].payload as AnyRecord).sourceKey, 'confirmed-character-1');
+  assert.equal((sources[0].payload as AnyRecord).targetKey, 'c2');
+  assert.equal(source.payload.sourceKey, 'c1');
 }
 
 run().catch((error) => {

@@ -75,5 +75,6 @@ P3 才考虑：
 3. `ChapterPlan` 可以绑定 Chapter，也可以先独立存在。
 4. 从计划创建章节时，必须建立 `ChapterPlan.chapterId` 关系，并保持 project / volume 边界一致。
 5. PATCH 只能写 allow-list 字段，不允许夹带 `projectId`、`chapterId`、`canonStatus`、`deletedAt` 等受控字段。
-6. Context Builder 后续生成章节时应优先读取已确认的 ChapterPlan，但 P1 不实现 Context Builder。
+6. Context Builder 优先读取已确认的 ChapterPlan，再回退到有效草稿。工作流状态或正史状态为 `archived` 的计划排除在外。
 7. 不允许只用 `Chapter.goal` 替代规划层。
+8. 从章纲建章节时，在小说范围内分配下一序号。手动建章节、修改序号、删除和重排使用同一事务锁。

@@ -1,5 +1,6 @@
 import { apiGet, apiPatch, apiPost } from '../../shared/api/client';
-import type { AiDraftListQuery, ApplyAiDraftInput, CreateAiDraftInput, CreateProjectProfileDraftInput, GeneratedDraft, GeneratedProjectProfileCandidate, RegenerateAiDraftInput, ReviseProjectProfileInput, UpdateAiDraftInput } from './types';
+import type { AiDraftListQuery, ApplyAiDraftInput, CreateAiDraftInput, CreateProjectProfileDraftInput, GenerateStoryEntitiesInput, GeneratedDraft, GeneratedProjectProfileCandidate, RegenerateAiDraftInput, ReviseProjectProfileInput, UpdateAiDraftInput } from './types';
+export { startProfileStream, startStoryStream, subscribeGeneration, cancelGeneration, getGenerationProgress } from './streaming';
 
 function buildQuery(query: AiDraftListQuery = {}) {
   const params = new URLSearchParams();
@@ -24,6 +25,10 @@ export function createNewProjectProfileCandidate(input: CreateProjectProfileDraf
 
 export function createProjectProfileDraft(projectId: string, input: ReviseProjectProfileInput) {
   return apiPost<GeneratedDraft>(`/projects/${projectId}/ai-drafts/generation/project-profile`, input);
+}
+
+export function generateStoryEntities(projectId: string, input: GenerateStoryEntitiesInput) {
+  return apiPost<GeneratedDraft[]>(`/projects/${projectId}/ai-drafts/generation/story-entities`, input);
 }
 
 export function getAiDraft(projectId: string, draftId: string) {

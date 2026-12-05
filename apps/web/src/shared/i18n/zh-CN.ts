@@ -315,6 +315,7 @@ export const zhCN = {
       masteryNotes: '掌握要点',
       countermeasure: '克制方式',
       cost: '代价',
+      limitation: '限制条件',
       exception: '例外',
       violationConsequence: '违反后果',
       reveal: '揭示方式',

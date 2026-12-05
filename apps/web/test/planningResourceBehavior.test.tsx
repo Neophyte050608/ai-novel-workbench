@@ -63,10 +63,126 @@ const { EntityModule } = await import('../src/features/entities/EntityModule');
 const { moduleConfigs } = await import('../src/features/entities/config');
 const { SceneChildSection } = await import('../src/features/scenes/SceneChildSection');
 const { childConfigs } = await import('../src/features/scenes/sceneWorkspaceModel');
+const { ProjectCreatePage } = await import('../src/features/projects/create/ProjectCreatePage');
+const { hasUnsavedChanges } = await import('../src/shared/hooks/unsavedChangesRegistry');
+const { ProjectDossier } = await import('../src/features/projects/dossier/ProjectDossier');
+const { StreamingPreview } = await import('../src/shared/ui/workbench/StreamingPreview');
+const { GenerationSources } = await import('../src/shared/ui/workbench/GenerationSources');
 canvas.mock.restore();
 hooks.deregister();
 
 afterEach(() => { cleanup(); mock.restoreAll(); window.localStorage.clear(); });
+
+test('generation preview distinguishes finished suggestions from adopted story content', () => {
+  const view = render(<StreamingPreview title="人物建议" status="running" hasText={false} groups={[]} />);
+  assert.ok(screen.getByRole('status').textContent?.includes('等待模型返回'));
+  view.rerender(<StreamingPreview title="人物建议" status="running" hasText groups={[{ fields: [{ label: '姓名', value: '砾' }] }]} />);
+  assert.ok(screen.getByRole('status').textContent?.includes('正在构思'));
+  assert.ok(screen.getByText('1 项已展开'));
+  view.rerender(<StreamingPreview title="人物建议" status="succeeded" hasText groups={[{ fields: [{ label: '姓名', value: '砾' }] }]} />);
+  assert.ok(screen.getByRole('status').textContent?.includes('生成完成'));
+  assert.ok(screen.getByText(/审阅后再采用/));
+  assert.equal(screen.queryByRole('button', { name: '停止生成' }), null);
+});
+
+test('generation preview retains failed content and exposes the return action instead of stop', () => {
+  const onReturn = mock.fn();
+  render(<StreamingPreview title="地点建议" status="failed" hasText error="模型连接断开"
+    onStop={() => {}} onReturn={onReturn} groups={[{ fields: [{ label: '名称', value: '旧城' }] }]} />);
+  assert.match(screen.getByRole('alert').textContent ?? '', /模型连接断开/);
+  assert.ok(screen.getByText('旧城'));
+  assert.equal(screen.queryByRole('button', { name: '停止生成' }), null);
+  fireEvent.click(screen.getByRole('button', { name: '返回待审建议' }));
+  assert.equal(onReturn.mock.callCount(), 1);
+});
+
+test('source disclosure preserves distinct source types and clearly identifies candidate references', () => {
+  const sources = [
+    { id: 'character:1', name: '砾', kind: '人物' },
+    { id: 'character_candidate:1', name: '砾的草稿', kind: '人物草稿', note: '尚未确认为正史' },
+  ];
+  const view = render(<GenerationSources sources={[...sources, sources[0]]} />);
+  assert.ok(screen.getByText('2 项'));
+  const disclosure = view.container.querySelector('details')!;
+  assert.equal(disclosure.open, false);
+  fireEvent.click(view.container.querySelector('summary')!);
+  assert.ok(view.container.querySelector('ul'));
+  assert.ok(screen.getByText('尚未确认为正史'));
+  assert.equal(view.container.querySelectorAll('li').length, 2);
+});
+
+test('generation preview stops following when the author scrolls up and resumes on request', () => {
+  const groups = [{ fields: [{ label: '简介', value: '正文' }] }];
+  const view = render(<StreamingPreview title="方案" taskId="one" status="running" hasText groups={groups} />);
+  const region = screen.getByRole('region', { name: '生成内容' });
+  Object.defineProperties(region, { scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 200 } });
+  region.scrollTop = 100;
+  fireEvent.scroll(region);
+  view.rerender(<StreamingPreview title="方案" taskId="one" status="running" hasText groups={[{ fields: [{ label: '简介', value: '正文继续展开' }] }]} />);
+  assert.equal(region.scrollTop, 100);
+  fireEvent.click(screen.getByRole('button', { name: '回到最新内容' }));
+  assert.equal(region.scrollTop, 1000);
+  assert.equal(screen.queryByRole('button', { name: '回到最新内容' }), null);
+});
+
+test('a restored terminal preview never reports time elapsed since the old task started', () => {
+  render(<StreamingPreview title="旧方案" taskId="old" status="failed" hasText startedAt="2020-01-01T00:00:00Z" groups={[]} />);
+  assert.equal(screen.queryByText(/已耗时/), null);
+  assert.ok(screen.getByText('本次没有可展示的字段内容。'));
+});
+
+test('elapsed time freezes on completion and stays out of the status announcement', () => {
+  let now = Date.parse('2026-12-05T00:01:00Z');
+  mock.method(Date, 'now', () => now);
+  const props = { title: '方案', taskId: 'same', hasText: true, startedAt: '2026-12-05T00:00:00Z', groups: [] };
+  const view = render(<StreamingPreview {...props} status="running" />);
+  assert.ok(screen.getByText('已耗时 1 分 0 秒'));
+  assert.equal(screen.getByRole('status').textContent?.includes('秒'), false);
+  now += 5000;
+  view.rerender(<StreamingPreview {...props} status="succeeded" />);
+  assert.ok(screen.getByText('已耗时 1 分 5 秒'));
+  now += 60000;
+  view.rerender(<StreamingPreview {...props} status="succeeded" />);
+  assert.ok(screen.getByText('已耗时 1 分 5 秒'));
+});
+
+test('manual new-book input survives switching to AI and back, and protects navigation', async () => {
+  render(<ProjectCreatePage genres={[]} tags={[]} creating={false} setFormApi={() => undefined}
+    onBack={() => undefined} onCreate={() => undefined} onCreateFromInput={() => undefined} />);
+  const title = screen.getByRole('textbox', { name: /小说名/ });
+  fireEvent.change(title, { target: { value: '尚未创建的小说' } });
+  assert.equal(hasUnsavedChanges(), true);
+  fireEvent.click(screen.getByRole('button', { name: 'AI 构思新书' }));
+  fireEvent.click(screen.getByRole('button', { name: '手动创建' }));
+  assert.equal((screen.getByRole('textbox', { name: /小说名/ }) as HTMLInputElement).value, '尚未创建的小说');
+});
+
+test('failed new-book creation restores the unsaved input guard', async () => {
+  const create = deferred<boolean>();
+  render(<ProjectCreatePage genres={[]} tags={[]} creating={false} setFormApi={() => undefined}
+    onBack={() => undefined} onCreate={() => create.promise} onCreateFromInput={() => undefined} />);
+  fireEvent.change(screen.getByRole('textbox', { name: /小说名/ }), { target: { value: '尚未创建的小说' } });
+  fireEvent.click(screen.getByRole('button', { name: /创建并进入/ }));
+  assert.equal(hasUnsavedChanges(), false);
+  await act(async () => create.resolve(false));
+  assert.equal(hasUnsavedChanges(), true);
+  assert.equal((screen.getByRole('textbox', { name: /小说名/ }) as HTMLInputElement).value, '尚未创建的小说');
+});
+
+test('dossier save preserves edits typed while the request is in flight', async () => {
+  const pending = deferred<void>();
+  render(<ProjectDossier project={{ id: 'audit', title: '卷宗', status: 'planning', genres: [], tags: [], createdAt: '', updatedAt: '' }}
+    onSave={() => pending.promise} onProjectApplied={async () => {}} onDelete={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: /编辑/ }));
+  const title = screen.getByRole('textbox', { name: /小说名/ });
+  fireEvent.change(title, { target: { value: '提交时标题' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.ok(screen.getByRole('button', { name: '保存' }).className.includes('loading')));
+  fireEvent.change(title, { target: { value: '保存中继续修改' } });
+  await act(async () => pending.resolve());
+  assert.equal((screen.getByRole('textbox', { name: /小说名/ }) as HTMLInputElement).value, '保存中继续修改');
+  assert.equal(hasUnsavedChanges(), true);
+});
 
 test('new scene version keeps its live form after create and updates the same record on next save', async () => {
   const first = deferred<unknown>();
@@ -165,6 +281,32 @@ test('late planning mutation does not select its original plan after a newer cho
   await act(async () => { mutation.resolve(plan('a')); });
   assert.equal(screen.getByRole('button', { name: /^Plan b/ }).getAttribute('aria-pressed'), 'true');
   assert.equal(screen.getByRole('heading', { name: 'Plan b' }).textContent, 'Plan b');
+});
+
+test('clearing a chapter plans volume saves it as unassigned', async () => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=novel&section=planning&volumeId=a');
+  const writes: Record<string, unknown>[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      writes.push(JSON.parse(String(init.body)));
+      return reply({ ...plan('a'), volumeId: null });
+    }
+    if (input.endsWith('/volumes')) return reply([volume('a')]);
+    return reply([{ ...plan('a'), volumeId: 'a' }]);
+  });
+  render(<PlanningWorkspace projectId="novel" />);
+  await screen.findByRole('heading', { name: 'Plan a' });
+  fireEvent.click(screen.getByRole('button', { name: /编辑$/ }));
+  const dialog = await screen.findByRole('dialog');
+  const select = dialog.querySelector('#volumeId')?.closest('.semi-select');
+  assert.ok(select);
+  fireEvent.mouseEnter(select);
+  const clear = select.querySelector('.semi-select-clear');
+  assert.ok(clear);
+  fireEvent.click(clear);
+  fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(writes.length, 1));
+  assert.equal(writes[0].volumeId, null);
 });
 
 test('relationship panel retains rows on failed create sync and retries only in the error state', async () => {

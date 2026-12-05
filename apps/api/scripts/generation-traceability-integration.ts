@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaClient } from '@prisma/client';
 import { GenerationService } from '../src/modules/generation/generation.service';
 import { AiDraftsService } from '../src/modules/ai-drafts/ai-drafts.service';
@@ -10,9 +11,21 @@ import { GenerationTraceService } from '../src/modules/generation/generation-tra
 import { ProjectsService } from '../src/modules/projects/projects.service';
 import { ContextBuilderService } from '../src/modules/context-builder/context-builder.service';
 import { ProjectProfileDraftGenerationService } from '../src/modules/generation/project-profile-draft-generation.service';
-import { ProjectProfileExecutionService } from '../src/modules/generation/project-profile-execution.service';
+import { TracedGenerationExecutionService } from '../src/modules/generation/traced-generation-execution.service';
 import { LlmProviderService } from '../src/modules/llm-provider/llm-provider.service';
 import { PromptsService } from '../src/modules/prompts/prompts.service';
+import { GenerationProgressService } from '../src/modules/generation/generation-progress.service';
+import { StoryPreparationGenerationService } from '../src/modules/generation/story-preparation-generation.service';
+import { CharactersService } from '../src/modules/characters/characters.service';
+
+async function waitForGeneration(progress: GenerationProgressService, projectId: string, taskId: string) {
+  for (let index = 0; index < 100; index++) {
+    const state = await progress.get(projectId, taskId);
+    if (['succeeded', 'failed', 'canceled'].includes(state.status)) return state;
+    await delay(30);
+  }
+  throw new Error(`Generation ${taskId} did not finish`);
+}
 
 async function main() {
   const url = new URL(process.env.DATABASE_URL!);
@@ -65,7 +78,7 @@ async function main() {
       },
     } as any);
     const profile = new ProjectProfileDraftGenerationService(
-      context, new ProjectProfileExecutionService(db as any, context, drafts, profileProvider, new PromptsService(db as any)),
+      context, new TracedGenerationExecutionService(db as any, context, drafts, profileProvider, new PromptsService(db as any)),
     );
     const profileDraft = await profile.createProjectProfileDraft(p.id, { instruction: '补写简介', fieldKeys: ['summary'] });
     assert.ok(profileDraft.sourceTaskId && profileDraft.sourceAttemptId);
@@ -131,6 +144,50 @@ async function main() {
     assert.equal(deletedProfileTask.attempts[0].rawOutputText, revisionOutput);
     assert.equal(await db.generatedDraft.count({ where: { sourceTaskId: deletedProfileTask.id } }), 0);
     checks.push('project profile revision and global new-book provenance, concurrent creation, failures and scope isolation');
+
+    const characters = new CharactersService(db as any);
+    const sourceCharacter = await characters.createCharacter(p.id, { name: '林舟' });
+    const targetCharacter = await characters.createCharacter(p.id, { name: '白芷' });
+    await characters.confirmCharacter(p.id, sourceCharacter.id);
+    await characters.confirmCharacter(p.id, targetCharacter.id);
+    const evidence = '林舟和白芷达成同盟。';
+    const body = await chapters.createVersion(p.id, chapter.id, { content: evidence });
+    await chapters.activateVersion(p.id, chapter.id, body.id);
+    const progress = new GenerationProgressService(db as any);
+    let streamCalls = 0;
+    const storyProvider = new LlmProviderService(db as any, {} as any, {} as any, {
+      async *streamText() {
+        streamCalls++;
+        yield { type: 'delta', text: JSON.stringify({ characters: [], relationships: [{
+          sourceKey: sourceCharacter.id, targetKey: targetCharacter.id, relationType: 'ally', label: '同盟', description: evidence, evidence,
+        }] }) };
+        yield { type: 'done', finishReason: 'stop' };
+      },
+    } as any);
+    const story = new StoryPreparationGenerationService(context, new TracedGenerationExecutionService(
+      db as any, context, drafts, storyProvider, new PromptsService(db as any), new ProjectsService(db as any), progress,
+    ));
+    const request = { kind: 'characters', mode: 'extract', chapterId: chapter.id, sourceType: 'manuscript', requestKey: 'extract-relationships' } as const;
+    const starts = await Promise.all([story.generate(p.id, request, true), story.generate(p.id, request, true)]);
+    assert.equal(starts[0].taskId, starts[1].taskId);
+    assert.equal(starts.filter((start) => start.created).length, 1);
+    const taskId = starts[0].taskId;
+    const result = await waitForGeneration(progress, p.id, taskId);
+    assert.equal(result.status, 'succeeded', result.error);
+    assert.equal((await story.generate(p.id, request, true)).taskId, taskId);
+    await new ProjectsService(db as any).update(p.id, { summary: '同时保存新卷宗' });
+    await chapters.updateVersion(p.id, body.id, { content: `${evidence} 后来两人分开了。` });
+    const replay = await story.generate(p.id, request, true);
+    assert.deepEqual(replay, { taskId, created: false });
+    await assert.rejects(story.generate(p.id, { ...request, instruction: '不同的请求' }, true), { status: 400 });
+    const storyTrace = await traceService.getTrace(p.id, taskId, true);
+    assert.deepEqual(storyTrace.warnings, []);
+    assert.equal(storyTrace.drafts.length, 1);
+    assert.equal(storyTrace.drafts[0].targetType, 'story_relationship');
+    assert.equal(storyTrace.drafts[0].status, 'pending');
+    assert.equal(streamCalls, 1);
+    checks.push('relationship-only extraction persists and replays across context changes with a valid input hash');
+
     const snapshot = await context.createSnapshot(p.id, { purpose: 'generate_scene_plan', chapterId: chapter.id, sceneId: scene.id });
     assert.equal(snapshot.targetId, scene.id);
     assert.equal(snapshot.chapterId, chapter.id);

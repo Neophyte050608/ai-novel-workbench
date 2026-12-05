@@ -19,6 +19,8 @@ import { locationAliases, locationDetailMeta, locationGlyph, rootLocationOption 
 import { moduleEntityType } from './relationships';
 import { SubResourceSections } from './SubResourceSection';
 import { useEntityModule, type EntityModuleDependencies } from './useEntityModule';
+import { StoryFieldStatusDetails } from './StoryFieldStatusDetails';
+import { characterRoleOptions } from '@ai-novel/shared-types';
 
 const { Title, Text } = Typography;
 const entityDependencies = {
@@ -29,7 +31,7 @@ const entityDependencies = {
   notify: ({ type, title, content }) => Notification[type]({ title, content }),
 } satisfies EntityModuleDependencies;
 
-export function EntityModule({ projectId, config, onOpenRelationships, onRecordsChanged }: { projectId: string; config: ModuleConfig; onOpenRelationships?: () => void; onRecordsChanged?: () => void | Promise<void> }) {
+export function EntityModule({ projectId, config, onOpenRelationships, onRecordsChanged, onAiCompose }: { projectId: string; config: ModuleConfig; onOpenRelationships?: () => void; onRecordsChanged?: () => void | Promise<void>; onAiCompose?: () => void }) {
   const isCharacter = config.kind === 'characters';
   const isLocation = config.kind === 'locations';
   const usesEntityTree = isLocation || config.kind === 'factions';
@@ -73,13 +75,13 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
     </section>
     {!isLocation ? <><ReadonlyRelationSummary groups={selectedRelationSummaryGroups} values={selected.fields} /><SubResourceSections projectId={projectId} parentId={selected.id} configs={relationSubResources} /></> : null}
   </> : null;
-  return <div className={isCharacter ? "spirit-character-directory" : "spirit-world-directory"} data-entity-kind={config.kind}><ModuleShell kicker="世界脉络" title={isCharacter ? "人物名录" : config.title} description={config.description} action={<Space wrap>{isCharacter && onOpenRelationships ? <Button onClick={onOpenRelationships}>全书关系脉络</Button> : null}<Button theme="solid" type="primary" icon={isLocation ? undefined : <IconPlus />} onClick={handleAdd}>{config.addLabel}</Button></Space>} note={moduleNote}>
+  return <div className={isCharacter ? "spirit-character-directory" : "spirit-world-directory"} data-entity-kind={config.kind}><ModuleShell kicker="世界脉络" title={isCharacter ? "人物名录" : config.title} description={config.description} action={<Space wrap>{isCharacter && onOpenRelationships ? <Button onClick={onOpenRelationships}>全书关系脉络</Button> : null}{onAiCompose && (isCharacter || isLocation) && <Button className="spirit-ai-button" onClick={onAiCompose}>AI 构思{isCharacter ? '人物' : '地点'}</Button>}<Button theme="solid" type="primary" icon={isLocation ? undefined : <IconPlus />} onClick={handleAdd}>{config.addLabel}</Button></Space>} note={moduleNote}>
     {!isLocation ? <SheenCard className="spirit-entity-filter">
       <Space wrap spacing={8} style={{ width: '100%', rowGap: 8 }}>
-        <Input prefix={<IconSearch />} placeholder={t('modules.searchPlaceholder')} value={query} onChange={setQuery} style={{ width: 260 }} />
-        <Select placeholder={t('modules.typeFilter')} value={filter.type} onChange={(value) => setFilter((current) => ({ ...current, type: value as string }))} showClear style={{ width: 160 }}>{typeOptions.map((option) => <Select.Option key={option} value={option}>{option}</Select.Option>)}</Select>
-        <Select placeholder={isCharacter ? "生命状态" : t('modules.statusFilter')} value={filter.status} onChange={(value) => setFilter((current) => ({ ...current, status: value as string }))} showClear style={{ width: 140 }}>{statusOptions.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Select>
-        <Select placeholder={t('modules.importanceFilter')} value={filter.importance} onChange={(value) => setFilter((current) => ({ ...current, importance: value as string }))} showClear style={{ width: 140 }}><Select.Option value="high">7+</Select.Option><Select.Option value="normal">0-6</Select.Option></Select>
+        <Input aria-label={`搜索${config.title}`} prefix={<IconSearch />} placeholder={t('modules.searchPlaceholder')} value={query} onChange={setQuery} style={{ width: 260 }} />
+        <Select aria-label={t('modules.typeFilter')} placeholder={t('modules.typeFilter')} value={filter.type} onChange={(value) => setFilter((current) => ({ ...current, type: value as string }))} showClear style={{ width: 160 }}>{typeOptions.map((option) => <Select.Option key={option} value={option}>{option}</Select.Option>)}</Select>
+        <Select aria-label={isCharacter ? "生命状态" : t('modules.statusFilter')} placeholder={isCharacter ? "生命状态" : t('modules.statusFilter')} value={filter.status} onChange={(value) => setFilter((current) => ({ ...current, status: value as string }))} showClear style={{ width: 140 }}>{statusOptions.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Select>
+        <Select aria-label={t('modules.importanceFilter')} placeholder={t('modules.importanceFilter')} value={filter.importance} onChange={(value) => setFilter((current) => ({ ...current, importance: value as string }))} showClear style={{ width: 140 }}><Select.Option value="high">7+</Select.Option><Select.Option value="normal">0-6</Select.Option></Select>
         {isCharacter ? <Select aria-label="正史状态" placeholder="正史状态" value={filter.canonStatus} onChange={value => setFilter(current => ({ ...current, canonStatus: value as string }))} showClear style={{ width: 140 }}>{uniqueStatusFilterOptions(records.map(record => record.fields.canonStatus)).map(option => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Select> : null}
         {filter.canonStatus ? <Tag closable onClose={() => setFilter(current => ({ ...current, canonStatus: undefined }))}>正史: {statusLabel(filter.canonStatus, filter.canonStatus)}</Tag> : null}
         {filter.type ? <Tag closable onClose={() => setFilter((current) => ({ ...current, type: undefined }))}>{t('modules.typeFilter')}: {filter.type}</Tag> : null}
@@ -160,6 +162,7 @@ function EntityBreadcrumb({ path, selected, showRoot, onSelect }: { path: Entity
 function EntityOverview({ selected, node, groups, onSelect }: { selected: EntityRecord; node?: ReturnType<typeof buildEntityTree>[number]; groups: ReturnType<typeof overviewDetailGroups>; onSelect: (id: string) => void }) {
   return <>
     <GroupedDetails groups={groups} values={selected.fields} collapseEmpty />
+    <StoryFieldStatusDetails value={selected.fields.fieldStatus} />
     {node && node.children.length > 0 ? <section className="spirit-entity-children"><Title heading={5}>下属势力</Title><div className="spirit-entity-children__grid">{node.children.map(({ record: child, descendantCount }) => <button key={child.id} type="button" className="spirit-entity-child-card" onClick={() => onSelect(child.id)}><span className="spirit-entity-child-card__head"><span>{child.name}</span><span>{descendantCount}</span></span><span className="spirit-entity-child-card__meta"><span>{child.type || '—'}</span><span>下辖 {descendantCount}</span></span></button>)}</div></section> : null}
   </>;
 }
@@ -179,6 +182,8 @@ export function CharacterOverview({ selected }: { selected: EntityRecord }) {
   const currentStateEntries = useMemo(() => objectEntries(currentState), [currentState]);
   const currentLocation = currentStateEntries.find(([key]) => key === 'location')?.[1];
   const attrItems = [
+    { label: '故事定位', value: characterRoleOptions.find((option) => option.value === selected.fields.roleType)?.label },
+    { label: '别名', value: Array.isArray(selected.fields.aliases) ? selected.fields.aliases.join('、') : selected.fields.aliases },
     { label: t('modules.fields.kind'), value: selected.type },
     { label: t('modules.fields.role'), value: selected.fields.role },
     { label: t('modules.fields.importance'), value: <span className="spirit-character-importance"><ImportanceTicks value={selected.importance} /><Text size="small">{selected.importance ?? 0}</Text></span> },
@@ -187,6 +192,7 @@ export function CharacterOverview({ selected }: { selected: EntityRecord }) {
     { label: t('modules.fields.location'), value: isEmptyDisplayValue(currentLocation) ? undefined : compactText(currentLocation) },
   ];
   return <div className="spirit-character-overview">
+    <StoryFieldStatusDetails value={selected.fields.fieldStatus} />
     <div className="spirit-character-attrs">{attrItems.map((item) => <div key={item.label} className="spirit-character-attr"><Text type="tertiary" size="small">{item.label}</Text><div>{renderMaybeEmpty(item.value)}</div></div>)}</div>
     <section className="spirit-character-setting"><Title heading={5}>人物设定</Title><div className="spirit-character-reading-fields">{populatedFields.map((field) => <ReadingField key={field.key} label={field.label} value={selected.fields[field.key] == null ? null : String(selected.fields[field.key])} />)}</div><EmptyFieldsFold labels={missingFields.map((field) => field.label)} /></section>
     {currentStateEntries.length > 0 ? <section className="spirit-character-current-state"><Title heading={5}>当前状态</Title><div className="spirit-character-state-grid">{currentStateEntries.map(([key, value]) => <div key={key}><Text type="tertiary" size="small">{stateKeyLabel(key)}</Text><Text style={{ whiteSpace: 'pre-wrap' }}>{compactText(value)}</Text></div>)}</div></section> : !isEmptyDisplayValue(currentState) && (typeof currentState !== 'object' || Array.isArray(currentState)) ? <section className="spirit-character-current-state"><Title heading={5}>当前状态</Title><Text style={{ whiteSpace: 'pre-wrap' }}>{compactText(currentState)}</Text></section> : null}

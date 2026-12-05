@@ -10,21 +10,19 @@ import {
 } from '../projectProfileDraftReview';
 import { readProfileReviewMetadata } from './profileAiModel';
 import './profileAi.css';
+import { AiInstructionInput as ProfileAiInput } from '../../../shared/ui/workbench/AiInstructionInput';
+export { AiInstructionInput as ProfileAiInput } from '../../../shared/ui/workbench/AiInstructionInput';
 
 const { Text } = Typography;
 
-export function ProfileAiInput({ label, value, onChange, placeholder, rows = 5, disabled = false }: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; rows?: number; disabled?: boolean }) {
-  return <label className="profile-ai-input"><span>{label}</span><textarea aria-label={label} value={value} onChange={(event) => onChange(event.currentTarget.value)} placeholder={placeholder} rows={rows} disabled={disabled} /></label>;
-}
-
-export function GenerationParamFields({ params, onChange }: { params: ProjectProfileGenerationParams; onChange: (value: ProjectProfileGenerationParams) => void }) {
+export function GenerationParamFields({ params, onChange, disabled = false }: { params: ProjectProfileGenerationParams; onChange: (value: ProjectProfileGenerationParams) => void; disabled?: boolean }) {
   return <div className="project-generation-params">{([
     ['targetLength', '目标篇幅', '中长篇'], ['estimatedChapters', '预计章节数', '60'], ['wordsPerChapter', '单章字数', '3000'],
-  ] as const).map(([key, label, placeholder]) => <label key={key}><span>{label}</span><Input aria-label={label} value={String(params[key] ?? '')} placeholder={placeholder} onChange={(value) => onChange({ ...params, [key]: value })} /></label>)}</div>;
+  ] as const).map(([key, label, placeholder]) => <label key={key}><span>{label}</span><Input disabled={disabled} aria-label={label} value={String(params[key] ?? '')} placeholder={placeholder} onChange={(value) => onChange({ ...params, [key]: value })} /></label>)}</div>;
 }
 
-export function GenerationScopeChoice({ selectedIds, onToggle }: { selectedIds: ProjectProfileGenerationScopeId[]; onToggle: (id: ProjectProfileGenerationScopeId) => void }) {
-  return <div className="profile-ai-scopes"><Text type="tertiary" size="small">选择新书方案重点，完整故事雏形会一并生成。</Text><Space wrap>{projectProfileGenerationScopeOptions.filter((option) => option.id !== 'compressedStory').map((option) => <Checkbox key={option.id} checked={selectedIds.includes(option.id)} onChange={() => onToggle(option.id)}>{option.label}</Checkbox>)}</Space></div>;
+export function GenerationScopeChoice({ selectedIds, onToggle, disabled = false }: { selectedIds: ProjectProfileGenerationScopeId[]; onToggle: (id: ProjectProfileGenerationScopeId) => void; disabled?: boolean }) {
+  return <div className="profile-ai-scopes"><Text type="tertiary" size="small">选择新书方案重点，完整故事雏形会一并生成。</Text><Space wrap>{projectProfileGenerationScopeOptions.filter((option) => option.id !== 'compressedStory').map((option) => <Checkbox disabled={disabled} key={option.id} checked={selectedIds.includes(option.id)} onChange={() => onToggle(option.id)}>{option.label}</Checkbox>)}</Space></div>;
 }
 
 type ReviewProps = {

@@ -4,6 +4,12 @@
 
 ## 当前入口
 
+主角建档、人物关系分类、字段补全和写作增补的行业参考见 [故事准备质量调研](research/story-preparation-industry-review-2026-12-05.md)。
+
+新书与故事准备的流式预览、停止及恢复见 [流式生成](modules/streaming-generation.md)。
+
+故事准备首版的作者流程、接口和上下文规则见 [故事准备模块](modules/story-preparation.md)，Prompt 见 [人物与地点构思](prompts/story-entities.md)。
+
 如果要了解当前项目主线、优先级、已有计划分别记在哪里，先看：
 
 ```text
@@ -19,7 +25,9 @@ docs/development/project-progress-and-plan-2026-12-03.md
 
 [架构优先级索引（2026-12-01）](development/architecture-priorities-2026-12-01.md) 保留架构依据与模块导航；最新任务状态以 [项目进度与开发计划](development/project-progress-and-plan-2026-12-03.md) 和 [任务拆分](development/task-breakdown.md) 为准。
 
-A1 已提交至 main。下一轮先做 A2 + A3 的模型输入包，后续生成/审阅/正文顺序见 [A1 之后的开发计划](development/next-development-plan-2026-12-03.md)；该计划尚未启动实施。
+下一阶段按 AI 全流程创作目标讨论业务，建议从新书方案展开人物与舞台，再进入规划、场景和正文。依据见 [全流程补充调研](research/ai-novel-full-workflow-review-2026-12-04.md)，业务拆分见 [创作计划](development/scene-ai-writing-roadmap-2026-12-04.md)。
+
+当前选定故事准备，作者流程、业务任务和 AI 上下文规则见 [故事准备业务方案](development/story-preparation-business-flow-2026-12-04.md)，页面与采用行为见 [交互设计](../design-plans/story-preparation-interaction.md)。
 
 ## 目录分工
 

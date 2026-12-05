@@ -664,15 +664,25 @@
 }
 
 .spirit-library-frontpage {
-  animation: spirit-page-land var(--spirit-motion-page) var(--spirit-motion-ease);
+  transform-origin: left center;
+  animation: spirit-page-land .5s var(--spirit-motion-ease);
 }
 
 .book-spirit-app .spirit-library .spirit-project-pill {
-  transition: transform var(--spirit-motion-fast) var(--spirit-motion-ease),outline-color var(--spirit-motion-fast);
+  transition: transform .35s ease-out, outline-color .35s ease-out, box-shadow .35s ease-out;
 }
 
 .book-spirit-app .spirit-library .spirit-project-pill:not(.is-active):hover {
-  transform: translateY(-4px);
+  transform: translateY(-6px);
+}
+
+.book-spirit-app .spirit-library .spirit-project-pill.is-active {
+  transform: translateY(-14px);
+}
+
+.spirit-project-pill:focus-visible {
+  outline: 2px solid var(--spirit-gold);
+  outline-offset: 4px;
 }
 
 @media (prefers-reduced-motion:reduce) {

@@ -8,6 +8,7 @@ const sectionDetailKeys: Partial<Record<WorkspaceSection, readonly DetailKey[]>>
   chapters: ['chapterId', 'sceneId', 'sceneTab', 'chapterTab'],
   scenes: ['chapterId', 'sceneId'],
   planning: ['volumeId', 'planId', 'includeArchived'],
+  preparation: ['preparationKind', 'preparationQuickEntry', 'preparationFromAiCreate'],
 };
 
 export function workspaceDetailKeys(section: WorkspaceSection | undefined): readonly DetailKey[] {
@@ -26,11 +27,10 @@ export function mergeProjectLocation(current: ProjectLocation, patch: ProjectLoc
   if (next.app !== 'shelf' || next.view !== 'workspace') return next;
 
   if (merged.section !== undefined) next.section = merged.section;
-  if (next.projectId !== current.projectId) return next;
-
   // Entering a workspace or changing sections can carry a destination, but not inherited details.
-  const sameScope = current.app === 'shelf' && current.view === 'workspace' && next.section === current.section;
+  const sameScope = next.projectId === current.projectId && current.app === 'shelf' && current.view === 'workspace' && next.section === current.section;
   const details = sameScope ? merged : patch;
+  if (next.projectId !== current.projectId && next.section !== 'preparation') return next;
   for (const key of workspaceDetailKeys(next.section)) copyDetail(next, details, key);
   return next;
 }

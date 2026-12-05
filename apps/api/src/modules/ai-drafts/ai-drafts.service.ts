@@ -14,13 +14,18 @@ import { GenerationReferencesService } from '../generation-references/generation
 import { sceneTaskTargets, type GenerationOutput, type SceneTaskType } from '../generation-references/generation.contracts';
 import { ProjectsService } from '../projects/projects.service';
 import { CreateProjectDto } from '../projects/dto/create-project.dto';
+import { characterRoleOptions } from '@ai-novel/shared-types';
+import { CharactersService } from '../characters/characters.service';
+import { LocationsService } from '../locations/locations.service';
+import { RelationshipsService } from '../relationships/relationships.service';
+import { storyAliases } from '../../common/validation/story-dossier';
 
 type DraftListQuery = { targetType?: string; targetId?: string; status?: string };
 type JsonRecord = Record<string, unknown>;
 type TxClient = Prisma.TransactionClient;
 
 const draftStatuses = new Set<string>(Object.values(GeneratedDraftStatus));
-const supportedApplyTargets = new Set(['chapter_version', 'scene_version', 'scene_plan', 'chapter_summary', 'project_profile']);
+const supportedApplyTargets = new Set(['chapter_version', 'scene_version', 'scene_plan', 'chapter_summary', 'project_profile', 'story_character', 'story_location', 'story_relationship']);
 
 function assertNonEmptyBody(dto: object | undefined) {
   if (!dto || Object.keys(dto).length === 0) throw new BadRequestException('request body cannot be empty');
@@ -61,10 +66,26 @@ export class AiDraftsService {
     private readonly scenesService: ScenesService = new ScenesService(prisma),
     private readonly generationReferences: GenerationReferencesService = new GenerationReferencesService(prisma),
     private readonly projects: ProjectsService = new ProjectsService(prisma),
+    private readonly characters: CharactersService = new CharactersService(prisma),
+    private readonly locations: LocationsService = new LocationsService(prisma),
+    private readonly relationships: RelationshipsService = new RelationshipsService(prisma),
   ) {}
 
-  listTaskDrafts(projectId: string | null, taskId: string) {
-    return this.prisma.generatedDraft.findMany({ where: { projectId, sourceTaskId: taskId }, orderBy: [{ createdAt: 'asc' }, { outputIndex: 'asc' }] });
+  listTaskDrafts(projectId: string | null, taskId: string, options: { activeOnly?: boolean } = {}) {
+    return this.prisma.generatedDraft.findMany({
+      where: { projectId, sourceTaskId: taskId, ...(options.activeOnly ? { deletedAt: null } : {}) },
+      orderBy: options.activeOnly ? { outputIndex: 'asc' } : [{ createdAt: 'asc' }, { outputIndex: 'asc' }],
+    });
+  }
+
+  listAppliedStoryCharacters(projectId: string, taskIds: string[]) {
+    return this.prisma.generatedDraft.findMany({
+      where: { projectId, sourceTaskId: { in: taskIds }, targetType: 'story_character', status: 'applied', deletedAt: null },
+    });
+  }
+
+  listStoryCatalogs(projectId: string) {
+    return this.prisma.generatedDraft.findMany({ where: { projectId, targetType: 'story_cast', deletedAt: null, status: 'pending' }, orderBy: { createdAt: 'desc' } });
   }
 
   findNewProjectSource(projectId: string) {
@@ -117,9 +138,10 @@ export class AiDraftsService {
     assertNonEmptyBody(dto);
     await this.ensureProject(projectId);
     await this.ensurePreviousDraftBoundary(projectId, dto.previousDraftId);
-    await this.ensureSourceTaskBoundary(projectId, dto.sourceTaskId);
-    if (dto.sourceTaskId) {
-      const task = await this.generationReferences.task(projectId, dto.sourceTaskId);
+    const sourceTaskId = trimOptional(dto.sourceTaskId);
+    if (sourceTaskId) {
+      const task = await this.generationReferences.findTask(projectId, sourceTaskId);
+      if (!task) throw new BadRequestException(`sourceTaskId ${sourceTaskId} does not belong to project ${projectId}`);
       if (task.sceneId || task.inputFrozenAt || task.type === 'generateProjectProfile') throw new BadRequestException('standard generated drafts must be created by generation completion');
     }
 
@@ -131,7 +153,7 @@ export class AiDraftsService {
         draftType: requiredTrimmed(dto.draftType, 'draftType'),
         payload: jsonObject(dto.payload) as Prisma.InputJsonValue,
         textPreview: trimOptional(dto.textPreview),
-        sourceTaskId: trimOptional(dto.sourceTaskId),
+        sourceTaskId,
         feedback: trimOptional(dto.feedback),
         previousDraftId: trimOptional(dto.previousDraftId),
         status: GeneratedDraftStatus.pending,
@@ -154,9 +176,33 @@ export class AiDraftsService {
     if (Object.prototype.hasOwnProperty.call(dto, 'payload')) data.payload = jsonObject(dto.payload) as Prisma.InputJsonValue;
     if (Object.prototype.hasOwnProperty.call(dto, 'textPreview')) data.textPreview = trimOptional(dto.textPreview);
     if (Object.prototype.hasOwnProperty.call(dto, 'feedback')) data.feedback = trimOptional(dto.feedback);
-    if (Object.keys(data).length === 0) throw new BadRequestException('request body must include at least one writable field');
+    if (Object.keys(data).length === 0 && dto.review === undefined) throw new BadRequestException('request body must include at least one writable field');
     return this.changePendingDraft(projectId, draftId, (client, draft) => {
       if (dto.payload !== undefined) this.assertProfileRevisionScope(draft, dto.payload);
+      if (dto.payload !== undefined && draft.targetType === 'story_cast') {
+        const payload = jsonObject(dto.payload);
+        if (!Array.isArray(payload.cast) || !payload.cast.length) throw new BadRequestException('角色目录不能为空');
+        const keys = new Set<string>();
+        const names = new Set<string>();
+        for (const raw of payload.cast) {
+          const member = jsonObject(raw);
+          const key = requiredTrimmed(member.key, '角色 key');
+          const identities = [requiredTrimmed(member.name, '角色姓名'), ...storyAliases(member.aliases)];
+          if (keys.has(key) || identities.some((name) => names.has(name))) throw new BadRequestException('角色目录身份重复');
+          if (!Array.isArray(member.aliases) || !characterRoleOptions.some((option) => option.value === member.roleType)) throw new BadRequestException('角色目录定位或别名无效');
+          requiredTrimmed(member.evidence, '角色来源证据');
+          keys.add(key);
+          identities.forEach((name) => names.add(name));
+        }
+      }
+      if (dto.review !== undefined) {
+        if (!['story_cast', 'story_character', 'story_location', 'story_relationship'].includes(draft.targetType)) throw new BadRequestException('review is only supported for story preparation');
+        validateWrite(dto.review, fields('', { selected: 'boolean', endpointMap: 'object' }));
+        if (typeof dto.review.selected !== 'boolean') throw new BadRequestException('review.selected must be a boolean');
+        const endpointMap = jsonObject(dto.review.endpointMap);
+        if (Object.values(endpointMap).some((value) => typeof value !== 'string')) throw new BadRequestException('review endpoint mappings must be strings');
+        data.generationMetadata = { ...jsonObject(draft.generationMetadata ?? {}), review: dto.review } as Prisma.InputJsonObject;
+      }
       return client.generatedDraft.update({ where: { id: draft.id }, data });
     });
   }
@@ -169,17 +215,19 @@ export class AiDraftsService {
   }
 
   async applyDraft(projectId: string, draftId: string, dto: ApplyAiDraftDto = {}) {
-    validateWrite(dto, fields('', { activate: 'boolean' }));
+    validateWrite(dto, fields('existingCharacterId', { activate: 'boolean', endpointMap: 'object' }));
     return this.changePendingDraft(projectId, draftId, async (client, draft) => {
       if (draft.sourceAttemptId) {
         const references = this.generationReferences.withClient(client);
         await references.validateDraftSource(projectId, draft);
-        if (draft.targetType !== 'project_profile') {
+        if (draft.targetType !== 'project_profile' && !draft.targetType.startsWith('story_')) {
           const task = await references.task(projectId, draft.sourceTaskId!);
           await references.target(projectId, task.chapterId!, task.sceneId!);
         }
       }
       if (!supportedApplyTargets.has(draft.targetType)) throw new BadRequestException(`Applying targetType ${draft.targetType} is not supported in AI Draft P1`);
+      const metadata = jsonObject(draft.generationMetadata ?? {});
+      if (metadata.mode === 'extract') await this.generationReferences.withClient(client).validateStoryMaterial(projectId, jsonObject(metadata.sourceMaterial));
       const applied = await this.applyToTarget(client, draft, dto);
       return client.generatedDraft.update({
         where: { id: draft.id },
@@ -229,7 +277,7 @@ export class AiDraftsService {
     return this.prisma.$transaction(async (tx) => {
       const scoped = new AiDraftsService(tx as unknown as PrismaService);
       const first = await scoped.getDraft(projectId, normalizedId);
-      await lockProject(tx, projectId, first.targetType === 'project_profile');
+      await lockProject(tx, projectId, first.targetType === 'project_profile' || first.targetType.startsWith('story_'));
       if (first.targetId && ['scene_plan', 'scene_version'].includes(first.targetType)) {
         const scene = await this.scenesService.withClient(tx).getHistoricalScene(projectId, first.targetId);
         if (scene) {
@@ -290,6 +338,27 @@ export class AiDraftsService {
     });
   }
 
+  async createStoryEntityGenerationOutputs(
+    client: Prisma.TransactionClient,
+    taskId: string,
+    attemptId: string,
+    projectId: string,
+    outputs: { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject }[],
+  ) {
+    const results = [];
+    for (const [outputIndex, output] of outputs.entries()) {
+      const kind = output.metadata?.kind;
+      const targetType = kind === 'characters' ? 'story_character' : kind === 'locations' ? 'story_location' : kind === 'cast' ? 'story_cast' : 'story_relationship';
+      const targetId = typeof output.metadata?.targetId === 'string' ? output.metadata.targetId : null;
+      const source = { sourceTaskId: taskId, sourceAttemptId: attemptId, outputIndex, targetType, targetId };
+      await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
+      results.push(await client.generatedDraft.create({ data: {
+        projectId, ...source, draftType: 'story_entities', payload: output.payload, textPreview: output.textPreview, generationMetadata: { ...output.metadata, roundId: taskId }, status: 'pending',
+      } }));
+    }
+    return results;
+  }
+
   async createProjectFromCandidate(draftId: string, input: CreateProjectDto) {
     return this.prisma.$transaction(async (tx) => {
       await lockDraft(tx, null, draftId);
@@ -317,7 +386,56 @@ export class AiDraftsService {
     if (draft.targetType === 'scene_plan') return this.applyScenePlan(client, draft, dto);
     if (draft.targetType === 'chapter_summary') return this.applyChapterSummary(client, draft);
     if (draft.targetType === 'project_profile') return this.applyProjectProfile(client, draft);
+    if (draft.targetType === 'story_character') return this.applyStoryCharacter(client, draft, dto);
+    if (draft.targetType === 'story_location') return this.applyStoryLocation(client, draft);
+    if (draft.targetType === 'story_relationship') return this.applyStoryRelationship(client, draft, dto);
     throw new BadRequestException(`Applying targetType ${draft.targetType} is not supported in AI Draft P1`);
+  }
+
+  private async applyStoryCharacter(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
+    const payload = jsonObject(draft.payload);
+    const metadata = jsonObject(draft.generationMetadata ?? {});
+    if (draft.targetId) {
+      const entity = await this.characters.completeFromStoryDraft(client, draft.projectId, draft.targetId, payload, metadata);
+      return { type: 'story_character', id: entity.id };
+    }
+    if (dto.existingCharacterId) {
+      const character = await this.characters.findStoryRelationshipEndpoint(draft.projectId, dto.existingCharacterId, client);
+      if (character?.canonStatus !== 'confirmed') throw new BadRequestException('existing character must be confirmed in this project');
+      return { type: 'story_character', id: character.id };
+    }
+    const identity = metadata.requiredIdentity ? jsonObject(metadata.requiredIdentity) : undefined;
+    const created = await this.characters.createFromStoryDraft(client, draft.projectId, draft.id, payload, metadata.schemaVersion, identity);
+    return { type: 'story_character', id: created.id };
+  }
+
+  private async applyStoryLocation(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) {
+    const payload = jsonObject(draft.payload);
+    const metadata = jsonObject(draft.generationMetadata ?? {});
+    const entity = draft.targetId
+      ? await this.locations.completeFromStoryDraft(client, draft.projectId, draft.targetId, payload, metadata)
+      : await this.locations.createFromStoryDraft(client, draft.projectId, draft.id, payload, metadata.schemaVersion);
+    return { type: 'story_location', id: entity.id };
+  }
+
+  private async applyStoryRelationship(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
+    const payload = jsonObject(draft.payload);
+    const metadata = jsonObject(draft.generationMetadata ?? {});
+    if (draft.targetId) {
+      const relationship = await this.relationships.classifyFromStoryDraft(client, draft.projectId, draft.targetId, payload, metadata);
+      return { type: 'story_relationship', id: relationship.id };
+    }
+    const sourceId = this.storyRelationshipEndpoint(payload.sourceKey, dto.endpointMap);
+    const targetId = this.storyRelationshipEndpoint(payload.targetKey, dto.endpointMap);
+    const created = await this.relationships.createFromStoryDraft(client, draft.projectId, sourceId, targetId, payload, metadata.schemaVersion);
+    return { type: 'story_relationship', id: created.id };
+  }
+
+  private storyRelationshipEndpoint(key: unknown, map: ApplyAiDraftDto['endpointMap']) {
+    const normalized = requiredTrimmed(key, 'relationship endpoint key');
+    const mapped = map?.[normalized];
+    if (!mapped) throw new BadRequestException(`relationship endpoint ${normalized} is not mapped to an existing character`);
+    return requiredTrimmed(mapped, `relationship endpoint ${normalized}`);
   }
 
   private async applyChapterVersion(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
@@ -447,24 +565,20 @@ export class AiDraftsService {
     await this.getDraft(projectId, normalized);
   }
 
-  private async ensureSourceTaskBoundary(projectId: string, sourceTaskId?: string | null) {
-    const normalized = trimOptional(sourceTaskId);
-    if (!normalized) return;
-    const task = await this.prisma.generationTask.findFirst({ where: { id: normalized, projectId } });
-    if (!task) throw new BadRequestException(`sourceTaskId ${normalized} does not belong to project ${projectId}`);
-  }
-
   private async ensureChapterBoundary(client: TxClient, projectId: string, chapterId: string | null, label: string) {
     const id = requiredTrimmed(chapterId, label);
-    const chapter = await client.chapter.findFirst({ where: { id, projectId, deletedAt: null } });
-    if (!chapter) throw new BadRequestException(`${label} ${id} does not belong to project ${projectId}`);
-    return chapter;
+    try {
+      return await this.chaptersService.withClient(client).getChapter(projectId, id);
+    } catch (error) {
+      if (error instanceof NotFoundException) throw new BadRequestException(`${label} ${id} does not belong to project ${projectId}`);
+      throw error;
+    }
   }
 
   private async ensureSceneBoundary(client: TxClient, projectId: string, sceneId: string | null, label: string) {
     const id = requiredTrimmed(sceneId, label);
-    const scene = await client.scene.findFirst({ where: { id, projectId, deletedAt: null } });
-    if (!scene) throw new BadRequestException(`${label} ${id} does not belong to project ${projectId}`);
+    const scene = await this.scenesService.withClient(client).getHistoricalScene(projectId, id);
+    if (!scene || scene.deletedAt) throw new BadRequestException(`${label} ${id} does not belong to project ${projectId}`);
     await this.ensureChapterBoundary(client, projectId, scene.chapterId, `${label} chapterId`);
     return scene;
   }

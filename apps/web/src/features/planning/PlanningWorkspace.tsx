@@ -25,7 +25,7 @@ export function PlanningWorkspace({ projectId, onChaptersChanged }: { projectId:
         <Text type="tertiary" className="spirit-module-head__description">把故事铺成分卷与章节计划，整理目标、大纲和约束，再将准备好的计划创建为章节。</Text>
       </div>
       <Space className="spirit-module-head__actions spirit-planning-actions">
-        <Switch checked={includeArchived} onChange={(value) => changeDetail({ includeArchived: value })} />
+        <Switch aria-label="显示归档计划" checked={includeArchived} onChange={(value) => changeDetail({ includeArchived: value })} />
         <Text type="tertiary">显示归档计划</Text>
         <Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingPlan({ mode: 'create' })}>新增章节计划</Button>
       </Space>
@@ -90,7 +90,7 @@ export function PlanningWorkspace({ projectId, onChaptersChanged }: { projectId:
     </div>
 
     <EditorDialog title={editingVolume?.mode === 'create' ? '新增分卷/故事单元' : '编辑分卷/故事单元'} visible={Boolean(editingVolume)} onCancel={() => unsavedGuard.guard('volume', () => setEditingVolume(undefined))} size="standard" footer={<SheetFooter onCancel={() => unsavedGuard.guard('volume', () => setEditingVolume(undefined))} onSave={saveVolume} saving={saving} />}>
-      {editingVolume ? <Form key={editingVolume.mode === 'create' ? 'new-volume' : editingVolume.volume.id} initValues={editingVolume.mode === 'create' ? { orderIndex: nextVolumeOrderIndex, status: 'planned' } : editingVolume.volume} getFormApi={setVolumeFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('volume')}>
+      {editingVolume ? <Form disabled={saving} key={editingVolume.mode === 'create' ? 'new-volume' : editingVolume.volume.id} initValues={editingVolume.mode === 'create' ? { orderIndex: nextVolumeOrderIndex, status: 'planned' } : editingVolume.volume} getFormApi={setVolumeFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('volume')}>
         <Form.Input field="title" label="分卷/故事单元名" rules={[{ required: true, message: '请填写名称' }]} />
         <Form.TextArea field="goal" label="目标" autosize={{ minRows: 3, maxRows: 6 }} />
         <Form.TextArea field="summary" label="简介" autosize={{ minRows: 3, maxRows: 6 }} />
@@ -102,14 +102,14 @@ export function PlanningWorkspace({ projectId, onChaptersChanged }: { projectId:
     </EditorDialog>
 
     <EditorDialog title={editingPlan?.mode === 'create' ? '新增章节计划' : '编辑章节计划'} visible={Boolean(editingPlan)} onCancel={() => unsavedGuard.guard('plan', () => setEditingPlan(undefined))} size="wide" footer={<SheetFooter onCancel={() => unsavedGuard.guard('plan', () => setEditingPlan(undefined))} onSave={savePlan} saving={saving} />}>
-      {editingPlan ? <Form key={editingPlan.mode === 'create' ? `new-plan:${selectedVolumeId}` : editingPlan.plan.id} initValues={editingPlan.mode === 'create' ? { volumeId: selectedVolumeId === noVolumeId ? undefined : selectedVolumeId, status: 'planned', orderIndex: nextPlanOrderIndex } : formPlanValues(editingPlan.plan)} getFormApi={setPlanFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('plan')}>
+      {editingPlan ? <Form disabled={saving} key={editingPlan.mode === 'create' ? `new-plan:${selectedVolumeId}` : editingPlan.plan.id} initValues={editingPlan.mode === 'create' ? { volumeId: selectedVolumeId === noVolumeId ? undefined : selectedVolumeId, status: 'planned', orderIndex: nextPlanOrderIndex } : formPlanValues(editingPlan.plan)} getFormApi={setPlanFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('plan')}>
         <div className="spirit-form-grid">
           <Form.Input field="title" label="计划标题" />
           <Form.Select field="volumeId" label="所属分卷" showClear placeholder="未分卷" style={{ width: '100%' }}>{volumes.map((volume) => <Select.Option key={volume.id} value={volume.id}>{volume.title}</Select.Option>)}</Form.Select>
         </div>
         <Form.TextArea field="goal" label="章节目标" autosize={{ minRows: 3, maxRows: 6 }} />
         <Form.TextArea field="outline" label="章节大纲" autosize={{ minRows: 4, maxRows: 10 }} />
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', columnGap: 'var(--spirit-space-4)' }}>
+        <div className="spirit-form-grid spirit-form-grid--three">
           <Form.Input field="pov" label="POV / 视角" />
           <Form.InputNumber field="orderIndex" label="排序" style={{ width: '100%' }} />
           <Form.Select field="status" label="状态" style={{ width: '100%' }}>{planStatusOptions.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>
@@ -190,7 +190,7 @@ function normalizeVolumeInput(values: Record<string, unknown>, isCreate: boolean
 }
 
 function normalizePlanInput(values: Record<string, unknown>, isCreate: boolean, fallbackVolumeId: string | null): ChapterPlanInput {
-  const volumeId = normalizeString(values.volumeId) ?? fallbackVolumeId;
+  const volumeId = isCreate && values.volumeId === undefined ? fallbackVolumeId : normalizeString(values.volumeId) ?? null;
   const input: ChapterPlanInput = {
     volumeId,
     title: normalizeString(values.title),

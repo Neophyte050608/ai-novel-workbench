@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
-import { GenerationController, GenerationTraceController, ProjectProfileGenerationController } from './generation.controller';
+import { GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, GenerationProgressController } from './generation.controller';
+import { GenerationProgressService } from './generation-progress.service';
 import { GenerationService } from './generation.service';
 import { PrismaModule } from '../../infrastructure/prisma/prisma.module';
 import { GenerationReferencesModule } from '../generation-references/generation-references.module';
@@ -9,12 +10,13 @@ import { ContextBuilderModule } from '../context-builder/context-builder.module'
 import { LlmProviderModule } from '../llm-provider/llm-provider.module';
 import { GenerationTraceService } from './generation-trace.service';
 import { ProjectProfileDraftGenerationService } from './project-profile-draft-generation.service';
-import { ProjectProfileExecutionService } from './project-profile-execution.service';
+import { TracedGenerationExecutionService } from './traced-generation-execution.service';
 import { ProjectsModule } from '../projects/projects.module';
+import { StoryPreparationGenerationService } from './story-preparation-generation.service';
 
 @Module({
   imports: [PrismaModule, GenerationReferencesModule, AiDraftsModule, PromptsModule, ContextBuilderModule, LlmProviderModule, ProjectsModule],
-  controllers: [GenerationController, GenerationTraceController, ProjectProfileGenerationController],
-  providers: [GenerationService, GenerationTraceService, ProjectProfileDraftGenerationService, ProjectProfileExecutionService], exports: [GenerationService],
+  controllers: [GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, GenerationProgressController],
+  providers: [GenerationService, GenerationTraceService, ProjectProfileDraftGenerationService, TracedGenerationExecutionService, StoryPreparationGenerationService, GenerationProgressService], exports: [GenerationService],
 })
 export class GenerationModule {}

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
 import { CreateCharacterDto } from './dto/create-character.dto';
@@ -8,6 +9,8 @@ import { UpdateCharacterStateDto } from './dto/update-character-state.dto';
 import { CreateCharacterIdentityDto } from './dto/create-character-identity.dto';
 import { UpdateCharacterIdentityDto } from './dto/update-character-identity.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { characterRoleOptions, storyCharacterFields } from '@ai-novel/shared-types';
+import { assertAvailableStoryIdentity, storyCompletionData, storyDossierData } from '../../common/validation/story-dossier';
 
 const characterOrderBy = [{ importance: 'desc' as const }, { updatedAt: 'desc' as const }];
 const stateOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
@@ -52,8 +55,53 @@ export class CharactersService {
     return this.prisma.character.findMany(confirmedAssets(projectId, take));
   }
 
-  findConfirmedForContext(projectId: string, id: string) {
-    return this.prisma.character.findFirst({ where: { id, projectId, deletedAt: null, canonStatus: 'confirmed' } });
+  listNameDirectoryForContext(projectId: string) {
+    return this.prisma.character.findMany({
+      where: { projectId, deletedAt: null, canonStatus: 'confirmed' }, select: { id: true, name: true, aliases: true, roleType: true },
+    });
+  }
+
+  findConfirmedForContext(projectId: string, id: string, client: Prisma.TransactionClient = this.prisma) {
+    return client.character.findFirst({ where: { id, projectId, deletedAt: null, canonStatus: 'confirmed' } });
+  }
+
+  listConfirmedIds(projectId: string, ids: string[]) {
+    return this.prisma.character.findMany({
+      where: { projectId, id: { in: ids }, deletedAt: null, canonStatus: 'confirmed' }, select: { id: true },
+    });
+  }
+
+  async findStoryRelationshipEndpoint(projectId: string, id: string, client: Prisma.TransactionClient) {
+    await client.$queryRaw`SELECT "id" FROM "Character" WHERE "id" = ${id} AND "projectId" = ${projectId} FOR SHARE`;
+    return client.character.findFirst({ where: { id, projectId, deletedAt: null } });
+  }
+
+  async createFromStoryDraft(client: Prisma.TransactionClient, projectId: string, draftId: string, payload: Record<string, unknown>,
+    schemaVersion: unknown, requiredIdentity?: Record<string, unknown>) {
+    const data = storyDossierData(payload, storyCharacterFields, schemaVersion, requiredIdentity);
+    await this.ensureStoryIdentity(client, projectId, data);
+    return client.character.create({
+      data: { ...data, projectId, canonStatus: 'confirmed', sourceType: 'generated_draft', sourceId: draftId },
+    });
+  }
+
+  async completeFromStoryDraft(client: Prisma.TransactionClient, projectId: string, id: string, payload: Record<string, unknown>, metadata: Record<string, unknown>) {
+    await client.$queryRaw`SELECT "id" FROM "Character" WHERE "id" = ${id} AND "projectId" = ${projectId} FOR UPDATE`;
+    const entity = await client.character.findFirst({ where: { id, projectId, deletedAt: null } });
+    if (!entity || entity.canonStatus === 'archived') throw new BadRequestException('补全目标不可用');
+    const data = storyCompletionData(entity, payload, metadata, storyCharacterFields) as Prisma.CharacterUpdateInput;
+    if ('name' in payload || 'aliases' in payload) {
+      await this.ensureStoryIdentity(client, projectId, {
+        name: typeof data.name === 'string' ? data.name : entity.name,
+        aliases: Array.isArray(data.aliases) ? data.aliases : entity.aliases,
+      }, id);
+    }
+    return client.character.update({ where: { id }, data });
+  }
+
+  private async ensureStoryIdentity(client: Prisma.TransactionClient, projectId: string, identity: { name: string; aliases: string[] }, excludeId?: string) {
+    const records = await client.character.findMany({ where: { projectId, deletedAt: null }, select: { id: true, name: true, aliases: true } });
+    assertAvailableStoryIdentity(identity, records, excludeId);
   }
 
   async listCharacters(projectId: string) {
@@ -94,11 +142,17 @@ export class CharactersService {
 
   async updateCharacter(projectId: string, characterId: string, dto: UpdateCharacterDto) {
     this.validateUpdateCharacter(dto);
-    await this.getCharacter(projectId, characterId);
-
-    return this.prisma.character.update({
-      where: { id: characterId },
-      data: this.normalizeCharacterData(dto),
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Character" WHERE "id" = ${characterId} AND "projectId" = ${projectId} FOR UPDATE`;
+      const existing = await new CharactersService(tx as unknown as PrismaService).getCharacter(projectId, characterId);
+      const fieldStatus = { ...(existing.fieldStatus as Record<string, unknown> ?? {}) };
+      for (const key of Object.keys(dto)) {
+        if (typeof (dto as Record<string, unknown>)[key] === 'string' && String((dto as Record<string, unknown>)[key]).trim()) delete fieldStatus[key];
+      }
+      return tx.character.update({
+        where: { id: characterId },
+        data: { ...this.normalizeCharacterData(dto), fieldStatus: dto.fieldStatus ?? fieldStatus as Prisma.InputJsonObject },
+      });
     });
   }
 
@@ -277,6 +331,7 @@ export class CharactersService {
 
   private validateCreateCharacter(dto: CreateCharacterDto) {
     validateWrite(dto, writeSchemas.character);
+    this.validateRole(dto.roleType);
     if (!dto || typeof dto.name !== 'string' || dto.name.trim().length === 0) {
       throw new BadRequestException('name is required');
     }
@@ -285,6 +340,7 @@ export class CharactersService {
 
   private validateUpdateCharacter(dto: UpdateCharacterDto) {
     validateWrite(dto, writeSchemas.character);
+    this.validateRole(dto.roleType);
     assertNonEmptyBody(dto);
     if (dto.name !== undefined && (typeof dto.name !== 'string' || dto.name.trim().length === 0)) {
       throw new BadRequestException('name cannot be empty');
@@ -318,7 +374,12 @@ export class CharactersService {
   }
 
   private normalizeCharacterData(data: CharacterData) {
-    return normalizeOptionalStrings(data, ['name', 'kind', 'role', 'lifeStatus', 'personality', 'motivation', 'background', 'appearance', 'voiceStyle', 'arc', 'sourceType', 'sourceId']);
+    const normalized = normalizeOptionalStrings(data, ['name', 'kind', 'role', 'roleType', 'lifeStatus', 'personality', 'motivation', 'background', 'appearance', 'voiceStyle', 'arc', 'sourceType', 'sourceId']);
+    return { ...normalized, ...(data.aliases ? { aliases: [...new Set(data.aliases.map((alias) => alias.trim()).filter(Boolean))] } : {}) };
+  }
+
+  private validateRole(role?: string) {
+    if (role !== undefined && !characterRoleOptions.some((option) => option.value === role)) throw new BadRequestException('roleType must be a supported character role');
   }
 
   private normalizeStateData(data: StateData) {

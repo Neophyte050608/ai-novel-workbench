@@ -20,6 +20,8 @@
 - 项目或任务不可见/不存在返回 404；不合法 expand 返回 400。
 - 错误跨项目输入引用被拒绝；同项目缺失历史节点通过 warnings 说明，不生成虚假记录。
 - 软删除场景保留历史 trace。场景或父章节已归档、已删除或缺失时返回 `target_unavailable`；已删除项目返回 404。
+- 项目档案和故事准备的执行失败使用稳定的阶段码，例如 `parse_error`、`provider_failed`。适配器返回的具体原因在可用时记录为 `reason`。
+- 新任务对日期使用与快照持久化一致的 ISO 时间格式计算输入校验值。早期任务保留原始校验值。
 
 warnings 包括 missing_reference、legacy_incomplete、target_unavailable、input_integrity_mismatch、reference_cycle。ID 是诊断字段，不是未来作者 UI 的展示文案。
 

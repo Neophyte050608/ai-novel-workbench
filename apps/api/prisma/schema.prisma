@@ -37,6 +37,7 @@ enum GenerationTaskType {
   summarizeChapter
   extractFacts
   generateProjectProfile
+  generateStoryEntities
 }
 
 enum GenerationTaskStatus {
@@ -537,6 +538,9 @@ model Character {
   id              String      @id @default(cuid())
   projectId       String
   name            String
+  aliases         String[]    @default([])
+  roleType        String?
+  fieldStatus     Json?
   kind            String?
   role            String?
   lifeStatus      String?
@@ -691,6 +695,7 @@ model Location {
   projectId       String
   parentId        String?
   name            String
+  fieldStatus     Json?
   aliases         String[]    @default([])
   locationType    String?
   narrativeRole   String?
@@ -1289,6 +1294,7 @@ model Relationship {
   targetType   String
   targetId     String
   relationType String
+  label        String?
   description  String?
   strength     Int?
   importance   Int         @default(0)

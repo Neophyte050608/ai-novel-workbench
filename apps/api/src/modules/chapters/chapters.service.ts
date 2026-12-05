@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ChapterStatus, ChapterVersionSource } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
@@ -11,12 +11,12 @@ import { UpdateChapterDto } from './dto/update-chapter.dto';
 import { UpdateChapterSummaryDto } from './dto/update-chapter-summary.dto';
 import { UpdateChapterVersionDto } from './dto/update-chapter-version.dto';
 import { fields, validateWrite, writeSchemas } from '../../common/validation/write-input';
-import { lockChapter, lockProject } from '../../infrastructure/prisma/row-lock';
+import { lockChapter, lockChapterOrder, lockProject } from '../../infrastructure/prisma/row-lock';
 import { ProjectsService } from '../projects/projects.service';
 import { PlanningService } from '../planning/planning.service';
 import { ScenesService } from '../scenes/scenes.service';
 
-const chapterOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
+const chapterOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }, { id: 'asc' as const }];
 const latestVersionOrderBy = [{ createdAt: 'desc' as const }];
 const chapterStatuses = new Set<string>(Object.values(ChapterStatus));
 const chapterVersionSources = new Set<string>(Object.values(ChapterVersionSource));
@@ -88,16 +88,25 @@ export class ChaptersService {
 
   async createChapter(projectId: string, dto: CreateChapterDto) {
     this.validateCreateChapter(dto);
-    await this.ensureProject(projectId);
-    await this.ensureVolumeBoundary(projectId, dto.volumeId);
-
-    return this.prisma.chapter.create({
-      data: {
-        ...this.normalizeChapterData(dto),
-        projectId,
-        title: dto.title!.trim(),
-        status: this.normalizeStatus(dto.status) ?? ChapterStatus.draft,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await lockChapterOrder(tx, projectId);
+      await lockProject(tx, projectId);
+      const scoped = this.withClient(tx);
+      await scoped.ensureProject(projectId);
+      await scoped.ensureVolumeBoundary(projectId, dto.volumeId);
+      if (dto.orderIndex != null) await scoped.ensureChapterOrderAvailable(projectId, dto.orderIndex);
+      const latest = dto.orderIndex == null ? await tx.chapter.findFirst({
+        where: { projectId, deletedAt: null }, orderBy: { orderIndex: 'desc' }, select: { orderIndex: true },
+      }) : null;
+      return tx.chapter.create({
+        data: {
+          ...this.normalizeChapterData(dto),
+          projectId,
+          title: dto.title!.trim(),
+          orderIndex: dto.orderIndex ?? (latest?.orderIndex ?? -1) + 1,
+          status: this.normalizeStatus(dto.status) ?? ChapterStatus.draft,
+        },
+      });
     });
   }
 
@@ -118,11 +127,18 @@ export class ChaptersService {
     });
   }
 
-  async listPreviousConfirmedSummaries(projectId: string, beforeOrderIndex: number, take: number) {
+  async listPreviousConfirmedSummaries(projectId: string, current: { orderIndex: number; createdAt: Date; id: string }, take: number) {
     if (take === 0) return [];
     const chapters = await this.prisma.chapter.findMany({
-      where: { projectId, orderIndex: { lt: beforeOrderIndex }, deletedAt: null, status: { not: 'archived' } },
-      orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }], take,
+      where: {
+        projectId, deletedAt: null, status: { not: 'archived' },
+        OR: [
+          { orderIndex: { lt: current.orderIndex } },
+          { orderIndex: current.orderIndex, createdAt: { lt: current.createdAt } },
+          { orderIndex: current.orderIndex, createdAt: current.createdAt, id: { lt: current.id } },
+        ],
+      },
+      orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], take,
     });
     const summaries = await Promise.all(chapters.reverse().map((chapter) => this.findConfirmedSummary(projectId, chapter.id)));
     return summaries.filter((summary) => summary !== null);
@@ -140,11 +156,14 @@ export class ChaptersService {
     if (Object.values(data).every((value) => value === undefined)) {
       throw new BadRequestException('request body must include at least one writable field');
     }
-    if (dto.status !== undefined) {
+    if (dto.status !== undefined || dto.orderIndex !== undefined) {
       return this.prisma.$transaction(async (tx) => {
+        if (dto.orderIndex !== undefined) await lockChapterOrder(tx, projectId);
         await lockProject(tx, projectId);
         await lockChapter(tx, projectId, chapterId, true);
-        await this.withClient(tx).getChapter(projectId, chapterId);
+        const scoped = this.withClient(tx);
+        const existing = await scoped.getChapter(projectId, chapterId);
+        if (dto.orderIndex != null && dto.orderIndex !== existing.orderIndex) await scoped.ensureChapterOrderAvailable(projectId, dto.orderIndex, chapterId);
         return tx.chapter.update({ where: { id: chapterId }, data });
       });
     }
@@ -153,6 +172,7 @@ export class ChaptersService {
 
   async deleteChapter(projectId: string, chapterId: string) {
     return this.prisma.$transaction(async (tx) => {
+      await lockChapterOrder(tx, projectId);
       await lockProject(tx, projectId);
       await lockChapter(tx, projectId, chapterId, true);
       await this.withClient(tx).getChapter(projectId, chapterId);
@@ -166,14 +186,23 @@ export class ChaptersService {
     if (chapterIds.length !== dto.chapterIds.length) throw new BadRequestException('chapterIds cannot contain empty values');
     if (new Set(chapterIds).size !== chapterIds.length) throw new BadRequestException('chapterIds cannot contain duplicates');
 
-    await this.ensureProject(projectId);
-    const chapters = await this.prisma.chapter.findMany({ where: { projectId, deletedAt: null }, select: { id: true } });
-    if (chapters.length !== chapterIds.length) throw new BadRequestException('chapterIds must include every non-deleted chapter in the project');
-    const projectChapterIds = new Set(chapters.map((chapter: { id: string }) => chapter.id));
-    if (chapterIds.some((id) => !projectChapterIds.has(id))) throw new BadRequestException('all chapterIds must belong to the project and not be deleted');
+    return this.prisma.$transaction(async (tx) => {
+      await lockChapterOrder(tx, projectId);
+      await lockProject(tx, projectId);
+      const scoped = this.withClient(tx);
+      const chapters = await scoped.listChapters(projectId);
+      if (chapters.length !== chapterIds.length) throw new BadRequestException('chapterIds must include every non-deleted chapter in the project');
+      const projectChapterIds = new Set(chapters.map((chapter) => chapter.id));
+      if (chapterIds.some((id) => !projectChapterIds.has(id))) throw new BadRequestException('all chapterIds must belong to the project and not be deleted');
+      return Promise.all(chapterIds.map((id, orderIndex) => tx.chapter.update({ where: { id }, data: { orderIndex } })));
+    });
+  }
 
-    await this.prisma.$transaction(chapterIds.map((id, index) => this.prisma.chapter.update({ where: { id }, data: { orderIndex: index } })));
-    return this.listChapters(projectId);
+  private async ensureChapterOrderAvailable(projectId: string, orderIndex: number, excludeId?: string) {
+    const existing = await this.prisma.chapter.findFirst({
+      where: { projectId, orderIndex, deletedAt: null, ...(excludeId ? { id: { not: excludeId } } : {}) },
+    });
+    if (existing) throw new ConflictException('chapter orderIndex is already used in this project');
   }
 
   async listVersions(projectId: string, chapterId: string) {

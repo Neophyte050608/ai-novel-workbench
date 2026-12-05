@@ -31,7 +31,7 @@ test('two-column business forms use the shared responsive grid', () => {
     assert.match(source, /className="spirit-form-grid"/, path);
     assert.doesNotMatch(source, /gridTemplateColumns: '(?:1fr 1fr|repeat\(2, minmax\(0, 1fr\)\))'/, path);
   }
-  assert.match(sources.get('planning/PlanningWorkspace.tsx')!, /gridTemplateColumns: '1fr 1fr 1fr'/, 'the existing three-column form is preserved');
+  assert.match(sources.get('planning/PlanningWorkspace.tsx')!, /spirit-form-grid spirit-form-grid--three/, 'metadata rows use the responsive three-column variant');
 });
 
 test('grouped forms use shared group wrappers without changing field rules', () => {

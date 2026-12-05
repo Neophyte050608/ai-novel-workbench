@@ -6,6 +6,7 @@ export class UpdateRelationshipDto implements Partial<CreateRelationshipDto> {
   targetType?: string;
   targetId?: string;
   relationType?: string;
+  label?: string;
   description?: string;
   strength?: number;
   importance?: number;

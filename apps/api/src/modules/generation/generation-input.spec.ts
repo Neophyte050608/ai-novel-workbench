@@ -11,3 +11,9 @@ test('generation input hash is stable across object order and changes with actua
   assert.throws(() => generationRequestHash({ ...base, config: { apiKey: 'secret', model: 'm' } }), /secret|credential/i);
   assert.doesNotThrow(() => generationRequestHash({ ...base, context: { knownSecrets: ['story secret'] } }));
 });
+
+test('hashes of dated context snapshots survive a JSON database round trip', () => {
+  const base = { context: { sourceMaterial: { content: { updatedAt: new Date('2026-12-05T00:00:00Z') } } } };
+  assert.equal(generationRequestHash(base), generationRequestHash(JSON.parse(JSON.stringify(base))));
+  assert.notEqual(generationRequestHash(base), generationRequestHash({ context: { sourceMaterial: { content: { updatedAt: new Date('2026-12-06T00:00:00Z') } } } }));
+});

@@ -58,7 +58,7 @@ export function WritingFlowPanel({ loading, scenes, allScenes, profiles, selecte
       </div>}
     </section>}
     sceneResourcePanel={<section className="scene-detail-card spirit-scene-paper-detail" aria-label="当前场景详情">
-      {!selectedScene ? <EmptyState title="未选择场景" description="从场景列表选择场景，或新增一条。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={onCreateScene}>新增场景</Button>} /> : <div>
+      {!selectedScene ? (allScenes.length > 0 ? <EmptyState title="未选择场景" description="从场景列表选择场景。" /> : null) : <div>
         <div className="spirit-scene-paper-detail__head">
           <div className="spirit-scene-paper-detail__title">
             <Title heading={5} className="spirit-serif-heading" style={{ margin: 0 }}>#{selectedScene.orderIndex} {selectedScene.title || '未命名场景'}</Title>

@@ -1,4 +1,5 @@
 import { statusLabel } from '../../shared/i18n/status';
+import { characterRelationshipOptions } from '@ai-novel/shared-types';
 import { persistedItemsFromResponse, type ModuleKind, type SelectOption } from './model';
 import type {
   Ability,
@@ -68,18 +69,7 @@ const defaultRelationshipTypeOptions: SelectOption[] = [
 ];
 
 const relationshipTypeOptionsByTargetType: Partial<Record<RelationshipTargetType, SelectOption[]>> = {
-  character: [
-    { value: 'family', label: '亲属' },
-    { value: 'mentor_student', label: '师徒' },
-    { value: 'lover', label: '恋人' },
-    { value: 'friend', label: '朋友' },
-    { value: 'enemy', label: '敌人' },
-    { value: 'ally', label: '同盟' },
-    { value: 'rival', label: '竞争者' },
-    { value: 'savior', label: '救命恩人' },
-    { value: 'secret_identity', label: '秘密身份' },
-    { value: 'custom', label: '自定义' },
-  ],
+  character: [...characterRelationshipOptions],
   location: [
     { value: 'born_in', label: '出生于' },
     { value: 'lives_in', label: '居住于' },
@@ -185,7 +175,7 @@ export function relationshipDisplayModel(relationship: Relationship, entityType:
     otherType,
     otherTypeLabel: entityTypeLabel(otherType),
     otherName: other?.label ?? otherId,
-    relationTypeLabel: relationshipTypeLabel(relationship.relationType),
+    relationTypeLabel: [relationshipTypeLabel(relationship.relationType), relationship.label].filter(Boolean).join(' · '),
     directionLabel,
     description: relationship.description ?? '',
     timeRange,
@@ -222,6 +212,7 @@ export type BuildRelationshipInputArgs = {
   targetId: string;
   direction: RelationshipDirectionInput;
   relationType: string;
+  label?: string;
   description: string;
   startsAt: string;
   endsAt: string;
@@ -229,7 +220,7 @@ export type BuildRelationshipInputArgs = {
   strength: number;
 };
 
-export function buildRelationshipInput({ entityType, entityId, targetType, targetId, direction, relationType, description, startsAt, endsAt, canonStatus, strength }: BuildRelationshipInputArgs): RelationshipInput {
+export function buildRelationshipInput({ entityType, entityId, targetType, targetId, direction, relationType, label, description, startsAt, endsAt, canonStatus, strength }: BuildRelationshipInputArgs): RelationshipInput {
   const incoming = direction === 'to_current';
   const sourceType = incoming ? targetType : entityType;
   const relationshipTargetType = incoming ? entityType : targetType;
@@ -242,6 +233,7 @@ export function buildRelationshipInput({ entityType, entityId, targetType, targe
     targetType: relationshipTargetType,
     targetId: incoming ? entityId : targetId,
     relationType: relationType.trim(),
+    ...(label?.trim() ? { label: label.trim() } : {}),
     direction: direction === 'bidirectional' ? 'bidirectional' : 'directed',
     description: description.trim() || undefined,
     startsAt: startsAt.trim() || undefined,

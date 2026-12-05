@@ -16,6 +16,8 @@ import { WorldRulesService } from '../world-rules/world-rules.service';
 import { WorldItemsService } from '../world-items/world-items.service';
 import { StoryItemsService } from '../story-items/story-items.service';
 import { AbilitiesService } from '../abilities/abilities.service';
+import { RelationshipsService } from '../relationships/relationships.service';
+import { characterRoleOptions, missingStoryFields, storyCharacterFields, storyLocationFields } from '@ai-novel/shared-types';
 
 type SourceRef = { type: string; id: string; label?: string };
 type JsonRecord = Record<string, any>;
@@ -236,6 +238,47 @@ function pickDraft(draft: AnyRecord) {
   return compactRecord({ id: draft.id, targetType: draft.targetType, targetId: draft.targetId, draftType: draft.draftType, textPreview: draft.textPreview, payload: draft.payload, status: draft.status });
 }
 
+function pickStoryCharacter(character: AnyRecord) {
+  return compactRecord({
+    id: character.id,
+    name: character.name,
+    aliases: character.aliases,
+    roleType: character.roleType,
+    kind: character.kind,
+    role: character.role,
+    lifeStatus: character.lifeStatus,
+    personality: character.personality,
+    motivation: character.motivation,
+    background: character.background,
+    appearance: character.appearance,
+    voiceStyle: character.voiceStyle,
+    arc: character.arc,
+    importance: character.importance,
+    currentState: character.currentState,
+  });
+}
+
+function pickStoryLocation(location: AnyRecord) {
+  return compactRecord({
+    id: location.id,
+    name: location.name,
+    aliases: location.aliases,
+    locationType: location.locationType,
+    narrativeRole: location.narrativeRole,
+    summary: location.summary,
+    description: location.description,
+    environment: location.environment,
+    atmosphere: location.atmosphere,
+    terrain: location.terrain,
+    climate: location.climate,
+    lifecycleStatus: location.lifecycleStatus,
+    visibility: location.visibility,
+    accessRule: location.accessRule,
+    dangerLevel: location.dangerLevel,
+    importance: location.importance,
+  });
+}
+
 function pickGenre(projectGenre: AnyRecord) {
   const genre = projectGenre.genre ?? projectGenre;
   return compactRecord({ id: genre.id ?? projectGenre.genreId, name: genre.name, slug: genre.slug, isPrimary: projectGenre.isPrimary });
@@ -253,6 +296,8 @@ export class ContextBuilderService {
     generate_chapter: (project, dto) => this.buildGenerateChapter(project, dto),
     generate_scene_plan: (project, dto) => this.buildGenerateScene(project, dto),
     generate_scene: (project, dto) => this.buildGenerateScene(project, dto),
+    generate_characters: (project, dto) => this.buildGenerateStoryEntities(project, dto, 'characters'),
+    generate_locations: (project, dto) => this.buildGenerateStoryEntities(project, dto, 'locations'),
   };
 
   constructor(
@@ -270,6 +315,7 @@ export class ContextBuilderService {
     private readonly worldItems: WorldItemsService = new WorldItemsService(prisma),
     private readonly storyItems: StoryItemsService = new StoryItemsService(prisma),
     private readonly abilities: AbilitiesService = new AbilitiesService(prisma),
+    private readonly relationships: RelationshipsService = new RelationshipsService(prisma),
   ) {}
 
   async preview(projectId: string, dto: BuildContextDto): Promise<BuiltContext> {
@@ -278,6 +324,93 @@ export class ContextBuilderService {
     if (!buildContext) throw new BadRequestException(`Context purpose ${normalized.purpose} is not implemented in P1`);
     const project = await this.ensureProject(projectId);
     return buildContext(project, normalized);
+  }
+
+  async getStoryFeedbackSources(projectId: string, ids: string[], kind: 'characters' | 'locations') {
+    if (!ids.length) return [];
+    const sources = await this.drafts.listForContext(projectId, ids);
+    const allowed = kind === 'characters' ? ['story_character', 'story_relationship'] : ['story_location'];
+    if (sources.length !== new Set(ids).size || sources.some((source) => !allowed.includes(source.targetType))) throw new BadRequestException('feedback sources must be pending suggestions of the selected kind in this project');
+    const applied = await this.drafts.listAppliedStoryCharacters(projectId, [...new Set(sources.map((source) => source.sourceTaskId).filter((id): id is string => Boolean(id)))]);
+    return sources.map((source) => {
+      if (source.targetType !== 'story_relationship') return source;
+      const payload = source.payload as Record<string, unknown>;
+      const endpoint = (key: unknown) => {
+        const matching = applied.find((draft) => draft.sourceTaskId === source.sourceTaskId && (draft.payload as Record<string, unknown>).key === key);
+        return matching?.appliedTargetId ?? key;
+      };
+      return { ...source, payload: { ...payload, sourceKey: endpoint(payload.sourceKey), targetKey: endpoint(payload.targetKey) } };
+    });
+  }
+
+  async storyPreparationDetails(projectId: string, input: {
+    mode?: string; kind: 'characters' | 'locations'; castDraftId?: string; selectedCastKeys?: string[];
+    targetIds?: string[]; chapterId?: string; sceneId?: string; sourceType?: 'planning' | 'manuscript';
+  }) {
+    await this.ensureProject(projectId);
+    const details: JsonRecord = {};
+    if (input.mode === 'prepare') {
+      if (!input.castDraftId) throw new BadRequestException('请先识别并审阅故事角色');
+      const catalog = await this.drafts.getDraft(projectId, input.castDraftId);
+      if (catalog.targetType !== 'story_cast' || catalog.status !== 'pending') throw new BadRequestException('角色目录不可用');
+      const cast = (catalog.payload as JsonRecord).cast;
+      if (!Array.isArray(cast)) throw new BadRequestException('角色目录格式无效');
+      const keys = new Set(input.selectedCastKeys ?? []);
+      const selected = cast.filter((member: JsonRecord) => keys.has(member.key));
+      if (selected.length !== keys.size) throw new BadRequestException('所选角色不在目录内');
+      if (selected.some((member: JsonRecord) => typeof member.name !== 'string' || !member.name.trim()
+        || !Array.isArray(member.aliases) || member.aliases.some((alias: unknown) => typeof alias !== 'string')
+        || !characterRoleOptions.some((option) => option.value === member.roleType))) throw new BadRequestException('目录身份格式无效');
+      const [directory, pending] = await Promise.all([
+        this.characters.listNameDirectoryForContext(projectId), this.drafts.listDrafts(projectId, { status: 'pending' }),
+      ]);
+      if (selected.some((member: JsonRecord) => {
+        const names = [member.name, ...(member.aliases ?? [])];
+        return directory.some((item) => [item.name, ...(item.aliases ?? [])].some((name) => names.includes(name)))
+          || pending.some((item) => item.targetType === 'story_character' && !item.targetId
+            && [((item.payload as JsonRecord).name), ...((item.payload as JsonRecord).aliases ?? [])].some((name) => names.includes(name)));
+      })) throw new BadRequestException('所选角色已有档案或待审建议，请刷新目录');
+      details.requiredCharacters = selected;
+      details.catalogSource = { id: catalog.id, updatedAt: catalog.updatedAt.toISOString() };
+    }
+    if (input.mode === 'complete') {
+      const fields = input.kind === 'characters' ? storyCharacterFields : storyLocationFields;
+      const targets = await Promise.all((input.targetIds ?? []).map((id) => input.kind === 'characters'
+        ? this.characters.getCharacter(projectId, id) : this.locations.getLocation(projectId, id)));
+      if (targets.some((item) => item.canonStatus === 'archived')) throw new BadRequestException('已归档资料不能补全');
+      details.completionTargets = targets.map((item) => ({
+        targetId: item.id, current: item, baselineUpdatedAt: item.updatedAt.toISOString(),
+        missingFields: missingStoryFields(item, fields).map((field) => field.key),
+      })).filter((item) => item.missingFields.length);
+      if (!details.completionTargets.length) throw new BadRequestException('所选资料没有缺失字段');
+    }
+    if (input.mode === 'classify') {
+      const targets = await Promise.all((input.targetIds ?? []).map((id) => this.relationships.getRelationship(projectId, id)));
+      if (targets.some((item) => item.sourceType !== 'character' || item.targetType !== 'character' || item.canonStatus === 'archived')) {
+        throw new BadRequestException('仅可整理未归档的人物关系');
+      }
+      details.relationshipTargets = targets.map((item) => ({ ...item, targetId: item.id, endpointTargetId: item.targetId, baselineUpdatedAt: item.updatedAt.toISOString() }));
+    }
+    if (input.mode === 'extract') {
+      if (!input.chapterId && !input.sceneId) throw new BadRequestException('请选择创作材料所在章节或场景');
+      if (!['planning', 'manuscript'].includes(input.sourceType ?? '')) throw new BadRequestException('请选择规划或正文材料');
+      if (input.sceneId) {
+        const profile = await this.scenes.getProfile(projectId, input.sceneId);
+        const chapter = await this.ensureChapter(projectId, profile.scene.chapterId);
+        if (profile.scene.canonStatus === 'archived' || (input.chapterId && profile.scene.chapterId !== input.chapterId)) throw new BadRequestException('场景来源不可用');
+        const source = input.sourceType === 'planning' ? profile.currentPlan : profile.currentVersion;
+        if (!source || ('canonStatus' in source && source.canonStatus === 'archived')) throw new BadRequestException('该场景尚无可用的所选材料');
+        details.sourceMaterial = { type: input.sourceType === 'planning' ? 'scene_plan' : 'scene_version', id: source.id, updatedAt: source.updatedAt.toISOString(), chapterId: chapter.id, sceneId: profile.scene.id, content: source };
+      } else {
+        const profile = await this.chapters.getProfile(projectId, input.chapterId!);
+        if (profile.chapter.status === 'archived') throw new BadRequestException('章节来源不可用');
+        const source = input.sourceType === 'planning'
+          ? await this.planning.findChapterPlanForContext(projectId, profile.chapter.id) : profile.currentVersion;
+        if (!source) throw new BadRequestException('该章节尚无所选材料');
+        details.sourceMaterial = { type: input.sourceType === 'planning' ? 'chapter_plan' : 'chapter_version', id: source.id, updatedAt: source.updatedAt.toISOString(), chapterId: profile.chapter.id, content: source };
+      }
+    }
+    return details;
   }
 
   async createSnapshot(projectId: string, dto: BuildContextDto) {
@@ -337,12 +470,13 @@ export class ContextBuilderService {
     return snapshot;
   }
 
-  private normalizeDto(dto: BuildContextDto): Required<Pick<BuildContextDto, 'purpose' | 'includeDrafts' | 'selectedDraftIds' | 'previousChapterCount'>> & Pick<BuildContextDto, 'chapterId' | 'sceneId' | 'userInput' | 'userGuidance'> {
+  private normalizeDto(dto: BuildContextDto): Required<Pick<BuildContextDto, 'purpose' | 'includeDrafts' | 'selectedDraftIds' | 'previousChapterCount'>> & Pick<BuildContextDto, 'chapterId' | 'sceneId' | 'userInput' | 'userGuidance' | 'count' | 'selectedCharacterIds' | 'selectedLocationIds'> {
     validateWrite(dto, writeSchemas.context);
     if (!dto || typeof dto !== 'object') throw new BadRequestException('request body is required');
     const purpose = dto.purpose;
     if (!knownPurposes.has(purpose)) throw new BadRequestException(`purpose must be one of: ${contextPurposes.join(', ')}`);
     const selectedDraftIds = Array.isArray(dto.selectedDraftIds) ? [...new Set(dto.selectedDraftIds.map((id) => trimId(id)).filter(Boolean) as string[])] : [];
+    const count = dto.count === undefined ? undefined : positiveCount(dto.count, 1, 10);
     return {
       purpose,
       chapterId: trimId(dto.chapterId),
@@ -352,7 +486,68 @@ export class ContextBuilderService {
       previousChapterCount: positiveCount(dto.previousChapterCount, 3, 3),
       userInput: typeof dto.userInput === 'string' && dto.userInput.trim().length > 0 ? dto.userInput.trim() : undefined,
       userGuidance: typeof dto.userGuidance === 'string' && dto.userGuidance.trim().length > 0 ? dto.userGuidance.trim() : undefined,
+      count,
+      selectedCharacterIds: [...new Set(dto.selectedCharacterIds ?? [])],
+      selectedLocationIds: [...new Set(dto.selectedLocationIds ?? [])],
     };
+  }
+
+  private async buildGenerateStoryEntities(project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>, kind: 'characters' | 'locations') {
+    const refs: SourceRef[] = [];
+    addSourceRef(refs, 'project', project.id, project.title);
+
+    const [{ genres, tags }, selectedDrafts, characters, locations, relationships, factions, worldRules] = await Promise.all([
+      this.projects.getContextTaxonomy(project.id),
+      this.findSelectedDrafts(project.id, dto, project.id),
+      this.characters.listForContext(project.id, topAssetLimit),
+      this.locations.listForContext(project.id, topAssetLimit),
+      this.relationships.listConfirmedForContext(project.id, topAssetLimit),
+      this.factions.listForContext(project.id, topAssetLimit),
+      this.worldRules.listForContext(project.id, topAssetLimit),
+    ]);
+
+    genres.forEach((item: AnyRecord) => addSourceRef(refs, 'genre', item.genreId ?? item.genre?.id, item.genre?.name));
+    tags.forEach((item: AnyRecord) => addSourceRef(refs, 'tag', item.tagId ?? item.tag?.id, item.tag?.name));
+    selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
+    characters.forEach((item) => addSourceRef(refs, 'character', item.id, item.name));
+    locations.forEach((item) => addSourceRef(refs, 'location', item.id, item.name));
+    relationships.forEach((item) => addSourceRef(refs, 'relationship', item.id, item.relationType));
+    factions.forEach((item) => addSourceRef(refs, 'faction', item.id, item.name));
+    worldRules.forEach((item) => addSourceRef(refs, 'world_rule', item.id, item.title));
+    const [selectedCharacters, selectedLocations, characterDirectory, locationDirectory] = await Promise.all([
+      Promise.all((dto.selectedCharacterIds ?? []).map((id) => this.characters.getCharacter(project.id, id))),
+      Promise.all((dto.selectedLocationIds ?? []).map((id) => this.locations.getLocation(project.id, id))),
+      this.characters.listNameDirectoryForContext(project.id),
+      this.locations.listNameDirectoryForContext(project.id),
+    ]);
+    if ([...selectedCharacters, ...selectedLocations].some((item) => item.canonStatus === 'archived')) throw new BadRequestException('archived story entities cannot be selected as preparation context');
+    selectedCharacters.forEach((item) => addSourceRef(refs, 'character_candidate', item.id, item.name));
+    selectedLocations.forEach((item) => addSourceRef(refs, 'location_candidate', item.id, item.name));
+
+    const payload = compactRecord({
+      project: pickProject(project),
+      genres: genres.map(pickGenre),
+      tags: tags.map(pickTag),
+      request: { kind, count: dto.count, instruction: dto.userGuidance ?? dto.userInput ?? null },
+      confirmed: {
+        characters: characters.map(pickStoryCharacter),
+        locations: locations.map(pickStoryLocation),
+        relationships: relationships.map((item: AnyRecord) => compactRecord({ id: item.id, sourceType: item.sourceType, sourceId: item.sourceId, targetType: item.targetType, targetId: item.targetId, relationType: item.relationType, label: item.label, description: item.description })),
+        factions: factions.map(pickNamedAsset),
+        worldRules: worldRules.map(pickNamedAsset),
+      },
+      selectedDrafts: selectedDrafts.map((draft) => ({ ...pickDraft(draft), candidate: true, roundId: draft.sourceTaskId })),
+      selectedCharacters: selectedCharacters.map((item) => ({ ...pickStoryCharacter(item), candidate: true })),
+      selectedLocations: selectedLocations.map((item) => ({ ...pickStoryLocation(item), candidate: true })),
+      existingNames: { characters: characterDirectory, locations: locationDirectory },
+    });
+    const pending = await this.drafts.listDrafts(project.id, { status: 'pending' });
+    const pendingIdentity = (draft: AnyRecord) => ({ id: draft.id, payload: { name: draft.payload?.name, aliases: draft.payload?.aliases ?? [] } });
+    const pendingCharacters = pending.filter((draft) => draft.targetType === 'story_character' && !draft.targetId).map(pendingIdentity);
+    const pendingEntities = pending.filter((draft) => draft.targetType === (kind === 'characters' ? 'story_character' : 'story_location')
+      && !draft.targetId && !dto.selectedDraftIds.includes(draft.id)).map(pendingIdentity);
+
+    return this.completeBuild(project.id, dto.purpose, 'project', project.id, undefined, undefined, { ...payload, pendingCharacters, pendingEntities }, refs, dto);
   }
 
   private async buildGenerateProjectProfile(project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
@@ -390,7 +585,7 @@ export class ContextBuilderService {
     const [volume, chapterPlan, previousChapterSummaries, currentChapterSummary, scenes, assets, selectedDrafts] = await Promise.all([
       chapter.volumeId ? this.planning.findActiveVolume(project.id, chapter.volumeId) : null,
       this.planning.findChapterPlanForContext(project.id, chapter.id),
-      this.chapters.listPreviousConfirmedSummaries(project.id, chapter.orderIndex, dto.previousChapterCount),
+      this.chapters.listPreviousConfirmedSummaries(project.id, chapter, dto.previousChapterCount),
       this.chapters.findConfirmedSummary(project.id, chapter.id),
       this.scenes.listChapterScenes(project.id, chapter.id),
       this.findTopAssets(project.id),

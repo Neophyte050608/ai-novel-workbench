@@ -10,6 +10,7 @@ import { PlanningService } from '../src/modules/planning/planning.service';
 import { ContextBuilderService } from '../src/modules/context-builder/context-builder.service';
 import { LocationsService } from '../src/modules/locations/locations.service';
 import { LlmProviderService } from '../src/modules/llm-provider/llm-provider.service';
+import { RelationshipsService } from '../src/modules/relationships/relationships.service';
 
 // Run only on local PostgreSQL. A separate schema permits real independent
 // transaction/connection tests without changing the user's novels.
@@ -186,6 +187,50 @@ async function main() {
     assert.equal(created.filter((result) => result.status === 'fulfilled').length, 1);
     assert.equal(await db.chapter.count({ where: { title: 'race chapter creation' } }), 1);
     passed.push('P2-02 independent connections create one chapter per plan');
+    const volume = await planning.createVolume(p.id, { title: 'concurrent chapter allocation' });
+    const plans = await Promise.all(Array.from({ length: 8 }, (_, index) =>
+      planning.createChapterPlan(p.id, { volumeId: volume.id, title: `concurrent plan ${index}` })));
+    await Promise.all(plans.map((entry) => planning.createChapterFromPlan(p.id, entry.id)));
+    const ordered = await chapters.listChapters(p.id);
+    assert.equal(new Set(ordered.map((entry) => entry.orderIndex)).size, ordered.length);
+    const reversedIds = ordered.map((entry) => entry.id).reverse();
+    assert.deepEqual((await chapters.reorderChapters(p.id, { chapterIds: reversedIds })).map((entry) => entry.id), reversedIds);
+    await assert.rejects(chapters.createChapter(p.id, { title: 'duplicate order', orderIndex: 0 }), { status: 409 });
+    await assert.rejects(chapters.updateChapter(p.id, reversedIds[1], { orderIndex: 0 }), { status: 409 });
+    const legacyFirst = await db.chapter.create({ data: { projectId: p.id, title: 'previous legacy chapter', orderIndex: 999, createdAt: new Date('2026-01-01') } });
+    const legacySecond = await db.chapter.create({ data: { projectId: p.id, title: 'current legacy chapter', orderIndex: 999, createdAt: new Date('2026-01-02') } });
+    const legacySummary = await chapters.createSummary(p.id, legacyFirst.id, { summary: 'same chapter order' });
+    await chapters.confirmSummary(p.id, legacySummary.id);
+    const previous = await chapters.listPreviousConfirmedSummaries(p.id, legacySecond, 1);
+    assert.equal(previous[0]?.id, legacySummary.id);
+    const archiveTestChapter = await chapters.createChapter(p.id, { title: 'no current plan' });
+    const archived = await planning.createChapterPlan(p.id, { chapterId: archiveTestChapter.id, title: 'archived plan', status: 'archived' });
+    assert.equal(await planning.findChapterPlanForContext(p.id, archiveTestChapter.id), null);
+    assert.equal(archived.canonStatus, 'archived');
+    assert.equal((await planning.updateChapterPlan(p.id, archived.id, { status: 'planned' })).canonStatus, 'draft');
+    const legacy = await db.chapterPlan.update({ where: { id: archived.id }, data: { status: 'archived', canonStatus: 'draft' } });
+    assert.equal(await planning.findChapterPlanForContext(p.id, legacy.chapterId!), null);
+    passed.push('chapter allocation is project-wide and archived plans stay out of context');
+    const otherCharacter = await characters.createCharacter(p.id, { name: 'relationship endpoint' });
+    await characters.confirmCharacter(p.id, otherCharacter.id);
+    const relationships = new RelationshipsService(db as any);
+    const relation = { sourceType: 'character', sourceId: person.id, targetType: 'character', targetId: otherCharacter.id,
+      relationType: 'ally', direction: 'bidirectional' };
+    const reverse = { ...relation, sourceId: otherCharacter.id, targetId: person.id };
+    const candidate = await drafts.createDraft(p.id, {
+      targetType: 'story_relationship', draftType: 'story_entities',
+      payload: { sourceKey: 'from', targetKey: 'to', relationType: 'ally', label: '同盟', description: '合作', direction: 'bidirectional' },
+    }, { schemaVersion: 2 });
+    const writes = await Promise.allSettled([
+      relationships.createRelationship(p.id, { ...relation, canonStatus: 'confirmed' }),
+      drafts.applyDraft(p.id, candidate.id, { endpointMap: { from: reverse.sourceId, to: reverse.targetId } }),
+    ]);
+    assert.equal(writes.filter((result) => result.status === 'fulfilled').length, 1);
+    await assert.rejects(relationships.createRelationship(p.id, reverse), { status: 409 });
+    assert.equal((await relationships.listConfirmedForContext(p.id, 12)).length, 1);
+    await characters.archiveCharacter(p.id, otherCharacter.id);
+    assert.equal((await relationships.listConfirmedForContext(p.id, 12)).length, 0);
+    passed.push('manual and AI relationship writes share duplicate validation and archived endpoints stay out of context');
     const local = await db.lLMProvider.create({ data: { projectId: p.id, name: 'scoped', model: 'scoped', type: 'magpie', isDefault: true } });
     await db.lLMProvider.create({ data: { name: 'global', model: 'global', type: 'magpie', isDefault: true } });
     const providers = new LlmProviderService(db as any, { generateText: async () => ({ text: 'ok' }) } as any, { hasSecret: async () => false } as any);

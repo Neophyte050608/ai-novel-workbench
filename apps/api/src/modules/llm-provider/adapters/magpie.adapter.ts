@@ -12,7 +12,7 @@ import {
   TokenUsage,
 } from '../types/llm-provider.types';
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 180_000;
 const MIN_TIMEOUT_MS = 1_000;
 const MAX_TIMEOUT_MS = 180_000;
 
@@ -69,13 +69,13 @@ export class MagpieAdapter implements LlmProviderAdapter {
 
     const decoder = new TextDecoder();
     let buffer = '';
+    let finishReason: string | undefined;
 
     try {
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
+        buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+        if (done && buffer.trim()) buffer += '\n';
         const lines = buffer.split('\n');
         buffer = lines.pop() ?? '';
 
@@ -83,7 +83,7 @@ export class MagpieAdapter implements LlmProviderAdapter {
           const event = this.parseSseLine(line);
           if (!event) continue;
           if (event === '[DONE]') {
-            yield { type: 'done', finishReason: 'stop' };
+            yield { type: 'done', finishReason: finishReason ?? 'stop' };
             return;
           }
 
@@ -97,19 +97,18 @@ export class MagpieAdapter implements LlmProviderAdapter {
             if (usage) {
               yield { type: 'usage', tokenUsage: usage };
             }
-            const finishReason = json?.choices?.[0]?.finish_reason;
-            if (typeof finishReason === 'string' && finishReason.length > 0) {
-              yield { type: 'done', finishReason };
-              return;
-            }
+            const reason = json?.choices?.[0]?.finish_reason;
+            if (typeof reason === 'string' && reason.length > 0) finishReason = reason;
           } catch {
             yield { type: 'error', error: { code: 'PROVIDER_ERROR', message: 'Failed to parse Magpie stream event', retryable: false } };
             return;
           }
         }
+        if (done) break;
       }
 
-      yield { type: 'done', finishReason: 'stop' };
+      if (finishReason) yield { type: 'done', finishReason };
+      else yield { type: 'error', error: { code: 'PROVIDER_ERROR', message: '模型连接中断，输出未完整返回。请重新生成。', retryable: true } };
     } finally {
       await reader.cancel().catch(() => undefined);
       reader.releaseLock();

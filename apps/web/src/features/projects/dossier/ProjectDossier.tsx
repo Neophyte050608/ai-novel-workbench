@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import './dossier.css';
 import { Button, Form, Notification, Popconfirm, Select, Space, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit } from '@douyinfe/semi-icons';
@@ -22,12 +22,14 @@ function notifyDraft(kind: 'success' | 'warning' | 'error', message: { title: st
   Notification[kind](message);
 }
 
-export function ProjectDossier({ project, onSave, onProjectApplied, onDelete, draftApi = defaultDraftApi }: { project: Project; onSave: (input: UpdateProjectInput) => Promise<void>; onProjectApplied: () => Promise<void>; onDelete: (id: string) => void; draftApi?: ProjectProfileDraftApi }) {
+export function ProjectDossier({ project, onSave, onProjectApplied, onDelete, onOpenPreparation, draftApi = defaultDraftApi }: { project: Project; onSave: (input: UpdateProjectInput) => Promise<void>; onProjectApplied: () => Promise<void>; onDelete: (id: string) => void; onOpenPreparation?: () => void; draftApi?: ProjectProfileDraftApi }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formApi, setFormApi] = useState<FormApi>();
   const [aiWorkspaceVisible, setAiWorkspaceVisible] = useState(false);
   const unsavedGuard = useUnsavedChangesGuard();
+  const editRevision = useRef(0);
+  const saveRunning = useRef(false);
   const closeAiWorkspace = () => setAiWorkspaceVisible(false);
   const {
     instruction, setInstruction, intent, changeIntent, fieldKeys, toggleField, canGenerate, aiDrafts, activeDraft, setActiveDraftId,
@@ -40,17 +42,22 @@ export function ProjectDossier({ project, onSave, onProjectApplied, onDelete, dr
   }
 
   async function handleSave() {
-    if (!formApi) return;
-    const values = await formApi.validate() as Record<string, unknown>;
-    const input = buildProjectUpdateInput(values);
+    if (!formApi || saveRunning.current) return;
+    saveRunning.current = true;
+    const revision = editRevision.current;
     setSaving(true);
     try {
+      const values = await formApi.validate() as Record<string, unknown>;
+      const input = buildProjectUpdateInput(values);
       await onSave(input);
-      unsavedGuard.resetDirty('project-info');
-      setEditing(false);
+      if (revision === editRevision.current) {
+        unsavedGuard.resetDirty('project-info');
+        setEditing(false);
+      }
     } catch (error) {
       Notification.error({ title: t('messages.updateFailed'), content: String((error as Error).message ?? error) });
     } finally {
+      saveRunning.current = false;
       setSaving(false);
     }
   }
@@ -59,7 +66,8 @@ export function ProjectDossier({ project, onSave, onProjectApplied, onDelete, dr
   const unfilledDossierItems = getUnfilledProjectDossierItems(project);
 
   return <ModuleShell title="小说卷宗" description="查看、补全和审核这部小说的基础卷宗。" action={!editing ? <Space wrap><Button className="spirit-ai-button" onClick={() => setAiWorkspaceVisible(true)}>请书灵补全卷宗</Button><Button icon={<IconEdit />} onClick={() => setEditing(true)}>{t('actions.edit')}</Button><Popconfirm title={t('projects.detail.deleteTitle')} content={t('projects.detail.deleteContent')} onConfirm={() => onDelete(project.id)}><Button icon={<IconDelete />} type="danger" theme="borderless">{t('actions.delete')}</Button></Popconfirm></Space> : <Space><Button onClick={cancelEdit}>{t('actions.cancel')}</Button><Button theme="solid" type="primary" loading={saving} onClick={handleSave}>{t('actions.save')}</Button></Space>}>
-    {editing ? <Form key={project.id} initValues={project} getFormApi={setFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('project-info')}><ProjectDossierFields /></Form> : <ProjectDossierReadOnly project={project} filledItems={filledDossierItems} unfilledItems={unfilledDossierItems} onOpenAi={() => setAiWorkspaceVisible(true)} startEdit={() => setEditing(true)} recentlyAppliedKeys={recentlyAppliedKeys} />}
+    {editing ? <Form key={project.id} initValues={project} getFormApi={setFormApi} labelPosition="top" onValueChange={() => { editRevision.current++; unsavedGuard.markDirty('project-info'); }}><ProjectDossierFields /></Form> : <ProjectDossierReadOnly project={project} filledItems={filledDossierItems} unfilledItems={unfilledDossierItems} onOpenAi={() => setAiWorkspaceVisible(true)} startEdit={() => setEditing(true)} recentlyAppliedKeys={recentlyAppliedKeys} />}
+    {!editing && onOpenPreparation && <p>资料齐备后，可前往 <Button size="small" theme="borderless" onClick={onOpenPreparation}>故事准备</Button> 构思人物与舞台。</p>}
     <EditorDialog title={`AI 补全 / 修改卷宗 · ${project.title}`} visible={aiWorkspaceVisible} onCancel={closeReview} size="reading" footer={<div className="profile-ai-footer"><Text type="tertiary" size="small">{activeDraft ? `已选择 ${selectedFieldCount} 项修改` : '生成后在这里审核建议'}</Text><Space wrap><Button onClick={closeReview}>{t('actions.cancel')}</Button>{activeDraft && <><Button loading={aiBusy} disabled={!canSaveDraftEdit || aiBusy} onClick={handleSaveDraftEdit}>保存建议</Button><Popconfirm title="丢弃这份建议？" content="不会修改现有小说内容。" onConfirm={handleDiscardDraft} disabled={aiBusy}><Button disabled={aiBusy || !draftApi.discardAiDraft}>丢弃建议</Button></Popconfirm><Button theme="solid" type="primary" loading={aiBusy} onClick={handleApplyDraft} disabled={!canApplyDraft} title={selectedFieldCount === 0 ? '请至少采用一项修改' : undefined}>应用修改</Button></>}</Space></div>}>
       <ProjectProfileAiWorkspace applying={applying} instruction={instruction} onInstructionChange={setInstruction} intent={intent} onIntentChange={changeIntent} fieldKeys={fieldKeys} onFieldToggle={toggleField} canGenerate={canGenerate} activeDraft={activeDraft} busy={aiBusy} aiGenerating={aiGenerating} canRegenerate={canRegenerateDraft} onGenerate={() => handleGenerateProjectProfile()} onRegenerate={handleRegenerateDraft} editorState={draftEditorState} onValueChange={updateDraftValue} onDecisionChange={updateDraftDecision} drafts={aiDrafts} activeDraftId={activeDraft?.id} onSelect={setActiveDraftId} />
     </EditorDialog>

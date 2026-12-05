@@ -76,6 +76,7 @@ async function testCreatesNewProjectProfileCandidateWithTraceReferences() {
   });
 
   assert.equal(llmProvider.generateGlobalCalls[0].input.temperature, 0.5);
+  assert.equal(llmProvider.generateGlobalCalls[0].input.maxTokens, 8000);
   assert.equal(llmProvider.generateGlobalCalls[0].input.payload.purpose, 'generate_project_profile');
   assert.equal(createdDrafts.length, 1);
   assert.equal(candidate.sourceTaskId, 'task-1');
@@ -95,11 +96,11 @@ async function testCreatesProjectProfileDraftFromProviderJson() {
     }),
   });
 
-  const draft = await service.createProjectProfileDraft('project-1', {
+  const draft = (await service.createProjectProfileDraft("project-1", {
     instruction: '修改标题，强调轻喜剧',
     fieldKeys: ['title', 'estimatedChapters'],
     temperature: 0.4,
-  });
+  })) as AnyRecord;
 
   assert.equal(contextBuilder.previewCalls[0].dto.purpose, 'generate_project_profile');
   assert.equal(contextBuilder.previewCalls[0].dto.userGuidance, '修改标题，强调轻喜剧');
@@ -154,7 +155,7 @@ test('existing novel changes only selected fields and records review note withou
     changes: { summary: '新的简介', title: '越界标题', compressedStory: '不要重新开书', status: 'archived' },
     note: '压缩背景说明', question: '',
   }) });
-  const result = await service.createProjectProfileDraft('project-1', { instruction: '缩短简介', fieldKeys: ['summary'] });
+  const result = (await service.createProjectProfileDraft('project-1', { instruction: '缩短简介', fieldKeys: ['summary'] })) as AnyRecord;
   assert.deepEqual(result.payload, { summary: '新的简介' });
   assert.equal((result.generationMetadata as AnyRecord).note, '压缩背景说明');
   assert.equal(createdDrafts.length, 1);
@@ -164,21 +165,21 @@ test('existing novel changes only selected fields and records review note withou
 
 test('blocking question is preserved as review metadata with no applyable payload', async () => {
   const { service } = createService({ providerText: '{"changes":{},"note":"当前设定需要澄清","question":"主角是否仍为灯塔守夜人？"}' });
-  const result = await service.createProjectProfileDraft('project-1', { instruction: '把主角改成反派', fieldKeys: ['protagonist'] });
+  const result = (await service.createProjectProfileDraft('project-1', { instruction: '把主角改成反派', fieldKeys: ['protagonist'] })) as AnyRecord;
   assert.deepEqual(result.payload, {});
   assert.equal((result.generationMetadata as AnyRecord).question, '主角是否仍为灯塔守夜人？');
 });
 
 test('feedback can use a previously cleared candidate without interpreting it as a new clear request', async () => {
   const { service, llmProvider } = createService({ providerText: '{"changes":{"summary":"重新补写的简介"},"note":"","question":""}' });
-  const result = await service.createProjectProfileDraft('project-1', { instruction: '现在补写简介', fieldKeys: ['summary'], candidate: { summary: null } });
+  const result = (await service.createProjectProfileDraft('project-1', { instruction: '现在补写简介', fieldKeys: ['summary'], candidate: { summary: null } })) as AnyRecord;
   assert.deepEqual(result.payload, { summary: '重新补写的简介' });
   assert.match(llmProvider.generateCalls[0].input.messages[1].content, /"summary": null/);
 });
 
 test('reimagine is explicit and outputs the selected mainPlot rather than a new project', async () => {
   const { service, llmProvider } = createService({ providerText: '{"changes":{"mainPlot":"新的主线"},"note":"","question":""}' });
-  const result = await service.createProjectProfileDraft('project-1', { intent: 'reimagine', instruction: '重新构思结局', fieldKeys: ['mainPlot'] });
+  const result = (await service.createProjectProfileDraft('project-1', { intent: 'reimagine', instruction: '重新构思结局', fieldKeys: ['mainPlot'] })) as AnyRecord;
   assert.deepEqual(result.payload, { mainPlot: '新的主线' });
   assert.match(llmProvider.generateCalls[0].input.messages[0].content, /替代故事/);
 });

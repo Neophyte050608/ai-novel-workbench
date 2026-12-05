@@ -7,6 +7,7 @@ const workspaceNavGroups: WorkbenchNavGroup<WorkspaceSection>[] = [
     title: '执笔创作',
     items: [
       { key: 'info', label: '小说卷宗', hint: '作品档案与草案', glyph: '卷' },
+      { key: 'preparation', label: '故事准备', hint: '人物 / 舞台 / 设定', glyph: '备' },
       { key: 'planning', label: '卷章规划', hint: '分卷 / 章节计划', glyph: '纲' },
       { key: 'chapters', label: '章节执笔', hint: '正文与装配', glyph: '章' },
       { key: 'scenes', label: '场景工坊', hint: '跨章节场景', glyph: '场' },
@@ -37,7 +38,7 @@ export function getWorkspaceNavGroups(project: Project): WorkbenchNavGroup<Works
     ...group,
     items: group.items.map((item) => ({
       ...item,
-      count: item.key === 'chapters' ? project._count?.chapters : item.key === 'characters' ? project._count?.characters : item.key === 'worldItems' ? project._count?.worldItems : undefined,
+      count: item.key === 'chapters' ? project._count?.chapters : item.key === 'characters' ? project._count?.characters : item.key === 'worldItems' ? project._count?.worldItems : item.key === 'preparation' ? project._count?.generatedDrafts || undefined : undefined,
     })),
   }));
 }

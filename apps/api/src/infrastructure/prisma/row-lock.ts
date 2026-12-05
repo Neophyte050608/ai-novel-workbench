@@ -20,6 +20,10 @@ export async function lockHierarchy(client: LockClient, projectId: string, kind:
   await client.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`hierarchy:${kind}:${projectId}`}, 0))::text`);
 }
 
+export async function lockChapterOrder(client: LockClient, projectId: string) {
+  await client.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`chapter-order:${projectId}`}, 0))::text`);
+}
+
 export async function lockProject(client: LockClient, projectId: string, exclusive = false) {
   const mode = exclusive ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`;
   await client.$queryRaw(Prisma.sql`SELECT id FROM "Project" WHERE id = ${projectId} ${mode}`);

@@ -4,8 +4,8 @@ import { projectProfileAllowedFields, sanitizeProjectProfilePayload, type Projec
 import { fields, validateWrite } from '../../common/validation/write-input';
 import { ReviseProjectProfileDto } from '../ai-drafts/dto/revise-project-profile.dto';
 import { createProfileMessages, reviseProfileMessages, projectProfilePromptVersions } from '../prompts/project-profile.prompts';
-import { ProjectProfileExecutionService } from './project-profile-execution.service';
-import type { Prisma } from '@prisma/client';
+import { TracedGenerationExecutionService } from './traced-generation-execution.service';
+import type { GeneratedDraft, Prisma } from '@prisma/client';
 
 type CreateProjectProfileDraftDto = {
   idea?: string;
@@ -15,18 +15,26 @@ type CreateProjectProfileDraftDto = {
   providerId?: string;
   model?: string;
   temperature?: number;
+  requestKey?: string;
 };
 
-const maxTokens = 1600;
+const maxTokens = 3200;
+const newProjectMaxTokens = 8000;
+type ProfileCandidate = {
+  id: string; sourceTaskId: string | null; sourceAttemptId: string | null;
+  targetType: string; draftType: string; payload: ProjectProfilePayload; textPreview: string;
+};
 
 @Injectable()
 export class ProjectProfileDraftGenerationService {
   constructor(
     private readonly contextBuilder: ContextBuilderService,
-    private readonly execution: ProjectProfileExecutionService,
+    private readonly execution: TracedGenerationExecutionService,
   ) {}
 
-  async createNewProjectProfileCandidate(dto: CreateProjectProfileDraftDto) {
+  async createNewProjectProfileCandidate(dto: CreateProjectProfileDraftDto, streaming?: false): Promise<ProfileCandidate>;
+  async createNewProjectProfileCandidate(dto: CreateProjectProfileDraftDto, streaming: true): Promise<{ taskId: string; created: boolean }>;
+  async createNewProjectProfileCandidate(dto: CreateProjectProfileDraftDto, streaming = false) {
     this.validateInput(dto);
     const idea = this.trim(dto?.idea);
     const userGuidance = this.trim(dto?.userGuidance);
@@ -40,18 +48,21 @@ export class ProjectProfileDraftGenerationService {
       project: {},
       selectedDrafts: [],
     };
-    const draft = await this.execution.execute({
-      context: null, payload, intent: 'create',
+    const input = {
+      context: null, payload, intent: 'create' as const,
+      taskType: 'generateProjectProfile' as const,
       providerId: this.trim(dto?.providerId),
       model: this.trim(dto?.model),
       temperature: typeof dto?.temperature === 'number' ? dto.temperature : 0.7,
-      maxTokens,
+      maxTokens: newProjectMaxTokens,
       messages: createProfileMessages(payload),
-      parse: (text) => {
+      parse: (text: string) => {
         const candidate = sanitizeProjectProfilePayload(this.parseJsonObject(text), { requireWritableField: true });
         return { payload: candidate, textPreview: this.buildPreview(candidate) };
       },
-    });
+    };
+    if (streaming) return this.execution.start(input, dto.requestKey);
+    const draft = await this.execution.execute(input) as GeneratedDraft;
 
     return {
       id: draft.id,
@@ -83,13 +94,14 @@ export class ProjectProfileDraftGenerationService {
     });
     return this.execution.execute({
       context, payload: context.payload as Prisma.InputJsonObject, intent,
+      taskType: 'generateProjectProfile',
       providerId: this.trim(dto?.providerId),
       model: this.trim(dto?.model),
       temperature: typeof dto?.temperature === 'number' ? dto.temperature : 0.7,
       maxTokens,
       messages: reviseProfileMessages(intent, instruction, fieldKeys, context.payload, candidate),
       parse: (text) => this.parseRevision(text, intent, instruction, fieldKeys, context.payload.project),
-    });
+    }) as Promise<GeneratedDraft>;
   }
 
   private parseRevision(text: string, intent: 'revise' | 'reimagine', instruction: string, fieldKeys: string[], current: Record<string, unknown>) {
@@ -160,7 +172,7 @@ export class ProjectProfileDraftGenerationService {
   }
 
   private validateInput(dto: CreateProjectProfileDraftDto) {
-    validateWrite(dto, fields('idea userGuidance providerId model', { selectedDraftIds: 'strings', includeDrafts: 'boolean', temperature: 'number' }));
+    validateWrite(dto, fields('idea userGuidance providerId model requestKey', { selectedDraftIds: 'strings', includeDrafts: 'boolean', temperature: 'number' }));
     if (dto.temperature !== undefined && (dto.temperature < 0 || dto.temperature > 2)) {
       throw new BadRequestException('temperature must be between 0 and 2');
     }

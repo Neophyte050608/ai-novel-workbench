@@ -1,0 +1,17 @@
+.profile-ai-input { display: grid; gap: var(--spirit-space-2); min-width: 0; }
+.profile-ai-input > span { font-weight: 600; }
+.profile-ai-input textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+  padding: var(--spirit-space-3);
+  background: var(--spirit-paper-2);
+  color: var(--spirit-ink);
+  font: inherit;
+  line-height: 1.7;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+.profile-ai-input textarea:focus-visible { outline: 2px solid var(--spirit-ink-3); outline-offset: 2px; }

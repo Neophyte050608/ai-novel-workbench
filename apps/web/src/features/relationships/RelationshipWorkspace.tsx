@@ -7,6 +7,7 @@ import type { Character, Relationship } from '../entities/types';
 import { buildEgoGraph, selectVisibleFocusRelationships, type EgoOptions } from './graphModel';
 import { loadCharacterRelationshipData } from './relationshipData';
 import './relationships.css';
+import { characterRelationshipCategory } from '@ai-novel/shared-types';
 
 const { Text } = Typography;
 type Selection = { kind: 'character' | 'relationship'; id: string } | null;
@@ -48,14 +49,14 @@ export function RelationshipWorkspace({ projectId, onOpenCharacter }: { projectI
   }, [projectId, revision]);
 
   const characterById = useMemo(() => new Map(data.characters.map((character) => [character.id, character])), [data.characters]);
-  const relationOptions = useMemo(() => [...new Set(data.relationships.map((relationship) => relationship.relationType))]
+  const relationOptions = useMemo(() => [...new Set(data.relationships.map((relationship) => characterRelationshipCategory(relationship.relationType)))]
     .sort((a, b) => relationLabel(a).localeCompare(relationLabel(b), 'zh-Hans-CN'))
     .map((value) => ({ value, label: relationLabel(value) })), [data.relationships]);
 
   useEffect(() => {
     setSelectedRelationTypes((current) => {
       const values = relationOptions.map((option) => option.value);
-      const valueSet = new Set(values);
+      const valueSet = new Set<string>(values);
       const kept = current.filter((value) => valueSet.has(value));
       return kept.length ? kept : values;
     });
@@ -68,8 +69,9 @@ export function RelationshipWorkspace({ projectId, onOpenCharacter }: { projectI
 
   const relationTypeSet = useMemo(() => {
     if (!relationOptions.length || selectedRelationTypes.length === relationOptions.length) return null;
-    return new Set(selectedRelationTypes);
-  }, [relationOptions.length, selectedRelationTypes]);
+    return new Set(data.relationships.filter((relationship) => selectedRelationTypes.includes(characterRelationshipCategory(relationship.relationType)))
+      .map((relationship) => relationship.relationType));
+  }, [data.relationships, relationOptions.length, selectedRelationTypes]);
   const egoOptions = useMemo<EgoOptions>(() => ({
     focusId: focusCharacterId,
     depth,
@@ -85,9 +87,10 @@ export function RelationshipWorkspace({ projectId, onOpenCharacter }: { projectI
   const groupedFocusRelationships = useMemo(() => {
     const groups = new Map<string, Relationship[]>();
     for (const relationship of focusRelationships) {
-      const group = groups.get(relationship.relationType) ?? [];
+      const category = characterRelationshipCategory(relationship.relationType);
+      const group = groups.get(category) ?? [];
       group.push(relationship);
-      groups.set(relationship.relationType, group);
+      groups.set(category, group);
     }
     return [...groups.entries()].sort((a, b) => relationLabel(a[0]).localeCompare(relationLabel(b[0]), 'zh-Hans-CN'))
       .map(([type, items]) => [type, items.sort((a, b) => compareName(characterById.get(otherCharacterId(a, focusCharacterId)), characterById.get(otherCharacterId(b, focusCharacterId))))] as const);
@@ -108,7 +111,7 @@ export function RelationshipWorkspace({ projectId, onOpenCharacter }: { projectI
         <section className="spirit-relation-board" aria-label="聚焦人物关系图">
           <div className="spirit-relation-board-head"><span>{data.characters.length} 位人物 · 当前显示 {egoGraph.nodes.length} 位 / {egoGraph.edgeIds.length} 条关系</span><small>拖动画布平移 · 滚轮缩放 · 点击姓名切换焦点</small></div>
           <Suspense fallback={<div className="spirit-relation-loading" role="status"><Spin /><p>正在打开关系图……</p></div>}>
-            <CharacterRelationCanvas characters={data.characters} relationships={data.relationships} selected={selection} onSelect={setSelection} onFocusChange={setFocusCharacterId} graph={egoGraph} focusId={focusCharacterId} />
+            <CharacterRelationCanvas characters={data.characters} relationships={data.relationships} selected={selection} onSelect={setSelection} onFocusChange={setFocusCharacterId} onOpenCharacter={onOpenCharacter} graph={egoGraph} focusId={focusCharacterId} />
           </Suspense>
           <div className="spirit-relation-legend"><span>实线：已确认</span><span>虚线：草稿</span><span>线越粗关系越强</span></div>
           {egoGraph.hiddenRing2 > 0 ? <p className="spirit-relation-note">另有 {egoGraph.hiddenRing2} 位二度人物未显示，可提高重要度门槛或切换焦点。</p> : null}
@@ -124,11 +127,11 @@ export function RelationshipWorkspace({ projectId, onOpenCharacter }: { projectI
             <div className="spirit-relation-focus-groups">{groupedFocusRelationships.length ? groupedFocusRelationships.map(([type, items]) => <section key={type}><h3>{relationLabel(type)}</h3><div>{items.map((relationship) => {
               const otherId = otherCharacterId(relationship, focusCharacterId);
               const other = characterById.get(otherId);
-              return <button key={relationship.id} type="button" className={relationship.canonStatus === 'confirmed' ? '' : 'is-draft'} onClick={() => otherId && selectCharacter(otherId)}>{other?.name ?? otherId}<small>{relationship.isCurrent ? '当前' : '历史'} · {relationship.importance}</small></button>;
+              return <button key={relationship.id} type="button" className={relationship.canonStatus === 'confirmed' ? '' : 'is-draft'} onClick={() => otherId && selectCharacter(otherId)}>{other?.name ?? otherId}<small>{relationship.label || relationLabel(relationship.relationType)} · {relationship.isCurrent ? '当前' : '历史'} · {relationship.importance}</small></button>;
             })}</div></section>) : <Text type="tertiary">这个焦点人物还没有直接关系。</Text>}</div>
           </> : null}
           {selectedCharacter && selectedCharacter.id !== focusCharacterId ? <div className="spirit-relation-selection-card"><h3>已选人物</h3><p>{selectedCharacter.name}</p><Button onClick={() => selectCharacter(selectedCharacter.id)}>设为焦点</Button></div> : null}
-          {selectedRelationship ? <div className="spirit-relation-selection-card"><h3>{relationLabel(selectedRelationship.relationType)}</h3><p>{characterById.get(selectedRelationship.sourceId)?.name} {selectedRelationship.direction === 'bidirectional' ? '↔' : '→'} {characterById.get(selectedRelationship.targetId)?.name}</p><div><StatusTag status={selectedRelationship.canonStatus} /> <span>{selectedRelationship.isCurrent ? '当前关系' : '历史关系'}</span></div>{selectedRelationship.description ? <p>{selectedRelationship.description}</p> : null}</div> : null}
+          {selectedRelationship ? <div className="spirit-relation-selection-card"><h3>{selectedRelationship.label || relationLabel(selectedRelationship.relationType)}</h3><p>{characterById.get(selectedRelationship.sourceId)?.name} {selectedRelationship.direction === 'bidirectional' ? '↔' : '→'} {characterById.get(selectedRelationship.targetId)?.name}</p><div><StatusTag status={selectedRelationship.canonStatus} /> <span>{selectedRelationship.isCurrent ? '当前关系' : '历史关系'}</span></div>{selectedRelationship.description ? <p>{selectedRelationship.description}</p> : null}</div> : null}
           {selection ? <Button theme="borderless" onClick={() => setSelection(null)}>关闭详情</Button> : null}
         </aside>
       </div>

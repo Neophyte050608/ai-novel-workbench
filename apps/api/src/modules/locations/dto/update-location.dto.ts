@@ -1,4 +1,5 @@
 export class UpdateLocationDto {
+  fieldStatus?: import('@prisma/client').Prisma.InputJsonValue;
   parentId?: string | null;
   name?: string;
   aliases?: string[];

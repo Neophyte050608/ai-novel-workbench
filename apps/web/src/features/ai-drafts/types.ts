@@ -1,4 +1,5 @@
 export type GeneratedDraftStatus = 'pending' | 'applied' | 'discarded' | 'superseded' | string;
+export type { GenerationProgress } from './streaming';
 
 export interface GeneratedDraft {
   id: string;
@@ -44,10 +45,13 @@ export interface UpdateAiDraftInput {
   payload?: unknown;
   textPreview?: string | null;
   feedback?: string | null;
+  review?: { selected: boolean; endpointMap: Record<string, string> };
 }
 
 export interface ApplyAiDraftInput {
   activate?: boolean;
+  endpointMap?: Record<string, string>;
+  existingCharacterId?: string;
 }
 
 export interface RegenerateAiDraftInput {
@@ -82,4 +86,26 @@ export interface ReviseProjectProfileInput {
   providerId?: string;
   model?: string;
   temperature?: number;
+}
+
+export interface GenerateStoryEntitiesInput {
+  kind: 'characters' | 'locations';
+  mode?: 'cast' | 'prepare' | 'add' | 'complete' | 'classify' | 'extract';
+  castDraftId?: string;
+  selectedCastKeys?: string[];
+  newCount?: number;
+  targetIds?: string[];
+  chapterId?: string;
+  sceneId?: string;
+  sourceType?: 'planning' | 'manuscript';
+  count?: number;
+  instruction?: string;
+  selectedDraftIds?: string[];
+  providerId?: string;
+  model?: string;
+  temperature?: number;
+  feedback?: string;
+  sourceDraftIds?: string[];
+  selectedCharacterIds?: string[];
+  selectedLocationIds?: string[];
 }

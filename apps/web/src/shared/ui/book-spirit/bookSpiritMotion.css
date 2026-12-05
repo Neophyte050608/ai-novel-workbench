@@ -196,7 +196,7 @@
   filter: blur(.5px);
   transform: scale(.4);
   opacity: 0;
-  transition: all .5s var(--spirit-motion-ease);
+  transition: transform .5s var(--spirit-motion-ease), opacity .5s var(--spirit-motion-ease);
 }
 
 .spirit-condense__halo {
@@ -456,8 +456,8 @@
 
 @keyframes spirit-page-land {
   from {
-    opacity: .5;
-    transform: translateY(-7px);
+    opacity: 0;
+    transform: perspective(1200px) rotateY(-14deg) translateX(-12px);
   }
   to {
     opacity: 1;

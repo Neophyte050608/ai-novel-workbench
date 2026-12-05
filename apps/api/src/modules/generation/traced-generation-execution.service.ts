@@ -1,0 +1,256 @@
+import { BadRequestException, ConflictException, HttpException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { lockDraft, lockProject } from '../../infrastructure/prisma/row-lock';
+import { ContextBuilderService } from '../context-builder/context-builder.service';
+import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
+import { LlmProviderService } from '../llm-provider/llm-provider.service';
+import { PromptsService } from '../prompts/prompts.service';
+import { ProjectsService } from '../projects/projects.service';
+import { projectProfileUserTemplates, type ProjectProfileIntent } from '../prompts/project-profile.prompts';
+import { generationRequestHash } from './generation-input';
+import { storyEntityUserTemplate } from '../prompts/story-entity.prompts';
+import { GenerationProgressService } from './generation-progress.service';
+
+type TracedExecution = {
+  context: Awaited<ReturnType<ContextBuilderService['preview']>> | null;
+  payload: Prisma.InputJsonObject;
+  taskType: 'generateProjectProfile' | 'generateStoryEntities';
+  intent: ProjectProfileIntent | 'story_entities';
+  messages: [{ role: 'system'; content: string }, { role: 'user'; content: string }];
+  providerId?: string;
+  model?: string;
+  temperature: number;
+  maxTokens: number;
+  parse: (text: string) => StoryEntityOutput | StoryEntityOutput[];
+  sourceDrafts?: { id: string; updatedAt: Date; supersede?: boolean }[];
+};
+
+type StoryEntityOutput = { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject };
+
+@Injectable()
+export class TracedGenerationExecutionService {
+  private readonly logger = new Logger(TracedGenerationExecutionService.name);
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly context: ContextBuilderService,
+    private readonly drafts: AiDraftsService,
+    private readonly providers: LlmProviderService,
+    private readonly prompts: PromptsService,
+    private readonly projects: ProjectsService = new ProjectsService(prisma),
+    private readonly progress: GenerationProgressService = new GenerationProgressService(prisma),
+  ) {}
+
+  findStoryReplay(projectId: string, requestKey: string, requestFingerprint: string) {
+    return this.progress.findReplay(projectId, 'generateStoryEntities', requestKey, requestFingerprint);
+  }
+
+  async start(input: TracedExecution, requestKey?: string, requestFingerprint?: string) {
+    const taskInput = {
+      ...input.payload,
+      execution: {
+        intent: input.intent, providerId: input.providerId ?? null, model: input.model ?? null,
+        temperature: input.temperature, maxTokens: input.maxTokens,
+      },
+    };
+    const result = await this.progress.create(input.context?.projectId ?? null, input.taskType, taskInput, requestKey, requestFingerprint);
+    if (result.created) void this.execute(input, result.taskId).catch(() => undefined);
+    return result;
+  }
+
+  async execute(input: TracedExecution, streamingTaskId?: string) {
+    const projectId = input.context?.projectId ?? null;
+    const task = streamingTaskId ? { id: streamingTaskId } : await this.prisma.generationTask.create({
+      data: { projectId, type: input.taskType, input: { intent: input.intent, request: input.payload.request ?? {} } },
+    });
+    let attemptId: string | undefined;
+    let rawOutputText: string | undefined;
+    let usage: Prisma.InputJsonObject | undefined;
+    let failureCode = 'input_preparation_failed';
+    const controller = streamingTaskId ? this.progress.register(task.id) : undefined;
+    try {
+      const prepared = await this.providers.prepareTextGeneration(projectId, {
+        providerId: input.providerId, model: input.model, temperature: input.temperature,
+        maxTokens: input.maxTokens, messages: input.messages, metadata: { purpose: input.context?.purpose ?? 'generate_project_profile' },
+      });
+      const effectiveConfig = { ...prepared.config, stream: Boolean(streamingTaskId) };
+      const requestHash = generationRequestHash({ messages: input.messages, config: effectiveConfig, context: input.payload });
+      const attempt = await this.prisma.$transaction(async (tx) => {
+        await this.requireProject(tx, projectId);
+        if (streamingTaskId) {
+          await this.progress.lock(tx, task.id);
+          const state = await this.progress.read(task.id, tx);
+          if (state.status !== 'pending' || controller?.signal.aborted) throw new ConflictException('Generation is no longer pending');
+          await this.progress.write(tx, { ...state, status: 'running' });
+        }
+        const prompt = input.taskType === 'generateProjectProfile'
+          ? await this.prompts.getProfileVersion(input.intent as ProjectProfileIntent, input.messages[0].content, projectProfileUserTemplates[input.intent as ProjectProfileIntent], tx)
+          : await this.prompts.getStoryEntityVersion(input.messages[0].content, storyEntityUserTemplate, tx);
+        const snapshot = input.context ? await this.context.saveSnapshot(input.context, tx) : await this.context.saveNewProjectSnapshot(input.payload, tx);
+        await this.prompts.withClient(tx).recordRender({
+          generationTaskId: task.id, promptVersionId: prompt.id, renderedSystem: input.messages[0].content,
+          renderedUser: input.messages[1].content, variables: { intent: input.intent, contextSnapshotId: snapshot.id }, renderedHash: requestHash,
+        });
+        const startedAt = new Date();
+        await tx.generationTask.update({
+          where: { id: task.id },
+          data: {
+            status: 'running', startedAt, inputFrozenAt: startedAt, providerId: prepared.providerId,
+            promptVersionId: prompt.id, contextSnapshotId: snapshot.id, effectiveConfig,
+            model: prepared.config.model, temperature: input.temperature,
+          },
+        });
+        return tx.generationTaskAttempt.create({ data: { projectId, taskId: task.id, attemptNo: 1, requestHash, status: 'running', startedAt } });
+      });
+      attemptId = attempt.id;
+      failureCode = 'provider_failed';
+      let streamedText = '';
+      const result = streamingTaskId
+        ? await this.consumeStream(prepared, task.id, controller!, (text) => { streamedText = text; rawOutputText = text; }, (tokenUsage) => { usage = { ...tokenUsage }; })
+        : await prepared.execute(task.id);
+      rawOutputText = result.text;
+      if (result.tokenUsage) usage = { ...result.tokenUsage };
+      if (result.finishReason === 'length') {
+        failureCode = 'output_truncated';
+        throw new BadRequestException({
+          error: 'OUTPUT_TRUNCATED',
+          message: '模型输出达到长度上限，方案未完整生成。请重试或缩小本次生成范围。',
+        });
+      }
+      failureCode = 'parse_error';
+      const output = input.parse(rawOutputText);
+      failureCode = 'publish_failed';
+      if (streamingTaskId) await this.progress.update(task.id, { status: 'saving', text: streamedText });
+      return await this.prisma.$transaction(async (tx) => {
+        await this.requireProject(tx, projectId);
+        if (streamingTaskId) {
+          await this.progress.lock(tx, task.id);
+          const state = await this.progress.read(task.id, tx);
+          if (state.status !== 'saving') return [];
+        }
+        for (const source of input.sourceDrafts ?? []) {
+          await lockDraft(tx, projectId!, source.id);
+          const current = await tx.generatedDraft.findFirst({ where: { id: source.id, projectId, status: 'pending', deletedAt: null } });
+          if (!current || current.updatedAt.getTime() !== source.updatedAt.getTime()) throw new ConflictException('Source suggestions changed during generation. Generate again using the latest edits.');
+        }
+        if (projectId === null && input.taskType === 'generateStoryEntities') throw new BadRequestException('story entity generation requires a project');
+        const draft = input.taskType === 'generateProjectProfile'
+          ? await this.drafts.createProfileGenerationOutput(tx, task.id, attempt.id, projectId, output as StoryEntityOutput)
+          : await this.drafts.createStoryEntityGenerationOutputs(tx, task.id, attempt.id, projectId!, output as StoryEntityOutput[]);
+        if (input.sourceDrafts?.some((source) => source.supersede !== false)) {
+          await tx.generatedDraft.updateMany({
+            where: { id: { in: input.sourceDrafts.filter((source) => source.supersede !== false).map((source) => source.id) }, projectId, status: 'pending' },
+            data: { status: 'superseded', supersededAt: new Date() },
+          });
+        }
+        const finishedAt = new Date();
+        await tx.generationTaskAttempt.update({
+          where: { id: attempt.id },
+          data: { status: 'succeeded', rawOutputText, outputPayload: output as unknown as Prisma.InputJsonObject, endedAt: finishedAt, tokenUsage: usage },
+        });
+        await tx.generationTask.update({
+          where: { id: task.id }, data: {
+            status: 'succeeded', finishedAt, tokenUsage: usage,
+            output: Array.isArray(output)
+              ? { count: output.length, expected: output[0]?.metadata?.count ?? 0, actual: output[0]?.metadata?.actualCount ?? 0 }
+              : { count: 1 },
+          },
+        });
+        if (streamingTaskId) {
+          const state = await this.progress.read(task.id, tx);
+          await this.progress.write(tx, { ...state, status: 'succeeded', text: rawOutputText! });
+        }
+        return draft;
+      });
+    } catch (error) {
+      const response = error instanceof HttpException ? error.getResponse() : undefined;
+      const errorBody = response && typeof response === 'object' ? response as Record<string, unknown> : {};
+      const failure = {
+        code: failureCode,
+        stage: failureCode,
+        ...(typeof errorBody.error === 'string' && /^[A-Z][A-Z_0-9]*$/.test(errorBody.error) ? { reason: errorBody.error } : {}),
+        message: error instanceof HttpException ? error.message : 'Generation did not complete',
+      };
+      const finishedAt = new Date();
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          if (streamingTaskId) {
+            await this.progress.lock(tx, task.id);
+            const state = await this.progress.read(task.id, tx);
+            if (['succeeded', 'failed', 'canceled'].includes(state.status)) return;
+            await this.progress.write(tx, { ...state, status: 'failed', text: rawOutputText ?? state.text, error: failure.message });
+          }
+          await tx.generationTask.update({ where: { id: task.id }, data: { status: 'failed', error: failure, finishedAt } });
+          if (attemptId) {
+            await tx.generationTaskAttempt.update({
+              where: { id: attemptId }, data: { status: 'failed', error: failure, rawOutputText, tokenUsage: usage, endedAt: finishedAt },
+            });
+          }
+        });
+      } catch {
+        this.logger.error(`Could not record the failure of project profile task ${task.id}`);
+      }
+      if (error instanceof HttpException) {
+        const response = error.getResponse();
+        throw new HttpException({
+          ...(typeof response === 'string' ? { message: response } : response),
+          error: typeof response === 'object' && 'error' in response ? response.error : error.name,
+          details: {
+            ...(typeof response === 'object' && 'details' in response && response.details && typeof response.details === 'object' ? response.details : {}),
+            taskId: task.id,
+          },
+        }, error.getStatus());
+      }
+      this.logger.error(`Generation task ${task.id} failed during ${failureCode}`);
+      throw new InternalServerErrorException({
+        error: 'InternalServerError', message: 'Internal server error', details: { taskId: task.id },
+      });
+    } finally {
+      if (streamingTaskId) this.progress.release(task.id);
+    }
+  }
+
+  private async consumeStream(
+    prepared: Awaited<ReturnType<LlmProviderService['prepareTextGeneration']>>,
+    taskId: string,
+    controller: AbortController,
+    onText: (text: string) => void,
+    onUsage: (usage: { promptTokens?: number; completionTokens?: number; totalTokens?: number }) => void,
+  ) {
+    let text = '';
+    let lastSaved = 0;
+    let tokenUsage: { promptTokens?: number; completionTokens?: number; totalTokens?: number } | undefined;
+    let finishReason: string | undefined;
+    for await (const event of prepared.stream(taskId, controller.signal)) {
+      if (controller.signal.aborted) throw new ConflictException('Generation canceled');
+      if (event.type === 'error') throw new HttpException({
+        error: event.error.code,
+        message: event.error.code === 'TIMEOUT'
+          ? '模型生成超时，已收到的预览已保留。可以检查 Magpie 或增加请求超时时间后重新生成。'
+          : event.error.message,
+      }, event.error.code === 'TIMEOUT' ? 408 : 502);
+      if (event.type === 'delta') {
+        text += event.text;
+        onText(text);
+        if (Date.now() - lastSaved >= 150) {
+          await this.progress.update(taskId, { text });
+          lastSaved = Date.now();
+        }
+      }
+      if (event.type === 'usage') {
+        tokenUsage = event.tokenUsage;
+        onUsage(tokenUsage);
+      }
+      if (event.type === 'done') finishReason = event.finishReason ?? 'stop';
+    }
+    if (!finishReason) throw new BadRequestException('模型连接中断，输出未完整返回。请重新生成。');
+    return { text, tokenUsage, finishReason };
+  }
+
+  private async requireProject(tx: Prisma.TransactionClient, projectId: string | null) {
+    if (projectId === null) return;
+    await lockProject(tx, projectId);
+    const project = await this.projects.getActiveProject(projectId, tx);
+    if (!project) throw new NotFoundException('Project unavailable');
+  }
+}

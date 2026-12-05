@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { lockPromptTemplate } from '../../infrastructure/prisma/row-lock';
 import { projectProfilePromptVersions, type ProjectProfileIntent } from './project-profile.prompts';
+import { storyEntityPromptVersion } from './story-entity.prompts';
 
 @Injectable()
 export class PromptsService {
@@ -36,6 +37,25 @@ export class PromptsService {
     });
     if (saved.promptTemplateId !== templateId || saved.systemPrompt !== systemPrompt || saved.userPrompt !== userPrompt) {
       throw new Error(`Project profile prompt changed without a version update: ${version}`);
+    }
+    return saved;
+  }
+
+  async getStoryEntityVersion(systemPrompt: string, userPrompt: string, client: Prisma.TransactionClient) {
+    const templateId = 'builtin:story-entity:generate';
+    await lockPromptTemplate(client, templateId);
+    await client.promptTemplate.upsert({
+      where: { id: templateId },
+      create: { id: templateId, name: 'story-entity-generate', domain: 'novel', task: 'generateStoryEntities' },
+      update: {},
+    });
+    const saved = await client.promptVersion.upsert({
+      where: { id: `builtin:${storyEntityPromptVersion}` },
+      create: { id: `builtin:${storyEntityPromptVersion}`, promptTemplateId: templateId, version: storyEntityPromptVersion, systemPrompt, userPrompt },
+      update: {},
+    });
+    if (saved.promptTemplateId !== templateId || saved.systemPrompt !== systemPrompt || saved.userPrompt !== userPrompt) {
+      throw new Error(`Story entity prompt changed without a version update: ${storyEntityPromptVersion}`);
     }
     return saved;
   }

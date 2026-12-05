@@ -36,16 +36,17 @@ export function NovelWorkspacePage({ location, navigate, openShelf, openCreate, 
   };
 
   async function handleCreate(selection?: Pick<CreateProjectInput, 'genreIds' | 'tagIds'>) {
-    await collection.createFromForm(selection, isCurrent, enterCreatedProject);
+    return collection.createFromForm(selection, isCurrent, enterCreatedProject);
   }
 
   async function handleCreateFromInput(input: CreateProjectInput) {
-    await collection.createFromInput(input, isCurrent, enterCreatedProject);
+    return collection.createFromInput(input, isCurrent, (projectId) => enterCreatedProject(projectId, true));
   }
 
-  function enterCreatedProject(projectId?: string) {
+  function enterCreatedProject(projectId?: string, fromAi = false) {
     if (projectId && isCurrent()) {
-      navigate({ app: 'shelf', view: 'workspace', projectId, section: 'info' }, 'replace');
+      navigate({ app: 'shelf', view: 'workspace', projectId, section: fromAi ? 'preparation' : 'info',
+        ...(fromAi ? { preparationFromAiCreate: true } : {}) }, 'replace');
     }
   }
 
@@ -79,7 +80,7 @@ export function NovelWorkspacePage({ location, navigate, openShelf, openCreate, 
 
   if (location.view === 'workspace') {
     if (needsFallback) return null;
-    return <ProjectWorkspace project={selectedProject} activeSection={activeSection} onSectionChange={handleSectionChange} onBack={backToShelf} onProjectUpdate={handleProjectUpdate} onProjectApplied={collection.handleProjectApplied} onProjectResourceChange={handleProjectResourceChange} onDelete={handleDelete} chapterHistoryKey={chapterHistoryKey} />;
+    return <ProjectWorkspace project={selectedProject} activeSection={activeSection} preparationKind={location.preparationKind} preparationQuickEntry={location.preparationQuickEntry} preparationFromAiCreate={location.preparationFromAiCreate} onSectionChange={handleSectionChange} onBack={backToShelf} onProjectUpdate={handleProjectUpdate} onProjectApplied={collection.handleProjectApplied} onProjectResourceChange={handleProjectResourceChange} onDelete={handleDelete} chapterHistoryKey={chapterHistoryKey} />;
   }
 
   if (location.view === 'manual-create') {

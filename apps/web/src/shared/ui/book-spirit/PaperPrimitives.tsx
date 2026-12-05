@@ -117,7 +117,23 @@ export const spiritMotion = {
 
 export function replayAnimation(el: Element | null, className: string): void {
   if (!el) return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
   el.classList.remove(className);
   void (el as HTMLElement).offsetWidth;
   el.classList.add(className);
+}
+
+/** The sweep is decorative and belongs to the page that is being turned. */
+export function replayPageTurn(el: Element | null): () => void {
+  if (!el || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return () => {};
+  replayAnimation(el, spiritMotion.pageTurn);
+  el.querySelectorAll(':scope > .spirit-page-sweep').forEach((sweep) => sweep.remove());
+  const sweep = document.createElement('i');
+  sweep.className = 'spirit-page-sweep';
+  sweep.setAttribute('aria-hidden', 'true');
+  el.appendChild(sweep);
+  const remove = () => sweep.remove();
+  sweep.addEventListener('animationend', remove, { once: true });
+  const timer = window.setTimeout(remove, 550);
+  return () => { window.clearTimeout(timer); remove(); };
 }

@@ -17,6 +17,7 @@ const projectInclude = {
       characters: activeResourceCount,
       worldItems: activeResourceCount,
       generationTasks: true,
+      generatedDrafts: { where: { deletedAt: null, status: 'pending', targetType: { in: ['story_character', 'story_location', 'story_relationship'] as string[] } } },
     },
   },
 } as const;

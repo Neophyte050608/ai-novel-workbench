@@ -14,12 +14,13 @@ import { WorldRulesModule } from '../world-rules/world-rules.module';
 import { WorldItemsModule } from '../world-items/world-items.module';
 import { StoryItemsModule } from '../story-items/story-items.module';
 import { AbilitiesModule } from '../abilities/abilities.module';
+import { RelationshipsModule } from '../relationships/relationships.module';
 
 @Module({
   imports: [
     ProjectsModule, PlanningModule, ChaptersModule, ScenesModule, AiDraftsModule,
     CharactersModule, LocationsModule, FactionsModule, SpeciesModule, WorldRulesModule,
-    WorldItemsModule, StoryItemsModule, AbilitiesModule,
+    WorldItemsModule, StoryItemsModule, AbilitiesModule, RelationshipsModule,
   ],
   controllers: [ContextBuilderController],
   providers: [ContextBuilderService],

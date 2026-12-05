@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Button, Card, Input, Notification, Space, Spin, Tag, Typography } from '@douyinfe/semi-ui';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Card, Input, Notification, Select, Space, Spin, Tag, Typography } from '@douyinfe/semi-ui';
 import {
   createLlmProvider,
   discoverMagpie,
   listLlmProviders,
+  listMagpieModels,
   testMagpieConnection,
   testSavedProvider,
   updateLlmProvider,
 } from './api';
-import type { LlmProvider, TestConnectionResult } from './types';
+import type { LlmProvider, MagpieModelItem, TestConnectionResult } from './types';
+import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
 
 const { Title, Text, Paragraph } = Typography;
 const DEFAULT_BASE_URL = 'http://127.0.0.1:3425/v1';
@@ -32,10 +34,28 @@ export function LlmProviderSettings() {
   const [baseUrl, setBaseUrl] = useState(DEFAULT_BASE_URL);
   const [gatewayKey, setGatewayKey] = useState(DEFAULT_GATEWAY_KEY);
   const [model, setModel] = useState('');
-  const [timeoutMs, setTimeoutMs] = useState('30000');
+  const [timeoutMs, setTimeoutMs] = useState('180000');
   const [lastTest, setLastTest] = useState<TestConnectionResult>();
   const [loadError, setLoadError] = useState<string>();
   const [actionError, setActionError] = useState<string>();
+  const [models, setModels] = useState<MagpieModelItem[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
+  const { markDirty, resetDirty } = useUnsavedChangesGuard();
+  const modelRequest = useRef(0);
+  const requestingModels = useRef(false);
+  const connection = useRef({ baseUrl, gatewayKey });
+  connection.current = { baseUrl, gatewayKey };
+
+  useEffect(() => {
+    modelRequest.current++;
+    setModels([]);
+    setModelsLoaded(false);
+    setLoadingModels(false);
+    requestingModels.current = false;
+  }, [baseUrl, gatewayKey]);
+
+  useEffect(() => () => { modelRequest.current++; }, []);
 
   const magpieProvider = useMemo(() => providers.find((provider) => provider.type === 'magpie'), [providers]);
   const isConfigured = Boolean(magpieProvider);
@@ -48,7 +68,7 @@ export function LlmProviderSettings() {
     if (magpie) {
       setBaseUrl(magpie.baseUrl || DEFAULT_BASE_URL);
       setModel(magpie.model || '');
-      setTimeoutMs(String(magpie.config?.timeoutMs ?? 30000));
+      setTimeoutMs(String(magpie.config?.timeoutMs ?? 180000));
       setGatewayKey('');
     }
   }
@@ -96,9 +116,9 @@ export function LlmProviderSettings() {
     }
     setTesting(true);
     try {
-      const result = magpieProvider && !gatewayKey
+      const result = magpieProvider && !gatewayKey && baseUrl === magpieProvider.baseUrl && model === magpieProvider.model
         ? await testSavedProvider(magpieProvider.id)
-        : await testMagpieConnection({ baseUrl, gatewayKey: gatewayKey || undefined, model });
+        : await testMagpieConnection({ baseUrl, gatewayKey: gatewayKey || undefined, model, providerId: magpieProvider?.id });
       setLastTest(result);
       if (result.ok) {
         Notification.success({ title: resultTitle(result) });
@@ -111,6 +131,33 @@ export function LlmProviderSettings() {
       Notification.error({ title: '测试失败', content: message });
     } finally {
       setTesting(false);
+    }
+  }
+
+  async function handleRefreshModels() {
+    if (requestingModels.current) return;
+    requestingModels.current = true;
+    const request = ++modelRequest.current;
+    const submitted = { baseUrl, gatewayKey };
+    const isCurrent = () => request === modelRequest.current
+      && submitted.baseUrl === connection.current.baseUrl && submitted.gatewayKey === connection.current.gatewayKey;
+    setActionError(undefined);
+    setLoadingModels(true);
+    try {
+      const result = await listMagpieModels({ baseUrl, gatewayKey: gatewayKey || undefined, providerId: magpieProvider?.id });
+      if (!isCurrent()) return;
+      setModels([...new Map(result.models.map((item) => [item.id, item])).values()]);
+      setModelsLoaded(true);
+    } catch (error) {
+      if (!isCurrent()) return;
+      const message = String((error as Error).message ?? error);
+      setActionError(`获取模型失败：${message}`);
+      Notification.error({ title: '获取模型失败', content: message });
+    } finally {
+      if (isCurrent()) {
+        setLoadingModels(false);
+        requestingModels.current = false;
+      }
     }
   }
 
@@ -145,6 +192,7 @@ export function LlmProviderSettings() {
         await createLlmProvider(payload);
       }
       Notification.success({ title: 'Magpie 接入已保存' });
+      resetDirty('settings');
       await refreshProviders();
     } catch (error) {
       const message = String((error as Error).message ?? error);
@@ -194,16 +242,16 @@ export function LlmProviderSettings() {
                   {statusTag}
                 </Space>
                 <Paragraph type="secondary" className="spirit-settings-note">
-                  通过 Magpie 本地网关使用你已经配置好的模型。模型请先在 Magpie 中启用，然后在这里填写模型 ID。
+                  通过 Magpie 本地网关使用你已经配置好的模型。先在 Magpie 中启用模型，再获取模型列表并选择。
                 </Paragraph>
               </div>
-              <Button loading={detecting} onClick={handleDiscover}>检测本机 Magpie</Button>
+              <Button disabled={loading || saving} loading={detecting} onClick={handleDiscover}>检测本机 Magpie</Button>
             </div>
 
-            <div className="spirit-provider-fields">
+            <div className="spirit-provider-fields" onChangeCapture={() => markDirty('settings')}>
               <section>
                 <label htmlFor="magpie-endpoint"><Text strong>API 代理端点</Text></label>
-                <Input id="magpie-endpoint" value={baseUrl} onChange={setBaseUrl} placeholder={DEFAULT_BASE_URL} aria-label="API 代理端点" aria-describedby="magpie-endpoint-help" />
+                <Input id="magpie-endpoint" disabled={loading || saving || detecting} value={baseUrl} onChange={(value) => { setBaseUrl(value); setLastTest(undefined); }} placeholder={DEFAULT_BASE_URL} aria-label="API 代理端点" aria-describedby="magpie-endpoint-help" />
                 <Text id="magpie-endpoint-help" type="secondary" size="small" className="spirit-settings-note">
                   仅支持本机 Magpie 地址，例如 http://127.0.0.1:3425/v1。
                 </Text>
@@ -213,9 +261,10 @@ export function LlmProviderSettings() {
                 <label htmlFor="magpie-key"><Text strong>Gateway Key</Text></label>
                 <Input
                   id="magpie-key"
+                  disabled={loading || saving}
                   mode="password"
                   value={gatewayKey}
-                  onChange={setGatewayKey}
+                  onChange={(value) => { setGatewayKey(value); setLastTest(undefined); }}
                   placeholder={magpieProvider?.hasGatewayKey ? '已保存；留空表示不修改' : DEFAULT_GATEWAY_KEY}
                   aria-label="Gateway Key"
                   aria-describedby="magpie-key-help"
@@ -226,24 +275,39 @@ export function LlmProviderSettings() {
               </section>
 
               <section>
-                <label htmlFor="magpie-model"><Text strong>模型</Text></label>
-                <Input
+                <div className="spirit-provider-model-head">
+                  <label htmlFor="magpie-model"><Text strong>模型</Text></label>
+                  <Button loading={loadingModels} disabled={loading || saving || detecting} onClick={handleRefreshModels}>获取模型列表</Button>
+                </div>
+                <Select
+                  key={models.map((item) => item.id).join('|')}
                   id="magpie-model"
-                  value={model}
-                  onChange={setModel}
-                  placeholder="填写 Magpie 模型 ID"
+                  disabled={loading || saving}
+                  value={model || undefined}
+                  onChange={(value) => { markDirty('settings'); setModel(String(value ?? '').trim()); setLastTest(undefined); }}
+                  placeholder="选择或输入 Magpie 模型 ID"
+                  filter
+                  allowCreate
+                  loading={loadingModels}
+                  style={{ width: '100%' }}
+                  emptyContent={modelsLoaded ? '暂无已启用模型，请在 Magpie 中启用后重试' : '请先获取模型列表'}
                   aria-label="Magpie 模型"
                   aria-describedby="magpie-model-help"
+                  inputProps={{ 'aria-label': '搜索或输入 Magpie 模型 ID' }}
+                  optionList={[
+                    ...models.map((item) => ({ value: item.id, label: item.id })),
+                    ...(model && !models.some((item) => item.id === model) ? [{ value: model, label: model }] : []),
+                  ]}
                 />
                 <Text id="magpie-model-help" type="secondary" size="small" className="spirit-settings-note">
-                  填写 Magpie 中已启用的模型 ID。
+                  {modelsLoaded ? `已获取 ${models.length} 个模型。` : ''} 可搜索列表，或输入模型 ID 后按 Enter 确认。
                 </Text>
               </section>
 
               <section>
                 <label htmlFor="magpie-timeout"><Text strong>高级设置</Text></label>
                 <div className="spirit-provider-timeout">
-                  <Input id="magpie-timeout" value={timeoutMs} onChange={setTimeoutMs} suffix="ms" aria-label="请求超时时间" aria-describedby="magpie-timeout-help" />
+                  <Input id="magpie-timeout" disabled={loading || saving} value={timeoutMs} onChange={setTimeoutMs} suffix="ms" aria-label="请求超时时间" aria-describedby="magpie-timeout-help" />
                 </div>
                 <Text id="magpie-timeout-help" type="secondary" size="small" className="spirit-settings-note">请求超时时间，单位为毫秒；须大于 0。</Text>
               </section>

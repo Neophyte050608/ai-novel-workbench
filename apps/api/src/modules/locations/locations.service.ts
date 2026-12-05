@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
 import { CreateLocationDto } from './dto/create-location.dto';
@@ -12,6 +13,8 @@ import { UpdateLocationFactionDto } from './dto/update-location-faction.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { assertNoAncestorCycle } from '../../common/validation/hierarchy';
 import { lockHierarchy } from '../../infrastructure/prisma/row-lock';
+import { storyLocationFields } from '@ai-novel/shared-types';
+import { assertAvailableStoryIdentity, storyCompletionData, storyDossierData } from '../../common/validation/story-dossier';
 
 const locationOrderBy = [{ importance: 'desc' as const }, { orderIndex: 'asc' as const }, { updatedAt: 'desc' as const }];
 const stateOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
@@ -54,8 +57,41 @@ export class LocationsService {
     return this.prisma.location.findMany(confirmedAssets(projectId, take));
   }
 
+  listNameDirectoryForContext(projectId: string) {
+    return this.prisma.location.findMany({
+      where: { projectId, deletedAt: null, canonStatus: 'confirmed' }, select: { id: true, name: true, aliases: true },
+    });
+  }
+
   findConfirmedForContext(projectId: string, id: string) {
     return this.prisma.location.findFirst({ where: { id, projectId, deletedAt: null, canonStatus: 'confirmed' } });
+  }
+
+  async createFromStoryDraft(client: Prisma.TransactionClient, projectId: string, draftId: string, payload: Record<string, unknown>, schemaVersion: unknown) {
+    const data = storyDossierData(payload, storyLocationFields, schemaVersion);
+    await this.ensureStoryIdentity(client, projectId, data);
+    return client.location.create({
+      data: { ...data, projectId, canonStatus: 'confirmed', sourceType: 'generated_draft', sourceId: draftId },
+    });
+  }
+
+  async completeFromStoryDraft(client: Prisma.TransactionClient, projectId: string, id: string, payload: Record<string, unknown>, metadata: Record<string, unknown>) {
+    await client.$queryRaw`SELECT "id" FROM "Location" WHERE "id" = ${id} AND "projectId" = ${projectId} FOR UPDATE`;
+    const entity = await client.location.findFirst({ where: { id, projectId, deletedAt: null } });
+    if (!entity || entity.canonStatus === 'archived') throw new BadRequestException('补全目标不可用');
+    const data = storyCompletionData(entity, payload, metadata, storyLocationFields) as Prisma.LocationUpdateInput;
+    if ('name' in payload || 'aliases' in payload) {
+      await this.ensureStoryIdentity(client, projectId, {
+        name: typeof data.name === 'string' ? data.name : entity.name,
+        aliases: Array.isArray(data.aliases) ? data.aliases : entity.aliases,
+      }, id);
+    }
+    return client.location.update({ where: { id }, data });
+  }
+
+  private async ensureStoryIdentity(client: Prisma.TransactionClient, projectId: string, identity: { name: string; aliases: string[] }, excludeId?: string) {
+    const records = await client.location.findMany({ where: { projectId, deletedAt: null }, select: { id: true, name: true, aliases: true } });
+    assertAvailableStoryIdentity(identity, records, excludeId);
   }
 
   async listLocations(projectId: string) {
@@ -97,24 +133,27 @@ export class LocationsService {
   }
 
   async updateLocation(projectId: string, locationId: string, dto: UpdateLocationDto) {
-    if (Object.prototype.hasOwnProperty.call(dto ?? {}, 'parentId')) {
-      return this.prisma.$transaction(async (tx) => {
-        await lockHierarchy(tx, projectId, 'location');
-        return new LocationsService(tx as unknown as PrismaService).updateLocationRecord(projectId, locationId, dto);
-      });
-    }
-    return this.updateLocationRecord(projectId, locationId, dto);
+    return this.prisma.$transaction(async (tx) => {
+      if (Object.prototype.hasOwnProperty.call(dto ?? {}, 'parentId')) await lockHierarchy(tx, projectId, 'location');
+      await tx.$queryRaw`SELECT "id" FROM "Location" WHERE "id" = ${locationId} AND "projectId" = ${projectId} FOR UPDATE`;
+      return new LocationsService(tx as unknown as PrismaService).updateLocationRecord(projectId, locationId, dto);
+    });
   }
 
   private async updateLocationRecord(projectId: string, locationId: string, dto: UpdateLocationDto) {
     this.validateUpdateLocation(dto);
-    await this.getLocation(projectId, locationId);
+    const existing = await this.getLocation(projectId, locationId);
     await this.ensureParentLocationBoundary(projectId, dto.parentId ?? undefined, locationId);
+    const fieldStatus = { ...(existing.fieldStatus as Record<string, unknown> ?? {}) };
+    for (const key of Object.keys(dto)) {
+      if (typeof (dto as Record<string, unknown>)[key] === 'string' && String((dto as Record<string, unknown>)[key]).trim()) delete fieldStatus[key];
+    }
 
     return this.prisma.location.update({
       where: { id: locationId },
       data: {
         ...this.normalizeLocationData(dto),
+        fieldStatus: dto.fieldStatus ?? fieldStatus as Prisma.InputJsonObject,
         aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases),
       },
     });

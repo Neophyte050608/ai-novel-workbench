@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AiDraftsService } from './ai-drafts.service';
 import { test } from 'node:test';
+import { storyCharacterFields } from '@ai-novel/shared-types';
 
 type AnyRecord = Record<string, any>;
 
@@ -15,6 +16,9 @@ function createPrismaStub() {
   const scenePlans: AnyRecord[] = [];
   const sceneVersions: AnyRecord[] = [];
   const chapterSummaries: AnyRecord[] = [];
+  const characters: AnyRecord[] = [];
+  const locations: AnyRecord[] = [];
+  const relationships: AnyRecord[] = [];
   let idCounter = 1;
 
   const matches = (row: AnyRecord, where: AnyRecord): boolean => Object.entries(where ?? {}).every(([key, value]) => {
@@ -63,11 +67,170 @@ function createPrismaStub() {
     scenePlan: makeModel(scenePlans, 'scene-plan'),
     sceneVersion: makeModel(sceneVersions, 'scene-version'),
     chapterSummary: makeModel(chapterSummaries, 'chapter-summary'),
+    character: makeModel(characters, 'character'),
+    location: makeModel(locations, 'location'),
+    relationship: makeModel(relationships, 'relationship'),
     $queryRaw: async () => [],
     $transaction: async (callbackOrOps: any) => typeof callbackOrOps === 'function' ? callbackOrOps(prisma) : Promise.all(callbackOrOps),
   };
 
-  return { data: { projects, chapters, scenes, generatedDrafts, chapterVersions, scenePlans, sceneVersions, chapterSummaries }, prisma };
+  return { data: { projects, chapters, scenes, generatedDrafts, chapterVersions, scenePlans, sceneVersions, chapterSummaries, characters, locations, relationships }, prisma };
+}
+
+test('story completion preserves existing fields and rejects a changed baseline', async () => {
+  const { data, prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  const entity = await prisma.character.create({ data: { projectId: 'project-1', name: '砾', motivation: '寻找星火', canonStatus: 'confirmed' } });
+  const draft = await service.createDraft('project-1', {
+    targetType: 'story_character', targetId: entity.id, draftType: 'story_entities',
+    payload: { kind: '人类', fieldStatus: {} },
+  }, { schemaVersion: 2, mode: 'complete', fieldKeys: ['kind'], baselineUpdatedAt: entity.updatedAt.toISOString() });
+  await service.applyDraft('project-1', draft.id);
+  assert.equal(data.characters.length, 1);
+  assert.equal(entity.kind, '人类');
+  assert.equal(entity.motivation, '寻找星火');
+  const stale = await service.createDraft('project-1', {
+    targetType: 'story_character', targetId: entity.id, draftType: 'story_entities',
+    payload: { appearance: '灰发', fieldStatus: {} },
+  }, { schemaVersion: 2, mode: 'complete', fieldKeys: ['appearance'], baselineUpdatedAt: '2020-01-01T00:00:00.000Z' });
+  await assert.rejects(() => service.applyDraft('project-1', stale.id), /资料已修改/);
+});
+
+test('legacy relationship classification preserves endpoints, description and original label', async () => {
+  const { data, prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  await prisma.character.create({ data: { id: 'c1', projectId: 'project-1', name: '砾', canonStatus: 'confirmed' } });
+  await prisma.character.create({ data: { id: 'c2', projectId: 'project-1', name: '小七', canonStatus: 'confirmed' } });
+  const relationship = await prisma.relationship.create({ data: {
+    projectId: 'project-1', sourceType: 'character', sourceId: 'c1', targetType: 'character', targetId: 'c2',
+    relationType: '生意伙伴', description: '长期交易', canonStatus: 'confirmed', isCurrent: true,
+  } });
+  const draft = await service.createDraft('project-1', {
+    targetType: 'story_relationship', targetId: relationship.id, draftType: 'story_entities',
+    payload: { relationType: 'trade', label: '生意伙伴', description: '长期交易', sourceKey: 'c1', targetKey: 'c2' },
+  }, { schemaVersion: 2, mode: 'classify', baselineUpdatedAt: relationship.updatedAt.toISOString(), originalRelationType: '生意伙伴' });
+  await service.applyDraft('project-1', draft.id);
+  assert.equal(data.relationships.length, 1);
+  assert.equal(relationship.relationType, 'trade');
+  assert.equal(relationship.label, '生意伙伴');
+  assert.equal(relationship.description, '长期交易');
+  assert.equal(relationship.targetId, 'c2');
+});
+
+test('completion rejects review changes outside the missing-field scope and preserves pending status', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  const entity = await prisma.character.create({ data: { projectId: 'project-1', name: '砾', motivation: '寻找星火', canonStatus: 'confirmed' } });
+  const draft = await service.createDraft('project-1', {
+    targetType: 'story_character', targetId: entity.id, draftType: 'story_entities',
+    payload: { kind: '人类', motivation: '越权改写', fieldStatus: {} },
+  }, { schemaVersion: 2, mode: 'complete', fieldKeys: ['kind'], baselineUpdatedAt: entity.updatedAt.toISOString() });
+  await assert.rejects(() => service.applyDraft('project-1', draft.id), /范围之外/);
+  assert.equal(entity.motivation, '寻找星火');
+  assert.equal((await service.getDraft('project-1', draft.id)).status, 'pending');
+});
+
+test('story aliases cannot create a second record for an existing identity', async () => {
+  const { data, prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  await prisma.character.create({ data: { projectId: 'project-1', name: '小七', aliases: ['昴宿七号'], canonStatus: 'confirmed' } });
+  const draft = await service.createDraft('project-1', {
+    targetType: 'story_character', draftType: 'story_entities', payload: { name: '昴宿七号' },
+  });
+  await assert.rejects(() => service.applyDraft('project-1', draft.id), /同名或别名/);
+  assert.equal(data.characters.length, 1);
+});
+
+test('reviewed relationships require their label and description before adoption', async () => {
+  const { data, prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  await prisma.character.create({ data: { id: 'c1', projectId: 'project-1', name: '砾', canonStatus: 'confirmed' } });
+  await prisma.character.create({ data: { id: 'c2', projectId: 'project-1', name: '小七', canonStatus: 'confirmed' } });
+  const draft = await service.createDraft('project-1', {
+    targetType: 'story_relationship', draftType: 'story_entities',
+    payload: { sourceKey: 'c1', targetKey: 'c2', relationType: 'ally', label: '', description: '' },
+  }, { schemaVersion: 2 });
+  await assert.rejects(() => service.applyDraft('project-1', draft.id, { endpointMap: { c1: 'c1', c2: 'c2' } }), /label|description/);
+  assert.equal(data.relationships.length, 0);
+});
+
+test('new dossier aliases normalize whitespace before checking its declared story identity', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  const payload = {
+    ...Object.fromEntries(storyCharacterFields.map((field) => [field.key, field.list ? [' 小七 '] : field.numeric ? 8 : '设定'])),
+    name: ' 昴宿七号 ', roleType: 'supporting', castKey: 'r1', key: 'c1', fieldStatus: {},
+  };
+  const draft = await service.createDraft('project-1', { targetType: 'story_character', draftType: 'story_entities', payload },
+    { schemaVersion: 2, requiredIdentity: { name: '昴宿七号', aliases: ['小七'], roleType: 'supporting', castKey: 'r1' } });
+  const adopted = await service.applyDraft('project-1', draft.id);
+  assert.ok(adopted.appliedTargetId);
+});
+
+test('classification rejects a relationship whose character endpoint was removed', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  const relationship = await prisma.relationship.create({ data: {
+    projectId: 'project-1', sourceType: 'character', sourceId: 'removed', targetType: 'character', targetId: 'c2',
+    relationType: '同行者', canonStatus: 'confirmed', isCurrent: true,
+  } });
+  const draft = await service.createDraft('project-1', {
+    targetType: 'story_relationship', targetId: relationship.id, draftType: 'story_entities',
+    payload: { sourceKey: 'removed', targetKey: 'c2', relationType: 'ally', label: '同行者' },
+  }, { schemaVersion: 2, mode: 'classify', baselineUpdatedAt: relationship.updatedAt.toISOString() });
+  await assert.rejects(() => service.applyDraft('project-1', draft.id), /端点|characters/);
+});
+
+test('a completion that introduces a missing name cannot collide with another dossier', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  await prisma.character.create({ data: { projectId: 'project-1', name: '砾', canonStatus: 'confirmed' } });
+  const entity = await prisma.character.create({ data: { projectId: 'project-1', name: '', canonStatus: 'confirmed' } });
+  const draft = await service.createDraft('project-1', {
+    targetType: 'story_character', targetId: entity.id, draftType: 'story_entities',
+    payload: { name: '砾', fieldStatus: {} },
+  }, { schemaVersion: 2, mode: 'complete', fieldKeys: ['name'], baselineUpdatedAt: entity.updatedAt.toISOString() });
+  await assert.rejects(() => service.applyDraft('project-1', draft.id), /同名或别名/);
+  assert.equal(entity.name, '');
+});
+
+async function testApplyStoryEntitiesCreatesConfirmedRecordsAndResolvesRelationshipEndpoints() {
+  const { data, prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  const characterDraft = await service.createDraft('project-1', { targetType: 'story_character', draftType: 'story_entities', payload: { key: 'c1', name: '林砚', role: '主角', motivation: '查清父亲失踪', importance: 9, canonStatus: 'draft', projectId: 'project-2' } });
+  const locationDraft = await service.createDraft('project-1', { targetType: 'story_location', draftType: 'story_entities', payload: { name: '旧灯塔', narrativeRole: '开篇冲突发生地', aliases: ['灯塔'], importance: 6 } });
+  const relationshipDraft = await service.createDraft('project-1', { targetType: 'story_relationship', draftType: 'story_entities', payload: { sourceKey: 'c1', targetKey: 'c2', relationType: '对手', description: '表面合作' } });
+
+  await service.applyDraft('project-1', characterDraft.id);
+  await service.applyDraft('project-1', locationDraft.id);
+  await assert.rejects(() => service.applyDraft('project-1', relationshipDraft.id), /not mapped/);
+  await assert.rejects(() => service.applyDraft('project-1', relationshipDraft.id, { endpointMap: { c1: data.characters[0].id, c2: 'missing' } }), /confirmed characters/);
+  const otherCharacter = await prisma.character.create({ data: { projectId: 'project-1', name: '周渡', canonStatus: 'confirmed' } });
+  await service.applyDraft('project-1', relationshipDraft.id, { endpointMap: { c1: data.characters[0].id, c2: otherCharacter.id } });
+
+  assert.equal(data.characters.length, 2);
+  assert.equal(data.characters[0].name, '林砚');
+  assert.equal(data.characters[0].canonStatus, 'confirmed');
+  assert.equal(data.characters[0].sourceType, 'generated_draft');
+  assert.equal(data.characters[0].sourceId, characterDraft.id);
+  assert.equal(data.characters[0].projectId, 'project-1');
+  assert.equal(data.characters[0].canonStatus, 'confirmed');
+  assert.equal(data.locations.length, 1);
+  assert.equal(data.locations[0].name, '旧灯塔');
+  assert.deepEqual(data.locations[0].aliases, ['灯塔']);
+  assert.equal(data.relationships.length, 1);
+  assert.equal(data.relationships[0].sourceId, data.characters[0].id);
+  assert.equal(data.relationships[0].targetId, otherCharacter.id);
+  assert.equal(data.relationships[0].canonStatus, 'confirmed');
+  const mappedDraft = await service.createDraft('project-1', { targetType: 'story_character', draftType: 'story_entities', payload: { name: '新候选内容' } });
+  const mapped = await service.applyDraft('project-1', mappedDraft.id, { existingCharacterId: otherCharacter.id });
+  assert.equal(mapped.appliedTargetId, otherCharacter.id);
+  assert.equal(data.characters.length, 2);
+  assert.equal(otherCharacter.name, '周渡');
+  const foreign = await prisma.character.create({ data: { projectId: 'project-2', name: '另一部小说角色', canonStatus: 'confirmed' } });
+  const invalidRelation = await service.createDraft('project-1', { targetType: 'story_relationship', draftType: 'story_entities', payload: { sourceKey: 'c1', targetKey: 'c2', relationType: '关联' } });
+  await assert.rejects(() => service.applyDraft('project-1', invalidRelation.id, { endpointMap: { c1: data.characters[0].id, c2: foreign.id } }), /confirmed characters/);
+  assert.equal(invalidRelation.status, 'pending');
 }
 
 async function testCreateAndPatchOnlyPendingDraft() {
@@ -227,6 +390,7 @@ async function run() {
   await testApplyProjectProfileKeepsExplicitMainPlotOverCompressedStory();
   await testApplyProjectProfileRequiresWritableAllowedFields();
   await testRegenerateSupersedesAndCreatesMockPendingDraft();
+  await testApplyStoryEntitiesCreatesConfirmedRecordsAndResolvesRelationshipEndpoints();
   console.log('ai drafts service behavior tests passed');
 }
 

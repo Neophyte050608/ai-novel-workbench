@@ -4,7 +4,8 @@ import { lockChapter, lockProject, lockScene } from '../../infrastructure/prisma
 import { ScenesService } from '../scenes/scenes.service';
 import { ChaptersService } from '../chapters/chapters.service';
 import { LlmProviderReferenceService } from '../llm-provider/llm-provider-reference.service';
-import { sceneTaskTargets, type SceneTaskType } from './generation.contracts';
+import { PlanningService } from '../planning/planning.service';
+import { sceneTaskTargets, storyEntityTaskTargets, type SceneTaskType } from './generation.contracts';
 
 @Injectable()
 export class GenerationReferencesService {
@@ -20,9 +21,13 @@ export class GenerationReferencesService {
   }
 
   async task(projectId: string | null, taskId: string) {
-    const task = await this.prisma.generationTask.findFirst({ where: { id: taskId, projectId } });
+    const task = await this.findTask(projectId, taskId);
     if (!task) throw new NotFoundException('generation task not found in project');
     return task;
+  }
+
+  findTask(projectId: string | null, taskId: string) {
+    return this.prisma.generationTask.findFirst({ where: { id: taskId, projectId } });
   }
 
   provider(projectId: string, id: string) { return this.providers.get(projectId, id); }
@@ -63,7 +68,7 @@ export class GenerationReferencesService {
       return;
     }
     const task = await this.task(projectId, draft.sourceTaskId);
-    if (!task.inputFrozenAt && !draft.sourceAttemptId && task.type !== 'generateProjectProfile') return;
+    if (!task.inputFrozenAt && !draft.sourceAttemptId && !['generateProjectProfile', 'generateStoryEntities'].includes(task.type)) return;
     if (!draft.sourceAttemptId || !Number.isInteger(draft.outputIndex) || draft.outputIndex! < 0) throw new BadRequestException('standard generation source requires attempt and output index');
     const attempt = await this.prisma.generationTaskAttempt.findFirst({ where: { id: draft.sourceAttemptId, taskId: task.id, projectId } });
     if (!attempt || attempt.status !== (completing ? 'running' : 'succeeded')) throw new BadRequestException('source attempt is invalid');
@@ -74,7 +79,49 @@ export class GenerationReferencesService {
       }
       return;
     }
+    if (task.type === 'generateStoryEntities') {
+      if (!task.inputFrozenAt || task.status !== (completing ? 'running' : 'succeeded')
+        || !(storyEntityTaskTargets as readonly string[]).includes(draft.targetType)) {
+        throw new BadRequestException('draft target does not match story entity generation task');
+      }
+      const input = task.input as Record<string, any>;
+      const request = input?.request ?? {};
+      const expected = request.mode === 'cast' ? ['story_cast'] : request.mode === 'classify' ? ['story_relationship']
+        : request.kind === 'locations' ? ['story_location'] : ['story_character', 'story_relationship'];
+      if (request.kind && !expected.includes(draft.targetType)) throw new BadRequestException('story draft category does not match source request');
+      if (draft.targetId != null) {
+        const snapshot = await this.prisma.contextSnapshot.findFirst({ where: { id: task.contextSnapshotId!, projectId } });
+        const payload = snapshot?.payload as Record<string, any> | undefined;
+        const targets = request.mode === 'complete' ? payload?.completionTargets : request.mode === 'classify' ? payload?.relationshipTargets : [];
+        if (!Array.isArray(targets) || !targets.some((target) => target.targetId === draft.targetId)) throw new BadRequestException('story revision target does not match source request');
+      } else if (['complete', 'classify'].includes(request.mode)) throw new BadRequestException('story revision requires a target');
+      return;
+    }
     const type = task.type as SceneTaskType;
     if (!(type in sceneTaskTargets) || draft.targetType !== sceneTaskTargets[type] || draft.targetId !== task.sceneId) throw new BadRequestException('draft target does not match generation task');
+  }
+
+  async validateStoryMaterial(projectId: string, material: Record<string, any>) {
+    if (!material.chapterId || !material.id || !['scene_plan', 'scene_version', 'chapter_plan', 'chapter_version'].includes(material.type)
+      || material.type.startsWith('scene_') !== Boolean(material.sceneId)) throw new BadRequestException('创作材料来源无效');
+    await lockChapter(this.prisma, projectId, material.chapterId, true);
+    let current: { id: string; updatedAt: Date; canonStatus?: string } | null;
+    if (material.sceneId) {
+      const chapter = await this.chapters.getChapter(projectId, material.chapterId);
+      if (chapter.status === 'archived') throw new BadRequestException('来源章节不可用');
+      await lockScene(this.prisma, projectId, material.sceneId);
+      if (material.type === 'scene_plan') await this.prisma.$queryRaw`SELECT "id" FROM "ScenePlan" WHERE "id" = ${material.id} AND "projectId" = ${projectId} FOR UPDATE`;
+      else await this.prisma.$queryRaw`SELECT "id" FROM "SceneVersion" WHERE "id" = ${material.id} AND "projectId" = ${projectId} FOR UPDATE`;
+      const profile = await this.scenes.getProfile(projectId, material.sceneId);
+      if (profile.scene.canonStatus === 'archived' || profile.scene.chapterId !== material.chapterId) throw new BadRequestException('来源场景不可用');
+      current = material.type === 'scene_plan' ? profile.currentPlan : profile.currentVersion;
+    } else {
+      if (material.type === 'chapter_plan') await this.prisma.$queryRaw`SELECT "id" FROM "ChapterPlan" WHERE "id" = ${material.id} AND "projectId" = ${projectId} FOR UPDATE`;
+      const profile = await this.chapters.getProfile(projectId, material.chapterId);
+      if (profile.chapter.status === 'archived') throw new BadRequestException('来源章节不可用');
+      current = material.type === 'chapter_plan'
+        ? await new PlanningService(this.prisma).findChapterPlanForContext(projectId, material.chapterId) : profile.currentVersion;
+    }
+    if (!current || current.canonStatus === 'archived' || current.id !== material.id || current.updatedAt.toISOString() !== material.updatedAt) throw new BadRequestException('来源材料已修改或切换版本，请重新提取');
   }
 }

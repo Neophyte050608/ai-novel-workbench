@@ -1,5 +1,9 @@
 # Generation 模块
 
+新书与故事准备已接入字段内流式生成，接口、停止与恢复规则见 [流式生成](streaming-generation.md)。
+
+故事准备已接入可追溯生成，使用 `TracedGenerationExecutionService` 共享卷宗生成的任务、快照、PromptRender 和 attempt 记录。生成结果按人物、地点、关系拆为独立草稿，支持作者反馈和源草稿并发检查。接口与上下文规则见 [故事准备](story-preparation.md)。
+
 ## 当前状态与 A1 设计
 
 A1 的业务引用、场景目标、冻结输入、attempt、重试与反馈、并发和追溯查询已实施，见 [交付记录](../development/generation-traceability-delivery-2026-12-03.md) 和 [内部用例/API](generation-traceability-api.md)。真实模型调用、模板渲染、SSE 与生成 UI 仍待 A2–A6；原 placeholder endpoint 保留兼容。

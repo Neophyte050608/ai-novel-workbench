@@ -51,8 +51,7 @@ function createPrismaStub() {
     update: async ({ where, data }: AnyRecord) => { const row = rows.find((item) => matches(item, where)); if (!row) throw new Error(`${prefix} not found`); Object.assign(row, data, { updatedAt: new Date() }); return row; },
   });
 
-  return {
-    prisma: {
+  const prisma = {
       project: makeModel(projects, 'project'),
       relationship: makeModel(relationships, 'relationship'),
       character: makeModel(characters, 'character'),
@@ -65,9 +64,10 @@ function createPrismaStub() {
       worldItem: makeModel(worldItems, 'world-item'),
       chapter: makeModel(chapters, 'chapter'),
       chapterPlan: makeModel(chapterPlans, 'chapter-plan'),
-    },
-    relationships,
+      $queryRaw: async () => [],
+      $transaction: async (work: (tx: unknown) => unknown) => work(prisma),
   };
+  return { prisma, relationships };
 }
 
 async function testCreateDefaults() {

@@ -35,7 +35,7 @@ const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zo
 
 Object.assign(globalThis, { React });
 const canvasMock = await import('node:test').then(({ mock }) => mock.method(window.HTMLCanvasElement.prototype, 'getContext', () => ({ fillRect() {}, clearRect() {}, getImageData: () => ({ data: [] }), putImageData() {}, createImageData: () => [], setTransform() {}, drawImage() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, stroke() {}, translate() {}, scale() {}, rotate() {}, arc() {}, fill() {}, measureText: () => ({ width: 0 }), transform() {}, rect() {}, clip() {} })));
-const { CanonMark, EmptyFieldsFold, ImportanceTicks, ReadingField } = await import('../src/shared/ui/book-spirit/PaperPrimitives');
+const { CanonMark, EmptyFieldsFold, ImportanceTicks, ReadingField, replayPageTurn } = await import('../src/shared/ui/book-spirit/PaperPrimitives');
 canvasMock.mock.restore();
 hooks.deregister();
 
@@ -123,4 +123,32 @@ test('EmptyFieldsFold renders nothing for no labels and uses a native details di
   assert.equal(screen.getByText('未填写 3 项 · 甲、乙、丙').tagName, 'SUMMARY');
   assert.ok(folded.container.querySelector('details.spirit-empty-fold'));
   assert.ok(screen.getByText('待补'));
+});
+
+test('page turn adds one decorative sweep and cleans it up on interruption', () => {
+  const page = document.createElement('div');
+  document.body.appendChild(page);
+  const cancel = replayPageTurn(page);
+  assert.ok(page.classList.contains('spirit-anim-page-turn'));
+  assert.equal(page.querySelector('.spirit-page-sweep')?.getAttribute('aria-hidden'), 'true');
+  const cancelNext = replayPageTurn(page);
+  assert.equal(page.querySelectorAll('.spirit-page-sweep').length, 1);
+  cancel();
+  assert.equal(page.querySelectorAll('.spirit-page-sweep').length, 1);
+  cancelNext();
+  assert.equal(page.querySelectorAll('.spirit-page-sweep').length, 0);
+  page.remove();
+});
+
+test('page turn does not add motion or sweep under reduced motion', () => {
+  const previous = window.matchMedia;
+  window.matchMedia = (() => ({ matches: true })) as typeof window.matchMedia;
+  try {
+    const page = document.createElement('div');
+    replayPageTurn(page)();
+    assert.equal(page.classList.contains('spirit-anim-page-turn'), false);
+    assert.equal(page.children.length, 0);
+  } finally {
+    window.matchMedia = previous;
+  }
 });

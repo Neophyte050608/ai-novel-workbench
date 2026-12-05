@@ -39,6 +39,9 @@ export function characterToRecord(character: Character): EntityRecord {
     updatedAt: character.updatedAt,
     fields: {
       name: character.name,
+      aliases: character.aliases,
+      roleType: character.roleType,
+      fieldStatus: character.fieldStatus,
       kind: character.kind,
       role: character.role,
       lifeStatus: character.lifeStatus,
@@ -68,6 +71,7 @@ export function locationToRecord(location: Location, profile?: LocationProfile):
     updatedAt: location.updatedAt,
     fields: {
       name: location.name,
+      fieldStatus: location.fieldStatus,
       aliases: location.aliases,
       canonStatus: location.canonStatus,
       parentId: location.parentId,
@@ -300,6 +304,8 @@ export function normalizeWorldRuleProfile(profile: WorldRuleProfile | WorldRule)
 export function recordToCharacterInput(values: Record<string, unknown>): CharacterInput {
   const input: CharacterInput = {
     name: typeof values.name === 'string' ? values.name.trim() : undefined,
+    aliases: values.aliases === undefined ? undefined : parseTags(values.aliases) ?? [],
+    roleType: asOptionalString(values.roleType),
     kind: asOptionalString(values.kind),
     role: asOptionalString(values.role),
     lifeStatus: asOptionalString(values.lifeStatus),

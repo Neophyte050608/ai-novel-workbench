@@ -62,6 +62,7 @@ function createPrismaStub() {
       characterIdentity: makeModel(identities, 'identity'),
       chapter: makeModel([], 'chapter'),
       $transaction: async (fn: any) => fn({
+        $queryRaw: async () => [],
         project: makeModel(projects, 'project'),
         character: makeModel(characters, 'character'),
         characterState: makeModel(states, 'state'),

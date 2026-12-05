@@ -24,4 +24,7 @@ export class BuildContextDto {
   previousChapterCount?: number;
   userInput?: string;
   userGuidance?: string;
+  count?: number;
+  selectedCharacterIds?: string[];
+  selectedLocationIds?: string[];
 }

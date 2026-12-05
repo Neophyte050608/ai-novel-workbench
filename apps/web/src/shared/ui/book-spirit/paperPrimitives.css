@@ -56,7 +56,7 @@
   border: 1px solid var(--spirit-lilac-border);
   box-shadow: var(--spirit-shadow-lilac), 0 0 0 4px var(--spirit-lilac-soft);
   transform: translateY(-3px);
-  transition: all .45s var(--spirit-motion-ease);
+  transition: transform .45s var(--spirit-motion-ease), background .45s var(--spirit-motion-ease), border-color .45s var(--spirit-motion-ease), box-shadow .45s var(--spirit-motion-ease);
 }
 
 .spirit-light-card::after {

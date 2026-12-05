@@ -55,10 +55,11 @@ test('backend source files and business modules have acyclic dependencies', () =
   assertAcyclic(modules);
 });
 
-test('context and chapter services access their owned Prisma models', () => {
+test('context, chapter and draft services access their owned Prisma models', () => {
   const boundaries = [
     { path: 'modules/context-builder/context-builder.service.ts', models: ['contextSnapshot'] },
     { path: 'modules/chapters/chapters.service.ts', models: ['chapter', 'chapterVersion', 'chapterSummary'] },
+    { path: 'modules/ai-drafts/ai-drafts.service.ts', models: ['generatedDraft'] },
   ];
   for (const { path, models } of boundaries) {
     const source = ts.createSourceFile(path, ts.sys.readFile(resolve(__dirname, path))!, ts.ScriptTarget.Latest, true);

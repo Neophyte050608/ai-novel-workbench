@@ -1,5 +1,7 @@
 # AI Draft / Proposal 模块
 
+故事准备新增人物、地点、关系草稿的编辑、审阅进度保存与采用。采用后的新资料为已确认，关系端点需要映射到本小说已确认人物。接口、恢复与失败处理见 [故事准备](story-preparation.md)。
+
 项目档案生成由 Generation 编排。AiDrafts 承接有任务和尝试来源的候选，并负责后续审核。新书候选在创建前没有项目归属，确认时由 Projects 在同一事务内创建正式项目，草稿登记已应用目标。详见 [生成追溯 API](generation-traceability-api.md)。
 
 2026-12-04 项目档案 AI 已区分新书方案、指定字段修改和显式故事重构。已有小说请求使用 instruction/fieldKeys，payload 只保存修改，note/question 与生成时字段值作为审核信息；编辑和应用仍限制原范围。新版卷宗建议拒绝通用 mock 重生成，反馈走明确的修改入口。详见 [Prompt 与接口契约](../prompts/project-profile-intents.md) 和 [交付记录](../development/project-ai-intents-delivery-2026-12-04.md)。

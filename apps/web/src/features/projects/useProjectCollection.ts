@@ -65,30 +65,32 @@ export function useProjectCollection(projectId?: string) {
   }, [projectId]);
 
   async function submitCreate(input: CreateProjectInput, isCurrent: () => boolean, onRefreshed: OnRefreshed) {
-    if (!isCurrent()) return;
+    if (!isCurrent()) return false;
     const owner = lifetime.current;
     setCreating(true);
     try {
       const created = await createProject(input);
-      if (owner !== lifetime.current) return;
+      if (owner !== lifetime.current) return false;
       Notification.success({ title: t('projects.createSuccess') });
       if (isCurrent()) formApi.current?.reset();
       await refresh(created.id, onRefreshed);
+      return true;
     } catch (error) {
       if (owner === lifetime.current) Notification.error({ title: t('messages.createFailed'), content: String((error as Error).message ?? error) });
+      return false;
     } finally {
       if (owner === lifetime.current) setCreating(false);
     }
   }
 
   async function createFromInput(input: CreateProjectInput, isCurrent: () => boolean, onRefreshed: OnRefreshed) {
-    await submitCreate(buildReviewedProjectCreateInput(input), isCurrent, onRefreshed);
+    return submitCreate(buildReviewedProjectCreateInput(input), isCurrent, onRefreshed);
   }
 
   async function createFromForm(selection: TaxonomySelection | undefined, isCurrent: () => boolean, onRefreshed: OnRefreshed) {
-    if (!formApi.current || !isCurrent()) return;
+    if (!formApi.current || !isCurrent()) return false;
     const values = { ...(await formApi.current.validate() as CreateProjectInput & { idea?: string }), ...selection };
-    await submitCreate(buildProjectCreateInput(values), isCurrent, onRefreshed);
+    return submitCreate(buildProjectCreateInput(values), isCurrent, onRefreshed);
   }
 
   async function syncProject(id: string, fetchProject: () => Promise<Project>) {

@@ -2,6 +2,9 @@ import type { Prisma } from '@prisma/client';
 
 export class CreateCharacterDto {
   name!: string;
+  aliases?: string[];
+  roleType?: string;
+  fieldStatus?: Prisma.InputJsonValue;
   kind?: string;
   role?: string;
   lifeStatus?: string;

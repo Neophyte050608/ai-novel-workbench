@@ -74,7 +74,7 @@ export class GenerationTraceService {
       if (projectId) warnings.push(...await this.checkAppliedResult(projectId, draft));
     }
     return {
-      task: { id: task.id, projectId, chapterId: task.chapterId, sceneId: task.sceneId, type: task.type, status: task.status, previousTaskId: task.previousTaskId, sourceDraftId: task.sourceDraftId, inputFrozenAt: task.inputFrozenAt, error: task.type === 'generateProjectProfile' ? task.error : undefined },
+      task: { id: task.id, projectId, chapterId: task.chapterId, sceneId: task.sceneId, type: task.type, status: task.status, previousTaskId: task.previousTaskId, sourceDraftId: task.sourceDraftId, inputFrozenAt: task.inputFrozenAt, error: task.type === 'generateProjectProfile' || task.type === 'generateStoryEntities' ? task.error : undefined },
       target,
       input: {
         promptVersionId: task.promptVersionId,

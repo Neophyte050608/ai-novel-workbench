@@ -1,5 +1,6 @@
 import { t } from '../../shared/i18n';
 import type { DetailField, ModuleConfig, ModuleKind, SubResourceConfig, SubResourceKind } from './model';
+import { characterRoleOptions } from '@ai-novel/shared-types';
 
 export const worldItemTypeOptions = [
   { value: 'system', label: '体系' },
@@ -21,7 +22,11 @@ export const moduleConfigs: Record<ModuleKind, ModuleConfig> = {
     namePlaceholder: t('modules.characters.namePlaceholder'),
     metaFallback: t('modules.characters.listMetaFallback'),
     groups: [
-      { title: t('modules.sections.characterBasic'), fields: fields(['name', 'kind', 'role', 'importance']) },
+      { title: t('modules.sections.characterBasic'), fields: [
+        ...fields(['name']), { key: 'aliases', label: '别名', tagInput: true },
+        { key: 'roleType', label: '故事定位', options: [...characterRoleOptions] },
+        ...fields(['kind', 'role', 'importance']),
+      ] },
       { title: t('modules.sections.characterSetting'), fields: fields(['personality', 'motivation', 'background', 'appearance', 'voiceStyle', 'arc'], true) },
       { title: t('modules.sections.characterStatus'), fields: fields(['lifeStatus', 'currentState']) },
       { title: t('modules.sections.characterRelations'), fields: fields(['relationshipMap'], true) },

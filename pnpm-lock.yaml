@@ -18,6 +18,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@ai-novel/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
       '@nestjs/common':
         specifier: ^10.4.15
         version: 10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -64,6 +67,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@ai-novel/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
       '@douyinfe/semi-icons':
         specifier: ^2.72.0
         version: 2.105.0(react@18.3.1)

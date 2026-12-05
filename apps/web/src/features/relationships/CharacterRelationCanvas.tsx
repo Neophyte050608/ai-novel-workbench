@@ -7,6 +7,7 @@ import {
   type CharacterRelationSelection,
   type EgoGraph,
 } from './graphModel';
+import { centeredGraphView, createGraphTransition, sampleGraphTransition, type GraphPoint, type GraphTransition } from './graphMotion';
 
 export type { CharacterRelationSelection } from './graphModel';
 
@@ -18,6 +19,7 @@ export interface CharacterRelationCanvasProps {
   onFocusChange: (characterId: string) => void;
   graph: EgoGraph;
   focusId: string;
+  onOpenCharacter?: (characterId: string) => void;
 }
 
 interface Palette {
@@ -39,6 +41,13 @@ interface CanvasRuntime {
   renderedNodes: Map<string, string>;
   renderedEdges: Map<string, string>;
   hoveredNodeId?: string;
+  positions: Map<string, GraphPoint>;
+  transition?: GraphTransition;
+  frame?: number;
+  edgeOpacity: number;
+  graphKey?: string;
+  focusId?: string;
+  animateCamera: boolean;
 }
 
 function readPalette(element: HTMLElement): Palette {
@@ -54,6 +63,14 @@ function readPalette(element: HTMLElement): Palette {
 
 function connectedToFocus(edge: Relationship, focusId: string) {
   return edge.sourceId === focusId || edge.targetId === focusId;
+}
+
+function fadedColor(color: string, opacity: number) {
+  const hex = color.replace('#', '');
+  if (/^[0-9a-f]{6}$/i.test(hex)) {
+    return `rgba(${parseInt(hex.slice(0, 2), 16)},${parseInt(hex.slice(2, 4), 16)},${parseInt(hex.slice(4, 6), 16)},${opacity})`;
+  }
+  return color;
 }
 
 function syncGraph(runtime: CanvasRuntime, graph: EgoGraph, relationships: Relationship[], charactersById: Map<string, Character>, selected: CharacterRelationSelection, focusId: string) {
@@ -88,25 +105,28 @@ function syncGraph(runtime: CanvasRuntime, graph: EgoGraph, relationships: Relat
     const character = charactersById.get(egoNode.id);
     const active = selected?.kind === 'character' && selected.id === egoNode.id;
     const focused = egoNode.tier === 0;
-    const nodeOpacity = dim && !neighborIds.has(egoNode.id) ? 0.2 : egoNode.tier === 2 ? 0.8 : 1;
+    const nodeOpacity = dim && !neighborIds.has(egoNode.id) ? 0.25 : egoNode.tier === 2 ? 0.75 : 1;
+    const position = runtime.positions.get(egoNode.id) ?? egoNode;
+    const cardWidth = focused ? 96 : egoNode.tier === 1 ? 74 : 60;
     const record: Node = {
       id: egoNode.id,
       label: character?.name ?? egoNode.id,
       shape: 'box',
-      x: egoNode.x,
-      y: egoNode.y,
+      x: position.x,
+      y: position.y,
       fixed: true,
       opacity: nodeOpacity,
-      margin: { top: egoNode.tier === 2 ? 7 : 10, right: egoNode.tier === 2 ? 7 : 10, bottom: egoNode.tier === 2 ? 7 : 10, left: egoNode.tier === 2 ? 7 : 10 },
+      margin: { top: focused ? 10 : 7, right: 6, bottom: focused ? 10 : 7, left: 6 },
+      widthConstraint: { minimum: cardWidth - 12, maximum: Math.max(cardWidth - 12, 100) },
       color: {
         background: focused ? palette.ink : palette.surface,
         border: focused ? palette.ink : egoNode.tier === 1 ? palette.gold : palette.border,
         highlight: { background: focused ? palette.ink : palette.surface, border: palette.cinnabar },
         hover: { background: focused ? palette.ink : palette.surface, border: palette.gold },
       },
-      borderWidth: active ? 3 : egoNode.tier === 1 ? 2 : 1,
-      shapeProperties: { borderDashes: character?.canonStatus === 'confirmed' ? false : [6, 5] },
-      font: { color: focused ? palette.surface : palette.ink, size: focused ? 16 : egoNode.tier === 2 ? 11 : 13, face: 'sans-serif', strokeWidth: 0, multi: false },
+      borderWidth: active ? 2 : 1,
+      shapeProperties: { borderRadius: 4, borderDashes: character?.canonStatus === 'confirmed' ? false : [3, 3] },
+      font: { color: focused ? palette.surface : egoNode.tier === 2 ? palette.muted : palette.ink, size: focused ? 15 : egoNode.tier === 2 ? 10.5 : 12, face: "'Noto Serif SC','Songti SC','STSong',serif", strokeWidth: 0, multi: false },
     };
     const signature = JSON.stringify(record);
     if (runtime.renderedNodes.get(egoNode.id) !== signature) {
@@ -120,16 +140,16 @@ function syncGraph(runtime: CanvasRuntime, graph: EgoGraph, relationships: Relat
   for (const relationship of visibleRelationships) {
     const active = selected?.kind === 'relationship' && selected.id === relationship.id;
     const focusEdge = connectedToFocus(relationship, focusId);
-    const edgeOpacity = dim && !connectedEdgeIds.has(relationship.id) ? 0.16 : 1;
+    const edgeOpacity = (dim && !connectedEdgeIds.has(relationship.id) ? 0.08 : focusEdge ? 0.75 : 0.6) * runtime.edgeOpacity;
     const strength = relationship.strength ?? 5;
     const record: Edge = {
       id: relationship.id,
       from: relationship.sourceId,
       to: relationship.targetId,
-      label: focusEdge ? relationLabel(relationship.relationType) : '',
+      label: focusEdge ? relationship.label || relationLabel(relationship.relationType) : '',
       arrows: { from: relationship.direction === 'bidirectional', to: relationship.direction === 'directed' || relationship.direction === 'bidirectional' },
-      dashes: relationship.canonStatus === 'confirmed' ? false : [8, 6],
-      smooth: false,
+      dashes: relationship.canonStatus === 'confirmed' ? false : [4, 4],
+      smooth: { enabled: true, type: 'curvedCW', roundness: 0.08 },
       color: {
         color: focusEdge ? palette.gold : palette.border,
         highlight: palette.cinnabar,
@@ -138,7 +158,7 @@ function syncGraph(runtime: CanvasRuntime, graph: EgoGraph, relationships: Relat
         opacity: edgeOpacity,
       },
       width: active ? Math.max(2.4, 0.6 + strength * 0.22) : focusEdge ? 0.6 + strength * 0.22 : 1,
-      font: { color: palette.ink, background: palette.surface, size: 12, strokeWidth: 0, multi: false, align: 'horizontal' },
+      font: { color: fadedColor(palette.muted, edgeOpacity), background: fadedColor(palette.surface, edgeOpacity), size: 10.5, face: "'Noto Serif SC','Songti SC','STSong',serif", strokeWidth: 0, multi: false, align: 'horizontal' },
     };
     const signature = JSON.stringify(record);
     if (runtime.renderedEdges.get(relationship.id) !== signature) {
@@ -157,17 +177,12 @@ function animation(runtime: CanvasRuntime) {
   return runtime.reducedMotion ? false : { duration: 220, easingFunction: 'easeInOutQuad' as const };
 }
 
-function focusAnimation(runtime: CanvasRuntime) {
-  return runtime.reducedMotion ? false : { duration: 400, easingFunction: 'easeInOutQuad' as const };
-}
-
-export function CharacterRelationCanvas({ characters, relationships, selected, onSelect, onFocusChange, graph, focusId }: CharacterRelationCanvasProps) {
+export function CharacterRelationCanvas({ characters, relationships, selected, onSelect, onFocusChange, graph, focusId, onOpenCharacter }: CharacterRelationCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const runtimeRef = useRef<CanvasRuntime | null>(null);
   const charactersById = useMemo(() => new Map(characters.map((character) => [character.id, character])), [characters]);
-  const latest = useRef({ graph, selected, onSelect, onFocusChange, relationships, charactersById, focusId });
-  latest.current = { graph, selected, onSelect, onFocusChange, relationships, charactersById, focusId };
-  const hasNodes = graph.nodes.length > 0;
+  const latest = useRef({ graph, selected, onSelect, onFocusChange, onOpenCharacter, relationships, charactersById, focusId });
+  latest.current = { graph, selected, onSelect, onFocusChange, onOpenCharacter, relationships, charactersById, focusId };
 
   const refreshRef = useRef<() => void>(() => {});
   refreshRef.current = () => {
@@ -176,8 +191,9 @@ export function CharacterRelationCanvas({ characters, relationships, selected, o
     if (!runtime || !container) return;
     syncGraph(runtime, latest.current.graph, latest.current.relationships, latest.current.charactersById, latest.current.selected, latest.current.focusId);
     if (!container.clientWidth || !container.clientHeight || !latest.current.graph.nodes.length) return;
-    if (!runtime.fitted) {
-      runtime.network.fit({ animation: false });
+    if (!runtime.fitted && !runtime.transition) {
+      const view = centeredGraphView(latest.current.graph, container.clientWidth, container.clientHeight);
+      runtime.network.moveTo({ position: { x: view.x, y: view.y }, scale: view.scale, animation: false });
       runtime.fitted = true;
     }
   };
@@ -198,27 +214,47 @@ export function CharacterRelationCanvas({ characters, relationships, selected, o
     const runtime: CanvasRuntime = {
       network, nodes, edges, palette: readPalette(container), reducedMotion: motion.matches,
       fitted: false, renderedNodes: new Map(), renderedEdges: new Map(),
+      positions: new Map(), edgeOpacity: 1, animateCamera: false,
     };
     runtimeRef.current = runtime;
     const refresh = () => refreshRef.current();
-    const click = (event: { nodes: (string | number)[]; edges: (string | number)[] }) => {
+    const cancelFrame = () => {
+      if (runtime.frame !== undefined) window.cancelAnimationFrame(runtime.frame);
+      runtime.frame = undefined;
+    };
+    type GraphClick = { nodes: (string | number)[]; edges: (string | number)[]; pointer?: { DOM?: GraphPoint } };
+    let clickedCharacter: { id: string; at: number; point: GraphPoint } | undefined;
+    const sameGesture = (event: GraphClick) => {
+      const point = event.pointer?.DOM;
+      return clickedCharacter && point && performance.now() - clickedCharacter.at <= 350
+        && Math.hypot(point.x - clickedCharacter.point.x, point.y - clickedCharacter.point.y) <= 25;
+    };
+    const interruptCamera = () => { runtime.animateCamera = false; clickedCharacter = undefined; };
+    const click = (event: GraphClick) => {
+      // The first tap moves the card. Keep the original target for the second
+      // tap rather than letting the new hit-test select a different person.
+      if (runtime.transition && sameGesture(event)) return;
       const nodeId = event.nodes[0];
       const edgeId = event.edges[0];
       if (nodeId !== undefined) {
         const id = String(nodeId);
+        clickedCharacter = event.pointer?.DOM ? { id, at: performance.now(), point: { ...event.pointer.DOM } } : undefined;
+        runtime.hoveredNodeId = undefined;
         latest.current.onSelect({ kind: 'character', id });
         latest.current.onFocusChange(id);
         return;
       }
       latest.current.onSelect(edgeId !== undefined ? { kind: 'relationship', id: String(edgeId) } : null);
     };
-    const doubleClick = (event: { nodes: (string | number)[]; edges: (string | number)[] }) => {
-      const nodeId = event.nodes[0];
+    const doubleClick = (event: GraphClick) => {
+      const nodeId = sameGesture(event) ? clickedCharacter?.id : event.nodes[0];
       const edgeId = event.edges[0];
-      latest.current.onSelect(nodeId !== undefined ? { kind: 'character', id: String(nodeId) }
-        : edgeId !== undefined ? { kind: 'relationship', id: String(edgeId) } : null);
+      clickedCharacter = undefined;
+      if (nodeId !== undefined) latest.current.onOpenCharacter?.(String(nodeId));
+      else latest.current.onSelect(edgeId !== undefined ? { kind: 'relationship', id: String(edgeId) } : null);
     };
     const hoverNode = (event: { node: string | number }) => {
+      if (runtime.transition) return;
       runtime.hoveredNodeId = String(event.node);
       refresh();
     };
@@ -241,11 +277,37 @@ export function CharacterRelationCanvas({ characters, relationships, selected, o
     const updateMotion = () => {
       runtime.reducedMotion = motion.matches;
       if (motion.matches) network.moveTo({ position: network.getViewPosition(), scale: network.getScale(), animation: false });
+      if (motion.matches && runtime.transition) {
+        cancelFrame();
+        const transition = runtime.transition;
+        runtime.positions = new Map(transition.graph.nodes.map(node => [node.id, { x: node.x, y: node.y }]));
+        runtime.edgeOpacity = 1;
+        runtime.transition = undefined;
+        if (runtime.animateCamera) network.moveTo({ position: { x: transition.toView.x, y: transition.toView.y }, scale: transition.toView.scale, animation: false });
+        refresh();
+      }
+    };
+    const drawRings = (ctx: CanvasRenderingContext2D) => {
+      if (!latest.current.graph.nodes.length) return;
+      ctx.save();
+      ctx.strokeStyle = runtime.palette.gold;
+      ctx.globalAlpha = 0.18;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 6]);
+      for (const [rx, ry] of latest.current.graph.nodes.some(node => node.tier === 2) ? [[185, 170], [345, 270]] : [[185, 170]]) {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
     };
     network.on('click', click);
     network.on('doubleClick', doubleClick);
     network.on('hoverNode', hoverNode);
     network.on('blurNode', blurNode);
+    network.on('beforeDrawing', drawRings);
+    network.on('dragStart', interruptCamera);
+    network.on('zoom', interruptCamera);
     motion.addEventListener('change', updateMotion);
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container);
@@ -255,6 +317,7 @@ export function CharacterRelationCanvas({ characters, relationships, selected, o
     }
     resize();
     return () => {
+      cancelFrame();
       resizeObserver.disconnect();
       themeObserver.disconnect();
       motion.removeEventListener('change', updateMotion);
@@ -262,6 +325,9 @@ export function CharacterRelationCanvas({ characters, relationships, selected, o
       network.off('doubleClick', doubleClick);
       network.off('hoverNode', hoverNode);
       network.off('blurNode', blurNode);
+      network.off('beforeDrawing', drawRings);
+      network.off('dragStart', interruptCamera);
+      network.off('zoom', interruptCamera);
       network.destroy();
       nodes.clear();
       edges.clear();
@@ -269,24 +335,65 @@ export function CharacterRelationCanvas({ characters, relationships, selected, o
     };
   }, []);
 
-  useEffect(() => { refreshRef.current(); }, [graph, selected, relationships, charactersById]);
-
-  // Selecting an edge or changing a filter must preserve the reader's pan/zoom.
   useEffect(() => {
     const runtime = runtimeRef.current;
-    if (runtime && hasNodes) runtime.network.fit({ animation: focusAnimation(runtime) });
-  }, [focusId, hasNodes]);
+    const container = containerRef.current;
+    if (!runtime || !container) return;
+    const key = JSON.stringify([focusId, graph.nodes, graph.edgeIds]);
+    if (key === runtime.graphKey) return;
+    if (runtime.frame !== undefined) window.cancelAnimationFrame(runtime.frame);
+    runtime.frame = undefined;
+    const first = !runtime.fitted;
+    const focusChanged = focusId !== runtime.focusId;
+    runtime.graphKey = key;
+    runtime.focusId = focusId;
+    runtime.hoveredNodeId = undefined;
+    const currentView = { ...runtime.network.getViewPosition(), scale: runtime.network.getScale() };
+    const centered = centeredGraphView(graph, container.clientWidth, container.clientHeight);
+    const targetView = first || focusChanged ? centered : currentView;
+    runtime.animateCamera = first || focusChanged;
+    if (runtime.reducedMotion || !graph.nodes.length) {
+      runtime.transition = undefined;
+      runtime.positions = new Map(graph.nodes.map(node => [node.id, { x: node.x, y: node.y }]));
+      runtime.edgeOpacity = 1;
+      if (graph.nodes.length && runtime.animateCamera) runtime.network.moveTo({ position: { x: targetView.x, y: targetView.y }, scale: targetView.scale, animation: false });
+      runtime.fitted = graph.nodes.length > 0;
+      refreshRef.current();
+      return;
+    }
+    const transition = createGraphTransition(runtime.positions, graph, first ? centered : currentView, targetView, performance.now());
+    runtime.transition = transition;
+    runtime.fitted = true;
+    const drawFrame = (now: number) => {
+      if (runtimeRef.current !== runtime || runtime.transition !== transition) return;
+      const frame = sampleGraphTransition(transition, now);
+      runtime.positions = frame.positions;
+      runtime.edgeOpacity = frame.edgeOpacity;
+      if (runtime.animateCamera) runtime.network.moveTo({ position: { x: frame.view.x, y: frame.view.y }, scale: frame.view.scale, animation: false });
+      refreshRef.current();
+      if (frame.done) { runtime.transition = undefined; runtime.frame = undefined; }
+      else runtime.frame = window.requestAnimationFrame(drawFrame);
+    };
+    drawFrame(transition.startedAt);
+  }, [focusId, graph]);
+
+  useEffect(() => { refreshRef.current(); }, [selected, relationships, charactersById]);
 
   const zoom = (factor: number) => {
     const runtime = runtimeRef.current;
     if (!runtime) return;
+    runtime.animateCamera = false;
     runtime.network.moveTo({ scale: Math.min(4, Math.max(0.1, runtime.network.getScale() * factor)), animation: animation(runtime) });
     refreshRef.current();
   };
   const fit = () => {
     const runtime = runtimeRef.current;
     if (!runtime) return;
-    runtime.network.fit({ animation: animation(runtime) });
+    runtime.animateCamera = false;
+    const container = containerRef.current;
+    if (!container) return;
+    const view = centeredGraphView(latest.current.graph, container.clientWidth, container.clientHeight);
+    runtime.network.moveTo({ position: { x: view.x, y: view.y }, scale: view.scale, animation: animation(runtime) });
     refreshRef.current();
   };
 

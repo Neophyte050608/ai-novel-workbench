@@ -8,7 +8,7 @@ import { ReorderVolumesDto } from './dto/reorder-volumes.dto';
 import { UpdateChapterPlanDto } from './dto/update-chapter-plan.dto';
 import { UpdateVolumeDto } from './dto/update-volume.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
-import { lockChapterPlan } from '../../infrastructure/prisma/row-lock';
+import { lockChapterOrder, lockChapterPlan, lockProject } from '../../infrastructure/prisma/row-lock';
 
 const orderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 const planStatuses = new Set(['planned', 'confirmed', 'archived']);
@@ -77,7 +77,7 @@ export class PlanningService {
   }
 
   async findChapterPlanForContext(projectId: string, chapterId: string) {
-    const where = { projectId, chapterId, deletedAt: null } as const;
+    const where = { projectId, chapterId, deletedAt: null, status: { not: 'archived' } } as const;
     const orderBy = { createdAt: 'desc' } as const;
     const confirmed = await this.prisma.chapterPlan.findFirst({ where: { ...where, canonStatus: 'confirmed' }, orderBy });
     if (confirmed) return confirmed;
@@ -154,14 +154,15 @@ export class PlanningService {
     const volumeId = this.normalizeNullableId(dto.volumeId);
     const chapterId = this.normalizeNullableId(dto.chapterId);
     await this.ensurePlanningBoundary(projectId, volumeId, chapterId);
+    const status = dto.status?.trim() ?? 'planned';
     return this.prisma.chapterPlan.create({
       data: {
         ...this.normalizePlanData(dto),
         projectId,
         volumeId,
         chapterId,
-        status: dto.status?.trim() ?? 'planned',
-        canonStatus: CanonStatus.draft,
+        status,
+        canonStatus: status === 'archived' ? CanonStatus.archived : CanonStatus.draft,
       },
     });
   }
@@ -180,6 +181,8 @@ export class PlanningService {
     const nextVolumeId = Object.prototype.hasOwnProperty.call(dto, 'volumeId') ? this.normalizeNullableId(dto.volumeId) : plan.volumeId;
     await this.ensurePlanningBoundary(projectId, nextVolumeId, plan.chapterId);
     const data = this.normalizePlanData(dto);
+    if (dto.status?.trim() === 'archived') data.canonStatus = CanonStatus.archived;
+    else if (dto.status !== undefined && plan.canonStatus === CanonStatus.archived) data.canonStatus = CanonStatus.draft;
     if (Object.prototype.hasOwnProperty.call(dto, 'volumeId')) data.volumeId = nextVolumeId;
     assertWritableData(data);
     return this.prisma.chapterPlan.update({ where: { id: planId }, data });
@@ -208,13 +211,15 @@ export class PlanningService {
 
   async createChapterFromPlan(projectId: string, planId: string) {
     return this.prisma.$transaction(async (tx) => {
+      await lockChapterOrder(tx, projectId);
+      await lockProject(tx, projectId);
       await lockChapterPlan(tx, projectId, planId);
       const scoped = new PlanningService(tx as unknown as PrismaService);
       const plan = await scoped.getPlanBoundary(projectId, planId, false);
       if (plan.status === 'archived' || plan.canonStatus === CanonStatus.archived) throw new BadRequestException('archived chapter plan cannot create a chapter');
       if (plan.chapterId) throw new BadRequestException('chapter plan is already linked to a chapter');
       await scoped.ensurePlanningBoundary(projectId, plan.volumeId, null);
-      const nextOrderIndex = await scoped.nextChapterOrderIndex(projectId, plan.volumeId);
+      const nextOrderIndex = await scoped.nextChapterOrderIndex(projectId);
       const title = plan.title?.trim() || `章节计划 #${plan.orderIndex}`;
       const chapter = await tx.chapter.create({
         data: {
@@ -271,9 +276,9 @@ export class PlanningService {
     return plan;
   }
 
-  private async nextChapterOrderIndex(projectId: string, volumeId?: string | null) {
+  private async nextChapterOrderIndex(projectId: string) {
     const latest = await this.prisma.chapter.findFirst({
-      where: { projectId, deletedAt: null, ...(volumeId ? { volumeId } : {}) },
+      where: { projectId, deletedAt: null },
       orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }],
       select: { orderIndex: true },
     });

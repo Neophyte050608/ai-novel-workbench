@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { StoryFieldStatusDetails } from './StoryFieldStatusDetails';
 import { Button, Input, Tabs } from '@douyinfe/semi-ui';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../shared/query/keys';
@@ -104,6 +105,7 @@ function LocationOverview({ location, node, onSelect }: { location: EntityRecord
   ] as const;
 
   return <div className="spirit-location-overview">
+    <StoryFieldStatusDetails value={fields.fieldStatus} />
     {hasText(fields.summary) ? <p className="spirit-location-summary">{String(fields.summary)}</p> : null}
     <dl className="spirit-location-attributes">
       {attributes.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}

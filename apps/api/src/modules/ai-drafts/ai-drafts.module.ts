@@ -6,9 +6,12 @@ import { AiDraftsController, NewProjectCandidateController } from './ai-drafts.c
 import { AiDraftsService } from './ai-drafts.service';
 import { GenerationReferencesModule } from '../generation-references/generation-references.module';
 import { ProjectsModule } from '../projects/projects.module';
+import { CharactersModule } from '../characters/characters.module';
+import { LocationsModule } from '../locations/locations.module';
+import { RelationshipsModule } from '../relationships/relationships.module';
 
 @Module({
-  imports: [PrismaModule, ChaptersModule, ScenesModule, GenerationReferencesModule, ProjectsModule],
+  imports: [PrismaModule, ChaptersModule, ScenesModule, GenerationReferencesModule, ProjectsModule, CharactersModule, LocationsModule, RelationshipsModule],
   controllers: [AiDraftsController, NewProjectCandidateController],
   providers: [AiDraftsService],
   exports: [AiDraftsService],

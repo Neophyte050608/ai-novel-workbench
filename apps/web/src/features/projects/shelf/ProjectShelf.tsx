@@ -40,7 +40,7 @@ export function ProjectShelf({ projects, selectedProject = projects[0], loading,
               const genre = primaryGenre(project);
               const active = project.id === selectedProject?.id;
               return (
-                <button key={project.id} type="button" aria-pressed={active} onClick={() => onSelect(project.id)} className={`spirit-project-pill ${active ? 'is-active' : ''}`}>
+                <button key={project.id} type="button" aria-label={project.title} aria-pressed={active} onClick={() => onSelect(project.id)} className={`spirit-project-pill ${active ? 'is-active' : ''}`}>
                   <span className="spirit-project-pill__cover" aria-hidden="true">
                     <span className="spirit-project-pill__spine" />
                     <strong className="spirit-book-spine-title">{project.title}</strong>

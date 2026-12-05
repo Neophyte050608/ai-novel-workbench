@@ -10,6 +10,7 @@ export interface ProjectCounts {
   characters: number;
   worldItems: number;
   generationTasks: number;
+  generatedDrafts: number;
 }
 
 export interface Project {

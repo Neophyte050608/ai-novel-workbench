@@ -176,7 +176,7 @@
 .spirit-workbench-nav__item.is-active::before {
   opacity: 1;
   transform: scaleY(1);
-  animation: spirit-thread-draw .7s ease-out both, spirit-workbench-line-draw .7s var(--spirit-motion-ease) both;
+  animation: spirit-workbench-line-draw .7s var(--spirit-motion-ease) both;
 }
 
 .spirit-workbench-nav__left {

@@ -22,7 +22,8 @@ export function EntityRelationsPanel({ projectId, entityType, entityId, entityNa
   const [targetOptions, setTargetOptions] = useState<RelationshipTargetOption[]>([]);
   const [targetType, setTargetType] = useState<RelationshipTargetType>('character');
   const [targetId, setTargetId] = useState<string>();
-  const [relationType, setRelationType] = useState('related_to');
+  const [relationType, setRelationType] = useState('family');
+  const [relationLabel, setRelationLabel] = useState('');
   const [direction, setDirection] = useState<RelationshipDirectionInput>('from_current');
   const [description, setDescription] = useState('');
   const [startsAt, setStartsAt] = useState('');
@@ -114,6 +115,7 @@ export function EntityRelationsPanel({ projectId, entityType, entityId, entityNa
 
   function resetCreateForm() {
     setDescription('');
+    setRelationLabel('');
     setStartsAt('');
     setEndsAt('');
     setCanonStatus('draft');
@@ -146,7 +148,7 @@ export function EntityRelationsPanel({ projectId, entityType, entityId, entityNa
     }
     setSaving(true);
     try {
-      await submitGenericRelationship(projectId, { entityType, entityId, targetType, targetId, relationType, direction, description, startsAt, endsAt, canonStatus, strength }, createRelationship);
+      await submitGenericRelationship(projectId, { entityType, entityId, targetType, targetId, relationType, label: relationLabel, direction, description, startsAt, endsAt, canonStatus, strength }, createRelationship);
       resetCreateForm();
       unsavedGuard.resetDirty('relationship');
       setSheetVisible(false);
@@ -264,6 +266,7 @@ export function EntityRelationsPanel({ projectId, entityType, entityId, entityNa
           <Input value={startsAt} onChange={(value) => { markRelationshipDirty(); setStartsAt(value); }} placeholder="开始阶段 / 章节（可选）" />
           <Input value={endsAt} onChange={(value) => { markRelationshipDirty(); setEndsAt(value); }} placeholder="结束阶段 / 章节（可选）" />
         </div>
+        <Input aria-label="具体关系称呼" value={relationLabel} onChange={(value) => { markRelationshipDirty(); setRelationLabel(value); }} placeholder="具体关系称呼，例如雇主与运货人" style={{ width: '100%' }} />
         <Input value={description} onChange={(value) => { markRelationshipDirty(); setDescription(value); }} placeholder="说明：这段关系为什么重要？" style={{ width: '100%' }} />
         <Select value={canonStatus} onChange={(value) => { markRelationshipDirty(); setCanonStatus(value as string); }} style={{ width: '100%' }}>
           <Select.Option value="draft">草稿</Select.Option>

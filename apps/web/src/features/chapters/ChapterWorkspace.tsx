@@ -24,7 +24,7 @@ import { IconPlus } from '@douyinfe/semi-icons';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
 import { readInitialNovelLocation } from '../../shared/navigation/workspaceLocation';
 import { statusOptions } from '../../shared/i18n/status';
-import { SpiritPrimaryButton, replayAnimation, spiritMotion } from '../../shared/ui/book-spirit';
+import { SpiritPrimaryButton, replayPageTurn } from '../../shared/ui/book-spirit';
 
 import type { GeneratedDraft } from '../ai-drafts/types';
 import { createScene, deleteScene, updateScene } from '../scenes/api';
@@ -80,6 +80,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   // Server profiles supply the default text; editing creates a separate snapshot.
   const selectedSceneRef = useRef<string>();
   const mainPanelRef = useRef<HTMLDivElement | null>(null);
+  const turnedChapter = useRef<string>();
   const editorSequence = useRef(0);
   const [stampedSummaryId, setStampedSummaryId] = useState<string>();
   const [stampedSceneResourceId, setStampedSceneResourceId] = useState<string>();
@@ -125,8 +126,10 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   const relevantAiDrafts = useMemo(() => filterRelevantDrafts(aiDrafts, selectedChapterId, selectedSceneId), [aiDrafts, selectedChapterId, selectedSceneId]);
 
   useEffect(() => {
-    replayAnimation(mainPanelRef.current, spiritMotion.pageTurn);
-  }, [selectedChapterId]);
+    if (!mainPanelRef.current || !selectedChapterId || turnedChapter.current === selectedChapterId) return;
+    turnedChapter.current = selectedChapterId;
+    return replayPageTurn(mainPanelRef.current);
+  }, [selectedChapterId, profileLoading]);
 
   useEffect(() => {
     if (selectedChapterId) {
@@ -299,7 +302,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
       </aside>
 
       <main className="spirit-chapter-main-card chapter-workspace__main">
-        {!selectedChapter ? <EmptyState title="未选择章节" description="从左侧章节导航选择章节，或新增章节。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</Button>} /> : profileLoading && !profile ? <Skeleton placeholder={<Skeleton.Paragraph rows={10} />} loading /> : <div ref={mainPanelRef}>
+        {!selectedChapter ? <EmptyState title="未选择章节" description="从左侧章节导航选择章节，或新增章节。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</Button>} /> : profileLoading && !profile ? <Skeleton placeholder={<Skeleton.Paragraph rows={10} />} loading /> : <div ref={mainPanelRef} className="spirit-page-turn">
           <section className="spirit-chapter-head spirit-chapter-paper-head">
             <div className="spirit-chapter-head__title">
               <Title heading={4} className="spirit-serif-heading" style={{ margin: 0 }}>第 {selectedChapter.orderIndex} 章 · {selectedChapter.title.replace(/^第\s*\d+\s*章\s*/, '')}</Title>
@@ -369,11 +372,11 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     </div>
 
     <EditorDialog title={editingChapter?.mode === 'create' ? '新增章节' : '编辑章节'} visible={Boolean(editingChapter)} onCancel={() => closeSheet('chapter', () => setEditingChapter(undefined))} size="standard" footer={<SheetFooter onCancel={() => closeSheet('chapter', () => setEditingChapter(undefined))} onSave={saveChapter} saving={saving} />}>
-      {editingChapter ? <Form key={editingChapter.mode === 'create' ? 'new-chapter' : editingChapter.chapter.id} initValues={editingChapter.mode === 'create' ? { status: 'draft', orderIndex: nextOrderIndex } : editingChapter.chapter} getFormApi={setFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('chapter')}>
+      {editingChapter ? <Form disabled={saving} key={editingChapter.mode === 'create' ? 'new-chapter' : editingChapter.chapter.id} initValues={editingChapter.mode === 'create' ? { status: 'draft', orderIndex: nextOrderIndex } : editingChapter.chapter} getFormApi={setFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('chapter')}>
         <Form.Input field="title" label="章节标题" rules={[{ required: true, message: '请填写章节标题' }]} />
         <Form.Input field="plannedTitle" label="计划标题" />
         <Form.TextArea field="goal" label="章节目标" autosize={{ minRows: 3, maxRows: 8 }} />
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 16 }}>
+        <div className="spirit-form-grid">
           <Form.InputNumber field="orderIndex" label="排序" style={{ width: '100%' }} />
           <Form.Select field="status" label="状态" style={{ width: '100%' }}>{chapterStatusOptions.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>
         </div>
@@ -381,15 +384,15 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     </EditorDialog>
 
     <EditorDialog title={editingScene?.mode === 'create' ? '新增本章场景' : '编辑场景基础信息'} visible={Boolean(editingScene)} onCancel={() => closeSheet('scene', () => setEditingScene(undefined))} size="standard" footer={<SheetFooter onCancel={() => closeSheet('scene', () => setEditingScene(undefined))} onSave={saveScene} saving={saving} />}>
-      {editingScene ? <Form key={editingScene.mode === 'create' ? `new-scene-${selectedChapterId}` : editingScene.scene.id} initValues={editingScene.mode === 'create' ? { status: 'planned', orderIndex: nextSceneOrderIndex } : editingScene.scene} getFormApi={setSceneFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('scene')}>
+      {editingScene ? <Form disabled={saving} key={editingScene.mode === 'create' ? `new-scene-${selectedChapterId}` : editingScene.scene.id} initValues={editingScene.mode === 'create' ? { status: 'planned', orderIndex: nextSceneOrderIndex } : editingScene.scene} getFormApi={setSceneFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('scene')}>
         <Form.Input field="title" label="场景标题" />
         <Form.TextArea field="goal" label="场景目标" autosize={{ minRows: 3, maxRows: 8 }} />
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 16 }}>
+        <div className="spirit-form-grid">
           <Form.InputNumber field="orderIndex" label="排序" style={{ width: '100%' }} />
           <Form.Select field="status" label="状态" style={{ width: '100%' }}>{sceneStatusOptions.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>
         </div>
         <Form.Input field="storyTimeLabel" label="故事时间" />
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 16 }}>
+        <div className="spirit-form-grid">
           <Form.Select field="povCharacterId" label="POV 人物" showClear style={{ width: '100%' }}>{characterOptions.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>
           <Form.Select field="primaryLocationId" label="主要地点" showClear style={{ width: '100%' }}>{locationOptions.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>
         </div>

@@ -1,4 +1,5 @@
 export class CreateLocationDto {
+  fieldStatus?: import('@prisma/client').Prisma.InputJsonValue;
   parentId?: string;
   name!: string;
   aliases?: string[];
