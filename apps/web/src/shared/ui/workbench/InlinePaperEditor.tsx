@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@douyinfe/semi-ui';
+import './inlinePaperEditor.css';
 
-export function ChapterInlineEditor({ title, dirty, saving, error, onSave, onClose, children }: {
+export function InlinePaperEditor({ title, dirty, saving, error, onSave, onClose, children }: {
   title: string; dirty: boolean; saving: boolean; error?: { title: string; message: string };
   onSave: () => void; onClose: () => void; children: ReactNode;
 }) {

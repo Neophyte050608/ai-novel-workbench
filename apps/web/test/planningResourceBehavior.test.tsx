@@ -186,7 +186,7 @@ test('dossier save preserves edits typed while the request is in flight', async 
   assert.equal(hasUnsavedChanges(), true);
 });
 
-test('new scene version keeps its live form after create and updates the same record on next save', async () => {
+test('new scene version keeps its live form and independently creates the next version', async () => {
   const first = deferred<unknown>();
   const writes: { method: string; path: string; body: { content?: string } }[] = [];
   mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
@@ -208,8 +208,8 @@ test('new scene version keeps its live form after create and updates the same re
   assert.equal((textarea as HTMLTextAreaElement).value, '之后的新正文');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() => assert.equal(writes.length, 2));
-  assert.deepEqual(writes.map(write => write.method), ['POST', 'PATCH']);
-  assert.ok(writes[1].path.endsWith('/scene-versions/saved-version'));
+  assert.deepEqual(writes.map(write => write.method), ['POST', 'POST']);
+  assert.ok(writes[1].path.endsWith('/scenes/scene-a/versions'));
   assert.equal(writes[1].body.content, '之后的新正文');
 });
 

@@ -23,7 +23,7 @@ export type SelectOption = { label: string; value: string };
 export type SceneField = { key: string; label: string; long?: boolean; options?: SelectOption[]; placeholder?: string };
 
 export type DraftChild = { id: string; fields: Record<string, unknown> };
-export type EditingChildState = { item: SceneChild | DraftChild; projectId: string; sceneId: string; kind: SceneChildKind; formKey?: string };
+export type EditingChildState = { item: SceneChild | DraftChild; projectId: string; sceneId: string; kind: SceneChildKind; formKey?: string; pendingActivation?: boolean; savedValues?: Record<string, unknown> };
 
 const sceneStatusOptions = statusOptions(['planned', 'writing', 'reviewing', 'done'] as const);
 
@@ -88,7 +88,6 @@ export const childConfigs: Record<SceneChildKind, SceneChildConfig> = {
     requiredFields: ['summary'],
     fields: [
       { key: 'sceneVersionId', label: '关联正文版本' },
-      { key: 'createdBy', label: '创建者' },
       { key: 'summary', label: '摘要', long: true },
       { key: 'keyEvents', label: '关键事件', long: true },
       { key: 'characterChanges', label: '人物变化', long: true },
@@ -109,7 +108,6 @@ export const childConfigs: Record<SceneChildKind, SceneChildConfig> = {
     fields: [
       { key: 'sceneVersionId', label: '关联正文版本' },
       { key: 'nextSceneId', label: '下一场景' },
-      { key: 'createdBy', label: '创建者' },
       { key: 'readerKnows', label: '读者已知信息', long: true },
       { key: 'actualChanges', label: '实际变化', long: true },
       { key: 'openQuestions', label: '未解问题', long: true },
@@ -149,7 +147,7 @@ export function normalizeChildInput(values: Record<string, unknown>, config: Sce
       throw new Error('来源只能选择“手动记录、导入内容、智能辅助”。');
     }
   }
-  if (config.kind === 'versions' && existing && 'content' in existing && changedFields.has('content') && !changedFields.has('wordCount')) {
+  if (config.kind === 'versions' && existing && !changedFields.has('wordCount')) {
     delete input.wordCount;
   }
   if (input.orderIndex === null || input.orderIndex === undefined) delete input.orderIndex;
@@ -185,7 +183,9 @@ export function formValues(values: object, config: SceneChildConfig) {
   const output: Record<string, unknown> = {};
   for (const field of config.fields) {
     const value = source[field.key];
-    output[field.key] = config.jsonFields?.includes(field.key) ? displayValue(value) : value ?? undefined;
+    output[field.key] = config.jsonFields?.includes(field.key)
+      ? (typeof value === 'string' ? value : value == null ? undefined : JSON.stringify(value, null, 2))
+      : value ?? undefined;
   }
   return output;
 }

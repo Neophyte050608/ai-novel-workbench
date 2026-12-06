@@ -1,5 +1,5 @@
 import { Notification } from '@douyinfe/semi-ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { requestWorkspaceDetailChange } from '../../shared/navigation/workspaceNavigationEvents';
 import { readInitialNovelLocation } from '../../shared/navigation/workspaceLocation';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
@@ -10,10 +10,12 @@ import type { Character, Location } from '../entities/types';
 import { createScene, deleteScene, getSceneProfile, listScenes, updateScene } from './api';
 import type { Scene, SceneInput, SceneProfile } from './types';
 import { itemsFromResponse } from '../../shared/api/itemsFromResponse';
+import { mapConcurrent } from '../../shared/async/mapConcurrent';
 
-type FormApi = { validate: () => Promise<unknown> };
+type FormApi = { validate: () => Promise<unknown>; getValues?: () => Record<string, unknown> };
 type SelectOption = { label: string; value: string };
-export type EditingSceneState = { mode: 'create'; chapterId: string } | { mode: 'edit'; chapterId: string; scene: Scene };
+export type EditingSceneState = ({ mode: 'create'; chapterId: string } | { mode: 'edit'; chapterId: string; scene: Scene }) & { formKey?: string };
+export const allSceneChapters = '__all_scene_chapters__';
 
 type UseSceneWorkspaceOptions = {
   projectId: string;
@@ -27,6 +29,7 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [chaptersLoading, setChaptersLoading] = useState(false);
   const [chaptersLoaded, setChaptersLoaded] = useState(false);
+  const [chaptersError, setChaptersError] = useState<string>();
   const [appliedChapterId, setAppliedChapterId] = useState(() => initialMatchesProject ? initialLocation.chapterId ?? '' : '');
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [characters, setCharacters] = useState<Character[]>([]);
@@ -38,6 +41,13 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
   const [profileLoading, setProfileLoading] = useState(false);
   const [editingScene, setEditingScene] = useState<EditingSceneState>();
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<{ title: string; message: string }>();
+  const [listError, setListError] = useState<string>();
+  const latestEditor = useRef(editingScene);
+  latestEditor.current = editingScene;
+  const saveLock = useRef<object>();
+  const editorSequence = useRef(0);
+  const projectScope = useRef<object>({});
   const chaptersRequestSeq = useRef(0);
   const scenesRequestSeq = useRef(0);
   const profileRequestSeq = useRef(0);
@@ -45,6 +55,20 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
   const selectedIdRef = useRef<string | undefined>(initialMatchesProject ? initialLocation.sceneId : undefined);
   const profileRef = useRef<SceneProfile>();
   const unsavedGuard = useUnsavedChangesGuard();
+  const resetDirty = unsavedGuard.resetDirty;
+  useLayoutEffect(() => {
+    projectScope.current = {};
+    setEditingScene(undefined);
+    latestEditor.current = undefined;
+    saveLock.current = undefined;
+    setSaving(false);
+    setSaveError(undefined);
+    setListError(undefined);
+    setProfileError(undefined);
+    setProfileLoading(false);
+    resetDirty('scene');
+    return () => { projectScope.current = {}; latestEditor.current = undefined; saveLock.current = undefined; };
+  }, [projectId, resetDirty]);
 
   useEffect(() => () => { chaptersRequestSeq.current++; scenesRequestSeq.current++; profileRequestSeq.current++; selectedIdRef.current = undefined; }, [projectId]);
 
@@ -52,7 +76,11 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
     if (selectedIdRef.current !== id) {
       if (!requestWorkspaceDetailChange({ sceneId: id })) return;
       setEditingScene(undefined);
+      resetDirty('scene');
+      latestEditor.current = undefined;
+      saveLock.current = undefined;
       setSaving(false);
+      setSaveError(undefined);
       profileRequestSeq.current += 1;
       profileRef.current = undefined;
       setProfile(undefined);
@@ -61,7 +89,7 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
     }
     selectedIdRef.current = id;
     setSelectedId(id);
-  }, []);
+  }, [resetDirty]);
 
   const setCurrentProfile = useCallback((nextProfile?: SceneProfile) => {
     profileRef.current = nextProfile;
@@ -76,12 +104,13 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
       if (request !== chaptersRequestSeq.current) return;
       setChapters(next);
       setChaptersLoaded(true);
+      setChaptersError(undefined);
       const currentChapterId = appliedChapterIdRef.current.trim();
       if (!currentChapterId && next[0]) {
         if (!requestWorkspaceDetailChange({ chapterId: next[0].id })) return;
         appliedChapterIdRef.current = next[0].id;
         setAppliedChapterId(next[0].id);
-      } else if (currentChapterId && !next.some((chapter) => chapter.id === currentChapterId)) {
+      } else if (currentChapterId && currentChapterId !== allSceneChapters && !next.some((chapter) => chapter.id === currentChapterId)) {
         scenesRequestSeq.current += 1;
         profileRequestSeq.current += 1;
         appliedChapterIdRef.current = '';
@@ -93,6 +122,7 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
     } catch (error) {
       if (request !== chaptersRequestSeq.current) return;
       setChaptersLoaded(true);
+      setChaptersError(String((error as Error).message ?? error));
       Notification.error({ title: '章节加载失败', content: String((error as Error).message ?? error) });
     } finally {
       if (request === chaptersRequestSeq.current) setChaptersLoading(false);
@@ -127,14 +157,20 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
   const refreshScenes = useCallback(async (preferredId?: string) => {
     const chapterForRequest = appliedChapterIdRef.current.trim();
     if (!chapterForRequest) return;
+    if (chapterForRequest === allSceneChapters && (!chaptersLoaded || chaptersError)) return;
     const selectionAtStart = selectedIdRef.current;
     const requestId = ++scenesRequestSeq.current;
     setLoading(true);
     try {
-      const next = await listScenes(projectId, chapterForRequest);
+      const next = chapterForRequest === allSceneChapters
+        ? (await mapConcurrent(chapters, 4, chapter => listScenes(projectId, chapter.id),
+          () => requestId !== scenesRequestSeq.current))?.flat()
+        : await listScenes(projectId, chapterForRequest);
+      if (!next) return;
       if (requestId !== scenesRequestSeq.current || chapterForRequest !== appliedChapterIdRef.current.trim()) return;
       setScenes(next);
-      if (selectedIdRef.current && profileRef.current?.scene.id === selectedIdRef.current && profileRef.current.scene.chapterId !== chapterForRequest) {
+      setListError(undefined);
+      if (chapterForRequest !== allSceneChapters && selectedIdRef.current && profileRef.current?.scene.id === selectedIdRef.current && profileRef.current.scene.chapterId !== chapterForRequest) {
         profileRequestSeq.current += 1;
         setCurrentProfile(undefined);
         setProfileLoading(false);
@@ -143,14 +179,12 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
       setSelectedSceneId((currentSelectedId === selectionAtStart ? preferredId : undefined) ?? (currentSelectedId && next.some((scene) => scene.id === currentSelectedId) ? currentSelectedId : next[0]?.id));
     } catch (error) {
       if (requestId !== scenesRequestSeq.current || chapterForRequest !== appliedChapterIdRef.current.trim()) return;
-      setScenes([]);
-      setSelectedSceneId(undefined);
-      setCurrentProfile(undefined);
+      setListError(String((error as Error).message ?? error));
       Notification.error({ title: '场景加载失败', content: String((error as Error).message ?? error) });
     } finally {
       if (requestId === scenesRequestSeq.current && chapterForRequest === appliedChapterIdRef.current.trim()) setLoading(false);
     }
-  }, [projectId, setCurrentProfile, setSelectedSceneId]);
+  }, [projectId, chapters, chaptersLoaded, chaptersError, setCurrentProfile, setSelectedSceneId]);
 
   useEffect(() => { refreshScenes(); }, [appliedChapterId, refreshScenes]);
 
@@ -165,7 +199,8 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
     setProfileLoading(true);
     try {
       const nextProfile = await getSceneProfile(projectId, sceneIdForRequest);
-      if (requestId !== profileRequestSeq.current || sceneIdForRequest !== selectedIdRef.current || nextProfile.scene.chapterId !== appliedChapterIdRef.current.trim()) return;
+      if (requestId !== profileRequestSeq.current || sceneIdForRequest !== selectedIdRef.current
+        || (appliedChapterIdRef.current !== allSceneChapters && nextProfile.scene.chapterId !== appliedChapterIdRef.current.trim())) return;
       setCurrentProfile(nextProfile);
       setProfileError(undefined);
     } catch (error) {
@@ -181,7 +216,7 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
 
   function selectChapter(nextChapterId: string) {
     const id = nextChapterId.trim();
-    if (!id) return;
+    if (!id || id === appliedChapterIdRef.current) return;
     if (!requestWorkspaceDetailChange({ chapterId: id, sceneId: undefined })) return;
     const isSameChapter = id === appliedChapterIdRef.current.trim();
     scenesRequestSeq.current += 1;
@@ -189,7 +224,13 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
     appliedChapterIdRef.current = id;
     setAppliedChapterId(id);
     setScenes([]);
-    setSelectedSceneId(undefined);
+    selectedIdRef.current = undefined;
+    setSelectedId(undefined);
+    setEditingScene(undefined);
+    latestEditor.current = undefined;
+    saveLock.current = undefined;
+    setSaving(false);
+    resetDirty('scene');
     setCurrentProfile(undefined);
     if (isSameChapter) void refreshScenes();
   }
@@ -200,16 +241,23 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
       Notification.warning({ title: '请先选择章节' });
       return;
     }
-    setEditingScene({ mode: 'create', chapterId: currentChapterId });
+    if (currentChapterId === allSceneChapters) return;
+    if (!unsavedGuard.confirmDiscard('scene')) return;
+    resetDirty('scene');
+    setSaveError(undefined);
+    setEditingScene({ mode: 'create', chapterId: currentChapterId, formKey: `scene-${++editorSequence.current}` });
   }
 
   function openEditScene(scene: Scene) {
-    setEditingScene({ mode: 'edit', chapterId: appliedChapterIdRef.current.trim(), scene });
+    if (!unsavedGuard.confirmDiscard('scene')) return;
+    resetDirty('scene');
+    setSaveError(undefined);
+    setEditingScene({ mode: 'edit', chapterId: scene.chapterId, scene, formKey: `scene-${++editorSequence.current}` });
   }
 
   async function saveScene() {
-    if (!formApi || !editingScene) return;
-    if (editingScene.chapterId !== appliedChapterIdRef.current.trim()) {
+    if (!formApi || !editingScene || saveLock.current) return;
+    if (appliedChapterIdRef.current !== allSceneChapters && editingScene.chapterId !== appliedChapterIdRef.current.trim()) {
       Notification.warning({ title: '章节已切换', content: '请重新打开编辑窗口后再保存。' });
       setEditingScene(undefined);
       return;
@@ -222,25 +270,38 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
     const submitted = editingScene;
     const chapterAtStart = appliedChapterIdRef.current;
     const sceneAtStart = selectedIdRef.current;
+    const scope = projectScope.current;
+    const sameSession = () => projectScope.current === scope && chapterAtStart === appliedChapterIdRef.current
+      && sceneAtStart === selectedIdRef.current && latestEditor.current?.formKey === submitted.formKey;
+    const lock = {};
+    saveLock.current = lock;
+    const snapshot = formApi.getValues ? structuredClone(formApi.getValues()) : undefined;
     setSaving(true);
+    setSaveError(undefined);
     try {
-      const values = await formApi.validate() as Record<string, unknown>;
+      const validated = await formApi.validate() as Record<string, unknown>;
+      if (!sameSession()) return;
+      const values = snapshot ?? validated;
       const input = normalizeSceneInput(values);
       const saved = editingScene.mode === 'create'
         ? await createScene(projectId, editingScene.chapterId, input)
         : await updateScene(projectId, editingScene.scene.id, input);
       Notification.success({ title: '场景已保存' });
-      if (chapterAtStart !== appliedChapterIdRef.current || sceneAtStart !== selectedIdRef.current) return;
+      if (!sameSession()) return;
+      const hasLaterEdits = formApi.getValues ? JSON.stringify(formApi.getValues()) !== JSON.stringify(values) : latestEditor.current !== submitted;
       setEditingScene((current) => {
-        if (current !== submitted) return current;
+        if (!current || current.formKey !== submitted.formKey) return current;
+        if (hasLaterEdits) return { ...current, mode: 'edit', scene: saved };
         unsavedGuard.resetDirty('scene');
         return undefined;
       });
-      if (chapterAtStart === appliedChapterIdRef.current) await refreshScenes(sceneAtStart === selectedIdRef.current ? saved.id : undefined);
+      await refreshScenes(submitted.mode === 'create' && hasLaterEdits ? sceneAtStart : saved.id);
+      if (projectScope.current === scope && chapterAtStart === appliedChapterIdRef.current) await refreshProfile();
     } catch (error) {
       Notification.error({ title: '场景保存失败', content: String((error as Error).message ?? error) });
+      if (sameSession()) setSaveError({ title: '场景保存失败', message: String((error as Error).message ?? error) });
     } finally {
-      if (chapterAtStart === appliedChapterIdRef.current && sceneAtStart === selectedIdRef.current) setSaving(false);
+      if (saveLock.current === lock) { saveLock.current = undefined; setSaving(false); }
     }
   }
 
@@ -254,5 +315,10 @@ export function useSceneWorkspace({ projectId, formApi, normalizeSceneInput }: U
     }
   }
 
-  return { chapters, chaptersLoading, chaptersLoaded, appliedChapterId, scenes, selectedId, selectedScene, selectedChapter, profile, loading, profileError, profileLoading, editingScene, setEditingScene, saving, unsavedGuard, sceneLookupOptions, selectedIdRef, selectChapter, setSelectedSceneId, openCreateScene, openEditScene, saveScene, handleDeleteScene, refreshProfile, refreshScenes };
+  function markSceneDirty() {
+    unsavedGuard.markDirty('scene');
+    setSaveError(undefined);
+    setEditingScene(current => current ? { ...current } : current);
+  }
+  return { chapters, chaptersLoading, chaptersLoaded, chaptersError, refreshChapters, appliedChapterId, scenes, selectedId, selectedScene, selectedChapter, profile, loading, listError, profileError, profileLoading, editingScene, setEditingScene, saving, saveError, markSceneDirty, unsavedGuard, sceneLookupOptions, selectedIdRef, selectChapter, setSelectedSceneId, openCreateScene, openEditScene, saveScene, handleDeleteScene, refreshProfile, refreshScenes };
 }

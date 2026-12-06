@@ -1,4 +1,4 @@
-import { createSceneHandoff, createScenePlan, createSceneSummary, createSceneVersion, deleteSceneHandoff, deleteScenePlan, deleteSceneSummary, deleteSceneVersion, listSceneHandoffs, listScenePlans, listSceneSummaries, listSceneVersions, updateSceneHandoff, updateScenePlan, updateSceneSummary, updateSceneVersion } from './api';
+import { createSceneHandoff, createScenePlan, createSceneSummary, createSceneVersion, deleteSceneHandoff, deleteScenePlan, deleteSceneSummary, deleteSceneVersion, listSceneHandoffs, listScenePlans, listSceneSummaries, listSceneVersions, updateSceneHandoff, updateScenePlan, updateSceneSummary, confirmSceneSummary, archiveSceneSummary, restoreSceneSummary, confirmSceneHandoff, archiveSceneHandoff, restoreSceneHandoff } from './api';
 import type { SceneHandoffInput, ScenePlanInput, SceneSummaryInput, SceneVersionInput } from './types';
 import { isDraft, type SceneChildKind, type SceneChild, type SceneChildInput, type DraftChild } from './sceneWorkspaceModel';
 
@@ -12,20 +12,24 @@ export async function listChildren(projectId: string, sceneId: string, kind: Sce
 }
 
 export async function saveChild(projectId: string, sceneId: string, kind: SceneChildKind, editingItem: SceneChild | DraftChild, input: SceneChildInput) {
+  if (kind === 'versions') return createSceneVersion(projectId, sceneId, { ...input, ...(!isDraft(editingItem) ? { basedOnVersionId: editingItem.id } : {}) } as SceneVersionInput);
   if (isDraft(editingItem)) {
     switch (kind) {
       case 'plans': return createScenePlan(projectId, sceneId, input as ScenePlanInput);
-      case 'versions': return createSceneVersion(projectId, sceneId, input as SceneVersionInput);
       case 'summaries': return createSceneSummary(projectId, sceneId, input as SceneSummaryInput);
       case 'handoffs': return createSceneHandoff(projectId, sceneId, input as SceneHandoffInput);
     }
   }
   switch (kind) {
     case 'plans': return updateScenePlan(projectId, editingItem.id, input as ScenePlanInput);
-    case 'versions': return updateSceneVersion(projectId, editingItem.id, input as SceneVersionInput);
     case 'summaries': return updateSceneSummary(projectId, editingItem.id, input as SceneSummaryInput);
     case 'handoffs': return updateSceneHandoff(projectId, editingItem.id, input as SceneHandoffInput);
   }
+}
+
+export function lifecycleChild(projectId: string, kind: 'summaries' | 'handoffs', id: string, action: 'confirm' | 'archive' | 'restore') {
+  if (kind === 'summaries') return action === 'confirm' ? confirmSceneSummary(projectId, id) : action === 'archive' ? archiveSceneSummary(projectId, id) : restoreSceneSummary(projectId, id);
+  return action === 'confirm' ? confirmSceneHandoff(projectId, id) : action === 'archive' ? archiveSceneHandoff(projectId, id) : restoreSceneHandoff(projectId, id);
 }
 
 export async function deleteChild(projectId: string, kind: SceneChildKind, id: string) {

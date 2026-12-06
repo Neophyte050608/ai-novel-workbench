@@ -62,6 +62,8 @@ const { childConfigs } = await import('../src/features/scenes/sceneWorkspaceMode
 const { useProjectNavigation } = await import('../src/features/projects/workspace/useProjectNavigation');
 const { useChapterSceneResources } = await import('../src/features/chapters/hooks/useChapterSceneResources');
 const { useUnsavedChangesGuard } = await import('../src/shared/hooks/useUnsavedChangesGuard');
+const { SceneChildSection } = await import('../src/features/scenes/SceneChildSection');
+const { useSceneWorkspace, allSceneChapters } = await import('../src/features/scenes/useSceneWorkspace');
 canvas.mock.restore();
 hooks.deregister();
 
@@ -122,7 +124,7 @@ test('scene child save keeps later edits open and dirty', async () => {
   assert.equal((screen.getByLabelText('子资源正文') as HTMLInputElement).value, '提交之后的新修改');
 });
 
-test('saving a new scene child again after later edits updates the saved record', async () => {
+test('saving scene body after later edits creates another version based on the saved body', async () => {
   const pending = deferred<unknown>();
   const writes: { method: string; path: string }[] = [];
   mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
@@ -140,8 +142,152 @@ test('saving a new scene child again after later edits updates the saved record'
   await act(async () => { pending.resolve({ id: 'saved-version', content: '提交正文' }); });
   fireEvent.click(screen.getByRole('button', { name: '提交子资源' }));
   await waitFor(() => assert.equal(writes.length, 2));
-  assert.deepEqual(writes.map(write => write.method), ['POST', 'PATCH']);
-  assert.ok(writes[1].path.endsWith('/scene-versions/saved-version'));
+  assert.deepEqual(writes.map(write => write.method), ['POST', 'POST']);
+  assert.ok(writes[1].path.endsWith('/scenes/scene-a/versions'));
+});
+
+test('scene studio edits base fields on paper and preserves input through the inline exit guard', async () => {
+  setupSceneProfiles(id => ({ scene: { ...scene, id } }));
+  await screen.findByRole('heading', { name: 'Scene A' });
+  fireEvent.click(screen.getByRole('button', { name: /编辑$/ }));
+  const title = await screen.findByRole('textbox', { name: '场景标题' });
+  assert.equal(screen.queryByRole('dialog', { name: '编辑场景' }), null);
+  assert.ok(document.querySelector('.spirit-scene-library-list'));
+  fireEvent.change(title, { target: { value: '仍在原位的场景' } });
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
+  assert.equal(screen.getByRole('textbox', { name: '场景标题' }), title);
+  assert.equal((title as HTMLInputElement).value, '仍在原位的场景');
+});
+
+test('scene studio resource edit is inline and canon confirmation uses its own endpoint', async () => {
+  const summary = { id: 'saved-summary', summary: '追到钟楼', keyEvents: [{ event: '钟声三响' }], canonStatus: 'draft', createdBy: 'ai' };
+  const writes: string[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'POST') { writes.push(input); return Response.json({ ...summary, canonStatus: 'confirmed' }); }
+    return Response.json(input.endsWith('/summaries') ? [summary] : []);
+  });
+  render(<SceneChildSection projectId="novel" sceneId="scene-a" scenes={[]} config={childConfigs.summaries} onChanged={() => undefined} />);
+  fireEvent.click(await screen.findByRole('button', { name: /编辑场景摘要/ }));
+  assert.equal(screen.queryByRole('dialog'), null);
+  const text = screen.getByRole('textbox', { name: '摘要' });
+  fireEvent.change(text, { target: { value: '保留新摘要' } });
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
+  assert.equal(screen.getByRole('textbox', { name: '摘要' }), text);
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  fireEvent.click(screen.getByRole('button', { name: '放弃修改' }));
+  fireEvent.click(screen.getByRole('button', { name: '确认为正史' }));
+  await waitFor(() => assert.deepEqual(writes, ['/api/projects/novel/scene-summaries/saved-summary/confirm']));
+});
+
+test('scene studio base save keeps later input and search never unmounts the editor', async () => {
+  const pending = deferred<unknown>();
+  setupSceneProfiles(id => ({ scene: { ...scene, id } }));
+  const previousFetch = globalThis.fetch;
+  let writing = false;
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') { writing = true; return Response.json(await pending.promise); }
+    return previousFetch(input, init);
+  });
+  await screen.findByRole('heading', { name: 'Scene A' });
+  fireEvent.click(screen.getByRole('button', { name: /编辑$/ }));
+  const title = screen.getByRole('textbox', { name: '场景标题' });
+  fireEvent.change(title, { target: { value: '提交标题' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.ok(writing));
+  fireEvent.change(title, { target: { value: '稍后输入的新标题' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '检索场景' }), { target: { value: '无结果' } });
+  await act(async () => { pending.resolve({ ...scene, title: '提交标题' }); });
+  assert.equal(screen.getByRole('textbox', { name: '场景标题' }), title);
+  assert.equal((title as HTMLInputElement).value, '稍后输入的新标题');
+});
+
+function SceneIndexHarness() {
+  const workspace = useSceneWorkspace({ projectId, normalizeSceneInput: values => values });
+  return <div>
+    <button onClick={() => workspace.selectChapter(allSceneChapters)}>全书场景</button>
+    <button onClick={() => workspace.setSelectedSceneId('scene-b')}>选择 B 场景</button>
+    <span data-testid="scene-index">{workspace.scenes.map(scene => scene.id).join(',')}</span>
+    <span data-testid="scene-index-profile">{workspace.profile?.scene.id}</span>
+    <span data-testid="scene-index-error">{workspace.listError}</span>
+  </div>;
+}
+
+test('scene studio all-chapter index reads both chapters and accepts a profile in the second chapter', async () => {
+  window.history.replaceState(null, '', `/?projectId=${projectId}&section=scenes&chapterId=a`);
+  const readChapters = new Set<string>();
+  mock.method(globalThis, 'fetch', async (input: string) => {
+    const path = input.slice(base.length);
+    if (path === '/chapters') return Response.json(chapters);
+    if (path === '/chapters/a/scenes' || path === '/chapters/b/scenes') {
+      readChapters.add(path);
+      return Response.json([{ ...scene, id: path.includes('/b/') ? 'scene-b' : 'scene-a', chapterId: path.includes('/b/') ? 'b' : 'a' }]);
+    }
+    if (path === '/scenes/scene-b/profile') return Response.json({ scene: { ...scene, id: 'scene-b', chapterId: 'b' } });
+    if (path === '/scenes/scene-a/profile') return Response.json({ scene });
+    return Response.json([]);
+  });
+  render(<SceneIndexHarness />);
+  await waitFor(() => assert.equal(screen.getByTestId('scene-index').textContent, 'scene-a'));
+  fireEvent.click(screen.getByRole('button', { name: '全书场景' }));
+  await waitFor(() => assert.equal(screen.getByTestId('scene-index').textContent, 'scene-a,scene-b'));
+  fireEvent.click(screen.getByRole('button', { name: '选择 B 场景' }));
+  await waitFor(() => assert.equal(screen.getByTestId('scene-index-profile').textContent, 'scene-b'));
+  assert.ok(readChapters.has('/chapters/b/scenes'));
+  cleanup();
+  window.history.replaceState(null, '', `/?projectId=${projectId}&section=scenes&chapterId=${allSceneChapters}&sceneId=scene-b`);
+  render(<SceneIndexHarness />);
+  await waitFor(() => assert.equal(screen.getByTestId('scene-index').textContent, 'scene-a,scene-b'));
+  await waitFor(() => assert.equal(screen.getByTestId('scene-index-profile').textContent, 'scene-b'));
+});
+
+test('scene studio resource validation cannot write after its editor has been replaced', async () => {
+  const validation = deferred<unknown>();
+  const writes: string[] = [];
+  function Harness() {
+    const session = useSceneChildSession({ projectId, sceneId: scene.id, scenes: [], config: childConfigs.plans, onChanged: () => undefined });
+    return <div>
+      <button onClick={() => {
+        session.editor.setEditingItem({ item: { id: 'local-one', fields: {} }, projectId, sceneId: scene.id, kind: 'plans', formKey: 'one' });
+        session.editor.setFormApi({ getValues: () => ({ goal: '旧计划' }), validate: () => validation.promise });
+      }}>打开计划会话</button>
+      <button onClick={session.actions.saveItem}>保存计划会话</button>
+      <button onClick={() => session.editor.setEditingItem(undefined)}>关闭计划会话</button>
+    </div>;
+  }
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'POST') writes.push(input);
+    return Response.json([]);
+  });
+  render(<Harness />);
+  fireEvent.click(screen.getByRole('button', { name: '打开计划会话' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存计划会话' }));
+  fireEvent.click(screen.getByRole('button', { name: '关闭计划会话' }));
+  await act(async () => { validation.resolve({ goal: '旧计划' }); });
+  assert.deepEqual(writes, []);
+});
+
+test('scene studio late body creation never activates after the editor unmounts', async () => {
+  const pending = deferred<unknown>();
+  const writes: string[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      writes.push(input);
+      return Response.json(await pending.promise);
+    }
+    return Response.json([]);
+  });
+  const { unmount } = render(<SceneChildSection projectId={projectId} sceneId={scene.id} scenes={[]}
+    config={childConfigs.versions} onChanged={() => undefined} />);
+  fireEvent.click(screen.getByRole('button', { name: /新增正文版本/ }));
+  fireEvent.change(screen.getByRole('textbox', { name: '正文' }), { target: { value: '旧请求正文' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: '保存后设为当前正文' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(writes.length, 1));
+  unmount();
+  await act(async () => { pending.resolve({ id: 'late-version', content: '旧请求正文' }); });
+  assert.equal(writes.length, 1);
 });
 
 const projectId = 'novel';

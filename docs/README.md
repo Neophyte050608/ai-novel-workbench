@@ -14,6 +14,8 @@ v6 原型逐页对齐的第一页面「小说卷宗」已实现原地编辑、�
 
 第五页面「章节执笔」已补纸页内编辑、完整正文与交接阅读、版本独立激活和保存会话保护，见 [章节前端对齐记录](development/chapter-v6-alignment-2026-12-06.md)。本轮起每页验证后独立提交。
 
+第六页面「场景工坊」已补基础项与资料原地编辑、跨章检索、完整阅读及独立正史确认，见 [场景前端对齐记录](development/scenes-v6-alignment-2026-12-06.md)。
+
 主角建档、人物关系分类、字段补全和写作增补的行业参考见 [故事准备质量调研](research/story-preparation-industry-review-2026-12-05.md)。
 
 新书与故事准备的流式预览、停止及恢复见 [流式生成](modules/streaming-generation.md)。

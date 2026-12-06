@@ -185,3 +185,52 @@
 .book-spirit-app .spirit-scene-studio>section:first-child>.semi-space {
   flex-wrap: wrap;
 }
+
+.spirit-scene-studio .spirit-module-head > .semi-space {
+  flex-wrap: wrap;
+}
+
+.spirit-scene-library-list .semi-input-wrapper {
+  margin-bottom: var(--spirit-space-3);
+  max-width: 100%;
+}
+
+.spirit-scene-studio-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spirit-space-3);
+  margin: var(--spirit-space-3) 0 0;
+}
+
+.spirit-scene-studio-fields > div {
+  min-width: 0;
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+  padding: var(--spirit-space-3);
+}
+
+.spirit-scene-studio-fields dt {
+  color: var(--spirit-gold-text);
+  font-size: 12px;
+  margin-bottom: var(--spirit-space-1);
+}
+
+.spirit-scene-studio-fields dd,
+.spirit-scene-studio-body {
+  margin: 0;
+  font-family: var(--spirit-font-serif);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.9;
+}
+
+.spirit-scene-studio-body {
+  padding: var(--spirit-space-3) 0;
+  font-size: 16px;
+}
+
+@container (max-width: 460px) {
+  .spirit-scene-studio-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

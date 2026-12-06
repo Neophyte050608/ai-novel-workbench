@@ -2,24 +2,28 @@ import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
 import './scenePaper.css';
 import '../../shared/ui/workbench/workbenchShell.css';
 import { useState } from 'react';
-import { Button, Card, Empty, Form, Popconfirm, Select, Skeleton, Space, Tag, Typography } from '@douyinfe/semi-ui';
+import { Button, Card, Empty, Form, Input, Popconfirm, Select, Skeleton, Space, Tag, Typography } from '@douyinfe/semi-ui';
 import { IllustrationNoContent, IllustrationNoContentDark } from '@douyinfe/semi-illustrations';
 import { IconDelete, IconEdit, IconPlus } from '@douyinfe/semi-icons';
 import { StatusTag } from '../../shared/ui/StatusTag';
-import { useSceneWorkspace } from './useSceneWorkspace';
+import { allSceneChapters, useSceneWorkspace } from './useSceneWorkspace';
 import { SceneChildSection } from './SceneChildSection';
-import { SceneFieldsForm } from './SceneFieldsForm';
-import { sceneFields, childConfigs, normalizeSceneInput, nextSceneOrderIndex, chapterLabel, sceneStatusLabel, canonStatusLabel, readinessItemLabel, readinessWarningLabel, entityLabel, displayValue, isEmpty, type SceneChildKind } from './sceneWorkspaceModel';
+import { SceneBaseForm } from './SceneBaseForm';
+import { InlinePaperEditor } from '../../shared/ui/workbench/InlinePaperEditor';
+import { childConfigs, normalizeSceneInput, nextSceneOrderIndex, chapterLabel, sceneStatusLabel, canonStatusLabel, readinessItemLabel, readinessWarningLabel, entityLabel, displayValue, isEmpty, type SceneChildKind } from './sceneWorkspaceModel';
 import type { Scene, SceneProfile } from './types';
 
 const { Title, Text, Paragraph } = Typography;
 type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
 export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string; onOpenChapter?: (chapterId: string, sceneId?: string) => void }) {
   const [formApi, setFormApi] = useState<FormApi>();
+  const [query, setQuery] = useState('');
   const {
     chapters,
     chaptersLoading,
     chaptersLoaded,
+    chaptersError,
+    refreshChapters,
     appliedChapterId,
     scenes,
     selectedId,
@@ -32,6 +36,9 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
     editingScene,
     setEditingScene,
     saving,
+    saveError,
+    markSceneDirty,
+    listError,
     unsavedGuard,
     sceneLookupOptions,
     selectedIdRef,
@@ -44,6 +51,13 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
     refreshProfile,
     refreshScenes,
   } = useSceneWorkspace({ projectId, formApi, normalizeSceneInput });
+  const visibleScenes = scenes.filter(scene => !query.trim() || [scene.title, scene.goal, scene.storyTimeLabel,
+    chapters.find(chapter => chapter.id === scene.chapterId)?.title, `#${scene.orderIndex}`].some(value => value?.includes(query.trim())));
+  const isAllChapters = appliedChapterId === allSceneChapters;
+  const baseEditor = editingScene ? <SceneBaseForm key={editingScene.formKey} scene={editingScene.mode === 'edit' ? editingScene.scene : undefined}
+    orderIndex={nextSceneOrderIndex(scenes)} lookupOptions={sceneLookupOptions} setFormApi={setFormApi} onDirty={markSceneDirty}
+    disabled={editingScene.mode === 'create' && saving} /> : null;
+  function closeEditor() { unsavedGuard.resetDirty('scene'); setEditingScene(undefined); }
 
   return <div className="spirit-scene-studio">
     {profileError ? <div role="alert"><Text type="danger">场景详情加载失败：{profileError}</Text><Button onClick={refreshProfile}>重试场景详情</Button></div> : null}
@@ -55,26 +69,32 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
         <Text type="tertiary" className="spirit-module-head__description">跨章节检索与维护场景。要继续写作，可回到“章节执笔”，在当前章节中整理场景、正文和交接。</Text>
       </div>
       <Space>
-        <Button onClick={() => onOpenChapter?.(appliedChapterId, selectedId)} disabled={!appliedChapterId}>回章节执笔继续写本章</Button>
-        <Button theme="solid" type="primary" icon={<IconPlus />} onClick={openCreateScene} disabled={!appliedChapterId}>新增场景</Button>
+        <Button onClick={() => onOpenChapter?.(selectedScene?.chapterId ?? appliedChapterId, selectedId)} disabled={!selectedScene && (!appliedChapterId || isAllChapters)}>回章节执笔继续写本章</Button>
+        <Button theme="solid" type="primary" icon={<IconPlus />} onClick={openCreateScene} disabled={!appliedChapterId || isAllChapters || Boolean(editingScene)}>新增场景</Button>
       </Space>
     </section>
 
     <Card className="spirit-scene-chapter-selector" style={{ borderRadius: 'var(--spirit-radius-paper)', marginBottom: 'var(--spirit-space-4)' }} bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
       <Space wrap style={{ gap: 'var(--spirit-space-2)', width: '100%', rowGap: 'var(--spirit-space-2)' }}>
         <Select value={appliedChapterId || undefined} onChange={(value) => selectChapter(String(value))} placeholder={chaptersLoading ? '章节加载中…' : '选择章节'} loading={chaptersLoading} disabled={chaptersLoading || chapters.length === 0} style={{ width: 360 }}>
+          <Select.Option value={allSceneChapters}>全部章节 · 跨章检索</Select.Option>
           {chapters.map((chapter) => <Select.Option key={chapter.id} value={chapter.id}>{chapterLabel(chapter)}</Select.Option>)}
         </Select>
-        {selectedChapter ? <Tag color="blue">当前章节：{selectedChapter.title}</Tag> : chaptersLoaded && chapters.length === 0 ? <Text type="tertiary">暂无章节，请先到“章节”工作台创建章节。</Text> : <Text type="tertiary">选择章节后即可管理该章节的场景。</Text>}
+        {isAllChapters ? <Tag>全书 {scenes.length} 个场景 · 新增请先选择章节</Tag> : selectedChapter ? <Tag>当前章节：{selectedChapter.title}</Tag> : chaptersLoaded && chapters.length === 0 ? <Text type="tertiary">暂无章节，请先到“章节”工作台创建章节。</Text> : <Text type="tertiary">选择章节后即可管理该章节的场景。</Text>}
       </Space>
+      {chaptersError ? <div role="alert"><Text type="danger">章节列表加载失败：{chaptersError}</Text><Button onClick={refreshChapters}>重试章节列表</Button></div> : null}
     </Card>
 
     <div className="spirit-scene-library-layout">
       <Card className="spirit-scene-library-list" style={{ borderRadius: 'var(--spirit-radius-paper)' }} bodyStyle={{ padding: 'var(--spirit-space-3)' }}>
+        <Input aria-label="检索场景" placeholder="标题、目标或故事时间" value={query} onChange={setQuery} showClear />
+        {listError ? <div role="alert"><Text type="danger">{listError}</Text><Button onClick={() => refreshScenes()}>重试场景列表</Button></div> : null}
         {!appliedChapterId ? <EmptyState title="未选择章节" description={chaptersLoaded && chapters.length === 0 ? '暂无章节，请先到“章节”工作台创建章节。' : '请先从上方选择章节。'} /> : loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : scenes.length === 0 ? <EmptyState title="暂无场景" description="点击右上角新增场景。" /> : <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spirit-space-2)' }}>
-          {scenes.map((scene) => <button key={scene.id} type="button" className={`spirit-scene-library-row ${scene.id === selectedId ? 'is-selected' : ''}`} onClick={() => setSelectedSceneId(scene.id)} style={{ textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 'var(--spirit-radius-paper)', border: `1px solid ${scene.id === selectedId ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: scene.id === selectedId ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
+          {visibleScenes.length === 0 ? <Text type="tertiary">当前检索无结果，详情与未保存输入继续保留。</Text> : null}
+          {visibleScenes.map((scene) => <button key={scene.id} type="button" className={`spirit-scene-library-row ${scene.id === selectedId ? 'is-selected' : ''}`} onClick={() => setSelectedSceneId(scene.id)} style={{ textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 'var(--spirit-radius-paper)', border: `1px solid ${scene.id === selectedId ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: scene.id === selectedId ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
             <Text strong ellipsis={{ showTooltip: true }} style={{ display: 'block' }}>{scene.title || `场景 #${scene.orderIndex}`}</Text>
             <Text type="tertiary" size="small" ellipsis={{ showTooltip: true }} style={{ display: 'block', marginTop: 'var(--spirit-space-1)' }}>{scene.goal || scene.storyTimeLabel || '未填写场景目标'}</Text>
+            {isAllChapters ? <Text size="small" type="tertiary">{chapters.find(chapter => chapter.id === scene.chapterId)?.title}</Text> : null}
             <Space style={{ gap: 'var(--spirit-space-1)', marginTop: 'var(--spirit-space-2)' }}>
               <Tag size="small">#{scene.orderIndex}</Tag>
               <StatusTag status={scene.status} label={sceneStatusLabel(scene.status)} />
@@ -92,10 +112,14 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
               <Text type="tertiary">{selectedScene.goal || selectedScene.storyTimeLabel || '未填写场景目标'}</Text>
             </div>
             <Space>
-              <Button icon={<IconEdit />} onClick={() => openEditScene(selectedScene)}>编辑</Button>
+              <Button icon={<IconEdit />} onClick={() => openEditScene(selectedScene)} disabled={Boolean(editingScene)}>编辑</Button>
               <Popconfirm title="确认删除这个场景？" content="删除后会从当前章节列表移除。" onConfirm={() => handleDeleteScene(selectedScene)}><Button icon={<IconDelete />} type="danger" theme="borderless">删除</Button></Popconfirm>
             </Space>
           </div>
+          {editingScene?.mode === 'edit' ? <InlinePaperEditor key={editingScene.formKey} title="编辑场景基础项"
+            dirty={unsavedGuard.isDirty('scene')} saving={saving} error={saveError} onSave={saveScene} onClose={closeEditor}>
+            {baseEditor}
+          </InlinePaperEditor> : null}
           <SceneProfilePanel profile={profile} loading={profileLoading} fallbackScene={selectedScene} />
           <div style={{ marginTop: 'var(--spirit-section-gap)', display: 'grid', gap: 'var(--spirit-section-gap)' }}>
             {(Object.keys(childConfigs) as SceneChildKind[]).map((kind) => <SceneChildSection key={`${selectedScene.id}:${kind}`} projectId={projectId} sceneId={selectedScene.id} scenes={scenes} config={childConfigs[kind]} profile={profile} onChanged={() => { if (selectedIdRef.current !== selectedScene.id) return; refreshProfile(); refreshScenes(selectedScene.id); }} />)}
@@ -104,9 +128,10 @@ export function SceneWorkspace({ projectId, onOpenChapter }: { projectId: string
       </Card>
     </div>
 
-    <EditorDialog title={editingScene?.mode === 'create' ? '新增场景' : '编辑场景'} visible={Boolean(editingScene)} onCancel={() => unsavedGuard.guard('scene', () => setEditingScene(undefined))} size="standard" footer={<div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--spirit-space-2)' }}><Button onClick={() => unsavedGuard.guard('scene', () => setEditingScene(undefined))}>取消</Button><Button theme="solid" type="primary" loading={saving} onClick={saveScene}>保存</Button></div>}>
-      {editingScene ? <Form key={editingScene.mode === 'create' ? `new:${editingScene.chapterId}` : editingScene.scene.id} initValues={editingScene.mode === 'create' ? { status: 'planned', orderIndex: nextSceneOrderIndex(scenes) } : editingScene.scene} getFormApi={setFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('scene')}><SceneFieldsForm fields={sceneFields} requiredFields={[]} jsonFields={[]} lookupOptions={sceneLookupOptions} /></Form> : null}
-    </EditorDialog>
+    {editingScene?.mode === 'create' ? <EditorDialog title="新增场景" visible onCancel={() => unsavedGuard.guard('scene', closeEditor)} size="standard" footer={<div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--spirit-space-2)' }}><Button disabled={saving} onClick={() => unsavedGuard.guard('scene', closeEditor)}>取消</Button><Button theme="solid" type="primary" loading={saving} disabled={saving} onClick={saveScene}>保存</Button></div>}>
+      {saveError ? <div role="alert">{saveError.message}</div> : null}
+      {baseEditor}
+    </EditorDialog> : null}
   </div>;
 }
 

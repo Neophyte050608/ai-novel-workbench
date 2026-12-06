@@ -11,7 +11,7 @@ import { ChapterSceneAiDialog, type SceneAiMode } from './ChapterSceneAiDialog';
 import { ChapterSceneBodyRecapDialog, type SceneBodyRecapDialogRequest } from './ChapterSceneBodyRecapDialog';
 import { ChapterChapterAiDialog, type ChapterAiDialogMode } from './ChapterChapterAiDialog';
 import { SceneResourceForm } from './SceneResourceForm';
-import { ChapterInlineEditor } from './ChapterInlineEditor';
+import { InlinePaperEditor as ChapterInlineEditor } from '../../shared/ui/workbench/InlinePaperEditor';
 import { ChapterSummaryForm } from './ChapterSummaryForm';
 import { EmptyState, SheetFooter } from './ChapterWorkspaceParts';
 import { fieldLabelStyle, textareaStyle, versionLabel } from './chapterDisplay';

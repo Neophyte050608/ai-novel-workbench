@@ -9,8 +9,9 @@ function sources(path: URL): string[] {
 test('business editors use shared centered dialogs, never SideSheet or Drawer', () => {
   const source = sources(new URL('../src/features/', import.meta.url)).join('\n');
   assert.doesNotMatch(source, /\bSideSheet\b|<Drawer\b/);
-  assert.equal((source.match(/<EditorDialog\b/g) ?? []).length, 18);
-  assert.match(source, /size=\{config\.kind === 'versions' \? 'reading' : 'wide'\}/);
+  assert.equal((source.match(/<EditorDialog\b/g) ?? []).length, 17);
+  const sceneEditor = readFileSync(new URL('../src/features/scenes/SceneChildSection.tsx', import.meta.url), 'utf8');
+  assert.match(sceneEditor, /<InlinePaperEditor/);
 });
 test('editor CSS scrolls the actual Semi body with responsive viewport containment and quiet motion', () => {
   const css = readFileSync(new URL('../src/shared/ui/workbench/editorDialog.css', import.meta.url), 'utf8');

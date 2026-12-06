@@ -39,6 +39,8 @@ test('body edits let server recalculate word count unless explicitly overridden'
   assert.equal('wordCount' in automatic, false);
   const explicit = normalizeChildInput(values, childConfigs.versions, previous, new Set(['content', 'wordCount']));
   assert.equal((explicit as { wordCount?: number }).wordCount, 3);
+  const notesOnly = normalizeChildInput({ ...values, changeSummary: '后续说明' }, childConfigs.versions, previous, new Set(['changeSummary']));
+  assert.equal('wordCount' in notesOnly, false, 'a retained form must never overwrite recalculated word count');
   assert.throws(() => normalizeChildInput({ content: ' ' }, childConfigs.versions), /请填写正文/);
   assert.throws(() => normalizeChildInput({ content: '正文', source: 'invalid' }, childConfigs.versions), /来源只能/);
 });
