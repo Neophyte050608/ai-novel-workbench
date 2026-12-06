@@ -47,3 +47,65 @@
 .story-preparation-note { background: var(--spirit-gold-soft); padding: var(--spirit-space-3); }
 .story-preparation-error { color: var(--semi-color-danger); }
 @media (max-width: 980px) { .story-preparation-layout { grid-template-columns: minmax(0, 1fr); } .story-preparation-review { min-height: 340px; } }
+
+.preparation-stage-guide { display: grid; gap: var(--spirit-space-4); margin-bottom: var(--spirit-section-gap); min-width: 0; }
+.preparation-stage-rail { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--spirit-space-2); }
+.preparation-stage-rail button,
+.preparation-beat-rail button {
+  color: var(--spirit-ink);
+  background: var(--spirit-paper);
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+  padding: var(--spirit-space-3);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  font: inherit;
+}
+.preparation-stage-rail button { display: grid; gap: var(--spirit-space-2); }
+.preparation-stage-rail button[aria-pressed=true],
+.preparation-beat-rail button[aria-pressed=true] { border-color: var(--spirit-gold); background: var(--spirit-paper-2); }
+.preparation-stage-rail strong,
+.preparation-stage-observation strong,
+.preparation-beat-rail strong { font-family: var(--spirit-font-serif); }
+.preparation-stage-rail small,
+.preparation-beat-rail small { color: var(--spirit-ink-3); line-height: 1.6; overflow-wrap: anywhere; }
+.preparation-stage-rail button:disabled { opacity: .65; cursor: default; }
+.preparation-stage-number { color: var(--spirit-gold-text); font-family: var(--spirit-font-serif); }
+.preparation-stage-observation {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: var(--spirit-space-3); padding: var(--spirit-space-4);
+  background: var(--spirit-paper); border: 1px solid var(--spirit-gold-border); border-radius: var(--spirit-radius-paper);
+}
+.preparation-stage-observation > div:first-child { flex: 1 1 360px; min-width: 0; }
+.preparation-stage-observation p { margin: var(--spirit-space-2) 0 0; color: var(--spirit-ink-3); line-height: 1.8; }
+.preparation-stage-tools,
+.preparation-card-actions,
+.preparation-confirmed-sources { display: flex; flex-wrap: wrap; gap: var(--spirit-space-2); align-items: center; }
+.preparation-beat-rail { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--spirit-space-3); }
+.preparation-beat-rail button { display: grid; gap: var(--spirit-space-2); }
+.preparation-results { min-width: 0; }
+.preparation-results > .story-preparation-review { min-height: 360px; }
+.preparation-skeleton-head { padding-top: var(--spirit-space-3); border-top: 1px solid var(--spirit-gold-border); }
+.preparation-skeleton-head p { color: var(--spirit-ink-3); font-size: 13px; }
+.preparation-confirmed-sources > span { border: 1px solid var(--spirit-gold-border); padding: var(--spirit-space-1) var(--spirit-space-2); color: var(--spirit-gold-text); border-radius: var(--spirit-radius-paper); font-size: 12px; overflow-wrap: anywhere; }
+.story-preparation-card > header { align-items: center; background: var(--spirit-paper-2); }
+.preparation-card-glyph { font-family: var(--spirit-font-serif); color: var(--spirit-gold-text); font-size: 18px; }
+.story-preparation-card > header > .semi-checkbox { flex: 1 1 150px; min-width: 0; }
+.preparation-paper-character { border-top: 2px solid var(--spirit-gold); }
+.preparation-paper-location { border-top: 2px solid var(--spirit-jade, var(--spirit-gold)); }
+.preparation-paper-relationship { border-top: 2px solid var(--spirit-gold); }
+.story-preparation-layout .preparation-card-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.preparation-card-field-grid > div { min-width: 0; }
+.preparation-card-actions { margin-top: var(--spirit-space-4); padding-top: var(--spirit-space-3); border-top: 1px solid var(--spirit-border); }
+.preparation-card-feedback { margin-top: var(--spirit-space-3); }
+.preparation-card-feedback p { font-size: 12px; color: var(--spirit-ink-3); }
+.preparation-card-exit { padding: var(--spirit-space-3); margin-bottom: var(--spirit-space-3); background: var(--spirit-gold-soft); }
+.story-preparation-review > footer { position: sticky; bottom: 0; z-index: 2; background: var(--spirit-paper); }
+.preparation-stage-guide button:focus-visible { outline: 2px solid var(--spirit-gold); outline-offset: 2px; }
+@media (max-width: 1100px) { .preparation-stage-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .preparation-stage-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .preparation-beat-rail { grid-template-columns: minmax(0, 1fr); }
+  .story-preparation-layout .preparation-card-field-grid { grid-template-columns: minmax(0, 1fr); }
+}

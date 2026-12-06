@@ -7,7 +7,7 @@ const workspaceNavGroups: WorkbenchNavGroup<WorkspaceSection>[] = [
     title: '执笔创作',
     items: [
       { key: 'info', label: '小说卷宗', hint: '作品档案与草案', glyph: '卷' },
-      { key: 'preparation', label: '故事准备', hint: '人物 / 舞台 / 设定', glyph: '备' },
+      { key: 'preparation', label: '书灵推演台', hint: '人物 / 舞台 / 创作流程', glyph: '备' },
       { key: 'planning', label: '卷章规划', hint: '分卷 / 章节计划', glyph: '纲' },
       { key: 'chapters', label: '章节执笔', hint: '正文与装配', glyph: '章' },
       { key: 'scenes', label: '场景工坊', hint: '跨章节场景', glyph: '场' },

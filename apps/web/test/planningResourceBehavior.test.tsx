@@ -53,6 +53,7 @@ Object.assign(globalThis, {
   ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
   React,
 });
+window.HTMLElement.prototype.scrollIntoView ??= () => undefined;
 const canvas = mock.method(window.HTMLCanvasElement.prototype, 'getContext', () => ({ fillRect() {} }));
 const { EditorDialog } = await import('../src/shared/ui/workbench/EditorDialog');
 const { useUnsavedChangesGuard } = await import('../src/shared/hooks/useUnsavedChangesGuard');
@@ -69,10 +70,56 @@ const { ProjectCreatePage } = await import('../src/features/projects/create/Proj
 const { ProjectDossier } = await import('../src/features/projects/dossier/ProjectDossier');
 const { StreamingPreview } = await import('../src/shared/ui/workbench/StreamingPreview');
 const { GenerationSources } = await import('../src/shared/ui/workbench/GenerationSources');
+const { StoryPreparationWorkspace } = await import('../src/features/story-preparation/StoryPreparationWorkspace');
+const { preparationApi } = await import('../src/features/story-preparation/useStoryPreparation');
 canvas.mock.restore();
 hooks.deregister();
 
 afterEach(() => { cleanup(); mock.restoreAll(); window.localStorage.clear(); });
+
+test('preparation six-stage guide keeps the same instruction through beat navigation and routes planning', async () => {
+  const onOpenStage = mock.fn();
+  render(<StoryPreparationWorkspace project={{ id: 'p1', title: '雾港', status: 'planning', createdAt: '', updatedAt: '' }}
+    onOpenDossier={() => undefined} onOpenStage={onOpenStage}
+    api={{ ...preparationApi, listCharacters: async () => [], listLocations: async () => [], listAiDrafts: async () => [] }} />);
+  await screen.findByRole('navigation', { name: '六阶段创作流程' });
+  const input = screen.getByRole('textbox', { name: '构思要求' });
+  fireEvent.change(input, { target: { value: '保留港口冲突' } });
+  fireEvent.click(screen.getByRole('button', { name: /二 · 定骨架/ }));
+  assert.equal(screen.getByRole('textbox', { name: '构思要求' }), input);
+  assert.equal((input as HTMLTextAreaElement).value, '保留港口冲突');
+  fireEvent.click(screen.getByRole('button', { name: /卷章规划/ }));
+  fireEvent.click(screen.getByRole('button', { name: '打开卷章规划' }));
+  assert.deepEqual(onOpenStage.mock.calls[0].arguments, ['planning']);
+});
+
+test('preparation inline card exit retains its input and save only updates that card', async () => {
+  let drafts = ['one', 'two'].map((id, index) => ({
+    id, projectId: 'p1', targetType: 'story_character', draftType: 'story_entities', sourceTaskId: 'round',
+    status: 'pending', payload: { key: id, name: `人物${index + 1}`, motivation: '寻找线索' }, createdAt: '', updatedAt: '',
+  }));
+  const writes: string[] = [];
+  render(<StoryPreparationWorkspace project={{ id: 'p1', title: '雾港', status: 'planning', createdAt: '', updatedAt: '' }}
+    onOpenDossier={() => undefined} api={{ ...preparationApi, listCharacters: async () => [], listLocations: async () => [],
+      listAiDrafts: async () => drafts,
+      updateAiDraft: async (_project, id, input) => {
+        writes.push(id);
+        const saved = { ...drafts.find(draft => draft.id === id)!, payload: input.payload, generationMetadata: { review: input.review } };
+        drafts = drafts.map(draft => draft.id === id ? saved : draft);
+        return saved;
+      },
+    }} />);
+  const card = await screen.findByRole('article', { name: '人物1建议卡' });
+  fireEvent.click(within(card).getByRole('button', { name: '原地微调' }));
+  const input = within(card).getByRole('textbox', { name: '动机' });
+  fireEvent.change(input, { target: { value: '新的追查动机' } });
+  fireEvent.click(within(card).getByRole('button', { name: '退出编辑' }));
+  fireEvent.click(within(card).getByRole('button', { name: '继续编辑' }));
+  assert.equal(within(card).getByRole('textbox', { name: '动机' }), input);
+  fireEvent.click(within(card).getByRole('button', { name: '保存这张修改' }));
+  await waitFor(() => assert.deepEqual(writes, ['one']));
+  assert.ok(screen.getByRole('article', { name: '人物2建议卡' }));
+});
 
 test('generation preview distinguishes finished suggestions from adopted story content', () => {
   const view = render(<StreamingPreview title="人物建议" status="running" hasText={false} groups={[]} />);

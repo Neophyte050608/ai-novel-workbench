@@ -41,6 +41,7 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const guard = useUnsavedChangesGuard();
+  const dirtyReviews = useRef(new Set<string>());
   const { markDirty: markStreamDirty, resetDirty: resetStreamDirty } = guard;
   const restoredTask = useRef<string>();
   const stream = useGenerationStream({
@@ -110,7 +111,7 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
     ...roundEndpointMap(activeRound, characters),
   } as Record<string, string>;
   const selectedKeys = new Set(pendingDrafts.filter((draft) => draft.targetType === 'story_character' && reviews[draft.id]?.selected).map((draft) => String(reviews[draft.id].payload.key)));
-  const selected = pendingDrafts.filter((draft) => reviews[draft.id]?.selected && (draft.targetType !== 'story_relationship' || canResolveRelationship(reviews[draft.id].payload, { ...endpointMap, ...reviews[draft.id].endpointMap }, selectedKeys)));
+  const selected = pendingDrafts.filter((draft) => reviews[draft.id]?.selected && (draft.targetType !== 'story_relationship' || Boolean(draft.targetId) || canResolveRelationship(reviews[draft.id].payload, { ...endpointMap, ...reviews[draft.id].endpointMap }, selectedKeys)));
 
   useLayoutEffect(() => {
     const owner = {};
@@ -125,7 +126,7 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
     setReviews((previous) => {
       const result = { ...previous };
       for (const draft of next) {
-        if (result[draft.id]) continue;
+        if (result[draft.id] && dirtyReviews.current.has(draft.id)) continue;
         const saved = asRecord(asRecord(draft.generationMetadata).review);
         result[draft.id] = {
           payload: asRecord(draft.payload),
@@ -168,15 +169,15 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
   }, [projectId]);
 
   async function run(action: string, work: (owner: object) => Promise<void>) {
-    if (running.current || !lifetime.current) return;
+    if (running.current || stream.active || !lifetime.current) return false;
     const owner = lifetime.current;
     running.current = true;
     setBusy(action);
     setError('');
     setNotice('');
     if (['generate', 'apply', 'save', 'discard'].includes(action)) guard.markDirty('story-operation');
-    try { await work(owner); }
-    catch (failure) { if (current(owner)) setError(errorText(failure)); }
+    try { await work(owner); return current(owner); }
+    catch (failure) { if (current(owner)) setError(errorText(failure)); return false; }
     finally {
       if (current(owner)) {
         setBusy('');
@@ -188,6 +189,7 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
 
   function changeReview(id: string, patch: Partial<Review>) {
     if (running.current || stream.active) return;
+    dirtyReviews.current.add(id);
     guard.markDirty('story-review');
     setReviews((previous) => ({ ...previous, [id]: { ...previous[id], ...patch } }));
   }
@@ -200,9 +202,17 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
         payload: review.payload,
         review: { selected: review.selected, endpointMap: review.endpointMap },
       });
-      if (current(owner)) setDrafts((previous) => previous.map((item) => item.id === updated.id ? updated : item));
+      if (current(owner)) {
+        setDrafts((previous) => previous.map((item) => item.id === updated.id ? updated : item));
+        dirtyReviews.current.delete(draft.id);
+        syncReviewGuard();
+      }
     }
-    if (current(owner)) guard.resetDirty('story-review');
+  }
+
+  function syncReviewGuard() {
+    if (dirtyReviews.current.size) guard.markDirty('story-review');
+    else guard.resetDirty('story-review');
   }
 
   function generationInput() {
@@ -247,12 +257,18 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
     });
   }
 
-  async function applySelected() {
-    await run('apply', async (owner) => {
-      await saveReviews(owner);
+  async function applySelected(ids?: string[]) {
+    return run('apply', async (owner) => {
+      const items = ids ? pendingDrafts.filter(draft => ids.includes(draft.id)) : selected;
+      if (!items.length) throw new Error('请先选择待审建议');
+      if (ids && items.some(draft => draft.targetType === 'story_relationship' && !draft.targetId
+        && !canResolveRelationship(reviews[draft.id].payload, { ...endpointMap, ...reviews[draft.id].endpointMap }, new Set()))) {
+        throw new Error('请先采用关联人物，或把关系端点对应到已有角色');
+      }
+      await saveReviews(owner, items);
       if (!current(owner)) return;
       const mappings = { ...endpointMap };
-      const ordered = [...selected.filter((draft) => draft.targetType !== 'story_relationship'), ...selected.filter((draft) => draft.targetType === 'story_relationship')];
+      const ordered = [...items.filter((draft) => draft.targetType !== 'story_relationship'), ...items.filter((draft) => draft.targetType === 'story_relationship')];
       let completed = 0;
       try {
         for (const draft of ordered) {
@@ -286,10 +302,16 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
         for (const draft of pendingDrafts) {
           if (!current(owner)) break;
           const discarded = await api.discardAiDraft(projectId, draft.id);
-          if (current(owner)) setDrafts((previous) => previous.map((item) => item.id === discarded.id ? discarded : item));
+          if (current(owner)) {
+            setDrafts((previous) => previous.map((item) => item.id === discarded.id ? discarded : item));
+            dirtyReviews.current.delete(draft.id);
+            syncReviewGuard();
+          }
         }
       } finally {
-        if (current(owner)) { guard.resetDirty('story-review'); await refresh(owner); await onChanged?.(); }
+        if (current(owner)) {
+          await refresh(owner); await onChanged?.();
+        }
       }
     });
   }
@@ -329,6 +351,37 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
     preview: () => run('preview', async (owner) => { const result = await api.previewStoryContext(projectId, generationInput()); if (current(owner)) setContext(result); }),
     retry: () => run('load', async (owner) => { await refresh(owner); if (current(owner)) setLoading(false); }),
     generate, applySelected, discardRound,
+    isDraftDirty: (id: string) => dirtyReviews.current.has(id),
+    saveDraft: (id: string) => run('save', async owner => {
+      const item = pendingDrafts.find(draft => draft.id === id);
+      if (!item) throw new Error('这份建议已不在待审列表');
+      await saveReviews(owner, [item]);
+      if (current(owner)) setNotice('这张建议的修改已保存');
+    }),
+    discardDraft: (id: string) => run('discard', async owner => {
+      const item = pendingDrafts.find(draft => draft.id === id);
+      if (!item) throw new Error('这份建议已不在待审列表');
+      const discarded = await api.discardAiDraft(projectId, id);
+      if (!current(owner)) return;
+      setDrafts(previous => previous.map(draft => draft.id === id ? discarded : draft));
+      dirtyReviews.current.delete(id);
+      syncReviewGuard();
+      setNotice('这张建议已丢弃');
+      await onChanged?.();
+    }),
+    applyDraft: (id: string) => applySelected([id]),
+    resetDraft: (id: string) => {
+      if (running.current || stream.active) return;
+      const draft = drafts.find(draft => draft.id === id);
+      if (!draft) return;
+      const saved = asRecord(asRecord(draft.generationMetadata).review);
+      dirtyReviews.current.delete(id);
+      syncReviewGuard();
+      setReviews(previous => ({ ...previous, [id]: {
+        payload: asRecord(draft.payload), selected: typeof saved.selected === 'boolean' ? saved.selected : true,
+        endpointMap: asRecord(saved.endpointMap) as Record<string, string>,
+      } }));
+    },
     recognizeCast: () => generate(undefined, undefined, { kind: 'characters', mode: 'cast' }),
     generateAction: (input: Partial<GenerateStoryEntitiesInput>) => generate(undefined, undefined, input),
     editCast: (key: string, patch: Partial<StoryCastMember>) => run('save', async (owner) => {
@@ -347,6 +400,8 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
   };
 
   function resetCurrentReviews() {
+    dirtyReviews.current.clear();
+    syncReviewGuard();
     setReviews((previous) => {
       const result = { ...previous };
       for (const draft of pendingDrafts) {

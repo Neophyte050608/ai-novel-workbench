@@ -6,7 +6,7 @@ import type { Project } from '../projects/types';
 import type { GeneratedDraft } from '../ai-drafts/types';
 import { useStoryPreparation, type PreparationApi } from './useStoryPreparation';
 import {
-  asRecord, canResolveRelationship, draftFields, draftQualityIssues, endpointName, fieldText, kindLabels,
+  asRecord, draftFields, fieldText, kindLabels,
   type StoryEntityKind,
 } from './storyPreparationModel';
 import './storyPreparation.css';
@@ -15,20 +15,22 @@ import { StreamingPreview } from '../../shared/ui/workbench/StreamingPreview';
 import { GenerationSources } from '../../shared/ui/workbench/GenerationSources';
 import { GenerationStatus } from '../../shared/ui/workbench/GenerationStatus';
 import { preparationInputSources, preparationSources } from './preparationSources';
-import { characterRoleOptions, characterRelationshipOptions } from '@ai-novel/shared-types';
+import { characterRoleOptions } from '@ai-novel/shared-types';
 import { PreparationActions } from './PreparationActions';
+import { PreparationStageGuide, type PreparationStageTarget } from './PreparationStageGuide';
+import { PreparationDraftCard } from './PreparationDraftCard';
 
 const { Text } = Typography;
 type Props = {
   project: Project; initialKind?: StoryEntityKind; quickEntry?: boolean; fromAiCreate?: boolean;
   onOpenDossier: () => void; onChanged?: () => void | Promise<void>; api?: PreparationApi;
+  onOpenStage?: (target: PreparationStageTarget) => void;
 };
 
-export function StoryPreparationWorkspace({ project, onOpenDossier, fromAiCreate, ...options }: Props) {
+export function StoryPreparationWorkspace({ project, onOpenDossier, fromAiCreate, onOpenStage, ...options }: Props) {
   const state = useStoryPreparation({ ...options, projectId: project.id });
   const [feedback, setFeedback] = useState('');
   const [feedbackDraftId, setFeedbackDraftId] = useState<string>();
-  const [editingIds, setEditingIds] = useState<string[]>([]);
   const confirmedCharacters = state.characters.filter((item) => item.canonStatus === 'confirmed');
   const confirmedLocations = state.locations.filter((item) => item.canonStatus === 'confirmed');
   const existingCount = state.kind === 'characters' ? confirmedCharacters.length : confirmedLocations.length;
@@ -57,10 +59,6 @@ export function StoryPreparationWorkspace({ project, onOpenDossier, fromAiCreate
   ]);
   const roundSources = preparationSources(asRecord(state.activeRound?.drafts[0]?.generationMetadata).sourceRefs, sourceNames);
 
-  function edit(id: string) {
-    setEditingIds((previous) => previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]);
-  }
-
   function adjust(draft?: GeneratedDraft) {
     setFeedbackDraftId(draft?.id);
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -69,12 +67,16 @@ export function StoryPreparationWorkspace({ project, onOpenDossier, fromAiCreate
     feedback?.querySelector<HTMLTextAreaElement>('textarea')?.focus({ preventScroll: true });
   }
 
-  return <ModuleShell title="故事准备" description="从小说档案出发，构思人物与舞台。审阅采用后，资料可供卷章规划使用。"
+  return <ModuleShell title="书灵推演台" kicker="全书创作流程"
+    description="循立意、世界、群像、卷章、场景与执笔六阶推进。在本页构思人物与舞台，审阅后采用，继续规划和写作。"
     action={<Text>已采用 · 人物 {confirmedCharacters.length} · 地点 {confirmedLocations.length}</Text>}
     note={fromAiCreate ? <span>新书方案已保存，可先 <Button theme="borderless" size="small" onClick={onOpenDossier}>查看小说卷宗</Button></span> : undefined}>
+    <PreparationStageGuide kind={state.kind} disabled={disabled} onKindChange={state.changeKind}
+      onOpenStage={onOpenStage}
+      counts={{ characters: confirmedCharacters.length, locations: confirmedLocations.length, pending: state.pendingDrafts.length }} />
     <div className="story-preparation-layout">
-      <section className="story-preparation-console" aria-label="本次构思">
-        <h3>本次构思</h3>
+      <section className="story-preparation-console" id="preparation-letter" tabIndex={-1} aria-label="本次构思">
+        <h3>一 · 递给书灵的纸笺</h3>
         <fieldset disabled={disabled} className="story-preparation-kind">
           <legend>类别</legend>
           {(['characters', 'locations'] as const).map((kind) => <label key={kind}>
@@ -82,6 +84,9 @@ export function StoryPreparationWorkspace({ project, onOpenDossier, fromAiCreate
             {kindLabels[kind]}
           </label>)}
         </fieldset>
+        <div id="preparation-skeleton" tabIndex={-1} className="preparation-skeleton-head">
+          <h3>二 · 定骨架</h3><p>{state.kind === 'characters' ? '先核对故事里已有的角色与定位，再决定本轮建立哪些档案。' : '核对地点数量与构思方向，结合上游资料展开舞台建议。'}</p>
+        </div>
         {state.kind === 'characters' && <>
           <Select aria-label="人物生成方式" value={state.mode} disabled={disabled} style={{ width: '100%' }}
             optionList={[{ value: 'prepare', label: '根据故事建立角色档案' }, { value: 'add', label: '新增人物' }]}
@@ -136,9 +141,14 @@ export function StoryPreparationWorkspace({ project, onOpenDossier, fromAiCreate
         {preparing && !validCount && <p>先识别并选择故事角色，本轮数量须为 1 到 10 人。</p>}
         <AiInstructionInput label="构思要求" value={state.instruction} onChange={state.setInstruction} disabled={disabled}
           placeholder={state.kind === 'characters' ? '例如，围绕港口失踪案构思主角、对手与盟友，人物动机要能推动冲突。' : '例如，构思调查会经过的地点，说明氛围、剧情作用和哪些人物会在这里行动。'} />
-        <details className="story-preparation-sources">
-          <summary>参考资料 · 小说档案及已采用资料</summary>
-          <p>默认读取已确认资料。可以勾选待审建议作为参考。</p>
+        <details className="story-preparation-sources" open>
+          <summary>金线参考 · 小说卷宗与已确认资料</summary>
+          <p>小说卷宗和已确认资料由生成流程默认读取。下方可额外勾选草稿作为本轮参考。</p>
+          <div className="preparation-confirmed-sources" aria-label="已确认参考资料">
+            <span>卷 · {project.title}</span>
+            {confirmedCharacters.map(item => <span key={`character-${item.id}`}>人 · {item.name}</span>)}
+            {confirmedLocations.map(item => <span key={`location-${item.id}`}>地 · {item.name}</span>)}
+          </div>
           {state.characters.filter((item) => item.canonStatus === 'draft').map((character) => <Checkbox key={character.id}
             disabled={disabled} checked={state.selectedCharacterIds.includes(character.id)} onChange={() => state.toggleCharacterReference(character.id)}>
             {character.name} · 手动人物草稿
@@ -180,6 +190,7 @@ export function StoryPreparationWorkspace({ project, onOpenDossier, fromAiCreate
         {state.notice && <p role="status">{state.notice}</p>}
         <Button theme="borderless" onClick={onOpenDossier}>查看小说卷宗</Button>
       </section>
+      <div id="preparation-review" tabIndex={-1} className="preparation-results">
       {streamPreview ? <StreamingPreview title={`${label}建议`} status={state.stream.progress?.status ?? 'pending'}
         startedAt={state.stream.progress?.startedAt} hasText={Boolean(state.stream.progress?.text)} connecting={state.stream.connecting}
         taskId={state.stream.progress?.taskId} error={state.error} stopping={state.stream.stopping}
@@ -194,96 +205,17 @@ export function StoryPreparationWorkspace({ project, onOpenDossier, fromAiCreate
         {state.stream.progress?.status === 'succeeded' && state.activeRound?.id === state.stream.progress.taskId
           && <GenerationStatus title={`${label}建议`} status="succeeded" hasText />}
         <header>
-          <h3>{label}建议</h3>
+          <h3>三 · 灵光落墨 · {label}建议</h3>
           {state.pendingDrafts.length > 0 && <Button disabled={disabled} onClick={() => adjust()}>调整本轮</Button>}
         </header>
         {state.activeRound && <GenerationSources sources={roundSources} title="本轮生成使用的资料"
           description="来自这轮建议保存的资料来源，可展开核对。" />}
         {state.loading ? <div className="story-preparation-empty" role="status"><Spin /><p>正在整理资料……</p></div>
           : !reviewItems.length ? <div className="story-preparation-empty"><h3>构思故事中的{label}</h3><p>设置数量和要求，生成后在这里阅读、编辑并采用建议。</p></div>
-          : <div className="story-preparation-cards">{reviewItems.map((draft) => {
-            const review = state.reviews[draft.id];
-            const payload = review?.payload ?? asRecord(draft.payload);
-            const relationship = draft.targetType === 'story_relationship';
-            const metadata = asRecord(draft.generationMetadata);
-            const fields = draftFields(draft.targetType).filter((field) => {
-              if (!draft.targetId) return true;
-              if (metadata.mode === 'classify') return ['relationType', 'label'].includes(field.key);
-              return Array.isArray(metadata.fieldKeys) && metadata.fieldKeys.includes(field.key);
-            });
-            const qualityIssues = draftQualityIssues(draft, payload);
-            const selectedIdentity = Boolean(metadata.requiredIdentity);
-            const pending = draft.status === 'pending';
-            const editing = editingIds.includes(draft.id) && pending;
-            const mappings = { ...state.endpointMap, ...review?.endpointMap };
-            const resolvable = !relationship || canResolveRelationship(payload, mappings, state.selectedKeys);
-            const title = draft.targetId ? draft.textPreview || '资料修订' : relationship
-              ? `${endpointName(fieldText(payload.sourceKey), state.activeRound, confirmedCharacters, mappings)} → ${endpointName(fieldText(payload.targetKey), state.activeRound, confirmedCharacters, mappings)}`
-              : fieldText(payload.name);
-            const similar = !relationship && (draft.targetType === 'story_character' ? confirmedCharacters : confirmedLocations)
-              .find((item) => item.name.trim() === fieldText(payload.name).trim());
-            return <article className="story-preparation-card" key={draft.id}>
-              <header>
-                {pending ? <Checkbox aria-label={`采用${title}`} checked={Boolean(review?.selected) && resolvable} disabled={disabled || !resolvable}
-                  onChange={(event) => state.selectDraft(draft.id, Boolean(event.target.checked))}>{title}</Checkbox> : <strong>{title}</strong>}
-                <Space wrap>
-                  {pending ? <><Button size="small" disabled={disabled} onClick={() => edit(draft.id)}>{editing ? '完成编辑' : '编辑'}</Button>
-                    <Button size="small" disabled={disabled} onClick={() => adjust(draft)}>按意见调整</Button></>
-                    : <Text type="tertiary" size="small">{draft.status === 'applied' ? '已采用' : draft.status === 'superseded' ? '已替代' : '已丢弃'}</Text>}
-                </Space>
-              </header>
-              {pending && similar && <p className="story-preparation-note">与已有{label}“{similar.name}”同名，可选择采用方式或先编辑姓名。</p>}
-              {draft.targetId && <p>已有资料修订 · {draft.textPreview}</p>}
-              {qualityIssues.length > 0 && <ul className="story-preparation-note">{qualityIssues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
-              {Boolean(metadata.evidence) && <p>原文证据 · {String(metadata.evidence)}</p>}
-              <div className="story-preparation-card-body">
-                <p>{relationship ? characterRelationshipOptions.find((option) => option.value === payload.relationType)?.label ?? fieldText(payload.relationType)
-                  : fieldText(payload.role ?? payload.narrativeRole)}</p>
-                <p>{fieldText(payload.motivation ?? payload.summary ?? payload.description)}</p>
-                {draft.targetType === 'story_character' && !draft.targetId && pending && confirmedCharacters.length > 0 && <label className="story-preparation-existing">
-                  <span>采用方式</span>
-                  <Select aria-label={`${title}采用方式`} value={review?.endpointMap[fieldText(payload.key)] || 'new'}
-                    disabled={disabled} onChange={(value) => state.mapEndpoint(draft.id, fieldText(payload.key), value === 'new' ? '' : String(value))}>
-                    <Select.Option value="new">作为新人物</Select.Option>
-                    {[...confirmedCharacters].sort((a, b) => Number(b.name === title) - Number(a.name === title)).map((character) =>
-                      <Select.Option key={character.id} value={character.id}>对应已有角色 · {character.name}</Select.Option>)}
-                  </Select>
-                  {review?.endpointMap[fieldText(payload.key)] && <Text type="tertiary" size="small">关系将指向所选人物，候选内容供本轮参考。</Text>}
-                </label>}
-                {relationship && pending && !draft.targetId && <div className="story-preparation-endpoints">
-                  {!resolvable && <p>关系暂缓，可同时勾选关联人物，或对应到已采用人物。</p>}
-                  {(['sourceKey', 'targetKey'] as const).map((key) => {
-                    const endpoint = fieldText(payload[key]);
-                    const candidate = state.activeRound?.drafts.find((item) => item.targetType === 'story_character' && asRecord(item.payload).key === endpoint && item.status === 'pending');
-                    return <div key={key}>
-                      <Text size="small">{endpointName(endpoint, state.activeRound, confirmedCharacters, mappings)}</Text>
-                      <Select aria-label={`${key === 'sourceKey' ? '关系起点' : '关系终点'}对应已有角色`} placeholder="对应到已采用人物" showClear disabled={disabled}
-                        value={review?.endpointMap[endpoint]} onChange={(value) => state.mapEndpoint(draft.id, endpoint, value ? String(value) : '')}>
-                        {confirmedCharacters.map((character) => <Select.Option key={character.id} value={character.id}>{character.name}</Select.Option>)}
-                      </Select>
-                      {candidate && <Button size="small" disabled={disabled} onClick={() => {
-                        state.selectDraft(candidate.id, true); state.selectDraft(draft.id, true);
-                      }}>同时采用该人物</Button>}
-                    </div>;
-                  })}
-                </div>}
-                {editing ? <div className="story-preparation-fields">{fields.map((field) =>
-                  field.key === 'roleType' || field.key === 'relationType' ? <label key={field.key}>{field.label}<Select
-                    aria-label={`${title}${field.label}`} value={payload[field.key] as string} disabled={disabled || (selectedIdentity && field.key === 'roleType')}
-                    optionList={field.key === 'roleType' ? [...characterRoleOptions] : [...characterRelationshipOptions]}
-                    onChange={(value) => state.changeField(draft.id, field, String(value))} /></label> :
-                  <AiInstructionInput key={field.key} label={field.label} rows={field.numeric || field.key === 'name' ? 1 : 3}
-                    value={fieldText(payload[field.key])} disabled={disabled || (selectedIdentity && ['name', 'aliases'].includes(field.key))} onChange={(value) => state.changeField(draft.id, field, value)} />
-                )}</div> : <details><summary>查看完整建议</summary><dl>
-                  {fields.filter((field) => fieldText(payload[field.key])).map((field) =>
-                    <div key={field.key}><dt>{field.label}</dt><dd>{fieldText(payload[field.key])}</dd></div>)}
-                </dl></details>}
-                {Object.entries(asRecord(payload.fieldStatus)).map(([key, status]) => <p key={key}>
-                  {draftFields(draft.targetType).find((field) => field.key === key)?.label ?? key} · {asRecord(status).state === 'not_applicable' ? '不适用' : '待确定'} · {String(asRecord(status).reason ?? '')}
-                </p>)}
-              </div>
-            </article>;
-          })}</div>}
+          : <div className="story-preparation-cards">{reviewItems.map(draft =>
+            <PreparationDraftCard key={draft.id} draft={draft} state={state} confirmedCharacters={confirmedCharacters}
+              confirmedLocations={confirmedLocations} label={label} disabled={disabled} />
+          )}</div>}
         {state.pendingDrafts.length > 0 && <footer>
           <Text>已选 {state.selected.length} 项</Text>
           <Space wrap>
@@ -292,10 +224,11 @@ export function StoryPreparationWorkspace({ project, onOpenDossier, fromAiCreate
               <Button disabled={disabled}>丢弃</Button>
             </Popconfirm>
             <Button theme="solid" type="primary" loading={state.busy === 'apply'} disabled={disabled || !state.selected.length}
-              onClick={() => void state.applySelected()}>采用所选</Button>
+              onClick={() => void state.applySelected()}>按依赖采用所选</Button>
           </Space>
         </footer>}
       </section>}
+      </div>
     </div>
   </ModuleShell>;
 }

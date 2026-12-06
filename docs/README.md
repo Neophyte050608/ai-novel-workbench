@@ -16,6 +16,8 @@ v6 原型逐页对齐的第一页面「小说卷宗」已实现原地编辑、�
 
 第六页面「场景工坊」已补基础项与资料原地编辑、跨章检索、完整阅读及独立正史确认，见 [场景前端对齐记录](development/scenes-v6-alignment-2026-12-06.md)。
 
+第七页面「书灵推演台」已补六阶段导航、三拍引导、完整实体建议卡和逐卡保存/采用/丢弃，见 [推演台前端对齐记录](development/preparation-v6-alignment-2026-12-06.md)。
+
 主角建档、人物关系分类、字段补全和写作增补的行业参考见 [故事准备质量调研](research/story-preparation-industry-review-2026-12-05.md)。
 
 新书与故事准备的流式预览、停止及恢复见 [流式生成](modules/streaming-generation.md)。

@@ -1,13 +1,13 @@
 import './setupDom.ts';
 import assert from 'node:assert/strict';
-import test, { afterEach } from 'node:test';
+import test, { afterEach, mock } from 'node:test';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { useStoryPreparation, preparationApi, type PreparationApi } from '../src/features/story-preparation/useStoryPreparation';
 import { defaultCount } from '../src/features/story-preparation/storyPreparationModel';
 import type { GeneratedDraft } from '../src/features/ai-drafts/types';
 import type { Character } from '../src/features/entities/types';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); mock.restoreAll(); });
 
 function fixture() {
   const now = '2026-12-04T00:00:00Z';
@@ -197,4 +197,115 @@ test('editing catalog identity updates selected keys and invalidates the old con
   await act(() => hook.result.current.editCast('r1', { name: '老铆' }));
   assert.deepEqual(hook.result.current.selectedCastKeys, []);
   assert.equal(hook.result.current.context, undefined);
+});
+
+test('saving one preparation card preserves the other card edits and unsaved guard', async () => {
+  const { api } = fixture();
+  const hook = renderHook(() => useStoryPreparation({ projectId: 'p1', api }));
+  await waitFor(() => assert.equal(hook.result.current.loading, false));
+  act(() => {
+    hook.result.current.changeField('c1', { key: 'motivation', label: '动机' }, '先查父亲');
+    hook.result.current.changeField('c2', { key: 'motivation', label: '动机' }, '保留另一个动机');
+  });
+  await act(() => hook.result.current.saveDraft('c1'));
+  assert.equal(hook.result.current.reviews.c2.payload.motivation, '保留另一个动机');
+  assert.equal(hook.result.current.isDraftDirty('c1'), false);
+  assert.equal(hook.result.current.isDraftDirty('c2'), true);
+  const confirm = mock.method(window, 'confirm', () => false);
+  act(() => hook.result.current.changeKind('locations'));
+  assert.equal(confirm.mock.callCount(), 1);
+  assert.equal(hook.result.current.kind, 'characters');
+});
+
+test('single card adoption defers unresolved relationship without adopting its other cards', async () => {
+  const { api, applied } = fixture();
+  const hook = renderHook(() => useStoryPreparation({ projectId: 'p1', api }));
+  await waitFor(() => assert.equal(hook.result.current.loading, false));
+  await act(() => hook.result.current.applyDraft('r1'));
+  assert.deepEqual(applied, []);
+  assert.match(hook.result.current.error, /关联人物/);
+  await act(() => hook.result.current.applyDraft('c1'));
+  assert.deepEqual(applied, ['c1']);
+  assert.ok(hook.result.current.pendingDrafts.some(draft => draft.id === 'c2'));
+});
+
+test('discarding one preparation card never clears a different unsaved payload', async () => {
+  const { api } = fixture();
+  const discarded: string[] = [];
+  api.discardAiDraft = async (_project, id) => {
+    discarded.push(id);
+    return { ...(await api.listAiDrafts('p1')).find(draft => draft.id === id)!, status: 'discarded' };
+  };
+  const hook = renderHook(() => useStoryPreparation({ projectId: 'p1', api }));
+  await waitFor(() => assert.equal(hook.result.current.loading, false));
+  act(() => hook.result.current.changeField('c2', { key: 'motivation', label: '动机' }, '尚未保存'));
+  await act(() => hook.result.current.discardDraft('c1'));
+  assert.deepEqual(discarded, ['c1']);
+  assert.equal(hook.result.current.reviews.c2.payload.motivation, '尚未保存');
+  assert.equal(hook.result.current.isDraftDirty('c2'), true);
+});
+
+test('existing relationship classification can be selected and adopted without new endpoint keys', async () => {
+  const { api } = fixture();
+  const draft = { ...(await api.listAiDrafts('p1'))[2], targetId: 'existing-relation',
+    payload: { targetId: 'existing-relation', relationType: 'ally', label: '同行' },
+    generationMetadata: { mode: 'classify' } };
+  api.listAiDrafts = async () => [draft];
+  const applied: string[] = [];
+  api.applyAiDraft = async (_project, id) => { applied.push(id); return { ...draft, status: 'applied' }; };
+  const hook = renderHook(() => useStoryPreparation({ projectId: 'p1', api }));
+  await waitFor(() => assert.equal(hook.result.current.loading, false));
+  assert.deepEqual(hook.result.current.selected.map(draft => draft.id), ['r1']);
+  await act(() => hook.result.current.applySelected());
+  assert.deepEqual(applied, ['r1']);
+});
+
+test('partial round discard retains dirty protection for the failed remaining card', async () => {
+  const { api } = fixture();
+  let drafts = await api.listAiDrafts('p1');
+  api.listAiDrafts = async () => drafts;
+  api.discardAiDraft = async (_project, id) => {
+    if (id === 'c2') throw new Error('第二张丢弃失败');
+    const discarded = { ...drafts.find(draft => draft.id === id)!, status: 'discarded' };
+    drafts = drafts.map(draft => draft.id === id ? discarded : draft);
+    return discarded;
+  };
+  const hook = renderHook(() => useStoryPreparation({ projectId: 'p1', api }));
+  await waitFor(() => assert.equal(hook.result.current.loading, false));
+  act(() => hook.result.current.changeField('c2', { key: 'motivation', label: '动机' }, '保留未保存动机'));
+  await act(() => hook.result.current.discardRound());
+  assert.equal(hook.result.current.isDraftDirty('c2'), true);
+  assert.equal(hook.result.current.reviews.c2.payload.motivation, '保留未保存动机');
+  assert.match(hook.result.current.error, /第二张丢弃失败/);
+});
+
+test('partial preparation save clears only successful cards and preserves failed edits', async () => {
+  const { api } = fixture();
+  const update = api.updateAiDraft;
+  api.updateAiDraft = async (project, id, input) => {
+    if (id === 'c2') throw new Error('第二张保存失败');
+    return update(project, id, input);
+  };
+  const hook = renderHook(() => useStoryPreparation({ projectId: 'p1', api }));
+  await waitFor(() => assert.equal(hook.result.current.loading, false));
+  act(() => {
+    hook.result.current.changeField('c1', { key: 'motivation', label: '动机' }, '先保存这张');
+    hook.result.current.changeField('c2', { key: 'motivation', label: '动机' }, '失败仍需保留');
+  });
+  await act(() => hook.result.current.save());
+  assert.equal(hook.result.current.isDraftDirty('c1'), false);
+  assert.equal(hook.result.current.isDraftDirty('c2'), true);
+  assert.equal(hook.result.current.reviews.c2.payload.motivation, '失败仍需保留');
+  assert.match(hook.result.current.error, /第二张保存失败/);
+});
+
+test('single preparation adoption refresh preserves another card unsaved input', async () => {
+  const { api, applied } = fixture();
+  const hook = renderHook(() => useStoryPreparation({ projectId: 'p1', api }));
+  await waitFor(() => assert.equal(hook.result.current.loading, false));
+  act(() => hook.result.current.changeField('c2', { key: 'motivation', label: '动机' }, '另一张仍在执笔'));
+  await act(() => hook.result.current.applyDraft('c1'));
+  assert.deepEqual(applied, ['c1']);
+  assert.equal(hook.result.current.reviews.c2.payload.motivation, '另一张仍在执笔');
+  assert.equal(hook.result.current.isDraftDirty('c2'), true);
 });
