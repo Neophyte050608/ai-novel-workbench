@@ -1706,3 +1706,16 @@ button.spirit-entity-tree-row__toggle:hover {
   outline: 2px solid var(--spirit-gold);
   outline-offset: 3px;
 }
+.spirit-faction-writing-fields { display: grid; gap: var(--spirit-space-4); }
+.spirit-faction-current-stage {
+  margin-top: var(--spirit-section-gap);
+  border: 1px solid var(--spirit-gold-border);
+  border-radius: var(--spirit-radius-paper);
+  padding: var(--spirit-space-4);
+  background: var(--spirit-paper-2);
+}
+.spirit-faction-current-stage p { color: var(--spirit-ink-3); font-size: 12px; }
+.spirit-faction-current-stage dl { display: grid; gap: var(--spirit-space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.spirit-faction-current-stage dt { font-size: 12px; color: var(--spirit-gold-text); }
+.spirit-faction-current-stage dd { margin: var(--spirit-space-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+@media (max-width: 600px) { .spirit-faction-current-stage dl { grid-template-columns: minmax(0, 1fr); } }

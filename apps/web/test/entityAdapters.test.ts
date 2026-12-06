@@ -162,3 +162,18 @@ test('record filtering combines search, type, raw status and the importance-7 bo
   assert.deepEqual(filterEntityRecords(records, '  WATCHKEEPER ', { ...filter, importance: 'high' }).map(({ id }) => id), ['match']);
   assert.deepEqual(filterEntityRecords(records, '  WATCHKEEPER ', { ...filter, importance: 'normal' }).map(({ id }) => id), ['low', 'missing']);
 });
+test('faction stage enrichment never replaces writable base goals, resources or status', () => {
+  const faction = { id: 'f', projectId: 'p', name: '夜巡司', status: 'active', goal: '守护城池', resources: '城门守卫',
+    parentId: 'parent', aliases: ['巡司'], orderIndex: 2, canonStatus: 'confirmed', importance: 8, createdAt: '', updatedAt: '' } as Faction;
+  const state = { id: 'state', status: 'divided', goal: '封锁内城', resourceState: '伤亡过半', stage: '雾夜' };
+  const record = factionToRecord(faction, { faction, latestState: state });
+  assert.equal(record.fields.goal, faction.goal);
+  assert.equal(record.fields.status, faction.status);
+  assert.equal(record.fields.resources, faction.resources);
+  assert.deepEqual(record.fields.latestState, state);
+  const input = recordToFactionInput({ ...record.fields, parentId: null });
+  assert.equal(input.parentId, null);
+  assert.deepEqual(input.aliases, ['巡司']);
+  assert.equal(input.orderIndex, 2);
+  assert.equal('latestState' in input, false);
+});

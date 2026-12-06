@@ -139,7 +139,9 @@ export async function saveEntityRecord(projectId: string, kind: ModuleKind, sele
       return locationToRecord(isNew ? await createLocation(projectId, input) : await updateLocation(projectId, selected.id, input));
     }
     case 'factions': {
-      const input = recordToFactionInput(normalizedValues);
+      const input = recordToFactionInput(Object.fromEntries(Object.entries(normalizedValues).map(([key, value]) =>
+        [key, !isNew && typeof value === 'string' && !value.trim() ? null : value])));
+      if (!isNew && input.parentId === (selected.fields.parentId ?? null)) delete input.parentId;
       return factionToRecord(isNew ? await createFaction(projectId, input) : await updateFaction(projectId, selected.id, input));
     }
     case 'species': {
@@ -212,5 +214,12 @@ export async function saveLocationFields(projectId: string, _kind: ModuleKind, s
 export function saveEntityFields(projectId: string, kind: ModuleKind, selected: EntityRecord, values: Record<string, unknown>) {
   if (kind === 'characters') return saveCharacterFields(projectId, kind, selected, values);
   if (kind === 'locations') return saveLocationFields(projectId, kind, selected, values);
+  if (kind === 'factions') {
+    const normalized = Object.fromEntries(Object.entries(values).map(([key, value]) =>
+      [key, typeof value === 'string' && !value.trim() || value === undefined ? null : value]));
+    const converted = recordToFactionInput(normalized) as Record<string, unknown>;
+    const input = Object.fromEntries(Object.keys(values).filter(key => key in converted).map(key => [key, converted[key]]));
+    return updateFaction(projectId, selected.id, input).then(faction => factionToRecord(faction));
+  }
   throw new Error('当前模块不支持单项编辑');
 }

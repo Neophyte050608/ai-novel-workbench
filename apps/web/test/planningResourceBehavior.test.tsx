@@ -82,6 +82,93 @@ hooks.deregister();
 
 afterEach(() => { cleanup(); mock.restoreAll(); window.localStorage.clear(); });
 
+test('faction paper editing keeps the organization tree and excludes descendants from parent choices', async () => {
+  const factions = [
+    { id: 'faction-root', projectId: 'novel', name: '夜巡司', ideology: '守护城池', importance: 8, canonStatus: 'confirmed' },
+    { id: 'faction-child', projectId: 'novel', name: '内城分署', parentId: 'faction-root', importance: 6, canonStatus: 'draft' },
+    { id: 'faction-other', projectId: 'novel', name: '暗潮社', importance: 7, canonStatus: 'draft' },
+  ];
+  const writes: { path: string; body: unknown }[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      const body = JSON.parse(String(init.body));
+      writes.push({ path: input, body });
+      return reply({ ...factions[0], ...body });
+    }
+    if (input.endsWith('/factions')) return reply(factions);
+    if (input.includes('/faction-root/profile')) return reply({ faction: factions[0] });
+    return reply([]);
+  });
+  render(<EntityModule projectId="novel" config={moduleConfigs.factions} />);
+  await screen.findByRole('heading', { name: '夜巡司' });
+  fireEvent.click(screen.getByRole('button', { name: '修改核心理念' }));
+  const input = await screen.findByRole('textbox', { name: '核心理念' });
+  assert.ok(document.querySelector('.spirit-entity-list'));
+  fireEvent.change(input, { target: { value: ' ' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存此项' }));
+  await waitFor(() => assert.equal(writes.length, 1));
+  assert.deepEqual(writes[0].body, { ideology: null });
+  fireEvent.click(screen.getByRole('button', { name: /整页执笔态/ }));
+  const parent = screen.getByRole('combobox', { name: '上级势力' });
+  fireEvent.click(parent);
+  const options = screen.getAllByRole('option').map(option => option.textContent);
+  assert.ok(options.some(text => text?.includes('暗潮社')));
+  assert.equal(options.some(text => text?.includes('夜巡司') || text?.includes('内城分署')), false);
+});
+
+test('new faction uses a blank centered form and keeps linked summaries out of the editable fields', async () => {
+  mock.method(globalThis, 'fetch', async (input: string) => input.endsWith('/factions')
+    ? reply([{ id: 'root', name: '夜巡司', importance: 8, canonStatus: 'confirmed' }])
+    : input.includes('/root/profile') ? reply({ faction: { id: 'root', name: '夜巡司', importance: 8, canonStatus: 'confirmed' } })
+      : reply([]));
+  render(<EntityModule projectId="novel" config={moduleConfigs.factions} />);
+  await screen.findByRole('heading', { name: '夜巡司' });
+  fireEvent.click(screen.getByRole('button', { name: /新增势力/ }));
+  const dialog = await screen.findByRole('dialog', { name: '新增势力' });
+  assert.equal((within(dialog).getByRole('textbox', { name: '势力名' }) as HTMLInputElement).value, '');
+  assert.equal(within(dialog).queryByRole('textbox', { name: /成员|相关规则|备注/ }), null);
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  assert.ok(screen.getByRole('heading', { name: '夜巡司' }));
+});
+
+test('faction state save updates the current stage and base-save reload keeps the same tree', async () => {
+  const faction = { id: 'root', projectId: 'novel', name: '夜巡司', goal: '基础目标', ideology: '旧理念', importance: 8, canonStatus: 'confirmed' };
+  let stage = { id: 'state-one', factionId: 'root', stage: '雾夜', goal: '旧阶段目标', orderIndex: 1 };
+  let stateSaved = false;
+  let baseSaved = false;
+  const list = deferred<unknown>();
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH' && input.endsWith('/states/state-one')) {
+      stage = { ...stage, ...JSON.parse(String(init.body)) };
+      stateSaved = true;
+      return reply(stage);
+    }
+    if (init?.method === 'PATCH' && input.endsWith('/factions/root')) {
+      baseSaved = true;
+      return reply({ ...faction, ...JSON.parse(String(init.body)) });
+    }
+    if (input.endsWith('/factions')) return reply(baseSaved ? await list.promise : [faction]);
+    if (input.endsWith('/factions/root/profile')) return reply({ faction, latestState: stage });
+    if (input.endsWith('/factions/root/states')) return reply([stage]);
+    return reply([]);
+  });
+  render(<EntityModule projectId="novel" config={moduleConfigs.factions} />);
+  const stagePanel = await screen.findByRole('region', { name: '当前势力阶段' });
+  fireEvent.click(screen.getByRole('button', { name: /编辑势力状态/ }));
+  const dialog = await screen.findByRole('dialog', { name: '编辑势力状态' });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '目标' }), { target: { value: '新的阶段目标' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.ok(stateSaved));
+  await waitFor(() => assert.ok(stagePanel.textContent?.includes('新的阶段目标')));
+  const tree = document.querySelector('.spirit-entity-tree');
+  fireEvent.click(screen.getByRole('button', { name: '修改核心理念' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: '核心理念' }), { target: { value: '新理念' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存此项' }));
+  await waitFor(() => assert.ok(baseSaved));
+  assert.equal(document.querySelector('.spirit-entity-tree'), tree);
+  await act(async () => { list.resolve([faction]); });
+});
+
 const relation = { id: 'relation-one', projectId: 'novel', sourceType: 'character', sourceId: 'a', targetType: 'character', targetId: 'b',
   relationType: 'ally', label: '同行', description: '一起追查', isCurrent: true, importance: 5, strength: 7, canonStatus: 'draft', createdAt: '', updatedAt: '' } as const;
 
@@ -272,7 +359,7 @@ test('generation preview retains failed content and exposes the return action in
   const onReturn = mock.fn();
   render(<StreamingPreview title="地点建议" status="failed" hasText error="模型连接断开"
     onStop={() => {}} onReturn={onReturn} groups={[{ fields: [{ label: '名称', value: '旧城' }] }]} />);
-  assert.match(screen.getByRole('alert').textContent ?? '', /模型连接断开/);
+  assert.match(within(screen.getByRole('region', { name: '地点建议生成预览' })).getByRole('alert').textContent ?? '', /模型连接断开/);
   assert.ok(screen.getByText('旧城'));
   assert.equal(screen.queryByRole('button', { name: '停止生成' }), null);
   fireEvent.click(screen.getByRole('button', { name: '返回待审建议' }));

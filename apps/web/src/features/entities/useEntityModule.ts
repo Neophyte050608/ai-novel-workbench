@@ -7,7 +7,7 @@ import { moduleConfigs } from './config';
 import { locationAliases, rootLocationOption } from './locationFields';
 import { draftRecord, filterEntityRecords, isPersistedEntityId, type DetailTab, type EntityRecord, type FilterState, type ModuleKind } from './model';
 
-type EditorFormApi = { validate: () => Promise<Record<string, unknown>> };
+type EditorFormApi = { validate: () => Promise<Record<string, unknown>>; getValues?: () => Record<string, unknown> };
 type Notice = { type: 'success' | 'error'; title: string; content?: string };
 export type EntityModuleDependencies = {
   loadRecords: (projectId: string, kind: ModuleKind) => Promise<EntityRecord[]>;
@@ -23,7 +23,7 @@ const ignoreNotice = () => {};
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export function useEntityModule({ projectId, kind, loadRecords, loadProfile, saveRecord, saveField, deleteRecord, notify = ignoreNotice, onRecordsChanged }: EntityModuleDependencies & { projectId: string; kind: ModuleKind; onRecordsChanged?: () => void | Promise<void> }) {
-  const paperEditing = kind === 'characters' || kind === 'locations';
+  const paperEditing = kind === 'characters' || kind === 'locations' || kind === 'factions';
   const scope = useMemo(() => ({ projectId, kind }), [projectId, kind]);
   const initial = useMemo(() => {
     const stored = readEntityModuleState(scope.projectId, scope.kind);
@@ -172,6 +172,7 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
     setEditorError(undefined);
     setFieldKey(undefined); setConfirming(false);
     setInitialValues(kind === 'locations' ? { ...selected?.fields, parentId: selected?.fields.parentId || rootLocationOption, aliases: locationAliases(selected?.fields.aliases) } : selected?.fields ?? {});
+    if (kind === 'factions') setInitialValues({ ...selected?.fields, parentId: selected?.fields.parentId || '__top_faction__', aliases: selected?.fields.aliases ?? [] });
     editorRevision.current++;
     saveInFlight.current = false;
   }
@@ -186,6 +187,7 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
       changeEditor(true);
       setCreating(true);
       setInitialValues(kind === 'locations' ? { ...fresh.fields, parentId: rootLocationOption, aliases: [] } : fresh.fields);
+      if (kind === 'factions') setInitialValues({ ...fresh.fields, parentId: '__top_faction__', aliases: [] });
     });
   }
 
@@ -238,10 +240,12 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
     saveInFlight.current = true;
     const request = ++mutation.current;
     const revision = editorRevision.current;
+    const snapshot = formApi.getValues ? structuredClone(formApi.getValues()) : undefined;
     const isCurrent = () => currentScope.current === scope && currentId.current === selected.id && mutation.current === request;
     let values: Record<string, unknown>;
     try {
-      values = await formApi.validate();
+      const validated = await formApi.validate();
+      values = snapshot ?? validated;
     } catch {
       // Semi marks invalid fields in place.
       if (isCurrent()) saveInFlight.current = false;
@@ -318,7 +322,9 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
     list: { records, visibleRecords: filterEntityRecords(records, query, filter, kind), loading, loadError, query, filter, selectedId },
     selection: { selected, detailTab },
     editor: { editing, creating, saving, formApi, fieldKey, confirming, initialValues, error: editorError, setFormApi, markDirty: () => { editorRevision.current++; markDirty(dirtyKey); } },
-    actions: { setQuery, setFilter, setDetailTab: (tab: DetailTab) => {
+    actions: { setQuery, setFilter, profileChanged: () => {
+      if (currentScope.current === scope && currentId.current === selected?.id) setProfileRevision(value => value + 1);
+    }, setDetailTab: (tab: DetailTab) => {
       if (tab === detailTab || !confirmUnsavedNavigation()) return;
       if (paperEditing && editing) changeEditor(false);
       setDetailTab(tab);

@@ -20,6 +20,8 @@ v6 原型逐页对齐的第一页面「小说卷宗」已实现原地编辑、�
 
 第八页面「关系脉络」已补人物图谱/台账双视图、关系原地编辑、阶段记录与真实证据回跳，见 [关系前端对齐记录](development/relationships-v6-alignment-2026-12-06.md)。
 
+第九页面「势力关系」已补基础设定原地编辑、保留组织树的整页执笔、居中新增及独立阶段同步，见 [势力前端对齐记录](development/factions-v6-alignment-2026-12-06.md)。
+
 主角建档、人物关系分类、字段补全和写作增补的行业参考见 [故事准备质量调研](research/story-preparation-industry-review-2026-12-05.md)。
 
 新书与故事准备的流式预览、停止及恢复见 [流式生成](modules/streaming-generation.md)。

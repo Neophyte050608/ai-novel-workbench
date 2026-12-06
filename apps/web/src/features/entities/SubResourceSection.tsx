@@ -15,12 +15,12 @@ type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getForm
 
 type SubResourceSnapshot = { data?: SubResourceRecord[]; isPending: boolean; error: Error | null; refetch: () => Promise<unknown>; onChange: () => Promise<unknown> };
 
-export function SubResourceSections({ projectId, parentId, configs, snapshots }: { projectId: string; parentId: string; configs: SubResourceConfig[]; snapshots?: ReadonlyMap<string, SubResourceSnapshot> }) {
+export function SubResourceSections({ projectId, parentId, configs, snapshots, onChanged }: { projectId: string; parentId: string; configs: SubResourceConfig[]; snapshots?: ReadonlyMap<string, SubResourceSnapshot>; onChanged?: () => void }) {
   if (!isPersistedEntityId(parentId) || configs.length === 0) return null;
-  return <div style={{ display: 'grid', gap: 'var(--spirit-section-gap)' }}>{configs.map((config) => <SubResourceSection key={JSON.stringify([projectId, parentId, config.kind])} projectId={projectId} parentId={parentId} config={config} snapshot={snapshots?.get(config.kind)} />)}</div>;
+  return <div style={{ display: 'grid', gap: 'var(--spirit-section-gap)' }}>{configs.map((config) => <SubResourceSection key={JSON.stringify([projectId, parentId, config.kind])} projectId={projectId} parentId={parentId} config={config} snapshot={snapshots?.get(config.kind)} onChanged={onChanged} />)}</div>;
 }
 
-function SubResourceSection({ projectId, parentId, config, snapshot }: { projectId: string; parentId: string; config: SubResourceConfig; snapshot?: SubResourceSnapshot }) {
+function SubResourceSection({ projectId, parentId, config, snapshot, onChanged }: { projectId: string; parentId: string; config: SubResourceConfig; snapshot?: SubResourceSnapshot; onChanged?: () => void }) {
   const [localItems, setItems] = useState<SubResourceRecord[]>([]);
   const [localLoading, setLoading] = useState(true);
   const [sheetVisible, setSheetVisible] = useState(false);
@@ -108,6 +108,7 @@ function SubResourceSection({ projectId, parentId, config, snapshot }: { project
       if (!snapshot) setItems((current) => current.some((item) => item.id === saved.id) ? current.map((item) => item.id === saved.id ? saved : item) : [saved, ...current]);
       Notification.success({ title: t('messages.saveSuccess') });
       closeSheetAfterSave();
+      onChanged?.();
       if (snapshot) void snapshot.onChange();
       else void refresh();
     } catch (error) {
@@ -122,6 +123,7 @@ function SubResourceSection({ projectId, parentId, config, snapshot }: { project
       await deleteSubResource(projectId, parentId, config, item.id);
       if (!snapshot) setItems((current) => current.filter((currentItem) => currentItem.id !== item.id));
       Notification.success({ title: t('messages.deleteSuccess') });
+      onChanged?.();
       if (snapshot) void snapshot.onChange();
     } catch (error) {
       Notification.error({ title: t('messages.deleteFailed'), content: String((error as Error).message ?? error) });

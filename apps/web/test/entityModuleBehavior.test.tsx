@@ -28,6 +28,30 @@ test('restores a location tab and visible map filters without applying the old g
   assert.deepEqual(result.current.list.filter, { highDanger: true, nonPublic: true, canonStatus: 'draft' });
 });
 
+test('faction single-field save preserves later edits and protects selection', async () => {
+  const pending = deferred<EntityRecord>();
+  const saveField = mock.fn(() => pending.promise);
+  const confirm = mock.method(window, 'confirm', () => false);
+  const { result, rerender } = setup({ saveField });
+  rerender({ projectId: 'novel-a', kind: 'factions' });
+  await waitFor(() => assert.equal(result.current.selection.selected?.id, first.id));
+  act(() => result.current.actions.openField('ideology'));
+  assert.equal(result.current.editor.fieldKey, 'ideology');
+  let values = { ideology: '守护城池' };
+  act(() => result.current.editor.setFormApi({ getValues: () => values, validate: async () => values } as never));
+  act(() => result.current.editor.markDirty());
+  act(() => { void result.current.actions.save(); });
+  await waitFor(() => assert.equal(saveField.mock.callCount(), 1));
+  values = { ideology: '保存后继续执笔' };
+  act(() => result.current.editor.markDirty());
+  await act(async () => pending.resolve({ ...first, fields: { ...first.fields, ideology: '守护城池' } }));
+  assert.equal(result.current.editor.editing, true);
+  assert.deepEqual(saveField.mock.calls[0].arguments[3], { ideology: '守护城池' });
+  act(() => result.current.actions.selectRecord(second.id));
+  assert.equal(confirm.mock.callCount(), 1);
+  assert.equal(result.current.selection.selected?.id, first.id);
+});
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => { resolve = done; });
