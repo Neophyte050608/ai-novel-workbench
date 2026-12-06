@@ -8,27 +8,34 @@ import { formatDate, shortId } from './chapterDisplay';
 
 const { Text, Paragraph } = Typography;
 
-export function ChapterSummaryPanel({ summaries, currentSummary, currentVersionId, rollingUp, stampedSummaryId, onCreate, onEdit, onAction, onRollup }: {
+export function ChapterSummaryPanel({ summaries, currentSummary, currentVersionId, rollingUp, stampedSummaryId, hasPendingSummaryDraft, onOpenSummaryAi, onCreate, onEdit, onAction, onRollup }: {
   summaries: ChapterSummary[];
   currentSummary?: ChapterSummary | null;
   currentVersionId?: string | null;
   rollingUp: boolean;
   stampedSummaryId?: string;
+  hasPendingSummaryDraft?: boolean;
+  onOpenSummaryAi?: () => void;
   onCreate: () => void;
   onEdit: (summary: ChapterSummary) => void;
   onAction: (summary: ChapterSummary, action: 'confirm' | 'archive' | 'restore' | 'delete') => void;
   onRollup: () => void;
 }) {
   return <div className="spirit-chapter-summary-stack" style={{ display: 'grid', gap: 12 }}>
-    {summaries.length === 0 ? <EmptyState title="暂无章节摘要" description="可手动新增，或先确认场景摘要后从场景摘要汇总。" /> : <div style={{ display: 'grid', gap: 10 }}>
+    {summaries.length === 0 ? <EmptyState title="暂无章节摘要" description="可让书灵 AI 提炼章节摘要，也可手动新增或按规则从已确认场景摘要汇总。" /> : <div style={{ display: 'grid', gap: 10 }}>
       {summaries.map((summary) => <SummaryItem key={summary.id} summary={summary} currentSummaryId={currentSummary?.id} currentVersionId={currentVersionId} stamped={summary.id === stampedSummaryId} onEdit={() => onEdit(summary)} onAction={(action) => onAction(summary, action)} />)}
     </div>}
     <div className="spirit-chapter-summary-actions">
       <Space wrap>
+        {onOpenSummaryAi ? (
+          <Button className="spirit-scene-ai-trigger" onClick={onOpenSummaryAi}>
+            {hasPendingSummaryDraft ? '审阅摘要草案' : 'AI 提炼章节摘要'}
+          </Button>
+        ) : null}
         <Button onClick={onRollup} loading={rollingUp}>从场景摘要汇总</Button>
         <Button theme="borderless" icon={<IconPlus />} onClick={onCreate}>新增章节摘要</Button>
       </Space>
-      <Text type="tertiary" size="small">汇总得到草稿，确认后才作为可靠上下文；确认不会自动写入事实或人物状态。</Text>
+      <Text type="tertiary" size="small">「从场景摘要汇总」仅按规则拼接，不会调用 AI；AI 提炼与汇总均先落为草稿，需手动确认后才作为可靠上下文，且确认不会自动写入事实或人物状态。</Text>
     </div>
   </div>;
 }

@@ -127,6 +127,27 @@ export class ScenesService {
     });
   }
 
+  findCurrentVersionForContext(projectId: string, scene: Pick<SceneBoundary, 'chapterId' | 'id' | 'currentVersionId'>) {
+    if (!scene.currentVersionId) return null;
+    return this.prisma.sceneVersion.findFirst({
+      where: { projectId, chapterId: scene.chapterId, sceneId: scene.id, id: scene.currentVersionId, deletedAt: null },
+      select: { id: true, content: true, wordCount: true, source: true, changeSummary: true, createdAt: true, updatedAt: true },
+    });
+  }
+
+  findNextSceneInChapter(projectId: string, scene: Pick<SceneBoundary, 'chapterId' | 'id'> & { orderIndex: number }) {
+    return this.prisma.scene.findFirst({
+      where: {
+        projectId,
+        chapterId: scene.chapterId,
+        orderIndex: { gt: scene.orderIndex },
+        canonStatus: { not: 'archived' },
+        deletedAt: null,
+      },
+      orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
+    });
+  }
+
   findConfirmedSummary(projectId: string, chapterId: string, sceneId: string) {
     return this.prisma.sceneSummary.findFirst({
       where: { projectId, chapterId, sceneId, canonStatus: 'confirmed', deletedAt: null },
@@ -379,6 +400,41 @@ export class ScenesService {
     return service.createPlan(projectId, sceneId, { ...dto, sourceType: 'generated_draft', sourceId: draftId });
   }
 
+  async getNextSceneOrderIndex(projectId: string, chapterId: string) {
+    const last = await this.prisma.scene.findFirst({
+      where: { projectId, chapterId, deletedAt: null },
+      orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }],
+      select: { orderIndex: true },
+    });
+    return (last?.orderIndex ?? -1) + 1;
+  }
+
+  async createGeneratedScene(projectId: string, chapterId: string, dto: CreateSceneDto, draftId: string) {
+    if (!this.transactionClient) throw new BadRequestException('draft application requires transaction');
+    const { povCharacterId: rawPov, primaryLocationId: rawLoc, ...rest } = dto;
+    const povCharacterId = await this.resolveOptionalCharacterId(projectId, rawPov);
+    const primaryLocationId = await this.resolveOptionalLocationId(projectId, rawLoc);
+    return this.createScene(projectId, chapterId, {
+      ...rest,
+      ...(povCharacterId ? { povCharacterId } : {}),
+      ...(primaryLocationId ? { primaryLocationId } : {}),
+      sourceType: 'generated_draft',
+      sourceId: draftId,
+    });
+  }
+
+  private async resolveOptionalCharacterId(projectId: string, characterId?: string | null) {
+    if (typeof characterId !== 'string' || !characterId.trim()) return undefined;
+    const found = await this.prisma.character.findFirst({ where: { id: characterId.trim(), projectId, deletedAt: null }, select: { id: true } });
+    return found?.id;
+  }
+
+  private async resolveOptionalLocationId(projectId: string, locationId?: string | null) {
+    if (typeof locationId !== 'string' || !locationId.trim()) return undefined;
+    const found = await this.prisma.location.findFirst({ where: { id: locationId.trim(), projectId, deletedAt: null }, select: { id: true } });
+    return found?.id;
+  }
+
   createGeneratedVersion(projectId: string, sceneId: string, dto: CreateSceneVersionDto, draftId: string) {
     if (!this.transactionClient) throw new BadRequestException('draft application requires transaction');
     const service = this.withClient(this.prisma);
@@ -445,10 +501,26 @@ export class ScenesService {
 
   async createSummary(projectId: string, sceneId: string, dto: CreateSceneSummaryDto) {
     this.validateSummaryBody(dto, false);
+    this.assertGeneratedSource(dto);
     const scene = await this.getScene(projectId, sceneId);
     await this.ensureVersionBoundary(projectId, scene.chapterId, sceneId, dto.sceneVersionId, false, 'sceneVersionId');
     return this.prisma.sceneSummary.create({
       data: { ...this.normalizeSummaryData(dto), projectId, chapterId: scene.chapterId, sceneId, summary: dto.summary.trim(), canonStatus: 'draft' },
+    });
+  }
+
+  async createGeneratedSummary(projectId: string, sceneId: string, dto: CreateSceneSummaryDto, draftId: string) {
+    if (!this.transactionClient) throw new BadRequestException('draft application requires transaction');
+    const scene = await this.getScene(projectId, sceneId);
+    const sceneVersionId = await this.resolveOptionalSceneVersionId(projectId, scene.chapterId, sceneId, dto.sceneVersionId);
+    const service = this.withClient(this.prisma);
+    service.generatedDraftSource = draftId;
+    return service.createSummary(projectId, sceneId, {
+      ...dto,
+      sceneVersionId,
+      createdBy: dto.createdBy ?? 'ai',
+      sourceType: 'generated_draft',
+      sourceId: draftId,
     });
   }
 
@@ -498,12 +570,52 @@ export class ScenesService {
 
   async createHandoff(projectId: string, sceneId: string, dto: CreateSceneHandoffDto) {
     this.validateHandoffBody(dto, false);
+    this.assertGeneratedSource(dto);
     const scene = await this.getScene(projectId, sceneId);
     await this.ensureVersionBoundary(projectId, scene.chapterId, sceneId, dto.sceneVersionId, false, 'sceneVersionId');
     await this.ensureNextSceneBoundary(projectId, dto.nextSceneId);
     return this.prisma.sceneHandoff.create({
       data: { ...this.normalizeHandoffData(dto), projectId, chapterId: scene.chapterId, sceneId, canonStatus: 'draft' },
     });
+  }
+
+  async createGeneratedHandoff(projectId: string, sceneId: string, dto: CreateSceneHandoffDto, draftId: string) {
+    if (!this.transactionClient) throw new BadRequestException('draft application requires transaction');
+    const scene = await this.getScene(projectId, sceneId);
+    const sceneVersionId = await this.resolveOptionalSceneVersionId(projectId, scene.chapterId, sceneId, dto.sceneVersionId);
+    let nextSceneId = await this.resolveOptionalSceneId(projectId, dto.nextSceneId);
+    if (!nextSceneId) {
+      const nextScene = await this.findNextSceneInChapter(projectId, scene);
+      nextSceneId = nextScene?.id;
+    }
+    const service = this.withClient(this.prisma);
+    service.generatedDraftSource = draftId;
+    return service.createHandoff(projectId, sceneId, {
+      ...dto,
+      sceneVersionId,
+      nextSceneId,
+      createdBy: dto.createdBy ?? 'ai',
+      sourceType: 'generated_draft',
+      sourceId: draftId,
+    });
+  }
+
+  private async resolveOptionalSceneVersionId(projectId: string, chapterId: string, sceneId: string, versionId?: string | null) {
+    if (typeof versionId !== 'string' || !versionId.trim()) return undefined;
+    const found = await this.prisma.sceneVersion.findFirst({
+      where: { id: versionId.trim(), projectId, chapterId, sceneId, deletedAt: null },
+      select: { id: true },
+    });
+    return found?.id;
+  }
+
+  private async resolveOptionalSceneId(projectId: string, sceneId?: string | null) {
+    if (typeof sceneId !== 'string' || !sceneId.trim()) return undefined;
+    const found = await this.prisma.scene.findFirst({
+      where: { id: sceneId.trim(), projectId, deletedAt: null },
+      select: { id: true },
+    });
+    return found?.id;
   }
 
   async updateHandoff(projectId: string, handoffId: string, dto: UpdateSceneHandoffDto) {

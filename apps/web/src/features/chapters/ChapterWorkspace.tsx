@@ -7,6 +7,9 @@ import { WritingFlowPanel } from './ChapterFlowPanel';
 import { ChapterSummaryPanel } from './ChapterSummaryPanel';
 import { ChapterVersionPanel } from './ChapterVersionPanel';
 import { AiDraftEntry, AiDraftPanel, ContextPanel } from './ChapterContextPanel';
+import { ChapterSceneAiDialog, type SceneAiMode } from './ChapterSceneAiDialog';
+import { ChapterSceneBodyRecapDialog, type SceneBodyRecapDialogRequest } from './ChapterSceneBodyRecapDialog';
+import { ChapterChapterAiDialog, type ChapterAiDialogMode } from './ChapterChapterAiDialog';
 import { SceneResourceForm } from './SceneResourceForm';
 import { EmptyState, SheetFooter } from './ChapterWorkspaceParts';
 import { fieldLabelStyle, textareaStyle, versionLabel } from './chapterDisplay';
@@ -98,7 +101,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   } = useChapterWorkspaceReads({ projectId, selectedChapterId, chapterScope, selectedSceneRef, setSelectedChapterId, setSelectedSceneId, hasDirtyBody: () => Boolean(latestBody.current?.dirty) });
   const currentVersion = profile?.currentVersion;
   const currentProgress = selectedChapterId ? chapterProgress[selectedChapterId] : undefined;
-  const { draftContent, draftSummary, editBody, latestBody, replaceBody, saveAndActivate, setSaveAndActivate, savingVersion, setSavingVersion, includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, setAssembling, handleSaveVersion, handleActivateVersion, handlePreviewVersion, handleAssembleFromScenes } = useChapterBodySession({ projectId, selectedChapter, profile, profileLoading, chapterScope, currentProgress, unsavedGuard, refreshChapters, refreshProfile, setActiveTab, clearInlineError, keepInlineError });
+  const { draftContent, draftSummary, hasDirtyBody, editBody, latestBody, replaceBody, saveAndActivate, setSaveAndActivate, savingVersion, setSavingVersion, includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, setAssembling, handleSaveVersion, handleActivateVersion, handlePreviewVersion, handleAssembleFromScenes } = useChapterBodySession({ projectId, selectedChapter, profile, profileLoading, chapterScope, currentProgress, unsavedGuard, refreshChapters, refreshProfile, setActiveTab, clearInlineError, keepInlineError });
 
   const { editingSummary, setEditingSummary, summarySaving, setSummaryFormApi, rollingUpSummary, saveSummary, markSummaryDirty, handleSummaryAction, handleRollupSummaryFromScenes } = useChapterSummarySession({ projectId, selectedChapter, chapterScope, unsavedGuard, clearInlineError, keepInlineError, refreshProfile, setActiveTab });
   const selectedScene = useMemo(() => chapterScenes.find((scene) => scene.id === selectedSceneId), [chapterScenes, selectedSceneId]);
@@ -113,6 +116,9 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     resetSelection();
     setEditingScene(undefined);
     setEditingChapter(undefined);
+    setSceneAiMode(undefined);
+    setSceneBodyRecapDialog(undefined);
+    setChapterAiMode(undefined);
     setSaving(false);
     return () => { chapterScope.current = { projectId: selectionScope.projectId, id: undefined }; };
   }, [selectionScope, replaceBody, resetDirty, resetSelection, setAssembling, setSavingVersion]);
@@ -123,7 +129,38 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   const sceneOptions = useMemo(() => chapterScenes.map((scene) => ({ value: scene.id, label: scene.title || `场景 #${scene.orderIndex}` })), [chapterScenes]);
   const characterOptions = useMemo(() => characters.map((character) => ({ value: character.id, label: character.name })), [characters]);
   const locationOptions = useMemo(() => locations.map((location) => ({ value: location.id, label: location.name })), [locations]);
+  const [sceneAiMode, setSceneAiMode] = useState<SceneAiMode>();
+  const [sceneBodyRecapDialog, setSceneBodyRecapDialog] = useState<SceneBodyRecapDialogRequest>();
+  const [chapterAiMode, setChapterAiMode] = useState<ChapterAiDialogMode>();
   const relevantAiDrafts = useMemo(() => filterRelevantDrafts(aiDrafts, selectedChapterId, selectedSceneId), [aiDrafts, selectedChapterId, selectedSceneId]);
+  const pendingChapterScenesDraft = useMemo(
+    () => aiDrafts.find((draft) => draft.status === 'pending' && draft.targetType === 'chapter_scenes' && draft.targetId === selectedChapterId),
+    [aiDrafts, selectedChapterId],
+  );
+  const pendingChapterVersionDraft = useMemo(
+    () => aiDrafts.find((draft) => draft.status === 'pending' && draft.targetType === 'chapter_version' && draft.targetId === selectedChapterId),
+    [aiDrafts, selectedChapterId],
+  );
+  const pendingChapterSummaryDraft = useMemo(
+    () => aiDrafts.find((draft) => draft.status === 'pending' && draft.targetType === 'chapter_summary' && draft.targetId === selectedChapterId),
+    [aiDrafts, selectedChapterId],
+  );
+  const pendingScenePlanDraft = useMemo(
+    () => aiDrafts.find((draft) => draft.status === 'pending' && draft.targetType === 'scene_plan' && draft.targetId === selectedSceneId),
+    [aiDrafts, selectedSceneId],
+  );
+  const pendingSceneVersionDraft = useMemo(
+    () => aiDrafts.find((draft) => draft.status === 'pending' && draft.targetType === 'scene_version' && draft.targetId === selectedSceneId),
+    [aiDrafts, selectedSceneId],
+  );
+  const pendingSceneSummaryDraft = useMemo(
+    () => aiDrafts.find((draft) => draft.status === 'pending' && draft.targetType === 'scene_summary' && draft.targetId === selectedSceneId),
+    [aiDrafts, selectedSceneId],
+  );
+  const pendingSceneHandoffDraft = useMemo(
+    () => aiDrafts.find((draft) => draft.status === 'pending' && draft.targetType === 'scene_handoff' && draft.targetId === selectedSceneId),
+    [aiDrafts, selectedSceneId],
+  );
 
   useEffect(() => {
     if (!mainPanelRef.current || !selectedChapterId || turnedChapter.current === selectedChapterId) return;
@@ -249,10 +286,90 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     unsavedGuard.guard(key, close);
   }
 
-  async function refreshAfterDraftApply(draft: GeneratedDraft) {
+  async function refreshAfterDraftApply(draft: GeneratedDraft, appliedDraft?: GeneratedDraft) {
     if (!selectedChapter) return;
-    await Promise.all([refreshChapters(), refreshProfile(selectedChapter.id), refreshSelectedChapterScenes(selectedChapter.id, selectedSceneId)]);
-    if (selectedSceneId && (draft.targetType === 'scene_version' || draft.targetType === 'scene_plan')) await refreshSelectedSceneDetail(selectedSceneId);
+    const appliedIds = ((appliedDraft?.generationMetadata ?? draft.generationMetadata) as { appliedSceneIds?: string[] } | null | undefined)?.appliedSceneIds;
+    const preferredSceneId = draft.targetType === 'chapter_scenes' ? appliedIds?.[0] ?? selectedSceneId : selectedSceneId;
+    await Promise.all([
+      refreshChapters(),
+      refreshProfile(selectedChapter.id),
+      refreshSelectedChapterScenes(selectedChapter.id, preferredSceneId),
+      refreshAllChapterProgress(),
+      refreshAiDrafts(),
+    ]);
+    if (
+      preferredSceneId &&
+      (
+        draft.targetType === 'scene_version' ||
+        draft.targetType === 'scene_plan' ||
+        draft.targetType === 'scene_summary' ||
+        draft.targetType === 'scene_handoff' ||
+        draft.targetType === 'chapter_scenes'
+      )
+    ) {
+      await refreshSelectedSceneDetail(preferredSceneId);
+    }
+    if (draft.targetType === 'scene_plan') setSceneTab('plan');
+    if (draft.targetType === 'scene_version') setSceneTab('version');
+    if (draft.targetType === 'scene_summary') setSceneTab('summary');
+    if (draft.targetType === 'scene_handoff') setSceneTab('handoff');
+    if (draft.targetType === 'chapter_version') {
+      if (!latestBody.current?.dirty) replaceBody();
+      setActiveTab('body');
+    }
+    if (draft.targetType === 'chapter_summary') setActiveTab('summaries');
+  }
+
+  function openDraftEditorOrStructuredAi(draft: GeneratedDraft) {
+    if (draft.targetType === 'chapter_scenes') {
+      setDraftSheetOpen(false);
+      setSceneAiMode('chapter_scenes');
+      return;
+    }
+    if (draft.targetType === 'chapter_version' || draft.targetType === 'chapter_summary') {
+      setDraftSheetOpen(false);
+      setActiveTab(draft.targetType === 'chapter_version' ? 'body' : 'summaries');
+      setChapterAiMode(draft.targetType);
+      return;
+    }
+    if (draft.targetType === 'scene_plan') {
+      setDraftSheetOpen(false);
+      if (draft.targetId && draft.targetId !== selectedSceneId) selectScene(draft.targetId);
+      setSceneTab('plan');
+      setSceneAiMode('scene_plan');
+      return;
+    }
+    if (draft.targetType === 'scene_version') {
+      setDraftSheetOpen(false);
+      if (draft.targetId && draft.targetId !== selectedSceneId) selectScene(draft.targetId);
+      setSceneTab('version');
+      setSceneBodyRecapDialog({ mode: 'scene_version' });
+      return;
+    }
+    if (draft.targetType === 'scene_summary' || draft.targetType === 'scene_handoff') {
+      setDraftSheetOpen(false);
+      if (draft.targetId && draft.targetId !== selectedSceneId) selectScene(draft.targetId);
+      setSceneTab(draft.targetType === 'scene_summary' ? 'summary' : 'handoff');
+      setSceneBodyRecapDialog({ mode: 'scene_recap', scope: draft.targetType === 'scene_summary' ? 'summary' : 'handoff' });
+      return;
+    }
+    setEditingAiDraft({ draft, payloadText: safeStringify(draft.payload), textPreview: draft.textPreview ?? '', feedback: draft.feedback ?? '' });
+  }
+
+  function handleDraftRegenerateAction(draft: GeneratedDraft) {
+    if (
+      draft.targetType === 'chapter_scenes' ||
+      draft.targetType === 'chapter_version' ||
+      draft.targetType === 'chapter_summary' ||
+      draft.targetType === 'scene_plan' ||
+      draft.targetType === 'scene_version' ||
+      draft.targetType === 'scene_summary' ||
+      draft.targetType === 'scene_handoff'
+    ) {
+      openDraftEditorOrStructuredAi(draft);
+      return;
+    }
+    void handleRegenerateAiDraft(draft);
   }
 
   function handleSuggestionAction(item: NextSuggestion) {
@@ -341,6 +458,15 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
             summaries={sceneSummaries}
             handoffs={sceneHandoffs}
             stampedResourceId={stampedSceneResourceId}
+            hasPendingBreakdownDraft={Boolean(pendingChapterScenesDraft)}
+            hasPendingScenePlanDraft={Boolean(pendingScenePlanDraft)}
+            hasPendingSceneVersionDraft={Boolean(pendingSceneVersionDraft)}
+            hasPendingSceneSummaryDraft={Boolean(pendingSceneSummaryDraft)}
+            hasPendingSceneHandoffDraft={Boolean(pendingSceneHandoffDraft)}
+            onAiBreakdownChapter={() => setSceneAiMode('chapter_scenes')}
+            onAiGenerateScenePlan={() => setSceneAiMode('scene_plan')}
+            onAiGenerateSceneVersion={() => setSceneBodyRecapDialog({ mode: 'scene_version' })}
+            onAiGenerateSceneRecap={(scope) => setSceneBodyRecapDialog({ mode: 'scene_recap', scope })}
             onSelectScene={selectScene}
             onCreateScene={() => { if (selectedChapter) setEditingScene({ mode: 'create', chapterId: selectedChapter.id }); }}
             onEditScene={(scene) => setEditingScene({ mode: 'edit', scene, chapterId: scene.chapterId })}
@@ -354,8 +480,8 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
               if (ok && action === 'confirm') setStampedSceneResourceId(item.id);
             }}
           /> : null}
-          {activeTab === 'body' ? <ChapterBodyPanel content={draftContent} setContent={(content) => editBody({ content })} changeSummary={draftSummary} setChangeSummary={(summary) => editBody({ summary })} saveAndActivate={saveAndActivate} setSaveAndActivate={setSaveAndActivate} saving={savingVersion} onSave={() => handleSaveVersion(saveAndActivate)} currentVersion={currentVersion} includeSceneTitles={includeSceneTitles} setIncludeSceneTitles={setIncludeSceneTitles} assembleActivate={assembleActivate} setAssembleActivate={setAssembleActivate} assembling={assembling} onAssemble={handleAssembleFromScenes} hardBlockerCount={currentProgress?.hardBlockers.length ?? 0} /> : null}
-          {activeTab === 'summaries' ? <ChapterSummaryPanel summaries={profile?.summaries ?? []} currentSummary={profile?.currentSummary} currentVersionId={profile?.chapter.currentVersionId ?? selectedChapter.currentVersionId} rollingUp={rollingUpSummary} stampedSummaryId={stampedSummaryId} onCreate={() => setEditingSummary({ mode: 'create', chapterId: selectedChapter.id, currentVersionId: selectedChapter.currentVersionId, formKey: `summary-${++editorSequence.current}` })} onEdit={(summary) => setEditingSummary({ mode: 'edit', summary, chapterId: selectedChapter.id })} onAction={async (summary, action) => {
+          {activeTab === 'body' ? <ChapterBodyPanel content={draftContent} setContent={(content) => editBody({ content })} changeSummary={draftSummary} setChangeSummary={(summary) => editBody({ summary })} saveAndActivate={saveAndActivate} setSaveAndActivate={setSaveAndActivate} saving={savingVersion} onSave={() => handleSaveVersion(saveAndActivate)} currentVersion={currentVersion} includeSceneTitles={includeSceneTitles} setIncludeSceneTitles={setIncludeSceneTitles} assembleActivate={assembleActivate} setAssembleActivate={setAssembleActivate} assembling={assembling} onAssemble={handleAssembleFromScenes} hardBlockerCount={currentProgress?.hardBlockers.length ?? 0} hasPendingChapterVersionDraft={Boolean(pendingChapterVersionDraft)} hasPendingChapterSummaryDraft={Boolean(pendingChapterSummaryDraft)} onOpenChapterVersionAi={() => setChapterAiMode('chapter_version')} onOpenChapterSummaryAi={() => setChapterAiMode('chapter_summary')} /> : null}
+          {activeTab === 'summaries' ? <ChapterSummaryPanel summaries={profile?.summaries ?? []} currentSummary={profile?.currentSummary} currentVersionId={profile?.chapter.currentVersionId ?? selectedChapter.currentVersionId} rollingUp={rollingUpSummary} stampedSummaryId={stampedSummaryId} hasPendingSummaryDraft={Boolean(pendingChapterSummaryDraft)} onOpenSummaryAi={() => setChapterAiMode('chapter_summary')} onCreate={() => setEditingSummary({ mode: 'create', chapterId: selectedChapter.id, currentVersionId: selectedChapter.currentVersionId, formKey: `summary-${++editorSequence.current}` })} onEdit={(summary) => setEditingSummary({ mode: 'edit', summary, chapterId: selectedChapter.id })} onAction={async (summary, action) => {
             const ok = await handleSummaryAction(summary, action);
             if (ok && action === 'confirm') setStampedSummaryId(summary.id);
           }} onRollup={handleRollupSummaryFromScenes} /> : null}
@@ -410,8 +536,63 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     </EditorDialog>
 
     <EditorDialog title="AI 草稿/建议" visible={draftSheetOpen} onCancel={() => setDraftSheetOpen(false)} size="reading">
-      <AiDraftPanel drafts={relevantAiDrafts} loading={aiDraftsLoading} busy={draftActionBusy} activate={applyDraftActivate} setActivate={setApplyDraftActivate} onApply={handleApplyAiDraft} onEdit={(draft) => setEditingAiDraft({ draft, payloadText: safeStringify(draft.payload), textPreview: draft.textPreview ?? '', feedback: draft.feedback ?? '' })} onDiscard={handleDiscardAiDraft} onRegenerate={handleRegenerateAiDraft} />
+      <AiDraftPanel drafts={relevantAiDrafts} loading={aiDraftsLoading} busy={draftActionBusy} activate={applyDraftActivate} setActivate={setApplyDraftActivate} onApply={handleApplyAiDraft} onEdit={openDraftEditorOrStructuredAi} onDiscard={handleDiscardAiDraft} onRegenerate={handleDraftRegenerateAction} />
     </EditorDialog>
+
+    {selectedChapter && sceneAiMode ? (
+      <ChapterSceneAiDialog
+        visible
+        mode={sceneAiMode}
+        projectId={projectId}
+        chapter={selectedChapter}
+        scene={selectedScene}
+        existingSceneCount={chapterScenes.length}
+        hasCurrentPlan={Boolean(selectedSceneProfile?.currentPlan)}
+        pendingDraft={sceneAiMode === 'chapter_scenes' ? pendingChapterScenesDraft : pendingScenePlanDraft}
+        characterOptions={characterOptions}
+        locationOptions={locationOptions}
+        onClose={() => setSceneAiMode(undefined)}
+        onDraftsChanged={refreshAiDrafts}
+        onApplied={refreshAfterDraftApply}
+      />
+    ) : null}
+
+    {selectedChapter && selectedScene && sceneBodyRecapDialog ? (
+      <ChapterSceneBodyRecapDialog
+        visible
+        request={sceneBodyRecapDialog}
+        projectId={projectId}
+        chapter={selectedChapter}
+        scene={selectedScene}
+        hasCurrentPlan={Boolean(selectedSceneProfile?.currentPlan)}
+        currentVersion={selectedSceneProfile?.currentVersion}
+        pendingVersionDraft={pendingSceneVersionDraft}
+        pendingSummaryDraft={pendingSceneSummaryDraft}
+        pendingHandoffDraft={pendingSceneHandoffDraft}
+        onClose={() => setSceneBodyRecapDialog(undefined)}
+        onSwitchRequest={(next) => setSceneBodyRecapDialog(next)}
+        onDraftsChanged={refreshAiDrafts}
+        onApplied={refreshAfterDraftApply}
+      />
+    ) : null}
+
+    {selectedChapter && chapterAiMode ? (
+      <ChapterChapterAiDialog
+        visible
+        mode={chapterAiMode}
+        projectId={projectId}
+        chapter={selectedChapter}
+        currentVersion={currentVersion}
+        confirmedSceneSummaryCount={currentProgress?.confirmedSummaryCount ?? 0}
+        hasDirtyBody={hasDirtyBody}
+        pendingVersionDraft={pendingChapterVersionDraft}
+        pendingSummaryDraft={pendingChapterSummaryDraft}
+        onClose={() => setChapterAiMode(undefined)}
+        onSwitchMode={(next) => setChapterAiMode(next)}
+        onDraftsChanged={refreshAiDrafts}
+        onApplied={refreshAfterDraftApply}
+      />
+    ) : null}
 
     <EditorDialog title="编辑 AI 草稿/建议" visible={Boolean(editingAiDraft)} onCancel={() => closeSheet('ai-draft', () => setEditingAiDraft(undefined))} size="reading" footer={<SheetFooter onCancel={() => closeSheet('ai-draft', () => setEditingAiDraft(undefined))} onSave={saveAiDraftEdit} saving={Boolean(draftActionBusy && editingAiDraft?.draft.id === draftActionBusy.draftId && draftActionBusy.action === 'edit')} />}>
       {editingAiDraft ? <div style={{ display: 'grid', gap: 14 }}>

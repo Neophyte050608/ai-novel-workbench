@@ -2,7 +2,7 @@ import { dirname, join, normalize, relative } from 'node:path';
 import ts from 'typescript';
 
 const publicTargets = {
-  'chapters:ai-drafts': ['api', 'types'],
+  'chapters:ai-drafts': ['api', 'types', 'useGenerationStream'],
   'chapters:entities': ['api', 'types'],
   'chapters:scenes': ['api', 'types'],
   'scenes:chapters': ['api', 'types'],

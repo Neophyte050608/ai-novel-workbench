@@ -127,6 +127,14 @@ export class ChaptersService {
     });
   }
 
+  async findCurrentVersionForContext(projectId: string, chapter: { id: string; currentVersionId?: string | null }) {
+    if (!chapter.currentVersionId) return null;
+    await this.ensureProject(projectId);
+    return this.prisma.chapterVersion.findFirst({
+      where: { id: chapter.currentVersionId, chapterId: chapter.id },
+    });
+  }
+
   async listPreviousConfirmedSummaries(projectId: string, current: { orderIndex: number; createdAt: Date; id: string }, take: number) {
     if (take === 0) return [];
     const chapters = await this.prisma.chapter.findMany({
@@ -322,6 +330,33 @@ export class ChaptersService {
         summary: dto.summary.trim(),
         canonStatus: 'draft',
         createdBy: dto.createdBy?.trim() || 'user',
+      },
+    });
+  }
+
+  async createGeneratedSummary(projectId: string, chapterId: string, dto: CreateChapterSummaryDto, draftId: string) {
+    this.validateSummaryBody(dto, false);
+    const chapter = await this.getChapter(projectId, chapterId);
+    let chapterVersionId: string | null = null;
+    const requestedVersionId = dto.chapterVersionId?.trim() || chapter.currentVersionId;
+    if (requestedVersionId) {
+      const existingVersion = await this.prisma.chapterVersion.findFirst({
+        where: { id: requestedVersionId, chapterId: chapter.id },
+        select: { id: true },
+      });
+      chapterVersionId = existingVersion?.id ?? null;
+    }
+    return this.prisma.chapterSummary.create({
+      data: {
+        ...this.normalizeSummaryData(dto),
+        projectId,
+        chapterId: chapter.id,
+        chapterVersionId,
+        summary: dto.summary.trim(),
+        canonStatus: 'draft',
+        createdBy: dto.createdBy?.trim() || 'ai_draft',
+        sourceType: 'generated_draft',
+        sourceId: draftId,
       },
     });
   }

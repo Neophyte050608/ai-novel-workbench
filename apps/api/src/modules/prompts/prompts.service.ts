@@ -4,6 +4,7 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { lockPromptTemplate } from '../../infrastructure/prisma/row-lock';
 import { projectProfilePromptVersions, type ProjectProfileIntent } from './project-profile.prompts';
 import { storyEntityPromptVersion } from './story-entity.prompts';
+import { sceneWritingPromptVersions, type SceneWritingPromptIntent } from './scene-writing.prompts';
 
 @Injectable()
 export class PromptsService {
@@ -21,43 +22,78 @@ export class PromptsService {
 
   recordRender(data: Prisma.PromptRenderUncheckedCreateInput) { return this.prisma.promptRender.create({ data }); }
 
-  async getProfileVersion(intent: ProjectProfileIntent, systemPrompt: string, userPrompt: string, client: Prisma.TransactionClient) {
-    const templateId = `builtin:project-profile:${intent}`;
+  private async getBuiltinVersion(
+    templateId: string,
+    name: string,
+    task: string,
+    version: string,
+    systemPrompt: string,
+    userPrompt: string,
+    label: string,
+    client: Prisma.TransactionClient,
+  ) {
     await lockPromptTemplate(client, templateId);
     await client.promptTemplate.upsert({
       where: { id: templateId },
-      create: { id: templateId, name: `project-profile-${intent}`, domain: 'novel', task: intent },
+      create: { id: templateId, name, domain: 'novel', task },
       update: {},
     });
-    const version = projectProfilePromptVersions[intent];
     const saved = await client.promptVersion.upsert({
       where: { id: `builtin:${version}` },
       create: { id: `builtin:${version}`, promptTemplateId: templateId, version, systemPrompt, userPrompt },
       update: {},
     });
     if (saved.promptTemplateId !== templateId || saved.systemPrompt !== systemPrompt || saved.userPrompt !== userPrompt) {
-      throw new Error(`Project profile prompt changed without a version update: ${version}`);
+      throw new Error(`${label} prompt changed without a version update: ${version}`);
     }
     return saved;
   }
 
-  async getStoryEntityVersion(systemPrompt: string, userPrompt: string, client: Prisma.TransactionClient) {
-    const templateId = 'builtin:story-entity:generate';
-    await lockPromptTemplate(client, templateId);
-    await client.promptTemplate.upsert({
-      where: { id: templateId },
-      create: { id: templateId, name: 'story-entity-generate', domain: 'novel', task: 'generateStoryEntities' },
-      update: {},
-    });
-    const saved = await client.promptVersion.upsert({
-      where: { id: `builtin:${storyEntityPromptVersion}` },
-      create: { id: `builtin:${storyEntityPromptVersion}`, promptTemplateId: templateId, version: storyEntityPromptVersion, systemPrompt, userPrompt },
-      update: {},
-    });
-    if (saved.promptTemplateId !== templateId || saved.systemPrompt !== systemPrompt || saved.userPrompt !== userPrompt) {
-      throw new Error(`Story entity prompt changed without a version update: ${storyEntityPromptVersion}`);
-    }
-    return saved;
+  getProfileVersion(intent: ProjectProfileIntent, systemPrompt: string, userPrompt: string, client: Prisma.TransactionClient) {
+    return this.getBuiltinVersion(
+      `builtin:project-profile:${intent}`,
+      `project-profile-${intent}`,
+      intent,
+      projectProfilePromptVersions[intent],
+      systemPrompt,
+      userPrompt,
+      'Project profile',
+      client,
+    );
+  }
+
+  getStoryEntityVersion(systemPrompt: string, userPrompt: string, client: Prisma.TransactionClient) {
+    return this.getBuiltinVersion(
+      'builtin:story-entity:generate',
+      'story-entity-generate',
+      'generateStoryEntities',
+      storyEntityPromptVersion,
+      systemPrompt,
+      userPrompt,
+      'Story entity',
+      client,
+    );
+  }
+
+  getSceneWritingVersion(intent: SceneWritingPromptIntent, systemPrompt: string, userPrompt: string, client: Prisma.TransactionClient) {
+    const taskByIntent: Record<SceneWritingPromptIntent, string> = {
+      chapter_scenes: 'generateChapterScenes',
+      scene_plan: 'generateScenePlan',
+      scene_version: 'generateScene',
+      scene_recap: 'summarizeScene',
+      chapter_version: 'polishChapter',
+      chapter_summary: 'summarizeChapter',
+    };
+    return this.getBuiltinVersion(
+      `builtin:scene-writing:${intent}`,
+      `scene-writing-${intent}`,
+      taskByIntent[intent],
+      sceneWritingPromptVersions[intent],
+      systemPrompt,
+      userPrompt,
+      'Scene writing',
+      client,
+    );
   }
   // TODO: 管理 PromptTemplate、PromptVersion 和渲染。
   getVersioningRule() {

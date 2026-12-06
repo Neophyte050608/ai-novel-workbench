@@ -25,7 +25,7 @@ type JsonRecord = Record<string, unknown>;
 type TxClient = Prisma.TransactionClient;
 
 const draftStatuses = new Set<string>(Object.values(GeneratedDraftStatus));
-const supportedApplyTargets = new Set(['chapter_version', 'scene_version', 'scene_plan', 'chapter_summary', 'project_profile', 'story_character', 'story_location', 'story_relationship']);
+const supportedApplyTargets = new Set(['chapter_version', 'chapter_scenes', 'scene_version', 'scene_plan', 'scene_summary', 'scene_handoff', 'chapter_summary', 'project_profile', 'story_character', 'story_location', 'story_relationship']);
 
 function assertNonEmptyBody(dto: object | undefined) {
   if (!dto || Object.keys(dto).length === 0) throw new BadRequestException('request body cannot be empty');
@@ -195,6 +195,14 @@ export class AiDraftsService {
           identities.forEach((name) => names.add(name));
         }
       }
+      if (dto.payload !== undefined && draft.targetType === 'chapter_scenes') {
+        const payload = jsonObject(dto.payload);
+        if (!Array.isArray(payload.scenes) || !payload.scenes.length) throw new BadRequestException('章节场景列表不能为空');
+        for (const raw of payload.scenes) {
+          const item = jsonObject(raw, '场景项');
+          requiredTrimmed(item.title, '场景标题');
+        }
+      }
       if (dto.review !== undefined) {
         if (!['story_cast', 'story_character', 'story_location', 'story_relationship'].includes(draft.targetType)) throw new BadRequestException('review is only supported for story preparation');
         validateWrite(dto.review, fields('', { selected: 'boolean', endpointMap: 'object' }));
@@ -215,12 +223,15 @@ export class AiDraftsService {
   }
 
   async applyDraft(projectId: string, draftId: string, dto: ApplyAiDraftDto = {}) {
-    validateWrite(dto, fields('existingCharacterId', { activate: 'boolean', endpointMap: 'object' }));
+    validateWrite(dto, fields('existingCharacterId', { activate: 'boolean', endpointMap: 'object', selectedIndexes: 'json' }));
     return this.changePendingDraft(projectId, draftId, async (client, draft) => {
       if (draft.sourceAttemptId) {
         const references = this.generationReferences.withClient(client);
         await references.validateDraftSource(projectId, draft);
-        if (draft.targetType !== 'project_profile' && !draft.targetType.startsWith('story_')) {
+        if (draft.targetType === 'chapter_scenes') {
+          const task = await references.task(projectId, draft.sourceTaskId!);
+          await references.chapterTarget(projectId, task.chapterId!);
+        } else if (draft.targetType !== 'project_profile' && !draft.targetType.startsWith('story_')) {
           const task = await references.task(projectId, draft.sourceTaskId!);
           await references.target(projectId, task.chapterId!, task.sceneId!);
         }
@@ -236,6 +247,7 @@ export class AiDraftsService {
           appliedTargetType: applied.type,
           appliedTargetId: applied.id,
           appliedAt: new Date(),
+          ...(applied.metadata ? { generationMetadata: { ...metadata, ...applied.metadata } as Prisma.InputJsonObject } : {}),
         },
       });
     });
@@ -278,13 +290,13 @@ export class AiDraftsService {
       const scoped = new AiDraftsService(tx as unknown as PrismaService);
       const first = await scoped.getDraft(projectId, normalizedId);
       await lockProject(tx, projectId, first.targetType === 'project_profile' || first.targetType.startsWith('story_'));
-      if (first.targetId && ['scene_plan', 'scene_version'].includes(first.targetType)) {
+      if (first.targetId && ['scene_plan', 'scene_version', 'scene_summary', 'scene_handoff'].includes(first.targetType)) {
         const scene = await this.scenesService.withClient(tx).getHistoricalScene(projectId, first.targetId);
         if (scene) {
           await lockChapter(tx, projectId, scene.chapterId);
           await lockScene(tx, projectId, scene.id);
         }
-      } else if (first.targetId && ['chapter_version', 'chapter_summary'].includes(first.targetType)) {
+      } else if (first.targetId && ['chapter_version', 'chapter_summary', 'chapter_scenes'].includes(first.targetType)) {
         await lockChapter(tx, projectId, first.targetId, true);
       }
       await lockDraft(tx, projectId, normalizedId);
@@ -359,6 +371,162 @@ export class AiDraftsService {
     return results;
   }
 
+  async createChapterScenesGenerationOutput(
+    client: Prisma.TransactionClient,
+    taskId: string,
+    attemptId: string,
+    projectId: string,
+    chapterId: string,
+    output: { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject },
+    previousDraftId?: string,
+  ) {
+    const source = { targetType: 'chapter_scenes', targetId: chapterId, sourceTaskId: taskId, sourceAttemptId: attemptId, outputIndex: 0 };
+    await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
+    return client.generatedDraft.create({
+      data: {
+        ...source,
+        projectId,
+        draftType: 'generateChapterScenes',
+        payload: output.payload,
+        textPreview: output.textPreview,
+        previousDraftId: previousDraftId ?? null,
+        generationMetadata: output.metadata,
+        status: 'pending',
+      },
+    });
+  }
+
+  async createScenePlanGenerationOutput(
+    client: Prisma.TransactionClient,
+    taskId: string,
+    attemptId: string,
+    projectId: string,
+    sceneId: string,
+    output: { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject },
+    previousDraftId?: string,
+  ) {
+    const source = { targetType: 'scene_plan', targetId: sceneId, sourceTaskId: taskId, sourceAttemptId: attemptId, outputIndex: 0 };
+    await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
+    return client.generatedDraft.create({
+      data: {
+        ...source,
+        projectId,
+        draftType: 'generateScenePlan',
+        payload: output.payload,
+        textPreview: output.textPreview,
+        previousDraftId: previousDraftId ?? null,
+        generationMetadata: output.metadata,
+        status: 'pending',
+      },
+    });
+  }
+
+  async createSceneVersionGenerationOutput(
+    client: Prisma.TransactionClient,
+    taskId: string,
+    attemptId: string,
+    projectId: string,
+    sceneId: string,
+    output: { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject },
+    previousDraftId?: string,
+  ) {
+    const source = { targetType: 'scene_version', targetId: sceneId, sourceTaskId: taskId, sourceAttemptId: attemptId, outputIndex: 0 };
+    await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
+    return client.generatedDraft.create({
+      data: {
+        ...source,
+        projectId,
+        draftType: 'generateScene',
+        payload: output.payload,
+        textPreview: output.textPreview,
+        previousDraftId: previousDraftId ?? null,
+        generationMetadata: output.metadata,
+        status: 'pending',
+      },
+    });
+  }
+
+  async createSceneRecapGenerationOutputs(
+    client: Prisma.TransactionClient,
+    taskId: string,
+    attemptId: string,
+    projectId: string,
+    sceneId: string,
+    outputs: { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject }[],
+    previousDraftId?: string,
+  ) {
+    const results = [];
+    for (const [outputIndex, output] of outputs.entries()) {
+      const targetType = output.metadata?.kind === 'scene_handoff' ? 'scene_handoff' : 'scene_summary';
+      const source = { targetType, targetId: sceneId, sourceTaskId: taskId, sourceAttemptId: attemptId, outputIndex };
+      await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
+      results.push(await client.generatedDraft.create({
+        data: {
+          ...source,
+          projectId,
+          draftType: 'summarizeScene',
+          payload: output.payload,
+          textPreview: output.textPreview,
+          previousDraftId: previousDraftId ?? null,
+          generationMetadata: { ...output.metadata, roundId: taskId },
+          status: 'pending',
+        },
+      }));
+    }
+    return results;
+  }
+
+  async createChapterVersionGenerationOutput(
+    client: Prisma.TransactionClient,
+    taskId: string,
+    attemptId: string,
+    projectId: string,
+    chapterId: string,
+    draftType: 'generateChapter' | 'polishChapter' | 'rewriteChapter',
+    output: { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject },
+    previousDraftId?: string,
+  ) {
+    const source = { targetType: 'chapter_version', targetId: chapterId, sourceTaskId: taskId, sourceAttemptId: attemptId, outputIndex: 0 };
+    await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
+    return client.generatedDraft.create({
+      data: {
+        ...source,
+        projectId,
+        draftType,
+        payload: output.payload,
+        textPreview: output.textPreview,
+        previousDraftId: previousDraftId ?? null,
+        generationMetadata: output.metadata,
+        status: 'pending',
+      },
+    });
+  }
+
+  async createChapterSummaryGenerationOutput(
+    client: Prisma.TransactionClient,
+    taskId: string,
+    attemptId: string,
+    projectId: string,
+    chapterId: string,
+    output: { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject },
+    previousDraftId?: string,
+  ) {
+    const source = { targetType: 'chapter_summary', targetId: chapterId, sourceTaskId: taskId, sourceAttemptId: attemptId, outputIndex: 0 };
+    await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
+    return client.generatedDraft.create({
+      data: {
+        ...source,
+        projectId,
+        draftType: 'summarizeChapter',
+        payload: output.payload,
+        textPreview: output.textPreview,
+        previousDraftId: previousDraftId ?? null,
+        generationMetadata: output.metadata,
+        status: 'pending',
+      },
+    });
+  }
+
   async createProjectFromCandidate(draftId: string, input: CreateProjectDto) {
     return this.prisma.$transaction(async (tx) => {
       await lockDraft(tx, null, draftId);
@@ -380,16 +548,101 @@ export class AiDraftsService {
     });
   }
 
-  private async applyToTarget(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
+  private async applyToTarget(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto): Promise<{ type: string; id: string; metadata?: Record<string, unknown> }> {
     if (draft.targetType === 'chapter_version') return this.applyChapterVersion(client, draft, dto);
+    if (draft.targetType === 'chapter_scenes') return this.applyChapterScenes(client, draft, dto);
     if (draft.targetType === 'scene_version') return this.applySceneVersion(client, draft, dto);
     if (draft.targetType === 'scene_plan') return this.applyScenePlan(client, draft, dto);
+    if (draft.targetType === 'scene_summary') return this.applySceneSummary(client, draft);
+    if (draft.targetType === 'scene_handoff') return this.applySceneHandoff(client, draft);
     if (draft.targetType === 'chapter_summary') return this.applyChapterSummary(client, draft);
     if (draft.targetType === 'project_profile') return this.applyProjectProfile(client, draft);
     if (draft.targetType === 'story_character') return this.applyStoryCharacter(client, draft, dto);
     if (draft.targetType === 'story_location') return this.applyStoryLocation(client, draft);
     if (draft.targetType === 'story_relationship') return this.applyStoryRelationship(client, draft, dto);
     throw new BadRequestException(`Applying targetType ${draft.targetType} is not supported in AI Draft P1`);
+  }
+
+  private async applyChapterScenes(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
+    const chapter = await this.ensureChapterBoundary(client, draft.projectId, draft.targetId, 'chapter_scenes targetId');
+    const payload = jsonObject(draft.payload);
+    if (!Array.isArray(payload.scenes) || payload.scenes.length === 0) {
+      throw new BadRequestException('payload.scenes must be a non-empty array');
+    }
+    let indexes: number[];
+    if (dto.selectedIndexes !== undefined) {
+      if (!Array.isArray(dto.selectedIndexes) || dto.selectedIndexes.length === 0) {
+        throw new BadRequestException('selectedIndexes must be a non-empty integer array');
+      }
+      const unique = new Set<number>();
+      for (const index of dto.selectedIndexes) {
+        if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= payload.scenes.length) {
+          throw new BadRequestException('selectedIndexes contains an out-of-range index');
+        }
+        unique.add(index);
+      }
+      indexes = [...unique].sort((a, b) => a - b);
+    } else {
+      indexes = payload.scenes.map((_, index) => index);
+    }
+
+    const service = this.scenesService.withClient(client);
+    let nextOrderIndex = await service.getNextSceneOrderIndex(draft.projectId, chapter.id);
+    const createdSceneIds: string[] = [];
+    const createdPlanIds: string[] = [];
+
+    for (const index of indexes) {
+      const item = jsonObject(payload.scenes[index], `payload.scenes[${index}]`);
+      const title = requiredTrimmed(item.title, `payload.scenes[${index}].title`);
+      const goal = nullableStringFromPayload(item, 'goal') ?? undefined;
+      const storyTimeLabel = nullableStringFromPayload(item, 'storyTimeLabel') ?? undefined;
+      const povCharacterId = nullableStringFromPayload(item, 'povCharacterId') ?? undefined;
+      const primaryLocationId = nullableStringFromPayload(item, 'primaryLocationId') ?? undefined;
+      const scene = await service.createGeneratedScene(draft.projectId, chapter.id, {
+        title,
+        goal,
+        storyTimeLabel,
+        povCharacterId,
+        primaryLocationId,
+        orderIndex: nextOrderIndex++,
+      }, draft.id);
+      createdSceneIds.push(scene.id);
+
+      const outline = nullableStringFromPayload(item, 'outline') ?? undefined;
+      const conflict = nullableStringFromPayload(item, 'conflict') ?? undefined;
+      const choice = nullableStringFromPayload(item, 'choice') ?? undefined;
+      const consequence = nullableStringFromPayload(item, 'consequence') ?? undefined;
+      const readerPromise = nullableStringFromPayload(item, 'readerPromise') ?? undefined;
+      const readerPayoff = nullableStringFromPayload(item, 'readerPayoff') ?? undefined;
+      const nextHook = nullableStringFromPayload(item, 'nextHook') ?? undefined;
+      if (goal || outline || conflict || choice || consequence || readerPromise || readerPayoff || nextHook) {
+        const plan = await service.createGeneratedPlan(draft.projectId, scene.id, {
+          title: `${title} · 初始计划`,
+          goal,
+          outline,
+          conflict,
+          choice,
+          consequence,
+          readerPromise,
+          readerPayoff,
+          nextHook,
+          sourceType: 'generated_draft',
+          sourceId: draft.id,
+        }, draft.id);
+        await service.activatePlan(draft.projectId, scene.id, plan.id);
+        createdPlanIds.push(plan.id);
+      }
+    }
+
+    return {
+      type: 'chapter_scenes',
+      id: chapter.id,
+      metadata: {
+        appliedIndexes: indexes,
+        appliedSceneIds: createdSceneIds,
+        appliedPlanIds: createdPlanIds,
+      },
+    };
   }
 
   private async applyStoryCharacter(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
@@ -490,20 +743,63 @@ export class AiDraftsService {
     return { type: 'scene_plan', id: plan.id };
   }
 
+  private async applySceneSummary(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) {
+    const scene = await this.ensureSceneBoundary(client, draft.projectId, draft.targetId, 'scene_summary targetId');
+    const payload = jsonObject(draft.payload);
+    const summary = requiredTrimmed(payload.summary, 'payload.summary');
+    const row = await this.scenesService.withClient(client).createGeneratedSummary(draft.projectId, scene.id, {
+      sceneVersionId: nullableStringFromPayload(payload, 'sceneVersionId') ?? undefined,
+      summary,
+      keyEvents: payload.keyEvents as Prisma.InputJsonValue | undefined,
+      characterChanges: payload.characterChanges as Prisma.InputJsonValue | undefined,
+      locationChanges: payload.locationChanges as Prisma.InputJsonValue | undefined,
+      factionChanges: payload.factionChanges as Prisma.InputJsonValue | undefined,
+      worldRuleChanges: payload.worldRuleChanges as Prisma.InputJsonValue | undefined,
+      newFacts: payload.newFacts as Prisma.InputJsonValue | undefined,
+      readerVisibleInfo: payload.readerVisibleInfo as Prisma.InputJsonValue | undefined,
+      createdBy: 'ai',
+    }, draft.id);
+    return { type: 'scene_summary', id: row.id };
+  }
+
+  private async applySceneHandoff(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) {
+    const scene = await this.ensureSceneBoundary(client, draft.projectId, draft.targetId, 'scene_handoff targetId');
+    const payload = jsonObject(draft.payload);
+    const handoffFields = ['readerKnows', 'actualChanges', 'openQuestions', 'promisesOpened', 'promisesClosed', 'nextSceneMust', 'riskNotes'] as const;
+    const hasContent = handoffFields.some((field) => {
+      const value = payload[field];
+      if (typeof value === 'string') return value.trim().length > 0;
+      if (Array.isArray(value)) return value.length > 0;
+      return Boolean(value && typeof value === 'object' && Object.keys(value).length > 0);
+    });
+    if (!hasContent) throw new BadRequestException('payload must contain at least one non-empty handoff field');
+    const row = await this.scenesService.withClient(client).createGeneratedHandoff(draft.projectId, scene.id, {
+      sceneVersionId: nullableStringFromPayload(payload, 'sceneVersionId') ?? undefined,
+      nextSceneId: nullableStringFromPayload(payload, 'nextSceneId') ?? undefined,
+      readerKnows: payload.readerKnows as Prisma.InputJsonValue | undefined,
+      actualChanges: payload.actualChanges as Prisma.InputJsonValue | undefined,
+      openQuestions: payload.openQuestions as Prisma.InputJsonValue | undefined,
+      promisesOpened: payload.promisesOpened as Prisma.InputJsonValue | undefined,
+      promisesClosed: payload.promisesClosed as Prisma.InputJsonValue | undefined,
+      nextSceneMust: payload.nextSceneMust as Prisma.InputJsonValue | undefined,
+      riskNotes: payload.riskNotes as Prisma.InputJsonValue | undefined,
+      createdBy: 'ai',
+    }, draft.id);
+    return { type: 'scene_handoff', id: row.id };
+  }
+
   private async applyChapterSummary(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) {
     const chapter = await this.ensureChapterBoundary(client, draft.projectId, draft.targetId, 'chapter_summary targetId');
     const payload = jsonObject(draft.payload);
     const summary = requiredTrimmed(payload.summary, 'payload.summary');
-    const row = await this.chaptersService.withClient(client).createSummary(draft.projectId, chapter.id, {
-        chapterVersionId: nullableStringFromPayload(payload, 'chapterVersionId') ?? undefined,
-        summary,
-        keyEvents: payload.keyEvents as Prisma.InputJsonValue | undefined,
-        characterChanges: payload.characterChanges as Prisma.InputJsonValue | undefined,
-        newFacts: payload.newFacts as Prisma.InputJsonValue | undefined,
-        createdBy: 'ai_draft',
-        sourceType: 'generated_draft',
-        sourceId: draft.id,
-    });
+    const row = await this.chaptersService.withClient(client).createGeneratedSummary(draft.projectId, chapter.id, {
+      chapterVersionId: nullableStringFromPayload(payload, 'chapterVersionId') ?? undefined,
+      summary,
+      keyEvents: payload.keyEvents as Prisma.InputJsonValue | undefined,
+      characterChanges: payload.characterChanges as Prisma.InputJsonValue | undefined,
+      newFacts: payload.newFacts as Prisma.InputJsonValue | undefined,
+      createdBy: 'ai_draft',
+    }, draft.id);
     return { type: 'chapter_summary', id: row.id };
   }
 

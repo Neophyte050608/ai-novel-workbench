@@ -1,6 +1,6 @@
 import { apiGet, apiPatch, apiPost } from '../../shared/api/client';
-import type { AiDraftListQuery, ApplyAiDraftInput, CreateAiDraftInput, CreateProjectProfileDraftInput, GenerateStoryEntitiesInput, GeneratedDraft, GeneratedProjectProfileCandidate, RegenerateAiDraftInput, ReviseProjectProfileInput, UpdateAiDraftInput } from './types';
-export { startProfileStream, startStoryStream, subscribeGeneration, cancelGeneration, getGenerationProgress } from './streaming';
+import type { AiDraftListQuery, ApplyAiDraftInput, CreateAiDraftInput, CreateProjectProfileDraftInput, GenerateChapterScenesInput, GenerateChapterSummaryInput, GenerateChapterVersionInput, GenerateScenePlanInput, GenerateSceneRecapInput, GenerateSceneVersionInput, GenerateStoryEntitiesInput, GeneratedDraft, GeneratedProjectProfileCandidate, GenerationContextPreview, RegenerateAiDraftInput, ReviseProjectProfileInput, UpdateAiDraftInput } from './types';
+export { startProfileStream, startStoryStream, startChapterScenesStream, startScenePlanStream, startSceneVersionStream, startSceneRecapStream, startChapterVersionStream, startChapterSummaryStream, subscribeGeneration, cancelGeneration, getGenerationProgress } from './streaming';
 
 function buildQuery(query: AiDraftListQuery = {}) {
   const params = new URLSearchParams();
@@ -29,6 +29,30 @@ export function createProjectProfileDraft(projectId: string, input: ReviseProjec
 
 export function generateStoryEntities(projectId: string, input: GenerateStoryEntitiesInput) {
   return apiPost<GeneratedDraft[]>(`/projects/${projectId}/ai-drafts/generation/story-entities`, input);
+}
+
+export function previewChapterScenesContext(projectId: string, input: GenerateChapterScenesInput) {
+  return apiPost<GenerationContextPreview>(`/projects/${projectId}/ai-drafts/generation/chapter-scenes/context`, input);
+}
+
+export function previewScenePlanContext(projectId: string, input: GenerateScenePlanInput) {
+  return apiPost<GenerationContextPreview>(`/projects/${projectId}/ai-drafts/generation/scene-plan/context`, input);
+}
+
+export function previewSceneVersionContext(projectId: string, input: GenerateSceneVersionInput) {
+  return apiPost<GenerationContextPreview>(`/projects/${projectId}/ai-drafts/generation/scene-version/context`, input);
+}
+
+export function previewSceneRecapContext(projectId: string, input: GenerateSceneRecapInput) {
+  return apiPost<GenerationContextPreview>(`/projects/${projectId}/ai-drafts/generation/scene-recap/context`, input);
+}
+
+export function previewChapterVersionContext(projectId: string, input: GenerateChapterVersionInput) {
+  return apiPost<GenerationContextPreview>(`/projects/${projectId}/ai-drafts/generation/chapter-version/context`, input);
+}
+
+export function previewChapterSummaryContext(projectId: string, input: GenerateChapterSummaryInput) {
+  return apiPost<GenerationContextPreview>(`/projects/${projectId}/ai-drafts/generation/chapter-summary/context`, input);
 }
 
 export function getAiDraft(projectId: string, draftId: string) {

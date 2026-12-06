@@ -6,7 +6,24 @@ import { stableJson } from './generation-input';
 import { ProjectsService } from '../projects/projects.service';
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 
-type StreamingTaskType = 'generateProjectProfile' | 'generateStoryEntities';
+type StreamingTaskType =
+  | 'generateProjectProfile'
+  | 'generateStoryEntities'
+  | 'generateChapterScenes'
+  | 'generateScenePlan'
+  | 'generateScene'
+  | 'summarizeScene'
+  | 'generateChapter'
+  | 'polishChapter'
+  | 'rewriteChapter'
+  | 'summarizeChapter';
+
+export type CreateProgressTaskScope = {
+  chapterId?: string;
+  sceneId?: string;
+  sourceDraftId?: string;
+  sourceDraftUpdatedAt?: Date;
+};
 
 export type GenerationProgress = {
   taskId: string;
@@ -57,7 +74,14 @@ export class GenerationProgressService implements OnModuleInit {
     return { taskId: task.id, created: false };
   }
 
-  async create(projectId: string | null, type: StreamingTaskType, input: Prisma.InputJsonObject, requestKey?: string, requestFingerprint?: string) {
+  async create(
+    projectId: string | null,
+    type: StreamingTaskType,
+    input: Prisma.InputJsonObject,
+    requestKey?: string,
+    requestFingerprint?: string,
+    scope?: CreateProgressTaskScope,
+  ) {
     if (requestKey !== undefined) this.validateRequestKey(requestKey);
     return this.prisma.$transaction(async (tx) => {
       if (projectId) {
@@ -77,7 +101,16 @@ export class GenerationProgressService implements OnModuleInit {
         }
       }
       const task = await tx.generationTask.create({
-        data: { projectId, type, requestKey, input: requestFingerprint ? { ...input, requestFingerprint } : input },
+        data: {
+          projectId,
+          type,
+          chapterId: scope?.chapterId,
+          sceneId: scope?.sceneId,
+          sourceDraftId: scope?.sourceDraftId,
+          sourceDraftUpdatedAt: scope?.sourceDraftUpdatedAt,
+          requestKey,
+          input: requestFingerprint ? { ...input, requestFingerprint } : input,
+        },
       });
       await this.write(tx, { taskId: task.id, sequence: 0, status: 'pending', text: '', startedAt: task.createdAt.toISOString(), input });
       return { taskId: task.id, created: true };
@@ -150,7 +183,26 @@ export class GenerationProgressService implements OnModuleInit {
   private async requireTask(projectId: string | null, taskId: string) {
     if (projectId && !await this.projects.getActiveProject(projectId)) throw new NotFoundException('Project unavailable');
     const task = await this.prisma.generationTask.findFirst({
-      where: { id: taskId, projectId, type: projectId ? { in: ['generateProjectProfile', 'generateStoryEntities'] } : 'generateProjectProfile' },
+      where: {
+        id: taskId,
+        projectId,
+        type: projectId
+          ? {
+              in: [
+                'generateProjectProfile',
+                'generateStoryEntities',
+                'generateChapterScenes',
+                'generateScenePlan',
+                'generateScene',
+                'summarizeScene',
+                'generateChapter',
+                'polishChapter',
+                'rewriteChapter',
+                'summarizeChapter',
+              ],
+            }
+          : 'generateProjectProfile',
+      },
     });
     if (!task) throw new NotFoundException('Generation task unavailable');
   }

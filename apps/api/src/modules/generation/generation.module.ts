@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, GenerationProgressController } from './generation.controller';
+import { GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, SceneWritingGenerationController, GenerationProgressController } from './generation.controller';
 import { GenerationProgressService } from './generation-progress.service';
 import { GenerationService } from './generation.service';
 import { PrismaModule } from '../../infrastructure/prisma/prisma.module';
@@ -13,10 +13,11 @@ import { ProjectProfileDraftGenerationService } from './project-profile-draft-ge
 import { TracedGenerationExecutionService } from './traced-generation-execution.service';
 import { ProjectsModule } from '../projects/projects.module';
 import { StoryPreparationGenerationService } from './story-preparation-generation.service';
+import { SceneWritingGenerationService } from './scene-writing-generation.service';
 
 @Module({
   imports: [PrismaModule, GenerationReferencesModule, AiDraftsModule, PromptsModule, ContextBuilderModule, LlmProviderModule, ProjectsModule],
-  controllers: [GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, GenerationProgressController],
-  providers: [GenerationService, GenerationTraceService, ProjectProfileDraftGenerationService, TracedGenerationExecutionService, StoryPreparationGenerationService, GenerationProgressService], exports: [GenerationService],
+  controllers: [GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, SceneWritingGenerationController, GenerationProgressController],
+  providers: [GenerationService, GenerationTraceService, ProjectProfileDraftGenerationService, TracedGenerationExecutionService, StoryPreparationGenerationService, SceneWritingGenerationService, GenerationProgressService], exports: [GenerationService],
 })
 export class GenerationModule {}

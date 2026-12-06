@@ -5,7 +5,7 @@ import { ScenesService } from '../scenes/scenes.service';
 import { ChaptersService } from '../chapters/chapters.service';
 import { LlmProviderReferenceService } from '../llm-provider/llm-provider-reference.service';
 import { PlanningService } from '../planning/planning.service';
-import { sceneTaskTargets, storyEntityTaskTargets, type SceneTaskType } from './generation.contracts';
+import { chapterTaskTargets, sceneRecapTaskTargets, sceneTaskTargets, storyEntityTaskTargets, type ChapterTaskType, type SceneTaskType } from './generation.contracts';
 
 @Injectable()
 export class GenerationReferencesService {
@@ -49,6 +49,16 @@ export class GenerationReferencesService {
     return this.scenes.auditResultPage(projectId, type, after);
   }
 
+  async chapterTarget(projectId: string, chapterId: string, locking = false) {
+    if (locking) {
+      await lockProject(this.prisma, projectId);
+      await lockChapter(this.prisma, projectId, chapterId);
+    }
+    const chapter = await this.chapters.getChapter(projectId, chapterId);
+    if (chapter.status === 'archived') throw new BadRequestException('target_unavailable');
+    return chapter;
+  }
+
   async target(projectId: string, chapterId: string, sceneId: string, locking = false) {
     if (locking) {
       await lockProject(this.prisma, projectId);
@@ -68,7 +78,16 @@ export class GenerationReferencesService {
       return;
     }
     const task = await this.task(projectId, draft.sourceTaskId);
-    if (!task.inputFrozenAt && !draft.sourceAttemptId && !['generateProjectProfile', 'generateStoryEntities'].includes(task.type)) return;
+    if (!task.inputFrozenAt && !draft.sourceAttemptId && ![
+      'generateProjectProfile',
+      'generateStoryEntities',
+      'generateChapterScenes',
+      'generateChapter',
+      'polishChapter',
+      'rewriteChapter',
+      'summarizeChapter',
+      'summarizeScene',
+    ].includes(task.type)) return;
     if (!draft.sourceAttemptId || !Number.isInteger(draft.outputIndex) || draft.outputIndex! < 0) throw new BadRequestException('standard generation source requires attempt and output index');
     const attempt = await this.prisma.generationTaskAttempt.findFirst({ where: { id: draft.sourceAttemptId, taskId: task.id, projectId } });
     if (!attempt || attempt.status !== (completing ? 'running' : 'succeeded')) throw new BadRequestException('source attempt is invalid');
@@ -76,6 +95,24 @@ export class GenerationReferencesService {
       if (!task.inputFrozenAt || task.status !== (completing ? 'running' : 'succeeded')
         || draft.targetType !== 'project_profile' || draft.targetId !== projectId || draft.outputIndex !== 0) {
         throw new BadRequestException('draft target does not match project profile generation task');
+      }
+      return;
+    }
+    if (task.type in chapterTaskTargets) {
+      const expectedTargetType = chapterTaskTargets[task.type as ChapterTaskType];
+      if (!task.inputFrozenAt || task.status !== (completing ? 'running' : 'succeeded')
+        || !task.chapterId || task.sceneId != null
+        || draft.targetType !== expectedTargetType || draft.targetId !== task.chapterId || draft.outputIndex !== 0) {
+        throw new BadRequestException(`draft target does not match ${task.type} generation task`);
+      }
+      return;
+    }
+    if (task.type === 'summarizeScene') {
+      if (!task.inputFrozenAt || task.status !== (completing ? 'running' : 'succeeded')
+        || !task.chapterId || !task.sceneId
+        || !(sceneRecapTaskTargets as readonly string[]).includes(draft.targetType)
+        || draft.targetId !== task.sceneId || (draft.outputIndex !== 0 && draft.outputIndex !== 1)) {
+        throw new BadRequestException('draft target does not match scene recap generation task');
       }
       return;
     }

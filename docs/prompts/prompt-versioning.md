@@ -1,6 +1,6 @@
 # Prompt 版本规范
 
-故事准备当前版本见 [人物与地点构思](story-entities.md)。
+故事准备当前版本见 [人物与地点构思](story-entities.md)；章节拆解与场景写作当前版本见 [章节拆解与场景写作](scene-writing.md)。
 
 Prompt 是产品资产，不允许散落在业务代码里。
 

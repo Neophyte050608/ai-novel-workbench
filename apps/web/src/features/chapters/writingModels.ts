@@ -178,8 +178,17 @@ export function displayValue(value: unknown): string {
 export function filterRelevantDrafts(drafts: GeneratedDraft[], chapterId?: string, sceneId?: string) {
   return drafts.filter((draft) => {
     if (draft.status !== 'pending') return false;
-    if (draft.targetType === 'chapter_version' || draft.targetType === 'chapter_summary') return Boolean(chapterId && draft.targetId === chapterId);
-    if (draft.targetType === 'scene_version' || draft.targetType === 'scene_plan') return Boolean(sceneId && draft.targetId === sceneId);
+    if (draft.targetType === 'chapter_version' || draft.targetType === 'chapter_summary' || draft.targetType === 'chapter_scenes') {
+      return Boolean(chapterId && draft.targetId === chapterId);
+    }
+    if (
+      draft.targetType === 'scene_version' ||
+      draft.targetType === 'scene_plan' ||
+      draft.targetType === 'scene_summary' ||
+      draft.targetType === 'scene_handoff'
+    ) {
+      return Boolean(sceneId && draft.targetId === sceneId);
+    }
     return false;
   });
 }
@@ -201,14 +210,32 @@ export function safeStringify(value: unknown) {
 export function draftPayloadPreview(value: unknown) {
   if (!value || typeof value !== 'object') return '';
   const record = value as Record<string, unknown>;
+  if (Array.isArray(record.scenes)) {
+    const lines = record.scenes
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item, index) => `${index + 1}. ${typeof item.title === 'string' && item.title.trim() ? item.title.trim() : `场景 ${index + 1}`}${typeof item.goal === 'string' && item.goal.trim() ? ` — ${item.goal.trim()}` : ''}`);
+    if (lines.length) return lines.join('\n');
+  }
   const content = typeof record.content === 'string' ? record.content : typeof record.summary === 'string' ? record.summary : '';
-  return content || safeStringify(value);
+  if (content) return content;
+  const handoffLines = [
+    Array.isArray(record.nextSceneMust) && record.nextSceneMust.length ? `下场必接：${displayValue(record.nextSceneMust)}` : '',
+    Array.isArray(record.readerKnows) && record.readerKnows.length ? `读者已知：${displayValue(record.readerKnows)}` : '',
+    Array.isArray(record.openQuestions) && record.openQuestions.length ? `未解悬念：${displayValue(record.openQuestions)}` : '',
+  ].filter(Boolean);
+  if (handoffLines.length) return handoffLines.join('\n');
+  const planSummary = [record.title, record.goal, record.outline].filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+  if (planSummary.length) return planSummary.join('\n');
+  return safeStringify(value);
 }
 
 export function draftTargetLabel(targetType: string) {
   if (targetType === 'chapter_version') return '章节正文';
+  if (targetType === 'chapter_scenes') return '章节拆解场景';
   if (targetType === 'scene_version') return '场景正文';
   if (targetType === 'scene_plan') return '场景计划';
+  if (targetType === 'scene_summary') return '场景摘要';
+  if (targetType === 'scene_handoff') return '场景交接';
   if (targetType === 'chapter_summary') return '章节摘要';
   return targetType;
 }

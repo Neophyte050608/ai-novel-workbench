@@ -6,7 +6,7 @@ import { countWords, formatDate, inputStyle, shortId, textareaStyle } from './ch
 
 const { Text, Paragraph } = Typography;
 
-export function ChapterBodyPanel({ content, setContent, changeSummary, setChangeSummary, saveAndActivate, setSaveAndActivate, saving, onSave, currentVersion, includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, onAssemble, hardBlockerCount }: {
+export function ChapterBodyPanel({ content, setContent, changeSummary, setChangeSummary, saveAndActivate, setSaveAndActivate, saving, onSave, currentVersion, includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, onAssemble, hardBlockerCount, hasPendingChapterVersionDraft, hasPendingChapterSummaryDraft, onOpenChapterVersionAi, onOpenChapterSummaryAi }: {
   content: string;
   setContent: (value: string) => void;
   changeSummary: string;
@@ -23,12 +23,32 @@ export function ChapterBodyPanel({ content, setContent, changeSummary, setChange
   assembling: boolean;
   onAssemble: () => void;
   hardBlockerCount: number;
+  hasPendingChapterVersionDraft?: boolean;
+  hasPendingChapterSummaryDraft?: boolean;
+  onOpenChapterVersionAi?: () => void;
+  onOpenChapterSummaryAi?: () => void;
 }) {
   return <div className="spirit-chapter-body-stack">
     <section className="spirit-manuscript-sheet">
       <div className="spirit-manuscript-sheet__meta">
-        <SpiritSealTag tone="gold">字数 {countWords(content)}</SpiritSealTag>
-        {currentVersion ? <Text type="tertiary" size="small">当前章节正文：{shortId(currentVersion.id)} · {formatDate(currentVersion.updatedAt || currentVersion.createdAt)}</Text> : <Text type="tertiary" size="small">暂无当前章节正文，可直接编辑并保存为版本。</Text>}
+        <div className="spirit-manuscript-sheet__meta-info">
+          <SpiritSealTag tone="gold">字数 {countWords(content)}</SpiritSealTag>
+          {currentVersion ? <Text type="tertiary" size="small">当前章节正文：{shortId(currentVersion.id)} · {formatDate(currentVersion.updatedAt || currentVersion.createdAt)}</Text> : <Text type="tertiary" size="small">暂无当前章节正文，可直接编辑保存或让书灵起草。</Text>}
+        </div>
+        {onOpenChapterVersionAi || onOpenChapterSummaryAi ? (
+          <div className="spirit-manuscript-sheet__meta-actions">
+            {onOpenChapterVersionAi ? (
+              <Button size="small" className="spirit-scene-ai-trigger" onClick={onOpenChapterVersionAi}>
+                {hasPendingChapterVersionDraft ? '审阅正文草案' : currentVersion ? 'AI 衔接·润色正文' : 'AI 起草章节'}
+              </Button>
+            ) : null}
+            {onOpenChapterSummaryAi && (currentVersion || hasPendingChapterSummaryDraft) ? (
+              <Button size="small" className="spirit-scene-ai-trigger" onClick={onOpenChapterSummaryAi}>
+                {hasPendingChapterSummaryDraft ? '审阅摘要草案' : 'AI 提炼章节摘要'}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       <div className="spirit-manuscript-sheet__editor">
         <Text id="chapter-body-content-help" className="spirit-chapter-visually-hidden">这里是读者最终看到的章节正文。保存会生成新的章节版本，不会覆盖历史版本。</Text>

@@ -3,6 +3,18 @@ import type { Prisma } from '@prisma/client';
 export const sceneTaskTargets = { generateScenePlan: 'scene_plan', generateScene: 'scene_version' } as const;
 export type SceneTaskType = keyof typeof sceneTaskTargets;
 
+export const chapterTaskTargets = {
+  generateChapterScenes: 'chapter_scenes',
+  generateChapter: 'chapter_version',
+  polishChapter: 'chapter_version',
+  rewriteChapter: 'chapter_version',
+  summarizeChapter: 'chapter_summary',
+} as const;
+export type ChapterTaskType = keyof typeof chapterTaskTargets;
+
+export const sceneRecapTaskTargets = ['scene_summary', 'scene_handoff'] as const;
+export type SceneRecapTargetType = (typeof sceneRecapTaskTargets)[number];
+
 export const storyEntityTaskTargets = ['story_character', 'story_location', 'story_relationship', 'story_cast'] as const;
 export type StoryEntityTargetType = (typeof storyEntityTaskTargets)[number];
 

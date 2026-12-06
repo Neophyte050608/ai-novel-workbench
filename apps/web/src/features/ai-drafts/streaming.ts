@@ -1,5 +1,5 @@
 import { apiGet, apiPost } from '../../shared/api/client';
-import type { CreateProjectProfileDraftInput, GenerateStoryEntitiesInput, GeneratedDraft } from './types';
+import type { CreateProjectProfileDraftInput, GenerateChapterScenesInput, GenerateChapterSummaryInput, GenerateChapterVersionInput, GenerateScenePlanInput, GenerateSceneRecapInput, GenerateSceneVersionInput, GenerateStoryEntitiesInput, GeneratedDraft } from './types';
 
 export type GenerationProgress = {
   taskId: string;
@@ -18,6 +18,30 @@ export function startProfileStream(input: CreateProjectProfileDraftInput & { req
 
 export function startStoryStream(projectId: string, input: GenerateStoryEntitiesInput & { requestKey: string }) {
   return startRequest(`/projects/${projectId}/ai-drafts/generation/story-entities/stream`, input);
+}
+
+export function startChapterScenesStream(projectId: string, input: GenerateChapterScenesInput & { requestKey: string }) {
+  return startRequest(`/projects/${projectId}/ai-drafts/generation/chapter-scenes/stream`, input);
+}
+
+export function startScenePlanStream(projectId: string, input: GenerateScenePlanInput & { requestKey: string }) {
+  return startRequest(`/projects/${projectId}/ai-drafts/generation/scene-plan/stream`, input);
+}
+
+export function startSceneVersionStream(projectId: string, input: GenerateSceneVersionInput & { requestKey: string }) {
+  return startRequest(`/projects/${projectId}/ai-drafts/generation/scene-version/stream`, input);
+}
+
+export function startSceneRecapStream(projectId: string, input: GenerateSceneRecapInput & { requestKey: string }) {
+  return startRequest(`/projects/${projectId}/ai-drafts/generation/scene-recap/stream`, input);
+}
+
+export function startChapterVersionStream(projectId: string, input: GenerateChapterVersionInput & { requestKey: string }) {
+  return startRequest(`/projects/${projectId}/ai-drafts/generation/chapter-version/stream`, input);
+}
+
+export function startChapterSummaryStream(projectId: string, input: GenerateChapterSummaryInput & { requestKey: string }) {
+  return startRequest(`/projects/${projectId}/ai-drafts/generation/chapter-summary/stream`, input);
 }
 
 async function startRequest(path: string, input: unknown): Promise<{ taskId: string }> {

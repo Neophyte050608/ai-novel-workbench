@@ -46,6 +46,11 @@ export class GenerationTraceService {
         || !chapter || chapter.deletedAt || chapter.status === 'archived') {
         warnings.push({ code: 'target_unavailable', id: task.sceneId });
       }
+    } else if (projectId && ['generateChapterScenes', 'generateChapter', 'polishChapter', 'rewriteChapter', 'summarizeChapter'].includes(task.type) && task.chapterId) {
+      const chapter = await this.references.historyChapter(projectId, task.chapterId);
+      if (!chapter || chapter.deletedAt || chapter.status === 'archived') {
+        warnings.push({ code: 'target_unavailable', id: task.chapterId });
+      }
     }
     const attempts = await this.prisma.generationTaskAttempt.findMany({ where: { taskId }, orderBy: { attemptNo: 'asc' } });
     if (attempts.some((attempt) => attempt.projectId !== projectId && (attempt.projectId !== null || task.inputFrozenAt))) throw new NotFoundException('attempt project boundary mismatch');
@@ -74,7 +79,22 @@ export class GenerationTraceService {
       if (projectId) warnings.push(...await this.checkAppliedResult(projectId, draft));
     }
     return {
-      task: { id: task.id, projectId, chapterId: task.chapterId, sceneId: task.sceneId, type: task.type, status: task.status, previousTaskId: task.previousTaskId, sourceDraftId: task.sourceDraftId, inputFrozenAt: task.inputFrozenAt, error: task.type === 'generateProjectProfile' || task.type === 'generateStoryEntities' ? task.error : undefined },
+      task: {
+        id: task.id, projectId, chapterId: task.chapterId, sceneId: task.sceneId, type: task.type, status: task.status,
+        previousTaskId: task.previousTaskId, sourceDraftId: task.sourceDraftId, inputFrozenAt: task.inputFrozenAt,
+        error: [
+          'generateProjectProfile',
+          'generateStoryEntities',
+          'generateChapterScenes',
+          'generateScenePlan',
+          'generateScene',
+          'summarizeScene',
+          'generateChapter',
+          'polishChapter',
+          'rewriteChapter',
+          'summarizeChapter',
+        ].includes(task.type) ? task.error : undefined,
+      },
       target,
       input: {
         promptVersionId: task.promptVersionId,
@@ -129,7 +149,10 @@ export class GenerationTraceService {
         if (task.sourceDraftId) {
           try {
             const source = await this.drafts.getHistoricalDraft(projectId, task.sourceDraftId);
-            if (source.targetId !== task.sceneId) issues.push({ code: 'target_mismatch', id: task.id, field: 'sourceDraftId' });
+            const expectedTargetId = ['generateChapterScenes', 'generateChapter', 'polishChapter', 'rewriteChapter', 'summarizeChapter'].includes(task.type)
+              ? task.chapterId
+              : task.sceneId;
+            if (source.targetId !== expectedTargetId) issues.push({ code: 'target_mismatch', id: task.id, field: 'sourceDraftId' });
           } catch (error) {
             if (!(error instanceof NotFoundException)) throw error;
             issues.push({ code: 'missing_reference', id: task.id, field: 'sourceDraftId' });
@@ -161,14 +184,16 @@ export class GenerationTraceService {
     for (const type of ['scene_plan', 'scene_version'] as const) {
       cursor = undefined;
       for (;;) {
-        const page: Array<{ id: string; sceneId: string; sourceType: string | null; sourceId: string | null }> = await this.references.auditResultPage(projectId, type, cursor);
+        const page: Array<{ id: string; chapterId?: string; sceneId: string; sourceType: string | null; sourceId: string | null }> = await this.references.auditResultPage(projectId, type, cursor);
         if (!page.length) break;
         for (const result of page) {
           if (result.sourceType !== 'generated_draft') continue;
           try {
             if (!result.sourceId) throw new NotFoundException('missing source');
             const draft = await this.drafts.getHistoricalDraft(projectId, result.sourceId);
-            if (draft.targetId !== result.sceneId || draft.targetType !== type || draft.appliedTargetId !== result.id || draft.status !== 'applied') {
+            const fromChapterScenes = type === 'scene_plan' && draft.targetType === 'chapter_scenes'
+              && draft.targetId === result.chapterId && draft.appliedTargetType === 'chapter_scenes' && draft.status === 'applied';
+            if (!fromChapterScenes && (draft.targetId !== result.sceneId || draft.targetType !== type || draft.appliedTargetId !== result.id || draft.status !== 'applied')) {
               issues.push({ code: 'target_mismatch', id: result.id, field: 'sourceId' });
             }
           } catch (error) {

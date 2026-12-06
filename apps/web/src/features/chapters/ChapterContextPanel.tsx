@@ -42,13 +42,14 @@ export function AiDraftPanel({ drafts, loading, busy, activate, setActivate, onA
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
       <div>
         <Text strong>待处理草稿 {drafts.length}</Text>
-        <Text type="tertiary" size="small" style={{ display: 'block', marginTop: 4 }}>这里收纳当前章节与场景的待审草稿。反馈操作只创建附带意见的草稿，不会调用 AI。</Text>
+        <Text type="tertiary" size="small" style={{ display: 'block', marginTop: 4 }}>这里收纳当前章节与场景的待审草稿。拆场、计划、场景与章节正文、摘要交接草案均支持结构化审阅并按反馈重写；其余类型草稿的反馈仅记录意见，不会调用 AI。</Text>
       </div>
       <Checkbox checked={activate} onChange={(event) => setActivate(Boolean(event.target.checked))}>应用版本类草稿后设为当前</Checkbox>
     </div>
     <div style={{ display: 'grid', gap: 10 }}>
       {drafts.map((draft) => {
         const canActivate = draft.targetType === 'chapter_version' || draft.targetType === 'scene_version' || draft.targetType === 'scene_plan';
+        const structuredReview = ['chapter_scenes', 'chapter_version', 'chapter_summary', 'scene_plan', 'scene_version', 'scene_summary', 'scene_handoff'].includes(draft.targetType);
         const applyBusy = busy?.draftId === draft.id && busy.action === 'apply';
         const discardBusy = busy?.draftId === draft.id && busy.action === 'discard';
         const regenerateBusy = busy?.draftId === draft.id && busy.action === 'regenerate';
@@ -64,7 +65,7 @@ export function AiDraftPanel({ drafts, loading, busy, activate, setActivate, onA
           {draft.feedback ? <Text type="tertiary" size="small" ellipsis={{ showTooltip: true }}>反馈：{draft.feedback}</Text> : null}
           <Space wrap style={{ marginTop: 10 }}>
             <Button size="small" theme="solid" type="primary" loading={applyBusy} disabled={actionDisabled} onClick={() => onApply(draft, canActivate ? activate : false)}>应用</Button>
-            <Button size="small" disabled={Boolean(busy)} onClick={() => onEdit(draft)}>编辑</Button>
+            <Button size="small" disabled={Boolean(busy)} onClick={() => onEdit(draft)}>{structuredReview ? '审阅编辑' : '编辑'}</Button>
             <Button size="small" loading={regenerateBusy} disabled={actionDisabled} onClick={() => onRegenerate(draft)}>带反馈重生成</Button>
             <Popconfirm title="确认丢弃这个 AI 草稿？" content="丢弃不会物理删除，只会退出 pending 列表。" onConfirm={() => onDiscard(draft)}><Button size="small" type="danger" theme="borderless" loading={discardBusy} disabled={actionDisabled}>丢弃</Button></Popconfirm>
           </Space>

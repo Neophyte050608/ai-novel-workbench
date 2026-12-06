@@ -118,5 +118,7 @@ export function useChapterBodySession({ projectId, selectedChapter, profile, pro
     }
   }
 
-  return { draftContent, draftSummary, editBody, latestBody, replaceBody, saveAndActivate, setSaveAndActivate, savingVersion, setSavingVersion, includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, setAssembling, handleSaveVersion, handleActivateVersion, handlePreviewVersion, handleAssembleFromScenes };
+  const hasDirtyBody = Boolean(bodyBuffer?.dirty);
+
+  return { draftContent, draftSummary, hasDirtyBody, editBody, latestBody, replaceBody, saveAndActivate, setSaveAndActivate, savingVersion, setSavingVersion, includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, setAssembling, handleSaveVersion, handleActivateVersion, handlePreviewVersion, handleAssembleFromScenes };
 }

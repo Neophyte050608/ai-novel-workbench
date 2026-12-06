@@ -108,6 +108,32 @@ function pickChapterPlan(plan: AnyRecord | null) {
   return compactRecord({ id: plan.id, volumeId: plan.volumeId, chapterId: plan.chapterId, title: plan.title, goal: plan.goal, outline: plan.outline, pov: plan.pov, constraints: plan.constraints, canonStatus: plan.canonStatus });
 }
 
+function pickChapterVersion(version: AnyRecord | null) {
+  if (!version) return null;
+  const content = typeof version.content === 'string' ? version.content : '';
+  return compactRecord({
+    id: version.id,
+    chapterId: version.chapterId,
+    source: version.source,
+    changeSummary: version.changeSummary,
+    content,
+    wordCount: content.replace(/\s+/g, '').length,
+  });
+}
+
+function pickSceneVersionSummary(version: AnyRecord | null) {
+  if (!version) return null;
+  const content = typeof version.content === 'string' ? version.content : '';
+  return compactRecord({
+    id: version.id,
+    sceneId: version.sceneId,
+    source: version.source,
+    changeSummary: version.changeSummary,
+    content,
+    wordCount: typeof version.wordCount === 'number' ? version.wordCount : content.replace(/\s+/g, '').length,
+  });
+}
+
 function pickChapterSummary(summary: AnyRecord) {
   return compactRecord({ id: summary.id, chapterId: summary.chapterId, summary: summary.summary, keyEvents: summary.keyEvents, characterChanges: summary.characterChanges, newFacts: summary.newFacts, canonStatus: summary.canonStatus });
 }
@@ -294,8 +320,11 @@ export class ContextBuilderService {
   private readonly purposeBuilders: Partial<Record<ContextPurpose, (project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>) => Promise<BuiltContext>>> = {
     generate_project_profile: (project, dto) => this.buildGenerateProjectProfile(project, dto),
     generate_chapter: (project, dto) => this.buildGenerateChapter(project, dto),
+    summarize_chapter: (project, dto) => this.buildSummarizeChapter(project, dto),
+    generate_chapter_scenes: (project, dto) => this.buildGenerateChapterScenes(project, dto),
     generate_scene_plan: (project, dto) => this.buildGenerateScene(project, dto),
     generate_scene: (project, dto) => this.buildGenerateScene(project, dto),
+    summarize_scene: (project, dto) => this.buildSummarizeScene(project, dto),
     generate_characters: (project, dto) => this.buildGenerateStoryEntities(project, dto, 'characters'),
     generate_locations: (project, dto) => this.buildGenerateStoryEntities(project, dto, 'locations'),
   };
@@ -582,9 +611,10 @@ export class ContextBuilderService {
     addSourceRef(refs, 'project', project.id, project.title);
     addSourceRef(refs, 'chapter', chapter.id, chapter.title);
 
-    const [volume, chapterPlan, previousChapterSummaries, currentChapterSummary, scenes, assets, selectedDrafts] = await Promise.all([
+    const [volume, chapterPlan, currentVersion, previousChapterSummaries, currentChapterSummary, scenes, assets, selectedDrafts] = await Promise.all([
       chapter.volumeId ? this.planning.findActiveVolume(project.id, chapter.volumeId) : null,
       this.planning.findChapterPlanForContext(project.id, chapter.id),
+      this.chapters.findCurrentVersionForContext(project.id, chapter),
       this.chapters.listPreviousConfirmedSummaries(project.id, chapter, dto.previousChapterCount),
       this.chapters.findConfirmedSummary(project.id, chapter.id),
       this.scenes.listChapterScenes(project.id, chapter.id),
@@ -594,21 +624,30 @@ export class ContextBuilderService {
 
     if (volume) addSourceRef(refs, 'volume', volume.id, volume.title);
     if (chapterPlan) addSourceRef(refs, 'chapter_plan', chapterPlan.id, chapterPlan.title);
+    if (currentVersion) addSourceRef(refs, 'chapter_version', currentVersion.id, currentVersion.changeSummary);
     previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id));
     if (currentChapterSummary) addSourceRef(refs, 'chapter_summary', currentChapterSummary.id);
 
     const sceneContexts = [];
     for (const scene of scenes.filter((item) => item.canonStatus !== 'archived')) {
       addSourceRef(refs, 'scene', scene.id, scene.title);
-      const [scenePlan, summary, handoff] = await Promise.all([
+      const [scenePlan, sceneVersion, summary, handoff] = await Promise.all([
         this.scenes.findPlanForContext(project.id, scene),
+        this.scenes.findCurrentVersionForContext(project.id, scene),
         this.scenes.findConfirmedSummary(project.id, chapter.id, scene.id),
         this.scenes.findConfirmedHandoff(project.id, chapter.id, scene.id),
       ]);
       if (scenePlan) addSourceRef(refs, 'scene_plan', scenePlan.id, scenePlan.title);
+      if (sceneVersion) addSourceRef(refs, 'scene_version', sceneVersion.id, sceneVersion.changeSummary);
       if (summary) addSourceRef(refs, 'scene_summary', summary.id);
       if (handoff) addSourceRef(refs, 'scene_handoff', handoff.id);
-      sceneContexts.push(compactRecord({ scene: pickScene(scene), currentPlan: pickScenePlan(scenePlan), confirmedSummary: summary ? pickSceneSummary(summary) : null, confirmedHandoff: handoff ? pickSceneHandoff(handoff) : null }));
+      sceneContexts.push(compactRecord({
+        scene: pickScene(scene),
+        currentPlan: pickScenePlan(scenePlan),
+        currentVersion: pickSceneVersionSummary(sceneVersion),
+        confirmedSummary: summary ? pickSceneSummary(summary) : null,
+        confirmedHandoff: handoff ? pickSceneHandoff(handoff) : null,
+      }));
     }
 
     this.addAssetRefs(refs, assets);
@@ -619,11 +658,148 @@ export class ContextBuilderService {
       volume: pickVolume(volume),
       chapter: pickChapter(chapter),
       chapterPlan: pickChapterPlan(chapterPlan),
+      currentVersion: pickChapterVersion(currentVersion),
       previousChapterSummaries: previousChapterSummaries.map(pickChapterSummary),
       currentChapterSummary: currentChapterSummary ? pickChapterSummary(currentChapterSummary) : null,
       scenes: sceneContexts,
       assets: this.pickAssets(assets),
       selectedDrafts: selectedDrafts.map(pickDraft),
+    });
+
+    return this.completeBuild(project.id, dto.purpose, 'chapter', chapter.id, chapter.id, undefined, payload, refs, dto);
+  }
+
+  private async buildSummarizeChapter(project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
+    if (!dto.chapterId) throw new BadRequestException('chapterId is required for summarize_chapter');
+    const chapter = await this.ensureChapter(project.id, dto.chapterId);
+    const refs: SourceRef[] = [];
+    addSourceRef(refs, 'project', project.id, project.title);
+    addSourceRef(refs, 'chapter', chapter.id, chapter.title);
+
+    const [volume, chapterPlan, currentVersion, previousChapterSummaries, currentChapterSummary, scenes, assets, selectedDrafts] = await Promise.all([
+      chapter.volumeId ? this.planning.findActiveVolume(project.id, chapter.volumeId) : null,
+      this.planning.findChapterPlanForContext(project.id, chapter.id),
+      this.chapters.findCurrentVersionForContext(project.id, chapter),
+      this.chapters.listPreviousConfirmedSummaries(project.id, chapter, dto.previousChapterCount),
+      this.chapters.findConfirmedSummary(project.id, chapter.id),
+      this.scenes.listChapterScenes(project.id, chapter.id),
+      this.findTopAssets(project.id),
+      this.findSelectedDrafts(project.id, dto, chapter.id),
+    ]);
+
+    if (volume) addSourceRef(refs, 'volume', volume.id, volume.title);
+    if (chapterPlan) addSourceRef(refs, 'chapter_plan', chapterPlan.id, chapterPlan.title);
+    if (currentVersion) addSourceRef(refs, 'chapter_version', currentVersion.id, currentVersion.changeSummary);
+    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id));
+    if (currentChapterSummary) addSourceRef(refs, 'chapter_summary', currentChapterSummary.id);
+
+    const sceneContexts = [];
+    let confirmedSceneSummaryCount = 0;
+    for (const scene of scenes.filter((item) => item.canonStatus !== 'archived')) {
+      addSourceRef(refs, 'scene', scene.id, scene.title);
+      const [scenePlan, summary, handoff] = await Promise.all([
+        this.scenes.findPlanForContext(project.id, scene),
+        this.scenes.findConfirmedSummary(project.id, chapter.id, scene.id),
+        this.scenes.findConfirmedHandoff(project.id, chapter.id, scene.id),
+      ]);
+      if (scenePlan) addSourceRef(refs, 'scene_plan', scenePlan.id, scenePlan.title);
+      if (summary) {
+        confirmedSceneSummaryCount += 1;
+        addSourceRef(refs, 'scene_summary', summary.id);
+      }
+      if (handoff) addSourceRef(refs, 'scene_handoff', handoff.id);
+      sceneContexts.push(compactRecord({
+        scene: pickScene(scene),
+        currentPlan: pickScenePlan(scenePlan),
+        confirmedSummary: summary ? pickSceneSummary(summary) : null,
+        confirmedHandoff: handoff ? pickSceneHandoff(handoff) : null,
+      }));
+    }
+
+    const hasCurrentBody = Boolean(currentVersion && typeof currentVersion.content === 'string' && currentVersion.content.trim().length > 0);
+    if (!hasCurrentBody && confirmedSceneSummaryCount === 0) {
+      throw new BadRequestException('当前章节还没有已激活的章节正文，也没有已确认的场景摘要；请先装配或保存章节正文，或至少确认一份场景摘要后再提炼。');
+    }
+
+    this.addAssetRefs(refs, assets);
+    selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
+
+    const payload = compactRecord({
+      project: pickProject(project),
+      volume: pickVolume(volume),
+      chapter: pickChapter(chapter),
+      chapterPlan: pickChapterPlan(chapterPlan),
+      currentVersion: pickChapterVersion(currentVersion),
+      previousChapterSummaries: previousChapterSummaries.map(pickChapterSummary),
+      currentChapterSummary: currentChapterSummary ? pickChapterSummary(currentChapterSummary) : null,
+      scenes: sceneContexts,
+      assets: this.pickAssets(assets),
+      selectedDrafts: selectedDrafts.map((draft) => ({ ...pickDraft(draft), candidate: true })),
+    });
+
+    return this.completeBuild(project.id, dto.purpose, 'chapter', chapter.id, chapter.id, undefined, payload, refs, dto);
+  }
+
+  private async buildGenerateChapterScenes(project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
+    if (!dto.chapterId) throw new BadRequestException('chapterId is required for generate_chapter_scenes');
+    const chapter = await this.ensureChapter(project.id, dto.chapterId);
+    const refs: SourceRef[] = [];
+    addSourceRef(refs, 'project', project.id, project.title);
+    addSourceRef(refs, 'chapter', chapter.id, chapter.title);
+
+    const [{ genres, tags }, volume, chapterPlan, previousChapterSummaries, scenes, assets, characterDirectory, locationDirectory, selectedDrafts] = await Promise.all([
+      this.projects.getContextTaxonomy(project.id),
+      chapter.volumeId ? this.planning.findActiveVolume(project.id, chapter.volumeId) : null,
+      this.planning.findChapterPlanForContext(project.id, chapter.id),
+      this.chapters.listPreviousConfirmedSummaries(project.id, chapter, dto.previousChapterCount),
+      this.scenes.listChapterScenes(project.id, chapter.id),
+      this.findTopAssets(project.id),
+      this.characters.listNameDirectoryForContext(project.id),
+      this.locations.listNameDirectoryForContext(project.id),
+      this.findSelectedDrafts(project.id, dto, chapter.id),
+    ]);
+
+    genres.forEach((item: AnyRecord) => addSourceRef(refs, 'genre', item.genreId ?? item.genre?.id, item.genre?.name));
+    tags.forEach((item: AnyRecord) => addSourceRef(refs, 'tag', item.tagId ?? item.tag?.id, item.tag?.name));
+    if (volume) addSourceRef(refs, 'volume', volume.id, volume.title);
+    if (chapterPlan) addSourceRef(refs, 'chapter_plan', chapterPlan.id, chapterPlan.title);
+    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id));
+
+    const existingScenes = [];
+    for (const scene of scenes.filter((item) => item.canonStatus !== 'archived')) {
+      addSourceRef(refs, 'scene', scene.id, scene.title);
+      const [scenePlan, summary, handoff] = await Promise.all([
+        this.scenes.findPlanForContext(project.id, scene),
+        this.scenes.findConfirmedSummary(project.id, chapter.id, scene.id),
+        this.scenes.findConfirmedHandoff(project.id, chapter.id, scene.id),
+      ]);
+      if (scenePlan) addSourceRef(refs, 'scene_plan', scenePlan.id, scenePlan.title);
+      if (summary) addSourceRef(refs, 'scene_summary', summary.id);
+      if (handoff) addSourceRef(refs, 'scene_handoff', handoff.id);
+      existingScenes.push(compactRecord({
+        scene: pickScene(scene),
+        currentPlan: pickScenePlan(scenePlan),
+        confirmedSummary: summary ? pickSceneSummary(summary) : null,
+        confirmedHandoff: handoff ? pickSceneHandoff(handoff) : null,
+      }));
+    }
+
+    this.addAssetRefs(refs, assets);
+    selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
+
+    const payload = compactRecord({
+      project: pickProject(project),
+      genres: genres.map(pickGenre),
+      tags: tags.map(pickTag),
+      volume: pickVolume(volume),
+      chapter: pickChapter(chapter),
+      chapterPlan: pickChapterPlan(chapterPlan),
+      previousChapterSummaries: previousChapterSummaries.map(pickChapterSummary),
+      existingScenes,
+      assets: this.pickAssets(assets),
+      characterDirectory,
+      locationDirectory,
+      selectedDrafts: selectedDrafts.map((draft) => ({ ...pickDraft(draft), candidate: true })),
     });
 
     return this.completeBuild(project.id, dto.purpose, 'chapter', chapter.id, chapter.id, undefined, payload, refs, dto);
@@ -640,10 +816,12 @@ export class ContextBuilderService {
     addSourceRef(refs, 'chapter', chapter.id, chapter.title);
     addSourceRef(refs, 'scene', scene.id, scene.title);
 
-    const [chapterPlan, scenePlan, previousScenes, assets, povCharacter, primaryLocation, selectedDrafts] = await Promise.all([
+    const [chapterPlan, scenePlan, currentVersion, previousScenes, previousChapterSummaries, assets, povCharacter, primaryLocation, selectedDrafts] = await Promise.all([
       this.planning.findChapterPlanForContext(project.id, chapter.id),
       this.scenes.findPlanForContext(project.id, scene),
+      dto.purpose === 'generate_scene' ? this.scenes.findCurrentVersionForContext(project.id, scene) : null,
       this.scenes.listChapterScenes(project.id, chapter.id),
+      this.chapters.listPreviousConfirmedSummaries(project.id, chapter, dto.previousChapterCount),
       this.findTopAssets(project.id),
       scene.povCharacterId ? this.characters.findConfirmedForContext(project.id, scene.povCharacterId) : null,
       scene.primaryLocationId ? this.locations.findConfirmedForContext(project.id, scene.primaryLocationId) : null,
@@ -652,10 +830,13 @@ export class ContextBuilderService {
 
     if (chapterPlan) addSourceRef(refs, 'chapter_plan', chapterPlan.id, chapterPlan.title);
     if (scenePlan) addSourceRef(refs, 'scene_plan', scenePlan.id, scenePlan.title);
+    if (currentVersion) addSourceRef(refs, 'scene_version', currentVersion.id, currentVersion.changeSummary ?? undefined);
     if (povCharacter) addSourceRef(refs, 'character', povCharacter.id, povCharacter.name);
     if (primaryLocation) addSourceRef(refs, 'location', primaryLocation.id, primaryLocation.name);
+    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id));
 
-    const priorScenes = previousScenes.filter((item: AnyRecord) => item.orderIndex < scene.orderIndex && item.canonStatus !== 'archived');
+    const activeChapterScenes = previousScenes.filter((item: AnyRecord) => item.canonStatus !== 'archived');
+    const priorScenes = activeChapterScenes.filter((item: AnyRecord) => item.orderIndex < scene.orderIndex);
     const priorSceneOrder = new Map(priorScenes.map((item: AnyRecord, index: number) => [item.id, index]));
     const priorIds = priorScenes.map((item) => item.id);
     const [previousSceneSummariesRaw, previousSceneHandoffsRaw] = priorIds.length ? await Promise.all([
@@ -675,13 +856,86 @@ export class ContextBuilderService {
       project: pickProject(project),
       chapter: pickChapter(chapter),
       chapterPlan: pickChapterPlan(chapterPlan),
+      previousChapterSummaries: previousChapterSummaries.map(pickChapterSummary),
+      chapterScenes: activeChapterScenes.map((item: AnyRecord) => compactRecord({ id: item.id, orderIndex: item.orderIndex, title: item.title, goal: item.goal, status: item.status })),
       scene: pickScene(scene),
       scenePlan: pickScenePlan(scenePlan),
+      currentVersion: currentVersion
+        ? compactRecord({
+            id: currentVersion.id,
+            content: currentVersion.content,
+            wordCount: currentVersion.wordCount,
+            source: currentVersion.source,
+            changeSummary: currentVersion.changeSummary,
+          })
+        : null,
       previousSceneSummaries: previousSceneSummaries.map(pickSceneSummary),
       previousSceneHandoffs: previousSceneHandoffs.map(pickSceneHandoff),
       previousHandoff: previousHandoff ? pickSceneHandoff(previousHandoff) : null,
       related: compactRecord({ povCharacter: povCharacter ? pickNamedAsset(povCharacter) : null, primaryLocation: primaryLocation ? pickNamedAsset(primaryLocation) : null }),
       assets: this.pickAssets(assets),
+      selectedDrafts: selectedDrafts.map(pickDraft),
+    });
+
+    return this.completeBuild(project.id, dto.purpose, 'scene', scene.id, chapter.id, scene.id, payload, refs, dto);
+  }
+
+  private async buildSummarizeScene(project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
+    if (!dto.sceneId) throw new BadRequestException('sceneId is required for summarize_scene');
+    const scene = await this.scenes.getScene(project.id, dto.sceneId);
+    if (scene.canonStatus === 'archived') throw new NotFoundException(`Scene ${scene.id} not found in project ${project.id}`);
+    if (dto.chapterId && dto.chapterId !== scene.chapterId) throw new BadRequestException('scene does not belong to the supplied chapterId');
+    const chapter = await this.ensureChapter(project.id, scene.chapterId);
+    const currentVersion = await this.scenes.findCurrentVersionForContext(project.id, scene);
+    if (!currentVersion || !currentVersion.content.trim()) {
+      throw new BadRequestException('当前场景尚未激活正文版本，请先起草或设为当前正文后再提炼摘要与交接');
+    }
+
+    const refs: SourceRef[] = [];
+    addSourceRef(refs, 'project', project.id, project.title);
+    addSourceRef(refs, 'chapter', chapter.id, chapter.title);
+    addSourceRef(refs, 'scene', scene.id, scene.title);
+    addSourceRef(refs, 'scene_version', currentVersion.id, currentVersion.changeSummary ?? undefined);
+
+    const [scenePlan, nextScene, previousScenes, povCharacter, primaryLocation, selectedDrafts] = await Promise.all([
+      this.scenes.findPlanForContext(project.id, scene),
+      this.scenes.findNextSceneInChapter(project.id, scene),
+      this.scenes.listChapterScenes(project.id, chapter.id),
+      scene.povCharacterId ? this.characters.findConfirmedForContext(project.id, scene.povCharacterId) : null,
+      scene.primaryLocationId ? this.locations.findConfirmedForContext(project.id, scene.primaryLocationId) : null,
+      this.findSelectedDrafts(project.id, dto, scene.id),
+    ]);
+
+    const nextScenePlan = nextScene ? await this.scenes.findPlanForContext(project.id, nextScene) : null;
+    if (scenePlan) addSourceRef(refs, 'scene_plan', scenePlan.id, scenePlan.title);
+    if (nextScene) addSourceRef(refs, 'scene', nextScene.id, nextScene.title);
+    if (nextScenePlan) addSourceRef(refs, 'scene_plan', nextScenePlan.id, nextScenePlan.title);
+    if (povCharacter) addSourceRef(refs, 'character', povCharacter.id, povCharacter.name);
+    if (primaryLocation) addSourceRef(refs, 'location', primaryLocation.id, primaryLocation.name);
+
+    const priorScenes = previousScenes.filter((item: AnyRecord) => item.canonStatus !== 'archived' && item.orderIndex < scene.orderIndex);
+    const priorIds = priorScenes.map((item) => item.id);
+    const previousHandoffs = priorIds.length ? this.latestPerScene(await this.scenes.listConfirmedHandoffs(project.id, chapter.id, priorIds)) : [];
+    const previousHandoff = previousHandoffs[previousHandoffs.length - 1] ?? null;
+    if (previousHandoff) addSourceRef(refs, 'scene_handoff', previousHandoff.id);
+    selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
+
+    const payload = compactRecord({
+      project: pickProject(project),
+      chapter: pickChapter(chapter),
+      scene: pickScene(scene),
+      scenePlan: pickScenePlan(scenePlan),
+      currentVersion: compactRecord({
+        id: currentVersion.id,
+        content: currentVersion.content,
+        wordCount: currentVersion.wordCount,
+        source: currentVersion.source,
+        changeSummary: currentVersion.changeSummary,
+      }),
+      nextScene: nextScene ? compactRecord({ id: nextScene.id, orderIndex: nextScene.orderIndex, title: nextScene.title, goal: nextScene.goal }) : null,
+      nextScenePlan: pickScenePlan(nextScenePlan),
+      previousHandoff: previousHandoff ? pickSceneHandoff(previousHandoff) : null,
+      related: compactRecord({ povCharacter: povCharacter ? pickNamedAsset(povCharacter) : null, primaryLocation: primaryLocation ? pickNamedAsset(primaryLocation) : null }),
       selectedDrafts: selectedDrafts.map(pickDraft),
     });
 

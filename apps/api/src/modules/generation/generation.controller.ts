@@ -6,6 +6,15 @@ import { ReviseProjectProfileDto } from '../ai-drafts/dto/revise-project-profile
 import { ProjectProfileDraftGenerationService } from './project-profile-draft-generation.service';
 import { GenerationTraceService } from './generation-trace.service';
 import { GenerateStoryEntitiesDto, StoryPreparationGenerationService } from './story-preparation-generation.service';
+import {
+  GenerateChapterScenesDto,
+  GenerateChapterSummaryDto,
+  GenerateChapterVersionDto,
+  GenerateScenePlanDto,
+  GenerateSceneRecapDto,
+  GenerateSceneVersionDto,
+  SceneWritingGenerationService,
+} from './scene-writing-generation.service';
 
 @Controller()
 export class ProjectProfileGenerationController {
@@ -59,6 +68,101 @@ export class StoryPreparationGenerationController {
   @Post('story-entities/context')
   preview(@Param('projectId') projectId: string, @Body() dto: GenerateStoryEntitiesDto) {
     return this.storyPreparation.preview(projectId, dto);
+  }
+}
+
+@Controller('projects/:projectId/ai-drafts/generation')
+export class SceneWritingGenerationController {
+  constructor(private readonly sceneWriting: SceneWritingGenerationService) {}
+
+  @Post('chapter-scenes')
+  generateChapterScenes(@Param('projectId') projectId: string, @Body() dto: GenerateChapterScenesDto) {
+    return this.sceneWriting.generateChapterScenes(projectId, dto);
+  }
+
+  @Post('chapter-scenes/stream')
+  startChapterScenes(@Param('projectId') projectId: string, @Body() dto: GenerateChapterScenesDto) {
+    return this.sceneWriting.generateChapterScenes(projectId, dto, true);
+  }
+
+  @Post('chapter-scenes/context')
+  previewChapterScenes(@Param('projectId') projectId: string, @Body() dto: GenerateChapterScenesDto) {
+    return this.sceneWriting.previewChapterScenes(projectId, dto);
+  }
+
+  @Post('scene-plan')
+  generateScenePlan(@Param('projectId') projectId: string, @Body() dto: GenerateScenePlanDto) {
+    return this.sceneWriting.generateScenePlan(projectId, dto);
+  }
+
+  @Post('scene-plan/stream')
+  startScenePlan(@Param('projectId') projectId: string, @Body() dto: GenerateScenePlanDto) {
+    return this.sceneWriting.generateScenePlan(projectId, dto, true);
+  }
+
+  @Post('scene-plan/context')
+  previewScenePlan(@Param('projectId') projectId: string, @Body() dto: GenerateScenePlanDto) {
+    return this.sceneWriting.previewScenePlan(projectId, dto);
+  }
+
+  @Post('scene-version')
+  generateSceneVersion(@Param('projectId') projectId: string, @Body() dto: GenerateSceneVersionDto) {
+    return this.sceneWriting.generateSceneVersion(projectId, dto);
+  }
+
+  @Post('scene-version/stream')
+  startSceneVersion(@Param('projectId') projectId: string, @Body() dto: GenerateSceneVersionDto) {
+    return this.sceneWriting.generateSceneVersion(projectId, dto, true);
+  }
+
+  @Post('scene-version/context')
+  previewSceneVersion(@Param('projectId') projectId: string, @Body() dto: GenerateSceneVersionDto) {
+    return this.sceneWriting.previewSceneVersion(projectId, dto);
+  }
+
+  @Post('scene-recap')
+  generateSceneRecap(@Param('projectId') projectId: string, @Body() dto: GenerateSceneRecapDto) {
+    return this.sceneWriting.generateSceneRecap(projectId, dto);
+  }
+
+  @Post('scene-recap/stream')
+  startSceneRecap(@Param('projectId') projectId: string, @Body() dto: GenerateSceneRecapDto) {
+    return this.sceneWriting.generateSceneRecap(projectId, dto, true);
+  }
+
+  @Post('scene-recap/context')
+  previewSceneRecap(@Param('projectId') projectId: string, @Body() dto: GenerateSceneRecapDto) {
+    return this.sceneWriting.previewSceneRecap(projectId, dto);
+  }
+
+  @Post('chapter-version')
+  generateChapterVersion(@Param('projectId') projectId: string, @Body() dto: GenerateChapterVersionDto) {
+    return this.sceneWriting.generateChapterVersion(projectId, dto);
+  }
+
+  @Post('chapter-version/stream')
+  startChapterVersion(@Param('projectId') projectId: string, @Body() dto: GenerateChapterVersionDto) {
+    return this.sceneWriting.generateChapterVersion(projectId, dto, true);
+  }
+
+  @Post('chapter-version/context')
+  previewChapterVersion(@Param('projectId') projectId: string, @Body() dto: GenerateChapterVersionDto) {
+    return this.sceneWriting.previewChapterVersion(projectId, dto);
+  }
+
+  @Post('chapter-summary')
+  generateChapterSummary(@Param('projectId') projectId: string, @Body() dto: GenerateChapterSummaryDto) {
+    return this.sceneWriting.generateChapterSummary(projectId, dto);
+  }
+
+  @Post('chapter-summary/stream')
+  startChapterSummary(@Param('projectId') projectId: string, @Body() dto: GenerateChapterSummaryDto) {
+    return this.sceneWriting.generateChapterSummary(projectId, dto, true);
+  }
+
+  @Post('chapter-summary/context')
+  previewChapterSummary(@Param('projectId') projectId: string, @Body() dto: GenerateChapterSummaryDto) {
+    return this.sceneWriting.previewChapterSummary(projectId, dto);
   }
 }
 
