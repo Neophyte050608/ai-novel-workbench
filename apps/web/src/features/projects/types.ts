@@ -50,7 +50,7 @@ export interface CreateProjectInput {
   subtitle?: string | null;
   status?: string;
   genreIds?: string[];
-  primaryGenreId?: string;
+  primaryGenreId?: string | null;
   tagIds?: string[];
   logline?: string | null;
   summary?: string | null;

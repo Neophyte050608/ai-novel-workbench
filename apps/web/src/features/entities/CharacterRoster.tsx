@@ -19,9 +19,10 @@ type CharacterRosterProps = {
   sort: RosterSort;
   onSelect: (id: string) => void;
   onClear: () => void;
+  view?: 'list' | 'grid';
 };
 
-export function CharacterRoster({ records, selectedId, query, hasActiveFilter, totalCount, sort, onSelect, onClear }: CharacterRosterProps) {
+export function CharacterRoster({ records, selectedId, query, hasActiveFilter, totalCount, sort, onSelect, onClear, view = 'list' }: CharacterRosterProps) {
   const [collapsed, setCollapsed] = useState<Set<ImportanceTier['key']>>(() => new Set(['extra']));
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   const sortedRecords = useMemo(() => sortRoster(records, sort), [records, sort]);
@@ -76,7 +77,12 @@ export function CharacterRoster({ records, selectedId, query, hasActiveFilter, t
       {hasActiveFilter ? <><Text type="tertiary"> · {t('characterRoster.filtered', { count: records.length })}</Text><Button theme="borderless" size="small" onClick={onClear}>{t('actions.clear')}</Button></> : null}
     </div>
     <div className="spirit-character-roster__scroll">
-      {sort === 'importance' ? groups.map((group) => {
+      {view === 'grid' ? <div className="spirit-character-cards">{sortedRecords.map((record) => <button key={record.id} type="button" className={`spirit-character-card ${record.id === selectedId ? 'is-selected' : ''}`} aria-pressed={record.id === selectedId} onClick={() => onSelect(record.id)}>
+        <span><ImportanceTicks value={record.importance} /><EntityCanonMark status={entityCanonStatus(record) ?? 'draft'} /></span>
+        <strong>{highlightText(record.name, query)}</strong>
+        <small>{[record.fields.role, record.type].filter(Boolean).join(' · ') || '未填写定位'}</small>
+        <p>{String(record.fields.personality || record.fields.motivation || '尚无性格与动机')}</p>
+      </button>)}</div> : sort === 'importance' ? groups.map((group) => {
         const isCollapsed = !searchActive && collapsed.has(group.tier.key);
         return <section key={group.tier.key} className="spirit-character-tier" data-tier={group.tier.key}>
           <button type="button" className="spirit-character-tier__head" onClick={() => toggleTier(group.tier.key)} aria-expanded={!isCollapsed}>

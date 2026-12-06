@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export function useDossierScrollSpy(ids: string[]): string | undefined {
+export function useDossierScrollSpy(ids: string[], observationKey?: string): string | undefined {
   const [activeId, setActiveId] = useState<string>();
   const idsKey = ids.join('|');
 
@@ -21,7 +21,7 @@ export function useDossierScrollSpy(ids: string[]): string | undefined {
 
     elements.forEach((element) => observer.observe(element));
     return () => observer.disconnect();
-  }, [idsKey]);
+  }, [idsKey, observationKey]);
 
   return activeId;
 }

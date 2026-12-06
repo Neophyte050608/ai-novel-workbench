@@ -39,6 +39,7 @@ function setup(overrides: Partial<EntityModuleDependencies> = {}, options: { onR
     loadRecords: async () => [first, second],
     loadProfile: async () => undefined,
     saveRecord: async () => first,
+    saveField: async () => first,
     deleteRecord: async () => {},
     ...overrides,
   } satisfies EntityModuleDependencies;
@@ -176,6 +177,115 @@ test('failed save retains the form API, typed value, editor and dirty guard', as
   act(() => result.current.actions.selectRecord(second.id));
   assert.equal(confirm.mock.callCount(), 1);
   assert.equal(result.current.selection.selected?.id, first.id);
+});
+
+test('character single-field editing submits only that value and supports nullable clear', async () => {
+  const saveField = mock.fn(async () => ({ ...first, fields: { ...first.fields, motivation: null } }));
+  const { result } = setup({ saveField });
+  await waitFor(() => assert.equal(result.current.selection.selected?.id, first.id));
+  act(() => result.current.actions.openField('motivation'));
+  act(() => {
+    result.current.editor.setFormApi({ validate: async () => ({ motivation: '' }) });
+    result.current.editor.markDirty();
+  });
+  await act(() => result.current.actions.save());
+  assert.deepEqual(saveField.mock.calls[0].arguments, ['novel-a', 'characters', first, { motivation: '' }]);
+  assert.equal(result.current.editor.editing, false);
+});
+
+test('character cancel asks inline and continuing keeps the live form', async () => {
+  const { result } = setup();
+  await waitFor(() => assert.equal(result.current.selection.selected?.id, first.id));
+  act(() => result.current.actions.openField('motivation'));
+  const api = { validate: async () => ({ motivation: '尚未保存' }) };
+  act(() => { result.current.editor.setFormApi(api); result.current.editor.markDirty(); result.current.actions.requestCancel(); });
+  assert.equal(result.current.editor.confirming, true);
+  act(() => result.current.actions.stayEditing());
+  assert.equal(result.current.editor.formApi, api);
+  assert.equal(result.current.editor.fieldKey, 'motivation');
+  act(() => { result.current.actions.requestCancel(); result.current.actions.discardEditing(); });
+  assert.equal(result.current.editor.editing, false);
+});
+
+test('character save keeps subsequent edits and duplicate saves do not submit twice', async () => {
+  const pending = deferred<EntityRecord>();
+  const saveField = mock.fn(() => pending.promise);
+  const { result } = setup({ saveField });
+  await waitFor(() => assert.equal(result.current.selection.selected?.id, first.id));
+  act(() => result.current.actions.openField('motivation'));
+  act(() => {
+    result.current.editor.setFormApi({ validate: async () => ({ motivation: '第一次输入' }) });
+    result.current.editor.markDirty();
+  });
+  let saving!: Promise<void>;
+  act(() => { saving = result.current.actions.save(); });
+  await waitFor(() => assert.equal(saveField.mock.callCount(), 1));
+  act(() => { result.current.editor.markDirty(); void result.current.actions.save(); });
+  await act(async () => { pending.resolve(first); await saving; });
+  assert.equal(saveField.mock.callCount(), 1);
+  assert.equal(result.current.editor.editing, true);
+  assert.equal(result.current.editor.fieldKey, 'motivation');
+});
+
+test('late character save preserves a newer unsaved local character', async () => {
+  const pending = deferred<EntityRecord>();
+  const { result } = setup({ saveRecord: () => pending.promise });
+  await waitFor(() => assert.equal(result.current.selection.selected?.id, first.id));
+  act(() => result.current.actions.openEdit());
+  act(() => result.current.editor.setFormApi({ validate: async () => ({ name: '已保存甲' }) }));
+  let saving!: Promise<void>;
+  act(() => { saving = result.current.actions.save(); });
+  await waitFor(() => assert.equal(result.current.editor.saving, true));
+  act(() => { result.current.actions.cancelEdit(); result.current.actions.openCreate(); });
+  const localId = result.current.selection.selected!.id;
+  await act(async () => { pending.resolve(first); await saving; });
+  assert.equal(result.current.selection.selected?.id, localId);
+  assert.equal(result.current.editor.creating, true);
+});
+
+test('new character retains later edits and the next save updates its persisted record', async () => {
+  const pending = deferred<EntityRecord>();
+  const saved = record('created-character', '提交姓名');
+  const saveRecord = mock.fn((_project: string, _kind: ModuleKind, selected: EntityRecord) => selected.id === saved.id ? Promise.resolve(saved) : pending.promise);
+  const { result } = setup({ saveRecord });
+  await waitFor(() => assert.equal(result.current.selection.selected?.id, first.id));
+  act(() => result.current.actions.openCreate());
+  const initial = result.current.editor.initialValues;
+  let values = { name: '提交姓名' };
+  act(() => { result.current.editor.setFormApi({ validate: async () => values }); result.current.editor.markDirty(); });
+  let saving!: Promise<void>;
+  act(() => { saving = result.current.actions.save(); });
+  await waitFor(() => assert.equal(saveRecord.mock.callCount(), 1));
+  values = { name: '保存后继续输入' };
+  act(() => result.current.editor.markDirty());
+  await act(async () => { pending.resolve(saved); await saving; });
+  assert.equal(result.current.selection.selected?.id, saved.id);
+  assert.equal(result.current.editor.creating, true);
+  assert.equal(result.current.editor.initialValues, initial);
+  await act(() => result.current.actions.save());
+  assert.equal(saveRecord.mock.calls[1].arguments[2].id, saved.id);
+  assert.equal(result.current.editor.editing, false);
+});
+
+test('location single-field editing preserves later edits and only submits that field', async () => {
+  const pending = deferred<EntityRecord>();
+  const saveField = mock.fn(() => pending.promise);
+  const { result, rerender } = setup({ saveField });
+  rerender({ projectId: 'location-novel', kind: 'locations' });
+  await waitFor(() => assert.equal(result.current.selection.selected?.id, first.id));
+  act(() => result.current.actions.openField('environment'));
+  act(() => {
+    result.current.editor.setFormApi({ validate: async () => ({ environment: '提交环境', name: '不应提交' }) });
+    result.current.editor.markDirty();
+  });
+  let saving!: Promise<void>;
+  act(() => { saving = result.current.actions.save(); });
+  await waitFor(() => assert.equal(saveField.mock.callCount(), 1));
+  act(() => result.current.editor.markDirty());
+  await act(async () => { pending.resolve(first); await saving; });
+  assert.deepEqual(saveField.mock.calls[0].arguments[3], { environment: '提交环境' });
+  assert.equal(result.current.editor.fieldKey, 'environment');
+  assert.equal(result.current.editor.editing, true);
 });
 
 test('a save completed after selecting another record updates the list without closing its editor', async () => {

@@ -8,25 +8,30 @@ import { BookSpiritInlineEmpty, SheenCard, SpiritSealTag, EmptyFieldsFold, Impor
 import { ModuleShell } from '../../shared/ui/workbench/ModuleShell';
 import { splitSubResourceConfigs, subResourceConfigs } from './config';
 import { EntityRelationsPanel } from './EntityRelationsPanel';
-import { deleteEntityRecord, loadEntityProfileRecord, loadEntityRecords, saveEntityRecord } from './entityRecordEffects';
+import { deleteEntityRecord, loadEntityProfileRecord, loadEntityRecords, saveEntityRecord, saveEntityFields } from './entityRecordEffects';
 import { GroupedDetails, GroupedForm, ReadonlyRelationSummary } from './GroupedFields';
 import { buildEntityTree, compactText, entityCanonStatus, getAncestorPath, isEmptyDisplayValue, isEmptyFilter, overviewDetailGroups, relationSummaryGroups, formatDate, uniqueStatusFilterOptions, type DetailField, type EntityRecord, type ModuleConfig, type RosterSort } from './model';
 import { CharacterRoster, GenericEntityRoster } from './CharacterRoster';
 import { EntityCanonMark } from './EntityCanonMark';
 import { EntityTree } from './EntityTree';
 import { LocationDossier, LocationFilters } from './LocationDossier';
-import { locationAliases, locationDetailMeta, locationGlyph, rootLocationOption } from './locationFields';
+import { locationDetailMeta, locationGlyph, rootLocationOption } from './locationFields';
 import { moduleEntityType } from './relationships';
 import { SubResourceSections } from './SubResourceSection';
 import { useEntityModule, type EntityModuleDependencies } from './useEntityModule';
 import { StoryFieldStatusDetails } from './StoryFieldStatusDetails';
 import { characterRoleOptions } from '@ai-novel/shared-types';
+import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
+import { CharacterFieldEditor } from './CharacterFieldEditor';
+import { CharacterCompletionPanel } from './CharacterCompletionPanel';
+import { LocationFieldEditor } from './LocationFieldEditor';
 
 const { Title, Text } = Typography;
 const entityDependencies = {
   loadRecords: loadEntityRecords,
   loadProfile: loadEntityProfileRecord,
   saveRecord: saveEntityRecord,
+  saveField: saveEntityFields,
   deleteRecord: deleteEntityRecord,
   notify: ({ type, title, content }) => Notification[type]({ title, content }),
 } satisfies EntityModuleDependencies;
@@ -36,12 +41,19 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
   const isLocation = config.kind === 'locations';
   const usesEntityTree = isLocation || config.kind === 'factions';
   const [rosterSort, setRosterSort] = useState<RosterSort>('importance');
+  const [rosterView, setRosterView] = useState<'list' | 'grid'>('list');
+  const state = useEntityModule({ projectId, kind: config.kind, ...entityDependencies, onRecordsChanged });
   const {
     list: { records, loading, loadError, visibleRecords, query, filter },
     selection: { selected, detailTab },
     editor: { editing, saving, setFormApi, markDirty },
     actions: { setQuery, setFilter, setDetailTab, selectRecord: handleSelectRecord, openCreate: handleAdd, openEdit, cancelEdit: handleCancelEdit, save: handleSave, remove: handleDelete, retry },
-  } = useEntityModule({ projectId, kind: config.kind, ...entityDependencies, onRecordsChanged });
+  } = state;
+  const characterCreating = isCharacter && editing && state.editor.creating;
+  const characterInline = isCharacter && editing && !characterCreating;
+  const locationCreating = isLocation && editing && state.editor.creating;
+  const locationInline = isLocation && editing && !locationCreating;
+  const paperInline = characterInline || locationInline;
 
   const activeTab = !isCharacter && (detailTab === 'identities' || (!isLocation && detailTab === 'states')) ? 'overview' : detailTab;
   const hierarchy = useMemo(() => usesEntityTree ? buildEntityTree(records) : [], [records, usesEntityTree]);
@@ -89,6 +101,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
         {filter.importance ? <Tag closable onClose={() => setFilter((current) => ({ ...current, importance: undefined }))}>{t('modules.importanceFilter')}: {filter.importance}</Tag> : null}
         {(!isEmptyFilter(filter) || query) ? <Button theme="borderless" onClick={clearFilter}>{t('actions.clear')}</Button> : null}
         <span className="spirit-character-sort"><Select aria-label={t('characterRoster.sortLabel')} placeholder={t('characterRoster.sortLabel')} value={rosterSort} onChange={(value) => setRosterSort(value as RosterSort)} style={{ width: 140 }}><Select.Option value="importance">{t('characterRoster.sortImportance')}</Select.Option><Select.Option value="name">{t('characterRoster.sortName')}</Select.Option><Select.Option value="updated">{t('characterRoster.sortUpdated')}</Select.Option></Select></span>
+        {isCharacter && <Space><Button size="small" aria-pressed={rosterView === 'list'} onClick={() => setRosterView('list')}>名录</Button><Button size="small" aria-pressed={rosterView === 'grid'} onClick={() => setRosterView('grid')}>名帖</Button></Space>}
       </Space>
     </SheenCard> : null}
     <div className="spirit-entity-layout">
@@ -96,31 +109,43 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
         {isLocation ? <LocationFilters query={query} filter={filter} onQuery={setQuery} onFilter={setFilter} /> : null}
         {errorEmpty ?? (usesEntityTree && (isLocation ? !loading || records.length > 0 : !loading && visibleRecords.length > 0)
           ? <EntityTree records={records} fullTree={hierarchy} selectedPath={selectedPath} visibleRecords={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} config={config} onSelect={handleSelectRecord} empty={listEmpty} />
-          : loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : visibleRecords.length === 0 ? listEmpty : isCharacter ? <CharacterRoster records={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} totalCount={records.length} sort={rosterSort} onSelect={handleSelectRecord} onClear={clearFilter} /> : <GenericEntityRoster records={visibleRecords} selectedId={selected?.id} query={query} sort={rosterSort} onSelect={handleSelectRecord} />)}
+          : loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : visibleRecords.length === 0 ? listEmpty : isCharacter ? <CharacterRoster records={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} totalCount={records.length} sort={rosterSort} view={rosterView} onSelect={handleSelectRecord} onClear={clearFilter} /> : <GenericEntityRoster records={visibleRecords} selectedId={selected?.id} query={query} sort={rosterSort} onSelect={handleSelectRecord} />)}
       </SheenCard>
       <SheenCard className="spirit-entity-detail">
         {!selected ? detailEmpty : <>
           {usesEntityTree ? <EntityBreadcrumb path={selectedPath} selected={selected} showRoot={isLocation} onSelect={handleSelectRecord} /> : null}
           <div className="spirit-character-detail-head">
             <div className="spirit-character-detail-head__main"><span className="spirit-character-detail-head__seal" aria-hidden="true">{isLocation ? locationGlyph(selected.type) : isCharacter ? firstGrapheme(selected.name) : entityGlyph(config.kind)}</span><div><Title heading={4} style={{ margin: 0 }}>{selected.name}</Title><Text type="tertiary">{isLocation ? locationDetailMeta(selected.type, selected.fields.narrativeRole, selected.fields.aliases, config.metaFallback) : isCharacter ? characterDetailMeta(selected, config.metaFallback) : entityDetailMeta(selected, config.metaFallback)}</Text>{!isLocation && entityCanonStatus(selected) ? <div className="spirit-character-detail-head__canon"><EntityCanonMark status={entityCanonStatus(selected)!} withLabel /></div> : null}</div></div>
-            {editing ? <Space><Button onClick={handleCancelEdit}>{t('actions.cancel')}</Button><Button theme="solid" type="primary" loading={saving} onClick={handleSave}>{t('actions.save')}</Button></Space> : <Space>
+            {editing ? isCharacter || isLocation ? null : <Space><Button onClick={handleCancelEdit}>{t('actions.cancel')}</Button><Button theme="solid" type="primary" loading={saving} onClick={handleSave}>{t('actions.save')}</Button></Space> : <Space>
               {isLocation && entityCanonStatus(selected) ? <EntityCanonMark status={entityCanonStatus(selected)!} withLabel /> : null}
-              <Button icon={isLocation ? undefined : <IconEdit />} size={isLocation ? 'small' : undefined} onClick={openEdit}>{t('actions.edit')}</Button>
+              <Button icon={isLocation ? undefined : <IconEdit />} size={isLocation ? 'small' : undefined} onClick={openEdit}>{isCharacter || isLocation ? '整页执笔态' : t('actions.edit')}</Button>
               <Popconfirm title={t('modules.deleteTitle')} content={t('modules.deleteContent')} onConfirm={handleDelete}><Button icon={<IconDelete />} size={isLocation ? 'small' : undefined} type="danger" theme="borderless" aria-label={isLocation ? '删除地点' : undefined}>{isLocation ? null : t('actions.delete')}</Button></Popconfirm>
             </Space>}
           </div>
           <div className={`spirit-entity-band spirit-entity-band--${config.kind}`} aria-hidden="true" />
-          {editing ? <Form key={selected.id} initValues={isLocation ? { ...selected.fields, parentId: selected.fields.parentId || rootLocationOption, aliases: locationAliases(selected.fields.aliases) } : selected.fields} getFormApi={setFormApi} labelPosition="top" onValueChange={markDirty}><GroupedForm groups={formGroups} nameLabel={config.nameLabel} namePlaceholder={config.namePlaceholder} /></Form> : isLocation ? <LocationDossier projectId={projectId} location={selected} node={selectedNode} activeTab={activeTab} onTab={setDetailTab} onSelect={handleSelectRecord} relations={relations} /> : <>
+          {paperInline && <>
+            <div className="spirit-character-edit-bar"><div><strong>{selected.name} · {state.editor.fieldKey ? '单项执笔' : '整页执笔态'}</strong><span>{isLocation ? '地点树和路径保持可见' : '人物名录保持可见'}，修改后离开将提醒</span></div><Button size="small" disabled={saving} onClick={state.actions.requestCancel}>退出执笔</Button><Button size="small" theme="solid" disabled={saving} loading={saving} onClick={handleSave}>{state.editor.fieldKey ? '保存此项' : '保存全部改动'}</Button></div>
+            {state.editor.confirming && <section className="spirit-character-exit-guard" aria-label={`未保存${isLocation ? '地点' : '人物'}修改`}><strong>有未保存改动</strong><Button size="small" onClick={state.actions.stayEditing}>继续执笔</Button><Button size="small" type="danger" onClick={state.actions.discardEditing}>放弃并退出</Button></section>}
+            {state.editor.error && <p role="alert">{state.editor.error}</p>}
+          </>}
+          {characterInline && !state.editor.fieldKey ? <CharacterFieldEditor editor={state.editor} /> : locationInline && !state.editor.fieldKey ? <LocationFieldEditor editor={state.editor} groups={formGroups} /> : editing && !isCharacter && !isLocation ? <Form key={selected.id} initValues={selected.fields} getFormApi={setFormApi} labelPosition="top" onValueChange={markDirty}><GroupedForm groups={formGroups} nameLabel={config.nameLabel} namePlaceholder={config.namePlaceholder} /></Form> : isLocation ? <LocationDossier projectId={projectId} location={selected} node={selectedNode} activeTab={activeTab} onTab={setDetailTab} onSelect={handleSelectRecord} relations={relations} editor={locationInline ? state.editor : undefined} formGroups={formGroups} onEdit={state.actions.openField} onApplied={retry} /> : <>
             <div className="spirit-character-tabs">
               <Button size="small" className={activeTab === 'overview' ? 'is-active' : undefined} theme="borderless" onClick={() => setDetailTab('overview')}>概览</Button>
               {isCharacter ? <><Button size="small" className={activeTab === 'identities' ? 'is-active' : undefined} theme="light" onClick={() => setDetailTab('identities')}>身份</Button><Button size="small" className={activeTab === 'states' ? 'is-active' : undefined} theme="light" onClick={() => setDetailTab('states')}>阶段状态</Button></> : null}
               <Button size="small" className={activeTab === 'relations' ? 'is-active' : undefined} theme="borderless" onClick={() => setDetailTab('relations')}>关系记录</Button>
             </div>
-            {activeTab === 'overview' ? <>{isCharacter ? <CharacterOverview selected={selected} /> : <EntityOverview selected={selected} node={selectedNode} groups={overviewGroups} onSelect={handleSelectRecord} />}<SubResourceSections projectId={projectId} parentId={selected.id} configs={isCharacter ? overviewSubResources.filter(resource => resource.kind !== 'characterIdentities' && resource.kind !== 'characterStates') : overviewSubResources} /></> : activeTab === 'identities' || activeTab === 'states' ? <SubResourceSections key={`${selected.id}:${activeTab}`} projectId={projectId} parentId={selected.id} configs={overviewSubResources.filter(resource => resource.kind === (activeTab === 'identities' ? 'characterIdentities' : 'characterStates'))} /> : relations}
+            {activeTab === 'overview' ? <>{isCharacter ? <><CharacterOverview selected={selected} editor={characterInline ? state.editor : undefined} onEdit={state.actions.openField} />{!characterCreating && <CharacterCompletionPanel projectId={projectId} character={selected} disabled={editing} onApplied={retry} />}</> : <EntityOverview selected={selected} node={selectedNode} groups={overviewGroups} onSelect={handleSelectRecord} />}<SubResourceSections projectId={projectId} parentId={selected.id} configs={isCharacter ? overviewSubResources.filter(resource => resource.kind !== 'characterIdentities' && resource.kind !== 'characterStates') : overviewSubResources} /></> : activeTab === 'identities' || activeTab === 'states' ? <SubResourceSections key={`${selected.id}:${activeTab}`} projectId={projectId} parentId={selected.id} configs={overviewSubResources.filter(resource => resource.kind === (activeTab === 'identities' ? 'characterIdentities' : 'characterStates'))} /> : relations}
           </>}
         </>}
       </SheenCard>
     </div>
+    {characterCreating && <EditorDialog title="新增人物" visible onCancel={handleCancelEdit} size="wide" footer={<Space><Button onClick={handleCancelEdit}>取消</Button><Button theme="solid" loading={saving} disabled={saving} onClick={handleSave}>创建人物</Button></Space>}>
+      {characterCreating && <><CharacterFieldEditor editor={state.editor} />{state.editor.error && <p role="alert">{state.editor.error}</p>}</>}
+    </EditorDialog>}
+    {locationCreating && <EditorDialog title="新增地点" visible onCancel={handleCancelEdit} size="wide" footer={<Space><Button onClick={handleCancelEdit}>取消</Button><Button theme="solid" loading={saving} disabled={saving} onClick={handleSave}>创建地点</Button></Space>}>
+      <LocationFieldEditor editor={state.editor} groups={formGroups} />
+      {state.editor.error && <p role="alert">{state.editor.error}</p>}
+    </EditorDialog>}
   </ModuleShell></div>;
 }
 
@@ -145,10 +170,11 @@ function locationFormGroups(groups: ReturnType<typeof overviewDetailGroups>, hie
   if (typeof parentId === 'string' && parentId && !options.some(({ value }) => value === parentId)) {
     options.push({ value: parentId, label: '上级已不可用' });
   }
+  const writable = new Set(['name', 'locationType', 'parentId', 'aliases', 'narrativeRole', 'summary', 'importance', 'description', 'environment', 'atmosphere', 'terrain', 'climate', 'accessRule', 'dangerLevel', 'lifecycleStatus', 'visibility']);
   return groups.map((group) => ({
     ...group,
-    fields: group.fields.map((field) => field.key === 'parentId' ? { ...field, options } : field),
-  }));
+    fields: group.fields.filter((field) => writable.has(field.key)).map((field) => field.key === 'parentId' ? { ...field, options } : field),
+  })).filter((group) => group.fields.length);
 }
 
 function EntityBreadcrumb({ path, selected, showRoot, onSelect }: { path: EntityRecord[]; selected: EntityRecord; showRoot: boolean; onSelect: (id: string) => void }) {
@@ -167,7 +193,7 @@ function EntityOverview({ selected, node, groups, onSelect }: { selected: Entity
   </>;
 }
 
-export function CharacterOverview({ selected }: { selected: EntityRecord }) {
+export function CharacterOverview({ selected, editor, onEdit }: { selected: EntityRecord; editor?: ReturnType<typeof useEntityModule>['editor']; onEdit?: (key: string) => void }) {
   const settingFields: DetailField[] = [
     { key: 'personality', label: t('modules.fields.personality') },
     { key: 'motivation', label: t('modules.fields.motivation') },
@@ -176,8 +202,8 @@ export function CharacterOverview({ selected }: { selected: EntityRecord }) {
     { key: 'voiceStyle', label: t('modules.fields.voiceStyle') },
     { key: 'arc', label: t('modules.fields.arc') },
   ];
-  const missingFields = settingFields.filter((field) => isEmptyDisplayValue(selected.fields[field.key]));
-  const populatedFields = settingFields.filter((field) => !isEmptyDisplayValue(selected.fields[field.key]));
+  const missingFields = settingFields.filter((field) => isEmptyDisplayValue(selected.fields[field.key]) && editor?.fieldKey !== field.key);
+  const populatedFields = settingFields.filter((field) => !isEmptyDisplayValue(selected.fields[field.key]) || editor?.fieldKey === field.key);
   const currentState = selected.fields.currentState;
   const currentStateEntries = useMemo(() => objectEntries(currentState), [currentState]);
   const currentLocation = currentStateEntries.find(([key]) => key === 'location')?.[1];
@@ -194,7 +220,14 @@ export function CharacterOverview({ selected }: { selected: EntityRecord }) {
   return <div className="spirit-character-overview">
     <StoryFieldStatusDetails value={selected.fields.fieldStatus} />
     <div className="spirit-character-attrs">{attrItems.map((item) => <div key={item.label} className="spirit-character-attr"><Text type="tertiary" size="small">{item.label}</Text><div>{renderMaybeEmpty(item.value)}</div></div>)}</div>
-    <section className="spirit-character-setting"><Title heading={5}>人物设定</Title><div className="spirit-character-reading-fields">{populatedFields.map((field) => <ReadingField key={field.key} label={field.label} value={selected.fields[field.key] == null ? null : String(selected.fields[field.key])} />)}</div><EmptyFieldsFold labels={missingFields.map((field) => field.label)} /></section>
+    <section className="spirit-character-setting"><Title heading={5}>人物设定</Title><div className="spirit-character-reading-fields">{populatedFields.map((field) => <div key={field.key} className="spirit-character-inline-field">
+      {editor?.fieldKey === field.key ? <CharacterFieldEditor key={field.key} editor={editor} /> : <>
+        {onEdit && <Button theme="borderless" size="small" disabled={editor?.saving} aria-label={`修改${field.label}`} onClick={() => onEdit(field.key)}>改</Button>}
+        <div onDoubleClick={(event) => { if (onEdit && !editor?.saving && !(event.target as HTMLElement).closest('button')) onEdit(field.key); }}><ReadingField label={field.label} value={selected.fields[field.key] == null ? null : String(selected.fields[field.key])} /></div>
+      </>}
+    </div>)}</div><EmptyFieldsFold labels={missingFields.map((field) => field.label)}>{missingFields.map((field) => <div key={field.key} className="spirit-character-inline-field">
+      {editor?.fieldKey !== field.key && <ReadingField label={field.label} value={null} emptyActions={onEdit && <Button theme="borderless" size="small" aria-label={`补写${field.label}`} onClick={() => onEdit(field.key)}>补写</Button>} />}
+    </div>)}</EmptyFieldsFold></section>
     {currentStateEntries.length > 0 ? <section className="spirit-character-current-state"><Title heading={5}>当前状态</Title><div className="spirit-character-state-grid">{currentStateEntries.map(([key, value]) => <div key={key}><Text type="tertiary" size="small">{stateKeyLabel(key)}</Text><Text style={{ whiteSpace: 'pre-wrap' }}>{compactText(value)}</Text></div>)}</div></section> : !isEmptyDisplayValue(currentState) && (typeof currentState !== 'object' || Array.isArray(currentState)) ? <section className="spirit-character-current-state"><Title heading={5}>当前状态</Title><Text style={{ whiteSpace: 'pre-wrap' }}>{compactText(currentState)}</Text></section> : null}
   </div>;
 }

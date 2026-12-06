@@ -60,7 +60,7 @@ function rosterRecord(id: string, name: string, importance: number): EntityRecor
   };
 }
 
-function RosterHarness({ sort = 'importance' }: { sort?: RosterSort }) {
+function RosterHarness({ sort = 'importance', view }: { sort?: RosterSort; view?: 'list' | 'grid' }) {
   const records = [
     rosterRecord('core', '甲核心', 9),
     rosterRecord('major', '乙要角', 6),
@@ -68,8 +68,15 @@ function RosterHarness({ sort = 'importance' }: { sort?: RosterSort }) {
     rosterRecord('extra', '丁路人', 0),
   ];
   const [selectedId, setSelectedId] = useState('core');
-  return <CharacterRoster records={records} selectedId={selectedId} query="" hasActiveFilter={false} totalCount={records.length} sort={sort} onSelect={setSelectedId} onClear={() => {}} />;
+  return <CharacterRoster records={records} selectedId={selectedId} query="" hasActiveFilter={false} totalCount={records.length} sort={sort} view={view} onSelect={setSelectedId} onClear={() => {}} />;
 }
+
+test('character cards select the same persisted character and expose a readable summary', () => {
+  const rendered = render(<RosterHarness view="grid" />);
+  assert.ok(rendered.container.querySelector('.spirit-character-cards'));
+  fireEvent.click(screen.getByRole('button', { name: /乙要角/ }));
+  assert.equal(screen.getByRole('button', { name: /乙要角/ }).getAttribute('aria-pressed'), 'true');
+});
 
 test('character overview retains JSON string and array current states', () => {
   const record = rosterRecord('state', '林砚', 9);

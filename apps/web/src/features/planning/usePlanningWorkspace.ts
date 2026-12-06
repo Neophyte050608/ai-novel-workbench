@@ -1,15 +1,17 @@
 import { Notification } from '@douyinfe/semi-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
+import { confirmUnsavedNavigation } from '../../shared/hooks/unsavedChangesRegistry';
 import { requestWorkspaceDetailChange } from '../../shared/navigation/workspaceNavigationEvents';
 import { readInitialNovelLocation } from '../../shared/navigation/workspaceLocation';
 import { archiveChapterPlan, confirmChapterPlan, createChapterFromPlan, createChapterPlan, createVolume, deleteChapterPlan, deleteVolume, listChapterPlans, listVolumes, restoreChapterPlan, updateChapterPlan, updateVolume } from './api';
 import { createPlanningQueryScope } from './planningQueryScope';
 import type { ChapterPlan, ChapterPlanInput, Volume, VolumeInput } from './types';
+import { planFormValues } from './planningEditorModel';
 
 type FormApi = { validate: () => Promise<unknown> };
 export type EditingVolumeState = { mode: 'create' } | { mode: 'edit'; volume: Volume };
-export type EditingPlanState = { mode: 'create' } | { mode: 'edit'; plan: ChapterPlan };
+export type EditingPlanState = { mode: 'create' } | { mode: 'edit'; plan: ChapterPlan; field?: 'goal' | 'outline' | 'pov' | 'constraints' };
 
 export const noVolumeId = '__NO_VOLUME__';
 
@@ -32,10 +34,54 @@ export function usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, no
   const [includeArchived, setIncludeArchived] = useState(() => initialMatchesProject ? initialLocation.includeArchived ?? false : false);
   const [loading, setLoading] = useState(true);
   const [plansLoading, setPlansLoading] = useState(false);
-  const [editingVolume, setEditingVolume] = useState<EditingVolumeState>();
-  const [editingPlan, setEditingPlan] = useState<EditingPlanState>();
+  const [editingVolume, updateEditingVolume] = useState<EditingVolumeState>();
+  const [editingPlan, updateEditingPlan] = useState<EditingPlanState>();
   const [saving, setSaving] = useState(false);
+  const [editorError, setEditorError] = useState<string>();
+  const [confirmingExit, setConfirmingExit] = useState(false);
   const unsavedGuard = useUnsavedChangesGuard();
+  const editorOwner = useRef<object>();
+  const editorRevision = useRef(0);
+  const savingOwner = useRef<object>();
+  const pendingExit = useRef<() => void>();
+  const activeEditor = useRef({ editingPlan, editingVolume });
+  activeEditor.current = { editingPlan, editingVolume };
+  const guardRef = useRef(unsavedGuard);
+  guardRef.current = unsavedGuard;
+  function setEditingPlan(next: EditingPlanState | undefined) {
+    editorOwner.current = {};
+    updateEditingPlan(next);
+    updateEditingVolume(undefined);
+    setSaving(false); setEditorError(undefined); setConfirmingExit(false);
+    unsavedGuard.resetDirty('plan'); unsavedGuard.resetDirty('volume');
+  }
+  function setEditingVolume(next: EditingVolumeState | undefined) {
+    editorOwner.current = {};
+    updateEditingVolume(next);
+    updateEditingPlan(undefined);
+    setSaving(false); setEditorError(undefined); setConfirmingExit(false);
+    unsavedGuard.resetDirty('plan'); unsavedGuard.resetDirty('volume');
+  }
+  function openPlan(next: EditingPlanState) {
+    if (!unsavedGuard.confirmAllDiscard()) return;
+    setEditingPlan(next);
+  }
+  function openVolume(next: EditingVolumeState) {
+    if (!unsavedGuard.confirmAllDiscard()) return;
+    setEditingVolume(next);
+  }
+  function markEditorDirty(key: 'plan' | 'volume') {
+    editorRevision.current++;
+    unsavedGuard.markDirty(key);
+  }
+  function requestExit() {
+    if (saving) return;
+    if (unsavedGuard.isDirty('plan')) {
+      pendingExit.current = () => setEditingPlan(undefined); setConfirmingExit(true);
+    } else setEditingPlan(undefined);
+  }
+  function stayEditing() { pendingExit.current = undefined; setConfirmingExit(false); }
+  function discardEditing() { const close = pendingExit.current; stayEditing(); close?.(); }
   const [volumeError, setVolumeError] = useState<string>();
   const [planError, setPlanError] = useState<string>();
   const queryScope = useRef(createPlanningQueryScope()).current;
@@ -48,12 +94,25 @@ export function usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, no
   const changeDetail = useCallback((patch: { volumeId?: string; planId?: string; includeArchived?: boolean }) => {
     const current = selectionRef.current;
     const request = 'volumeId' in patch ? { ...patch, planId: patch.planId } : patch;
-    if (!requestWorkspaceDetailChange({ projectId, section: 'planning', ...request })) return false;
     const next = {
       selectedVolumeId: 'volumeId' in request ? request.volumeId ?? noVolumeId : current.selectedVolumeId,
       selectedPlanId: 'planId' in request ? request.planId : current.selectedPlanId,
       includeArchived: 'includeArchived' in request ? request.includeArchived ?? false : current.includeArchived,
     };
+    const changed = next.selectedVolumeId !== current.selectedVolumeId || next.selectedPlanId !== current.selectedPlanId || next.includeArchived !== current.includeArchived;
+    const planDirty = guardRef.current.isDirty('plan');
+    const volumeDirty = guardRef.current.isDirty('volume');
+    if (changed && (planDirty || volumeDirty) && !confirmUnsavedNavigation(false)) return false;
+    if (!requestWorkspaceDetailChange({ projectId, section: 'planning', ...request })) {
+      if (planDirty) guardRef.current.markDirty('plan');
+      if (volumeDirty) guardRef.current.markDirty('volume');
+      return false;
+    }
+    if (changed && activeEditor.current.editingPlan?.mode === 'edit') guardRef.current.resetDirty('plan');
+    if (changed && activeEditor.current.editingPlan?.mode === 'edit') {
+      editorOwner.current = undefined;
+      updateEditingPlan(undefined); setSaving(false); setConfirmingExit(false);
+    }
     selectionRef.current = next;
     setSelectedVolumeId(next.selectedVolumeId);
     setSelectedPlanId(next.selectedPlanId);
@@ -108,49 +167,87 @@ export function usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, no
 
   useEffect(() => { refreshVolumes(); }, [refreshVolumes]);
   useEffect(() => { setPlans([]); refreshPlans(); }, [refreshPlans]);
-  useEffect(() => () => { queryScope.invalidate(); volumeScope.invalidate(); }, [queryScope, volumeScope]);
+  useEffect(() => () => { editorOwner.current = undefined; queryScope.invalidate(); volumeScope.invalidate(); }, [projectId, queryScope, volumeScope]);
 
   async function saveVolume() {
     if (!volumeFormApi || !editingVolume) return;
+    const owner = editorOwner.current;
+    if (!owner || savingOwner.current === owner) return;
+    savingOwner.current = owner;
+    const revision = editorRevision.current;
     const volumeMutation = volumeScope.capture();
-    setSaving(true);
+    setSaving(true); setEditorError(undefined);
     try {
       const values = await volumeFormApi.validate() as Record<string, unknown>;
+      if (editorOwner.current !== owner || !volumeScope.matches(volumeMutation, true)) return;
       const input = normalizeVolumeInput(values, editingVolume.mode === 'create');
       const saved = editingVolume.mode === 'create' ? await createVolume(projectId, input) : await updateVolume(projectId, editingVolume.volume.id, input);
-      if (!volumeScope.matches(volumeMutation, true)) return;
+      if (editorOwner.current !== owner || !volumeScope.matches(volumeMutation, true)) return;
       Notification.success({ title: '分卷已保存' });
+      if (editorRevision.current !== revision) {
+        if (editingVolume.mode === 'create') updateEditingVolume({ mode: 'edit', volume: saved });
+        setVolumes((items) => [saved, ...items.filter((item) => item.id !== saved.id)]);
+        return;
+      }
       unsavedGuard.resetDirty('volume');
       setEditingVolume(undefined);
       await refreshVolumes();
       if (volumeScope.matches(volumeMutation, true)) changeDetail({ volumeId: saved.id, planId: undefined });
     } catch (error) {
-      Notification.error({ title: '分卷保存失败', content: String((error as Error).message ?? error) });
+      if (editorOwner.current === owner) {
+        setEditorError(String((error as Error).message ?? error));
+        Notification.error({ title: '分卷保存失败', content: String((error as Error).message ?? error) });
+      }
     } finally {
-      setSaving(false);
+      if (editorOwner.current === owner) setSaving(false);
+      if (savingOwner.current === owner) savingOwner.current = undefined;
     }
   }
 
   async function savePlan() {
     if (!planFormApi || !editingPlan) return;
+    const owner = editorOwner.current;
+    if (!owner || savingOwner.current === owner) return;
+    savingOwner.current = owner;
+    const revision = editorRevision.current;
     const mutation = queryScope.capture();
-    setSaving(true);
+    setSaving(true); setEditorError(undefined);
     try {
       const values = await planFormApi.validate() as Record<string, unknown>;
-      const input = normalizePlanInput(values, editingPlan.mode === 'create', selectedVolumeId === noVolumeId ? null : selectedVolumeId);
+      if (editorOwner.current !== owner || !queryScope.matches(mutation, true)) return;
+      const normalized = normalizePlanInput(values, editingPlan.mode === 'create', selectedVolumeId === noVolumeId ? null : selectedVolumeId);
+      if (editingPlan.mode === 'edit' && values.constraints === planFormValues(editingPlan.plan).constraints) {
+        normalized.constraints = editingPlan.plan.constraints ?? null;
+      }
+      const input = editingPlan.mode === 'edit' && editingPlan.field
+        ? { [editingPlan.field]: normalized[editingPlan.field] ?? null } : normalized;
       const saved = editingPlan.mode === 'create' ? await createChapterPlan(projectId, input) : await updateChapterPlan(projectId, editingPlan.plan.id, input);
+      if (editorOwner.current !== owner) return;
       if (!queryScope.matches(mutation, true)) {
         if (queryScope.matches(mutation)) await refreshPlans();
         return;
       }
       Notification.success({ title: '章节计划已保存' });
+      setPlans((items) => [saved, ...items.filter((item) => item.id !== saved.id)]);
+      if (editorRevision.current !== revision) {
+        if (editingPlan.mode === 'create') updateEditingPlan({ mode: 'edit', plan: saved });
+        return;
+      }
       unsavedGuard.resetDirty('plan');
       setEditingPlan(undefined);
+      if ((saved.volumeId ?? noVolumeId) !== selectedVolumeId) {
+        changeDetail({ volumeId: saved.volumeId ?? noVolumeId, planId: saved.id });
+        return;
+      }
       await refreshPlans(saved.id);
     } catch (error) {
-      Notification.error({ title: '章节计划保存失败', content: String((error as Error).message ?? error) });
+      if (editorOwner.current === owner) {
+        setEditorError(String((error as Error).message ?? error));
+        Notification.error({ title: '章节计划保存失败', content: String((error as Error).message ?? error) });
+      }
     } finally {
-      setSaving(false);
+      if (editorOwner.current === owner) setSaving(false);
+      if (savingOwner.current === owner) savingOwner.current = undefined;
     }
   }
 
@@ -186,5 +283,5 @@ export function usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, no
     }
   }
 
-  return { volumes, plans, selectedVolumeId, selectedPlanId, includeArchived, loading, plansLoading, editingVolume, setEditingVolume, editingPlan, setEditingPlan, saving, unsavedGuard, volumeError, planError, selectedVolume, selectedPlan, nextVolumeOrderIndex, nextPlanOrderIndex, changeDetail, refreshVolumes, refreshPlans, saveVolume, savePlan, handleDeleteVolume, mutatePlan };
+  return { volumes, plans, selectedVolumeId, selectedPlanId, includeArchived, loading, plansLoading, editingVolume, setEditingVolume, editingPlan, setEditingPlan, openPlan, openVolume, markEditorDirty, editorError, confirmingExit, requestExit, stayEditing, discardEditing, saving, unsavedGuard, volumeError, planError, selectedVolume, selectedPlan, nextVolumeOrderIndex, nextPlanOrderIndex, changeDetail, refreshVolumes, refreshPlans, saveVolume, savePlan, handleDeleteVolume, mutatePlan };
 }

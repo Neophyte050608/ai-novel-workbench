@@ -2,20 +2,33 @@ import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
 import './planningPaper.css';
 import { useState } from 'react';
 import { formatDate as formatSharedDate } from '../../shared/i18n/formatDate';
-import { Button, Form, Popconfirm, Select, Skeleton, Space, Switch, Tag, Typography } from '@douyinfe/semi-ui';
+import { Button, Form, Popconfirm, Skeleton, Space, Switch, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit, IconPlus } from '@douyinfe/semi-icons';
 import { StatusTag } from '../../shared/ui/StatusTag';
-import { statusLabel, statusOptions } from '../../shared/i18n/status';
+import { statusLabel } from '../../shared/i18n/status';
 import { noVolumeId, usePlanningWorkspace } from './usePlanningWorkspace';
 import type { ChapterPlan, ChapterPlanInput, Volume, VolumeInput } from './types';
+import { PlanEditorForm } from './PlanEditorForm';
+import { planFormValues } from './planningEditorModel';
+import { ReadingField } from '../../shared/ui/book-spirit';
 
 const { Title, Text, Paragraph } = Typography;
 type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
-const planStatusOptions = statusOptions(['planned', 'confirmed', 'archived'] as const);
-export function PlanningWorkspace({ projectId, onChaptersChanged }: { projectId: string; onChaptersChanged?: () => void | Promise<void> }) {
+export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparation, onOpenChapter }: {
+  projectId: string; onChaptersChanged?: () => void | Promise<void>;
+  onOpenPreparation?: () => void; onOpenChapter?: (chapterId: string) => void;
+}) {
   const [volumeFormApi, setVolumeFormApi] = useState<FormApi>();
   const [planFormApi, setPlanFormApi] = useState<FormApi>();
-  const { volumes, plans, selectedVolumeId, includeArchived, loading, plansLoading, editingVolume, setEditingVolume, editingPlan, setEditingPlan, saving, unsavedGuard, volumeError, planError, selectedVolume, selectedPlan, nextVolumeOrderIndex, nextPlanOrderIndex, changeDetail, refreshVolumes, refreshPlans, saveVolume, savePlan, handleDeleteVolume, mutatePlan } = usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, normalizeVolumeInput, normalizePlanInput, onChaptersChanged });
+  const state = usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, normalizeVolumeInput, normalizePlanInput, onChaptersChanged });
+  const { volumes, plans, selectedVolumeId, includeArchived, loading, plansLoading, editingVolume, setEditingVolume, editingPlan, setEditingPlan, saving, unsavedGuard, volumeError, planError, selectedVolume, selectedPlan, nextVolumeOrderIndex, nextPlanOrderIndex, changeDetail, refreshVolumes, refreshPlans, saveVolume, savePlan, handleDeleteVolume, mutatePlan } = state;
+  const [planInitialValues, setPlanInitialValues] = useState<Record<string, unknown>>({});
+  function openPlan(next: NonNullable<typeof editingPlan>) {
+    if (!unsavedGuard.confirmAllDiscard()) return;
+    setPlanInitialValues(next.mode === 'create' ? { volumeId: selectedVolumeId === noVolumeId ? undefined : selectedVolumeId, status: 'planned', orderIndex: nextPlanOrderIndex }
+      : planFormValues(next.plan));
+    setEditingPlan(next);
+  }
 
   return <div className="planning-workspace spirit-planning-workspace">
     <section className="spirit-module-head spirit-planning-head">
@@ -27,7 +40,8 @@ export function PlanningWorkspace({ projectId, onChaptersChanged }: { projectId:
       <Space className="spirit-module-head__actions spirit-planning-actions">
         <Switch aria-label="显示归档计划" checked={includeArchived} onChange={(value) => changeDetail({ includeArchived: value })} />
         <Text type="tertiary">显示归档计划</Text>
-        <Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingPlan({ mode: 'create' })}>新增章节计划</Button>
+        {onOpenPreparation && <Button onClick={onOpenPreparation}>去推演台排卷纲</Button>}
+        <Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => openPlan({ mode: 'create' })}>新增章节计划</Button>
       </Space>
     </section>
     <div className="spirit-module-note">先选择分卷，再整理章节计划。计划准备好后，可将它创建为正式章节。</div>
@@ -36,7 +50,7 @@ export function PlanningWorkspace({ projectId, onChaptersChanged }: { projectId:
       <aside className="planning-workspace__card spirit-planning-paper spirit-planning-volume-paper">
         <div className="spirit-planning-paper__head">
           <Title heading={5} style={{ margin: '0' }}>分卷 / 故事单元</Title>
-          <Button size="small" icon={<IconPlus />} theme="light" type="primary" onClick={() => setEditingVolume({ mode: 'create' })}>新增</Button>
+          <Button size="small" icon={<IconPlus />} theme="light" type="primary" onClick={() => state.openVolume({ mode: 'create' })}>新增</Button>
         </div>
         {volumeError ? <div role="alert"><Text type="danger">分卷加载失败：{volumeError}</Text><Button onClick={() => refreshVolumes()}>重试</Button></div> : null}
         {loading && volumes.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spirit-space-2)' }}>
@@ -54,7 +68,7 @@ export function PlanningWorkspace({ projectId, onChaptersChanged }: { projectId:
               <Text type="tertiary" size="small" ellipsis={{ showTooltip: true }} style={{ display: 'block', marginTop: 'var(--spirit-space-2)' }}>{volume.goal || volume.summary || '未填写目标'}</Text>
             </button>
             <Space vertical style={{ gap: 'var(--spirit-space-1)' }}>
-              <Button size="small" icon={<IconEdit />} theme="borderless" aria-label={`编辑分卷 ${volume.title}`} onClick={() => setEditingVolume({ mode: 'edit', volume })} />
+              <Button size="small" icon={<IconEdit />} theme="borderless" aria-label={`编辑分卷 ${volume.title}`} onClick={() => state.openVolume({ mode: 'edit', volume })} />
               <Popconfirm title="确认删除这个分卷？" content="分卷会被软删除，已有章节计划会保留其历史关联。" onConfirm={() => handleDeleteVolume(volume)}><Button size="small" icon={<IconDelete />} type="danger" theme="borderless" aria-label={`删除分卷 ${volume.title}`} /></Popconfirm>
             </Space>
           </div>)}
@@ -67,8 +81,12 @@ export function PlanningWorkspace({ projectId, onChaptersChanged }: { projectId:
             <Title heading={5} style={{ margin: '0' }}>章节计划</Title>
             <Text type="tertiary" size="small">{selectedVolume ? selectedVolume.title : '未分卷'} · {plans.length} 条</Text>
           </div>
-          <Button size="small" icon={<IconPlus />} theme="light" type="primary" onClick={() => setEditingPlan({ mode: 'create' })}>新增</Button>
+          <Button size="small" icon={<IconPlus />} theme="light" type="primary" onClick={() => openPlan({ mode: 'create' })}>新增</Button>
         </div>
+        {selectedVolume && <div className="spirit-planning-volume-reference">
+          {selectedVolume.goal && <ReadingField label="分卷目标" value={selectedVolume.goal} />}
+          {selectedVolume.summary && <ReadingField label="卷纲简介" value={selectedVolume.summary} />}
+        </div>}
         {planError ? <div role="alert"><Text type="danger">章节计划加载失败：{planError}</Text><Button onClick={() => refreshPlans()}>重试</Button></div> : null}
         {plansLoading && plans.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={7} />} loading /> : plans.length === 0 ? <EmptyState title="暂无章节计划" description="点击新增章节计划，先记录章节目标和大纲。" /> : <div className="spirit-plan-axis" style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
           {plans.map((plan) => <button key={plan.id} type="button" className="spirit-plan-row" aria-pressed={plan.id === selectedPlan?.id} onClick={() => changeDetail({ planId: plan.id })} style={{ textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 'var(--spirit-radius-paper)', border: `1px solid ${plan.id === selectedPlan?.id ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: plan.id === selectedPlan?.id ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
@@ -85,12 +103,31 @@ export function PlanningWorkspace({ projectId, onChaptersChanged }: { projectId:
       </section>
 
       <main className="planning-workspace__card spirit-planning-paper spirit-planning-detail-paper">
-        {!selectedPlan ? <EmptyState title="未选择章节计划" description="从中间列表选择一条计划，或新增计划。" /> : <PlanDetail plan={selectedPlan} volume={volumes.find((volume) => volume.id === selectedPlan.volumeId)} onEdit={() => setEditingPlan({ mode: 'edit', plan: selectedPlan })} onAction={(action) => mutatePlan(selectedPlan, action)} />}
+        {editingPlan?.mode === 'edit' ? <>
+          <div className="spirit-planning-edit-bar">
+            <div><strong>{editingPlan.plan.title || '章节计划'} · {editingPlan.field ? '单项执笔' : '整页执笔态'}</strong><span>分卷与计划列表保持可见，修改后离开将提醒</span></div>
+            <Button size="small" disabled={saving} onClick={state.requestExit}>退出执笔</Button>
+            <Button size="small" theme="solid" loading={saving} disabled={saving} onClick={savePlan}>{editingPlan.field ? '保存此项' : '保存全部改动'}</Button>
+          </div>
+          {state.confirmingExit && <section className="spirit-planning-exit-guard" aria-label="未保存计划修改"><strong>有未保存改动</strong><Button size="small" onClick={state.stayEditing}>继续执笔</Button><Button size="small" type="danger" onClick={state.discardEditing}>放弃并退出</Button></section>}
+          {state.editorError && <p role="alert">{state.editorError}</p>}
+          {editingPlan.field ? <PlanDetail plan={selectedPlan ?? editingPlan.plan} volume={volumes.find((volume) => volume.id === editingPlan.plan.volumeId)}
+            onEdit={() => openPlan({ mode: 'edit', plan: editingPlan.plan })}
+            onEditField={(field) => openPlan({ mode: 'edit', plan: editingPlan.plan, field })}
+            onAction={() => undefined} disabled
+            editingField={editingPlan.field}
+            fieldEditor={<PlanEditorForm key={`${editingPlan.plan.id}:${editingPlan.field}`} initialValues={planInitialValues} field={editingPlan.field} volumes={volumes} setFormApi={setPlanFormApi} onDirty={() => state.markEditorDirty('plan')} />}
+          /> : <PlanEditorForm key={editingPlan.plan.id} initialValues={planInitialValues} volumes={volumes} setFormApi={setPlanFormApi} onDirty={() => state.markEditorDirty('plan')} />}
+        </> : !selectedPlan ? <EmptyState title="未选择章节计划" description="从中间列表选择一条计划，或新增计划。" /> : <PlanDetail plan={selectedPlan} volume={volumes.find((volume) => volume.id === selectedPlan.volumeId)}
+          onEdit={() => openPlan({ mode: 'edit', plan: selectedPlan })}
+          onEditField={(field) => openPlan({ mode: 'edit', plan: selectedPlan, field })}
+          onOpenChapter={onOpenChapter}
+          onAction={(action) => mutatePlan(selectedPlan, action)} />}
       </main>
     </div>
 
-    <EditorDialog title={editingVolume?.mode === 'create' ? '新增分卷/故事单元' : '编辑分卷/故事单元'} visible={Boolean(editingVolume)} onCancel={() => unsavedGuard.guard('volume', () => setEditingVolume(undefined))} size="standard" footer={<SheetFooter onCancel={() => unsavedGuard.guard('volume', () => setEditingVolume(undefined))} onSave={saveVolume} saving={saving} />}>
-      {editingVolume ? <Form disabled={saving} key={editingVolume.mode === 'create' ? 'new-volume' : editingVolume.volume.id} initValues={editingVolume.mode === 'create' ? { orderIndex: nextVolumeOrderIndex, status: 'planned' } : editingVolume.volume} getFormApi={setVolumeFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('volume')}>
+    {editingVolume && <EditorDialog title={editingVolume.mode === 'create' ? '新增分卷/故事单元' : '编辑分卷/故事单元'} visible onCancel={() => unsavedGuard.guard('volume', () => setEditingVolume(undefined))} size="standard" footer={<SheetFooter onCancel={() => unsavedGuard.guard('volume', () => setEditingVolume(undefined))} onSave={saveVolume} saving={saving} />}>
+      <Form disabled={saving} key={editingVolume.mode === 'create' ? 'new-volume' : editingVolume.volume.id} initValues={editingVolume.mode === 'create' ? { orderIndex: nextVolumeOrderIndex, status: 'planned' } : editingVolume.volume} getFormApi={setVolumeFormApi} labelPosition="top" onValueChange={() => state.markEditorDirty('volume')}>
         <Form.Input field="title" label="分卷/故事单元名" rules={[{ required: true, message: '请填写名称' }]} />
         <Form.TextArea field="goal" label="目标" autosize={{ minRows: 3, maxRows: 6 }} />
         <Form.TextArea field="summary" label="简介" autosize={{ minRows: 3, maxRows: 6 }} />
@@ -98,29 +135,26 @@ export function PlanningWorkspace({ projectId, onChaptersChanged }: { projectId:
           <Form.InputNumber field="orderIndex" label="排序" style={{ width: '100%' }} />
           <Form.Input field="status" label="状态" />
         </div>
-      </Form> : null}
-    </EditorDialog>
+      </Form>
+      {state.editorError && <p role="alert">{state.editorError}</p>}
+    </EditorDialog>}
 
-    <EditorDialog title={editingPlan?.mode === 'create' ? '新增章节计划' : '编辑章节计划'} visible={Boolean(editingPlan)} onCancel={() => unsavedGuard.guard('plan', () => setEditingPlan(undefined))} size="wide" footer={<SheetFooter onCancel={() => unsavedGuard.guard('plan', () => setEditingPlan(undefined))} onSave={savePlan} saving={saving} />}>
-      {editingPlan ? <Form disabled={saving} key={editingPlan.mode === 'create' ? `new-plan:${selectedVolumeId}` : editingPlan.plan.id} initValues={editingPlan.mode === 'create' ? { volumeId: selectedVolumeId === noVolumeId ? undefined : selectedVolumeId, status: 'planned', orderIndex: nextPlanOrderIndex } : formPlanValues(editingPlan.plan)} getFormApi={setPlanFormApi} labelPosition="top" onValueChange={() => unsavedGuard.markDirty('plan')}>
-        <div className="spirit-form-grid">
-          <Form.Input field="title" label="计划标题" />
-          <Form.Select field="volumeId" label="所属分卷" showClear placeholder="未分卷" style={{ width: '100%' }}>{volumes.map((volume) => <Select.Option key={volume.id} value={volume.id}>{volume.title}</Select.Option>)}</Form.Select>
-        </div>
-        <Form.TextArea field="goal" label="章节目标" autosize={{ minRows: 3, maxRows: 6 }} />
-        <Form.TextArea field="outline" label="章节大纲" autosize={{ minRows: 4, maxRows: 10 }} />
-        <div className="spirit-form-grid spirit-form-grid--three">
-          <Form.Input field="pov" label="POV / 视角" />
-          <Form.InputNumber field="orderIndex" label="排序" style={{ width: '100%' }} />
-          <Form.Select field="status" label="状态" style={{ width: '100%' }}>{planStatusOptions.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>
-        </div>
-        <Form.TextArea field="constraints" label="约束/备注" extraText="可写分点、简短说明或 JSON；留空会清空。" autosize={{ minRows: 3, maxRows: 8 }} />
-      </Form> : null}
-    </EditorDialog>
+    {editingPlan?.mode === 'create' && <EditorDialog title="新增章节计划" visible onCancel={() => unsavedGuard.guard('plan', () => setEditingPlan(undefined))} size="wide" footer={<SheetFooter onCancel={() => unsavedGuard.guard('plan', () => setEditingPlan(undefined))} onSave={savePlan} saving={saving} />}>
+      <PlanEditorForm initialValues={planInitialValues} volumes={volumes} setFormApi={setPlanFormApi} disabled={saving} onDirty={() => state.markEditorDirty('plan')} />
+      {state.editorError && <p role="alert">{state.editorError}</p>}
+    </EditorDialog>}
   </div>;
 }
 
-function PlanDetail({ plan, volume, onEdit, onAction }: { plan: ChapterPlan; volume?: Volume; onEdit: () => void; onAction: (action: 'delete' | 'confirm' | 'archive' | 'restore' | 'createChapter') => void }) {
+function PlanDetail({ plan, volume, onEdit, onEditField, onOpenChapter, onAction, editingField, fieldEditor, disabled }: {
+  plan: ChapterPlan; volume?: Volume; onEdit: () => void;
+  onEditField: (field: 'goal' | 'outline' | 'pov' | 'constraints') => void;
+  onOpenChapter?: (chapterId: string) => void;
+  onAction: (action: 'delete' | 'confirm' | 'archive' | 'restore' | 'createChapter') => void;
+  editingField?: 'goal' | 'outline' | 'pov' | 'constraints';
+  fieldEditor?: React.ReactNode;
+  disabled?: boolean;
+}) {
   return <div className="spirit-plan-detail">
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--spirit-space-4)', alignItems: 'start', marginBottom: 'var(--spirit-space-4)' }}>
       <div>
@@ -134,28 +168,29 @@ function PlanDetail({ plan, volume, onEdit, onAction }: { plan: ChapterPlan; vol
         </Space>
       </div>
       <Space wrap>
-        <Button icon={<IconEdit />} onClick={onEdit}>编辑</Button>
-        <Button theme="light" type="primary" onClick={() => onAction('confirm')} disabled={plan.canonStatus === 'confirmed'}>确认</Button>
-        {plan.status === 'archived' || plan.canonStatus === 'archived' ? <Button onClick={() => onAction('restore')}>恢复</Button> : <Button onClick={() => onAction('archive')}>归档</Button>}
-        <Button theme="solid" type="primary" onClick={() => onAction('createChapter')} disabled={Boolean(plan.chapterId) || plan.status === 'archived'}>落印化章</Button>
-        <Popconfirm title="确认删除这个章节计划？" content="会软删除并归档该计划。" onConfirm={() => onAction('delete')}><Button icon={<IconDelete />} type="danger" theme="borderless">删除</Button></Popconfirm>
+        <Button icon={<IconEdit />} disabled={disabled} onClick={onEdit}>整页执笔态</Button>
+        <Button theme="light" type="primary" onClick={() => onAction('confirm')} disabled={disabled || plan.canonStatus === 'confirmed'}>确认</Button>
+        {plan.status === 'archived' || plan.canonStatus === 'archived' ? <Button disabled={disabled} onClick={() => onAction('restore')}>恢复</Button> : <Button disabled={disabled} onClick={() => onAction('archive')}>归档</Button>}
+        <Button theme="solid" type="primary" onClick={() => onAction('createChapter')} disabled={disabled || Boolean(plan.chapterId) || plan.status === 'archived'}>落印化章</Button>
+        {plan.chapterId && onOpenChapter && <Button disabled={disabled} onClick={() => onOpenChapter(plan.chapterId!)}>进入对应章节</Button>}
+        <Popconfirm disabled={disabled} title="确认删除这个章节计划？" content="会软删除并归档该计划。" onConfirm={() => onAction('delete')}><Button disabled={disabled} icon={<IconDelete />} type="danger" theme="borderless">删除</Button></Popconfirm>
       </Space>
     </div>
     <div style={{ display: 'grid', gap: 'var(--spirit-space-4)' }}>
-      <InfoBlock label="章节目标" value={plan.goal} />
-      <InfoBlock label="章节大纲" value={plan.outline} />
-      <InfoBlock label="POV / 视角" value={plan.pov} />
-      <InfoBlock label="约束/备注" value={displayValue(plan.constraints)} />
+      {editingField === 'goal' ? <section>{fieldEditor}</section> : <InfoBlock label="章节目标" value={plan.goal} onEdit={!disabled ? () => onEditField('goal') : undefined} />}
+      {editingField === 'outline' ? <section>{fieldEditor}</section> : <InfoBlock label="章节大纲" value={plan.outline} onEdit={!disabled ? () => onEditField('outline') : undefined} />}
+      {editingField === 'pov' ? <section>{fieldEditor}</section> : <InfoBlock label="POV / 视角" value={plan.pov} onEdit={!disabled ? () => onEditField('pov') : undefined} />}
+      {editingField === 'constraints' ? <section>{fieldEditor}</section> : <InfoBlock label="约束/备注" value={displayValue(plan.constraints)} onEdit={!disabled ? () => onEditField('constraints') : undefined} />}
       <InfoBlock label="来源" value={[plan.sourceType, plan.sourceId].filter(Boolean).join(' · ')} />
       <Text type="tertiary" size="small">更新：{formatDate(plan.updatedAt)}</Text>
     </div>
   </div>;
 }
 
-function InfoBlock({ label, value }: { label: string; value: unknown }) {
-  return <section className="spirit-plan-info" style={{ padding: 'var(--spirit-space-4)', border: '1px solid var(--semi-color-border)', borderRadius: 'var(--spirit-radius-paper)', background: 'var(--semi-color-fill-0)' }}>
-    <Text type="tertiary" size="small" style={{ display: 'block', marginBottom: 'var(--spirit-space-2)' }}>{label}</Text>
-    <Paragraph type={value ? undefined : 'tertiary'} style={{ margin: '0', whiteSpace: 'pre-wrap' }}>{displayValue(value) || '未填写'}</Paragraph>
+function InfoBlock({ label, value, onEdit }: { label: string; value: unknown; onEdit?: () => void }) {
+  return <section className="spirit-plan-info">
+    {onEdit && <Button className="spirit-plan-field-edit" size="small" theme="borderless" aria-label={`${value ? '修改' : '补写'}${label}`} onClick={onEdit}>{value ? '改' : '补写'}</Button>}
+    <div onDoubleClick={(event) => { if (!(event.target as HTMLElement).closest('button')) onEdit?.(); }}><ReadingField label={label} value={displayValue(value) || null} /></div>
   </section>;
 }
 
@@ -209,10 +244,6 @@ function normalizePlanInput(values: Record<string, unknown>, isCreate: boolean, 
   }
   if (input.orderIndex === undefined) delete input.orderIndex;
   return input;
-}
-
-function formPlanValues(plan: ChapterPlan) {
-  return { ...plan, constraints: displayValue(plan.constraints) };
 }
 
 function normalizeString(value: unknown): string | null | undefined {

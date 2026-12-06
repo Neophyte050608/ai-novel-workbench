@@ -363,3 +363,220 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.spirit-dossier-edit-bar {
+  position: sticky;
+  top: 64px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--spirit-gold-border);
+  border-left: 3px solid var(--spirit-gold);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-paper);
+  box-shadow: var(--spirit-shadow-sm);
+}
+
+.spirit-dossier-edit-bar > div {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 150px;
+}
+
+.spirit-dossier-edit-bar strong {
+  font: 600 15px/1.5 var(--spirit-font-serif);
+}
+
+.spirit-dossier-edit-bar span,
+.spirit-dossier-field-editor__actions > span {
+  color: var(--spirit-ink-2);
+  font-size: 12px;
+}
+
+.spirit-dossier-exit-guard {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--spirit-cinnabar-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-cinnabar-soft);
+}
+
+.spirit-dossier-exit-guard > span {
+  flex: 1;
+  font-size: 13px;
+  min-width: 160px;
+}
+
+.spirit-dossier__edit-sheet {
+  padding-bottom: 24px;
+}
+
+.spirit-dossier :is([id^="dossier-field-"], #dossier-banner) {
+  scroll-margin-top: 140px;
+}
+
+.spirit-dossier-field {
+  position: relative;
+  border-top: 1px solid var(--spirit-border);
+}
+
+.spirit-dossier-field:first-child {
+  border-top: 0;
+}
+
+.spirit-dossier-field-actions,
+.spirit-dossier__headline-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.spirit-dossier-field > .spirit-dossier-field-actions {
+  padding-top: 8px;
+}
+
+.spirit-dossier-field .spirit-reading {
+  border-top: 0;
+}
+
+.spirit-dossier-field-ai.semi-button {
+  color: var(--spirit-lilac);
+}
+
+.spirit-dossier__headline-actions {
+  justify-content: flex-start;
+}
+
+.spirit-dossier__metadata .spirit-dossier-field-actions {
+  justify-content: flex-start;
+  margin-top: 6px;
+}
+
+.spirit-dossier-field-editor {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 20px;
+  padding: 16px 0;
+}
+
+.spirit-dossier__content > .spirit-dossier-field-editor {
+  padding: 18px 24px;
+  border: 1px solid var(--spirit-gold-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-paper);
+}
+
+.spirit-dossier-field-editor__body {
+  min-width: 0;
+}
+
+.spirit-dossier-field-editor__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.spirit-dossier-field-editor .semi-input-textarea,
+.spirit-dossier-suggestion .semi-input-textarea {
+  font-family: var(--spirit-font-serif);
+  font-size: 15px;
+  line-height: 1.9;
+}
+
+.spirit-dossier-suggestion {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 8px 0 18px;
+  padding: 16px;
+  border: 1px solid var(--spirit-lilac-border);
+  border-left: 3px solid var(--spirit-lilac);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-lilac-soft);
+}
+
+.spirit-dossier-suggestion header,
+.spirit-dossier-suggestion footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.spirit-dossier-suggestion header > div {
+  flex: 1;
+}
+
+.spirit-dossier-suggestion p {
+  margin: 0;
+  color: var(--spirit-ink-2);
+  font-size: 13px;
+}
+
+.spirit-dossier-error,
+.spirit-dossier-suggestion .spirit-dossier-error {
+  color: var(--spirit-cinnabar);
+  margin: 8px 0;
+}
+
+.spirit-dossier-taxonomy-editor {
+  display: grid;
+  gap: 16px;
+  padding-top: 20px;
+  border-top: 1px solid var(--spirit-border);
+}
+
+.spirit-dossier-taxonomy-editor fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.spirit-dossier-taxonomy-editor legend {
+  font: 600 15px/1.6 var(--spirit-font-serif);
+  margin-bottom: 8px;
+}
+
+.spirit-dossier-taxonomy-editor p {
+  margin: 0 0 8px;
+  color: var(--spirit-ink-2);
+  font-size: 12px;
+}
+
+.spirit-dossier-taxonomy-editor fieldset > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.spirit-dossier :is(button, input, textarea):focus-visible {
+  outline: 2px solid var(--spirit-gold);
+  outline-offset: 3px;
+}
+
+@media (max-width: 600px) {
+  .spirit-dossier-field-editor {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .spirit-dossier-edit-bar {
+    top: 0;
+  }
+  .spirit-dossier__headline-actions {
+    gap: 8px;
+  }
+  .spirit-dossier .spirit-reading__ops {
+    opacity: 1;
+  }
+}

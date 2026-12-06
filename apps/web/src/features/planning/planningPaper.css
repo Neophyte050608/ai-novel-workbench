@@ -346,3 +346,84 @@
   box-shadow: none;
   border-radius: var(--spirit-radius);
 }
+
+.spirit-planning-edit-bar,
+.spirit-planning-exit-guard {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  border: 1px solid var(--spirit-gold-border);
+  border-left: 3px solid var(--spirit-gold);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-paper);
+}
+
+.spirit-planning-edit-bar {
+  position: sticky;
+  top: 64px;
+  z-index: 3;
+}
+
+.spirit-planning-edit-bar > div {
+  display: grid;
+  flex: 1;
+  min-width: 160px;
+  gap: 4px;
+}
+
+.spirit-planning-edit-bar strong {
+  font: 600 15px/1.5 var(--spirit-font-serif);
+}
+
+.spirit-planning-edit-bar span {
+  font-size: 12px;
+  color: var(--spirit-ink-2);
+}
+
+.spirit-planning-exit-guard {
+  border-color: var(--spirit-cinnabar-border);
+  background: var(--spirit-cinnabar-soft);
+}
+
+.spirit-plan-info > .spirit-plan-field-edit {
+  justify-self: end;
+  grid-column: 1 / -1;
+}
+
+.spirit-planning-workspace .spirit-plan-info > div {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.spirit-plan-info .spirit-reading {
+  border: 0;
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+
+.spirit-planning-volume-reference {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--spirit-border);
+}
+
+.spirit-planning-volume-reference .spirit-reading {
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 13px;
+}
+
+.spirit-planning-workspace :is(input, textarea, button):focus-visible {
+  outline: 2px solid var(--spirit-gold);
+  outline-offset: 3px;
+}
+
+@container (max-width: 620px) {
+  .spirit-plan-info .spirit-reading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spirit-planning-edit-bar {
+    top: 0;
+  }
+}

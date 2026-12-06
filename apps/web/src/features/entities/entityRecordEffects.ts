@@ -193,3 +193,24 @@ export async function deleteEntityRecord(projectId: string, kind: ModuleKind, en
       return;
   }
 }
+
+/** Partial character edits must never nullify fields outside the submitted patch. */
+export async function saveCharacterFields(projectId: string, _kind: ModuleKind, selected: EntityRecord, values: Record<string, unknown>) {
+  const normalized = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value === '' || value === undefined ? null : value]));
+  const converted = recordToCharacterInput(normalized) as Record<string, unknown>;
+  const input = Object.fromEntries(Object.keys(values).filter((key) => key in converted).map((key) => [key, converted[key]]));
+  return characterToRecord(await updateCharacter(projectId, selected.id, input));
+}
+
+export async function saveLocationFields(projectId: string, _kind: ModuleKind, selected: EntityRecord, values: Record<string, unknown>) {
+  const normalized = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value === '' || value === undefined ? null : value]));
+  const converted = recordToLocationInput(normalized) as Record<string, unknown>;
+  const input = Object.fromEntries(Object.keys(values).filter((key) => key in converted).map((key) => [key, converted[key]]));
+  return locationToRecord(await updateLocation(projectId, selected.id, input));
+}
+
+export function saveEntityFields(projectId: string, kind: ModuleKind, selected: EntityRecord, values: Record<string, unknown>) {
+  if (kind === 'characters') return saveCharacterFields(projectId, kind, selected, values);
+  if (kind === 'locations') return saveLocationFields(projectId, kind, selected, values);
+  throw new Error('当前模块不支持单项编辑');
+}

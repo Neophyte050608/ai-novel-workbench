@@ -6,14 +6,16 @@ type DossierTocProps = {
   groups: DossierTocGroup[];
   onExpandAll: () => void;
   onCollapseLong: () => void;
+  editing?: boolean;
+  observationKey?: string;
 };
 
-export function DossierToc({ groups, onExpandAll, onCollapseLong }: DossierTocProps): JSX.Element {
-  const fieldIds = groups.flatMap((group) => group.items.filter((item) => item.target === 'field').map((item) => `dossier-field-${item.key}`));
-  const activeId = useDossierScrollSpy(fieldIds);
+export function DossierToc({ groups, onExpandAll, onCollapseLong, editing, observationKey }: DossierTocProps): JSX.Element {
+  const fieldIds = groups.flatMap((group) => group.items.filter((item) => editing || item.target === 'field').map((item) => `dossier-field-${item.key}`));
+  const activeId = useDossierScrollSpy(fieldIds, observationKey);
 
   function handleJump(key: string, target: 'banner' | 'field') {
-    const id = target === 'banner' ? 'dossier-banner' : `dossier-field-${key}`;
+    const id = !editing && target === 'banner' ? 'dossier-banner' : `dossier-field-${key}`;
     const element = document.getElementById(id);
     if (!element) return;
     const reduceMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -37,7 +39,7 @@ export function DossierToc({ groups, onExpandAll, onCollapseLong }: DossierTocPr
             </div>
             <div className="spirit-dossier-toc__items">
               {group.items.map((item) => {
-                const itemId = item.target === 'field' ? `dossier-field-${item.key}` : 'dossier-banner';
+                const itemId = editing || item.target === 'field' ? `dossier-field-${item.key}` : 'dossier-banner';
                 const active = activeId === itemId || (!activeId && item.key === 'title');
                 return (
                   <button key={item.key} type="button" className={['spirit-dossier-toc__item', active ? 'is-active' : '', item.filled ? 'is-filled' : ''].filter(Boolean).join(' ')} aria-current={active ? 'location' : undefined} onClick={() => handleJump(item.key, item.target)}>
@@ -51,10 +53,10 @@ export function DossierToc({ groups, onExpandAll, onCollapseLong }: DossierTocPr
           </section>
         ))}
       </div>
-      <div className="spirit-dossier-toc__actions">
+      {!editing && <div className="spirit-dossier-toc__actions">
         <Button theme="borderless" size="small" onClick={onExpandAll}>全部展开</Button>
         <Button theme="borderless" size="small" onClick={onCollapseLong}>折叠长文</Button>
-      </div>
+      </div>}
     </nav>
   );
 }

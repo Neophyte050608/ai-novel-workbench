@@ -11,6 +11,10 @@ import { locationGlyph, locationLifecycleLabel, locationTypeLabel, locationVisib
 import { compactText, entityCanonStatus, isEmptyDisplayValue, isPersistedEntityId, type DetailTab, type EntityRecord, type EntityTreeNode, type FilterState } from './model';
 import { SubResourceSections } from './SubResourceSection';
 import { listSubResources } from './subResourceEffects';
+import { LocationFieldEditor } from './LocationFieldEditor';
+import { StoryEntityCompletionPanel } from './StoryEntityCompletionPanel';
+import type { useEntityModule } from './useEntityModule';
+import type { DetailGroup } from './model';
 
 const filters = [
   ['highDanger', '危险 · 高', true],
@@ -44,7 +48,7 @@ const resources = (subResourceConfigs.locations ?? []).flatMap((config) => (
     : []
 ));
 
-export function LocationDossier({ projectId, location, node, activeTab, onTab, onSelect, relations }: {
+export function LocationDossier({ projectId, location, node, activeTab, onTab, onSelect, relations, editor, formGroups, onEdit, onApplied }: {
   projectId: string;
   location: EntityRecord;
   node?: EntityTreeNode;
@@ -52,6 +56,10 @@ export function LocationDossier({ projectId, location, node, activeTab, onTab, o
   onTab: (tab: DetailTab) => void;
   onSelect: (id: string) => void;
   relations: ReactNode;
+  editor?: ReturnType<typeof useEntityModule>['editor'];
+  formGroups?: DetailGroup[];
+  onEdit?: (key: string) => void;
+  onApplied?: () => Promise<void>;
 }) {
   const queryClient = useQueryClient();
   const resourceQueries = useQueries({
@@ -63,7 +71,8 @@ export function LocationDossier({ projectId, location, node, activeTab, onTab, o
   });
   return <Tabs className="spirit-location-tabs" activeKey={activeTab} onChange={(key) => onTab(key as DetailTab)} keepDOM={false} tabPaneMotion={false}>
     <Tabs.TabPane itemKey="overview" tab="概览">
-      <LocationOverview key={location.id} location={location} node={node} onSelect={onSelect} />
+      <LocationOverview key={location.id} location={location} node={node} onSelect={onSelect} editor={editor} formGroups={formGroups} onEdit={onEdit} />
+      {onApplied && isPersistedEntityId(location.id) && <StoryEntityCompletionPanel projectId={projectId} entity={location} kind="locations" disabled={Boolean(editor?.editing)} onApplied={onApplied} />}
     </Tabs.TabPane>
     {resources.map(({ config, tab, label }, index) => {
       const snapshot = {
@@ -90,11 +99,14 @@ function hasText(value: unknown) {
   return typeof value === 'string' && Boolean(value.trim()) && value.trim() !== '未填写';
 }
 
-function LocationOverview({ location, node, onSelect }: { location: EntityRecord; node?: EntityTreeNode; onSelect: (id: string) => void }) {
+function LocationOverview({ location, node, onSelect, editor, formGroups = [], onEdit }: {
+  location: EntityRecord; node?: EntityTreeNode; onSelect: (id: string) => void;
+  editor?: ReturnType<typeof useEntityModule>['editor']; formGroups?: DetailGroup[]; onEdit?: (key: string) => void;
+}) {
   const { fields } = location;
   const canon = entityCanonStatus(location);
-  const filled = environmentFields.filter(([key]) => hasText(fields[key]));
-  const missing = environmentFields.filter(([key]) => !hasText(fields[key]));
+  const filled = environmentFields.filter(([key]) => hasText(fields[key]) || editor?.fieldKey === key);
+  const missing = environmentFields.filter(([key]) => !hasText(fields[key]) && editor?.fieldKey !== key);
   const attributes = [
     ['危险等级', <LocationDanger value={fields.dangerLevel} />],
     ['存续状态', locationLifecycleLabel(fields.lifecycleStatus) || '—'],
@@ -106,14 +118,25 @@ function LocationOverview({ location, node, onSelect }: { location: EntityRecord
 
   return <div className="spirit-location-overview">
     <StoryFieldStatusDetails value={fields.fieldStatus} />
-    {hasText(fields.summary) ? <p className="spirit-location-summary">{String(fields.summary)}</p> : null}
+    {editor?.fieldKey === 'summary' ? <LocationFieldEditor editor={editor} groups={formGroups} /> : <div className="spirit-location-summary-field">
+      {onEdit && <Button size="small" theme="borderless" disabled={editor?.saving} aria-label={`${hasText(fields.summary) ? '修改' : '补写'}地点概述`} onClick={() => onEdit('summary')}>{hasText(fields.summary) ? '改概述' : '补写概述'}</Button>}
+      {hasText(fields.summary) ? <p className="spirit-location-summary">{String(fields.summary)}</p> : null}
+    </div>}
     <dl className="spirit-location-attributes">
       {attributes.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
     <section>
       <h5 className="spirit-location-heading">环境与风物 <small>已填 {filled.length}/{environmentFields.length}</small></h5>
-      {filled.map(([key, label]) => <ReadingField key={key} label={label} value={compactText(fields[key])} />)}
-      <EmptyFieldsFold labels={missing.map(([, label]) => label)}><span>可通过编辑补充。</span></EmptyFieldsFold>
+      {filled.map(([key, label]) => <div key={key} className="spirit-location-inline-field">
+        {editor?.fieldKey === key ? <LocationFieldEditor editor={editor} groups={formGroups} /> : <>
+          {onEdit && <Button size="small" theme="borderless" disabled={editor?.saving} aria-label={`修改${label}`} onClick={() => onEdit(key)}>改</Button>}
+          <div onDoubleClick={(event) => { if (onEdit && !editor?.saving && !(event.target as HTMLElement).closest('button')) onEdit(key); }}>
+            <ReadingField label={label} value={compactText(fields[key])} />
+          </div>
+        </>}
+      </div>)}
+      <EmptyFieldsFold labels={missing.map(([, label]) => label)}>{missing.map(([key, label]) => <ReadingField key={key} label={label} value={null}
+        emptyActions={onEdit && <Button size="small" theme="borderless" aria-label={`补写${label}`} onClick={() => onEdit(key)}>补写</Button>} />)}</EmptyFieldsFold>
     </section>
     {node && node.children.length > 0 ? <section>
       <h5 className="spirit-location-heading">下辖地点 <small>{node.children.length} 处直属 · 共 {node.descendantCount} 处</small></h5>

@@ -1528,3 +1528,181 @@ button.spirit-entity-tree-row__toggle:hover {
   gap: 10px;
   flex-wrap: wrap;
 }
+.spirit-character-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
+  gap: 12px;
+  padding: 12px;
+}
+
+.spirit-character-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-paper);
+  text-align: left;
+  cursor: pointer;
+}
+
+.spirit-character-card.is-selected {
+  border-color: var(--spirit-gold);
+  background: var(--spirit-gold-soft);
+}
+
+.spirit-character-card > span {
+  display: flex;
+  justify-content: space-between;
+}
+
+.spirit-character-card strong {
+  font: 600 18px/1.5 var(--spirit-font-serif);
+}
+
+.spirit-character-card p {
+  margin: 0;
+  max-height: 7em;
+  overflow: auto;
+  font: 13px/1.7 var(--spirit-font-serif);
+}
+
+.spirit-character-edit-bar,
+.spirit-character-exit-guard {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--spirit-gold-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-paper);
+  margin-bottom: 16px;
+}
+
+.spirit-character-edit-bar {
+  position: sticky;
+  top: 64px;
+  z-index: 3;
+  border-left: 3px solid var(--spirit-gold);
+}
+
+.spirit-character-edit-bar > div {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 160px;
+}
+
+.spirit-character-edit-bar span {
+  font-size: 12px;
+  color: var(--spirit-ink-2);
+}
+
+.spirit-character-exit-guard {
+  border-color: var(--spirit-cinnabar-border);
+  background: var(--spirit-cinnabar-soft);
+}
+
+.spirit-character-inline-field {
+  border-top: 1px solid var(--spirit-border);
+  padding: 8px 0;
+}
+
+.spirit-character-inline-field > .semi-button {
+  float: right;
+}
+
+.spirit-character-inline-field .spirit-reading {
+  border-top: 0;
+}
+
+.spirit-character-completion {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  margin-top: 18px;
+  border: 1px solid var(--spirit-lilac-border);
+  border-left: 3px solid var(--spirit-lilac);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-lilac-soft);
+}
+
+.spirit-character-completion header,
+.spirit-character-completion__status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.spirit-character-completion header > div {
+  flex: 1;
+  min-width: 160px;
+}
+
+.spirit-character-completion p {
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--spirit-ink-2);
+}
+
+.spirit-character-completion [role="alert"] {
+  color: var(--spirit-cinnabar);
+}
+
+.spirit-character-completion__review,
+.spirit-character-completion__field {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.spirit-character-completion__field {
+  padding: 14px 0;
+  border-top: 1px solid var(--spirit-lilac-border);
+}
+
+.spirit-character-completion__field label {
+  color: var(--spirit-ink);
+  font: 600 14px/1.5 var(--spirit-font-serif);
+}
+
+.spirit-character-completion__field small {
+  color: var(--spirit-ink-2);
+}
+
+.spirit-character-completion .semi-input-textarea {
+  font: 15px/1.8 var(--spirit-font-serif);
+}
+
+.spirit-character-directory :is(button,input,textarea):focus-visible {
+  outline: 2px solid var(--spirit-gold);
+  outline-offset: 3px;
+}
+
+@media (max-width: 600px) {
+  .spirit-character-edit-bar { top: 0; }
+  .spirit-character-completion { padding: 12px; }
+}
+
+.spirit-location-inline-field {
+  position: relative;
+  padding: 8px 0;
+  border-top: 1px solid var(--spirit-border);
+}
+
+.spirit-location-inline-field > .semi-button,
+.spirit-location-summary-field > .semi-button {
+  float: right;
+}
+
+.spirit-location-inline-field .spirit-reading {
+  border-top: 0;
+}
+
+[data-entity-kind="locations"] :is(button,input,textarea):focus-visible {
+  outline: 2px solid var(--spirit-gold);
+  outline-offset: 3px;
+}

@@ -4,6 +4,14 @@
 
 ## 当前入口
 
+v6 原型逐页对齐的第一页面「小说卷宗」已实现原地编辑、整页执笔保留目录和字段 AI 建议，见 [卷宗前端对齐记录](development/dossier-v6-alignment-2026-12-06.md)。
+
+第二页面「人物档案」已补原地编辑、居中新增、名帖与真实缺失字段补全，见 [人物前端对齐记录](development/character-v6-alignment-2026-12-06.md)。
+
+第三页面「地点风物」已补原地编辑、整页执笔保留地点树、居中新增与真实补全，见 [地点前端对齐记录](development/location-v6-alignment-2026-12-06.md)。
+
+第四页面「卷章规划」已补计划原地编辑、分卷参考与归属跟随、约束类型保护，见 [规划前端对齐记录](development/planning-v6-alignment-2026-12-06.md)。
+
 主角建档、人物关系分类、字段补全和写作增补的行业参考见 [故事准备质量调研](research/story-preparation-industry-review-2026-12-05.md)。
 
 新书与故事准备的流式预览、停止及恢复见 [流式生成](modules/streaming-generation.md)。

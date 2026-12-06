@@ -1,0 +1,132 @@
+import type { GeneratedDraft, GenerateStoryEntitiesInput } from '../ai-drafts/types';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { storyCharacterFields, storyLocationFields, storyFieldIssues } from '@ai-novel/shared-types';
+import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
+import * as drafts from '../ai-drafts/api';
+import { isPersistedEntityId, type EntityRecord } from './model';
+export type CharacterCompletionApi = {
+  list: (projectId: string, query: { targetId: string; targetType: string; status: string }) => Promise<GeneratedDraft[]>;
+  generate: (projectId: string, input: GenerateStoryEntitiesInput) => Promise<GeneratedDraft[]>;
+  update: (projectId: string, id: string, input: { payload: unknown }) => Promise<GeneratedDraft>;
+  apply: (projectId: string, id: string) => Promise<GeneratedDraft>;
+  discard: (projectId: string, id: string) => Promise<GeneratedDraft>;
+};
+const defaultApi: CharacterCompletionApi = { list: drafts.listAiDrafts, generate: drafts.generateStoryEntities, update: drafts.updateAiDraft, apply: drafts.applyAiDraft, discard: drafts.discardAiDraft };
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+export function useStoryEntityCompletion({ projectId, entity: character, kind = 'characters', api = defaultApi, onApplied }: { projectId: string; entity: EntityRecord; kind?: 'characters' | 'locations'; api?: CharacterCompletionApi; onApplied: () => Promise<void> }) {
+  const targetType = kind === 'characters' ? 'story_character' : 'story_location';
+  const label = kind === 'characters' ? '人物' : '地点';
+  const schemaFields = kind === 'characters' ? storyCharacterFields : storyLocationFields;
+  const [draft, setDraft] = useState<GeneratedDraft>();
+  const [values, setValues] = useState<Record<string, unknown>>({});
+  const [busy, setBusy] = useState<'generate' | 'apply' | 'discard'>();
+  const [error, setError] = useState<string>();
+  const [instruction, setInstruction] = useState('');
+  const [visible, setVisible] = useState(false);
+  const session = useRef<{ busy: boolean; adopted: boolean; revision: number }>();
+  const current = useRef(character);
+  current.current = character;
+  const guard = useUnsavedChangesGuard();
+  const { resetDirty } = guard;
+  useLayoutEffect(() => {
+    session.current = { busy: false, adopted: false, revision: 0 };
+    setDraft(undefined); setValues({}); setBusy(undefined); setError(undefined); setInstruction(''); setVisible(false);
+    resetDirty('character-completion');
+    return () => { session.current = undefined; };
+  }, [projectId, character.id, kind, resetDirty]);
+  useEffect(() => {
+    if (!isPersistedEntityId(character.id)) return;
+    const owner = session.current;
+    const revision = owner?.revision;
+    api.list(projectId, { targetId: character.id, targetType, status: 'pending' }).then((items) => {
+      if (session.current !== owner || owner?.busy || owner?.revision !== revision || owner?.revision !== 0) return;
+      const saved = items.find((item) => record(item.generationMetadata).mode === 'complete');
+      if (saved) { setDraft(saved); setValues(record(saved.payload)); }
+    }).catch(() => { /* The author can still request a new completion when history cannot load. */ });
+  }, [api, projectId, character.id, targetType]);
+  const fieldKeys = Array.isArray(record(draft?.generationMetadata).fieldKeys)
+    ? (record(draft?.generationMetadata).fieldKeys as unknown[]).filter((key): key is string => typeof key === 'string') : [];
+  const fields = schemaFields.filter((field) => fieldKeys.includes(field.key));
+  const issues = draft ? storyFieldIssues(values, fields) : [];
+  async function run(action: NonNullable<typeof busy>, work: (isCurrent: () => boolean) => Promise<void>) {
+    const owner = session.current;
+    if (!owner || owner.busy) return;
+    owner.revision++;
+    owner.busy = true; setBusy(action); setError(undefined);
+    const isCurrent = () => session.current === owner;
+    try { await work(isCurrent); }
+    catch (cause) { if (isCurrent()) setError(cause instanceof Error ? cause.message : String(cause)); }
+    finally { if (isCurrent()) { owner.busy = false; setBusy(undefined); } }
+  }
+  async function generate() {
+    if (session.current?.busy || !guard.confirmDiscard('character-completion')) return;
+    setVisible(true);
+    await run('generate', async (isCurrent) => {
+      let sourceDraftIds: string[] | undefined;
+      if (draft && instruction.trim()) {
+        await api.update(projectId, draft.id, { payload: values });
+        if (!isCurrent()) return;
+        sourceDraftIds = [draft.id];
+      }
+      const items = await api.generate(projectId, {
+        kind, mode: 'complete', targetIds: [character.id],
+        instruction: instruction.trim() || `结合小说卷宗和相关资料补全${label}缺失字段，保留已填写内容。`,
+        ...(sourceDraftIds ? { feedback: instruction.trim(), sourceDraftIds } : {}),
+      });
+      if (!isCurrent()) return;
+      const next = items.find((item) => item.targetId === character.id && item.targetType === targetType);
+      if (!next) throw new Error(`本次未返回当前${label}的补全建议`);
+      session.current!.adopted = false;
+      setDraft(next); setValues(record(next.payload)); resetDirty('character-completion');
+    });
+  }
+  function edit(key: string, value: unknown) {
+    if (session.current?.busy || !fieldKeys.includes(key)) return;
+    if (session.current) session.current.revision++;
+    setValues((current) => {
+      const fieldStatus = { ...record(current.fieldStatus) };
+      if (value !== null) delete fieldStatus[key];
+      return { ...current, [key]: value, fieldStatus };
+    });
+    guard.markDirty('character-completion');
+  }
+  async function apply() {
+    if (!draft || issues.length || !fields.length || session.current?.adopted) return;
+    const metadata = record(draft.generationMetadata);
+    await run('apply', async (isCurrent) => {
+      const unchanged = () => current.current.updatedAt === metadata.baselineUpdatedAt;
+      if (!unchanged()) throw new Error(`${label}资料已修改，请重新生成补全建议。`);
+      await api.update(projectId, draft.id, { payload: values });
+      if (!isCurrent()) return;
+      if (!unchanged()) throw new Error(`${label}资料已修改，请重新生成补全建议。`);
+      await api.apply(projectId, draft.id);
+      if (!isCurrent()) return;
+      session.current!.adopted = true;
+      resetDirty('character-completion'); setDraft(undefined);
+      try { await onApplied(); }
+      catch { if (isCurrent()) setError(`补全已采用，但资料刷新失败，请重新打开${label}档案。`); return; }
+      if (isCurrent()) { setVisible(false); setValues({}); }
+    });
+  }
+  async function discard() {
+    if (!draft) return;
+    await run('discard', async (isCurrent) => {
+      await api.discard(projectId, draft.id);
+      if (isCurrent()) { setDraft(undefined); setValues({}); setVisible(false); resetDirty('character-completion'); }
+    });
+  }
+  function close() {
+    if (!session.current?.busy) guard.guard('character-completion', () => {
+      setValues(record(draft?.payload)); setInstruction(''); setVisible(false);
+    });
+  }
+  function open() { setVisible(true); }
+  return { draft, values, busy, error, instruction, visible, fields, issues, generate, apply, edit, discard, close, open,
+    setInstruction: (text: string) => {
+      if (session.current?.busy) return;
+      if (session.current) session.current.revision++;
+      setInstruction(text); guard.markDirty('character-completion');
+    } };
+}

@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
 import test, { afterEach, mock } from 'node:test';
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // Node does not apply Vite's stylesheet handling or import.meta.env transform.
@@ -57,6 +57,8 @@ const canvas = mock.method(window.HTMLCanvasElement.prototype, 'getContext', () 
 const { EditorDialog } = await import('../src/shared/ui/workbench/EditorDialog');
 const { useUnsavedChangesGuard } = await import('../src/shared/hooks/useUnsavedChangesGuard');
 const { PlanningWorkspace } = await import('../src/features/planning/PlanningWorkspace');
+const { usePlanningWorkspace } = await import('../src/features/planning/usePlanningWorkspace');
+const { hasUnsavedChanges } = await import('../src/shared/hooks/unsavedChangesRegistry');
 const { SubResourceSections } = await import('../src/features/entities/SubResourceSection');
 const { EntityRelationsPanel } = await import('../src/features/entities/EntityRelationsPanel');
 const { EntityModule } = await import('../src/features/entities/EntityModule');
@@ -64,7 +66,6 @@ const { moduleConfigs } = await import('../src/features/entities/config');
 const { SceneChildSection } = await import('../src/features/scenes/SceneChildSection');
 const { childConfigs } = await import('../src/features/scenes/sceneWorkspaceModel');
 const { ProjectCreatePage } = await import('../src/features/projects/create/ProjectCreatePage');
-const { hasUnsavedChanges } = await import('../src/shared/hooks/unsavedChangesRegistry');
 const { ProjectDossier } = await import('../src/features/projects/dossier/ProjectDossier');
 const { StreamingPreview } = await import('../src/shared/ui/workbench/StreamingPreview');
 const { GenerationSources } = await import('../src/shared/ui/workbench/GenerationSources');
@@ -171,13 +172,14 @@ test('failed new-book creation restores the unsaved input guard', async () => {
 
 test('dossier save preserves edits typed while the request is in flight', async () => {
   const pending = deferred<void>();
+  const onSave = mock.fn(() => pending.promise);
   render(<ProjectDossier project={{ id: 'audit', title: '卷宗', status: 'planning', genres: [], tags: [], createdAt: '', updatedAt: '' }}
-    onSave={() => pending.promise} onProjectApplied={async () => {}} onDelete={() => {}} />);
-  fireEvent.click(screen.getByRole('button', { name: /编辑/ }));
+    onSave={onSave} onProjectApplied={async () => {}} onDelete={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: /整页执笔态/ }));
   const title = screen.getByRole('textbox', { name: /小说名/ });
   fireEvent.change(title, { target: { value: '提交时标题' } });
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
-  await waitFor(() => assert.ok(screen.getByRole('button', { name: '保存' }).className.includes('loading')));
+  fireEvent.click(screen.getByRole('button', { name: '保存全部改动' }));
+  await waitFor(() => assert.equal(onSave.mock.callCount(), 1));
   fireEvent.change(title, { target: { value: '保存中继续修改' } });
   await act(async () => pending.resolve());
   assert.equal((screen.getByRole('textbox', { name: /小说名/ }) as HTMLInputElement).value, '保存中继续修改');
@@ -296,17 +298,228 @@ test('clearing a chapter plans volume saves it as unassigned', async () => {
   });
   render(<PlanningWorkspace projectId="novel" />);
   await screen.findByRole('heading', { name: 'Plan a' });
-  fireEvent.click(screen.getByRole('button', { name: /编辑$/ }));
-  const dialog = await screen.findByRole('dialog');
-  const select = dialog.querySelector('#volumeId')?.closest('.semi-select');
+  fireEvent.click(screen.getByRole('button', { name: /整页执笔态/ }));
+  const select = document.querySelector('#volumeId')?.closest('.semi-select');
   assert.ok(select);
   fireEvent.mouseEnter(select);
   const clear = select.querySelector('.semi-select-clear');
   assert.ok(clear);
   fireEvent.click(clear);
-  fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存全部改动' }));
   await waitFor(() => assert.equal(writes.length, 1));
   assert.equal(writes[0].volumeId, null);
+});
+
+test('planning edits a single field inline without submitting unrelated constraints or volume', async () => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=novel&section=planning&volumeId=a');
+  const original = { ...plan('a'), volumeId: 'a', goal: '原目标', constraints: [{ avoid: '不要改写人物身份' }] };
+  const patches: unknown[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      const patch = JSON.parse(String(init.body)); patches.push(patch);
+      return reply({ ...original, ...patch });
+    }
+    return reply(input.endsWith('/volumes') ? [volume('a')] : [original]);
+  });
+  render(<PlanningWorkspace projectId="novel" />);
+  await screen.findByRole('heading', { name: 'Plan a' });
+  fireEvent.click(screen.getByRole('button', { name: '修改章节目标' }));
+  const input = screen.getByRole('textbox', { name: '章节目标' });
+  fireEvent.change(input, { target: { value: '单项新目标' } });
+  assert.equal(screen.queryByRole('dialog'), null);
+  fireEvent.click(screen.getByRole('button', { name: '保存此项' }));
+  await waitFor(() => assert.deepEqual(patches, [{ goal: '单项新目标' }]));
+});
+
+test('planning inline guard keeps input mounted and save retains later edits', async () => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=novel&section=planning&volumeId=a');
+  const pending = deferred<unknown>();
+  const patches: unknown[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') { patches.push(JSON.parse(String(init.body))); return reply(await pending.promise); }
+    return reply(input.endsWith('/volumes') ? [volume('a')] : [{ ...plan('a'), volumeId: 'a', outline: '原大纲' }]);
+  });
+  render(<PlanningWorkspace projectId="novel" />);
+  await screen.findByRole('heading', { name: 'Plan a' });
+  fireEvent.click(screen.getByRole('button', { name: '修改章节大纲' }));
+  const input = screen.getByRole('textbox', { name: '章节大纲' });
+  fireEvent.change(input, { target: { value: '提交大纲' } });
+  fireEvent.click(screen.getByRole('button', { name: '退出执笔' }));
+  fireEvent.click(screen.getByRole('button', { name: '继续执笔' }));
+  assert.equal(screen.getByRole('textbox', { name: '章节大纲' }), input);
+  fireEvent.click(screen.getByRole('button', { name: '保存此项' }));
+  await waitFor(() => assert.equal(patches.length, 1));
+  fireEvent.change(input, { target: { value: '保存中继续输入' } });
+  await act(async () => pending.resolve({ ...plan('a'), volumeId: 'a', outline: '提交大纲' }));
+  assert.equal(screen.getByRole('textbox', { name: '章节大纲' }), input);
+  assert.equal((input as HTMLTextAreaElement).value, '保存中继续输入');
+});
+
+test('planning full edit retains structured constraint arrays on save', async () => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=novel&section=planning&volumeId=a');
+  const constraints = [{ rule: '港口禁止点灯' }, { role: '保持主角身份' }];
+  const patches: Record<string, unknown>[] = [];
+  const original = { ...plan('a'), volumeId: 'a', constraints };
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') { const patch = JSON.parse(String(init.body)); patches.push(patch); return reply({ ...original, ...patch }); }
+    return reply(input.endsWith('/volumes') ? [volume('a')] : [original]);
+  });
+  render(<PlanningWorkspace projectId="novel" />);
+  await screen.findByRole('heading', { name: 'Plan a' });
+  fireEvent.click(screen.getByRole('button', { name: /整页执笔态/ }));
+  fireEvent.change(screen.getByRole('textbox', { name: '计划标题' }), { target: { value: '新标题' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存全部改动' }));
+  await waitFor(() => assert.equal(patches.length, 1));
+  assert.deepEqual(patches[0].constraints, constraints);
+});
+
+test('planning rejects a dirty volume switch without unmounting the plan input', async () => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=novel&section=planning&volumeId=a');
+  mock.method(window, 'confirm', () => false);
+  mock.method(globalThis, 'fetch', async (input: string) => reply(input.endsWith('/volumes')
+    ? [volume('a'), volume('b')] : [{ ...plan('a'), volumeId: 'a', goal: '原目标' }]));
+  render(<PlanningWorkspace projectId="novel" />);
+  await screen.findByRole('heading', { name: 'Plan a' });
+  fireEvent.click(screen.getByRole('button', { name: '修改章节目标' }));
+  const input = screen.getByRole('textbox', { name: '章节目标' });
+  fireEvent.change(input, { target: { value: '未保存目标' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Volume b/ }));
+  assert.equal(screen.getByRole('textbox', { name: '章节目标' }), input);
+  assert.equal((input as HTMLTextAreaElement).value, '未保存目标');
+  assert.equal(screen.getByRole('button', { name: /^Volume a/ }).getAttribute('aria-pressed'), 'true');
+});
+
+test('a failed inline plan save shows the reason and retains input for retry', async () => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=novel&section=planning&volumeId=a');
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') return reply({ message: '计划保存断线' }, 500);
+    return reply(input.endsWith('/volumes') ? [volume('a')] : [{ ...plan('a'), goal: '原目标' }]);
+  });
+  render(<PlanningWorkspace projectId="novel" />);
+  await screen.findByRole('heading', { name: 'Plan a' });
+  fireEvent.click(screen.getByRole('button', { name: '修改章节目标' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '章节目标' }), { target: { value: '失败后保留' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存此项' }));
+  await waitFor(() => assert.match(document.querySelector('.spirit-planning-detail-paper [role="alert"]')?.textContent ?? '', /计划保存断线/));
+  assert.equal((screen.getByRole('textbox', { name: '章节目标' }) as HTMLTextAreaElement).value, '失败后保留');
+});
+
+test('planning full save preserves a JSON-looking string constraint as a string', async () => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=novel&section=planning&volumeId=a');
+  const original = { ...plan('a'), constraints: '["keep it as text"]' };
+  const writes: Record<string, unknown>[] = [];
+  mock.method(globalThis, 'fetch', async (path: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') { const patch = JSON.parse(String(init.body)); writes.push(patch); return reply({ ...original, ...patch }); }
+    return reply(path.endsWith('/volumes') ? [volume('a')] : [original]);
+  });
+  render(<PlanningWorkspace projectId="novel" />);
+  await screen.findByRole('heading', { name: 'Plan a' });
+  fireEvent.click(screen.getByRole('button', { name: /整页执笔态/ }));
+  fireEvent.change(screen.getByRole('textbox', { name: '计划标题' }), { target: { value: '改标题' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存全部改动' }));
+  await waitFor(() => assert.equal(writes.length, 1));
+  assert.equal(writes[0].constraints, original.constraints);
+});
+
+test('planning ignores validation that completes after its editor was replaced', async () => {
+  const validation = deferred<unknown>();
+  const writes: string[] = [];
+  mock.method(globalThis, 'fetch', async (path: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') writes.push(path);
+    return reply(path.endsWith('/volumes') ? [volume('a')] : [plan('a')]);
+  });
+  const { result } = renderHook(() => usePlanningWorkspace({
+    projectId: 'novel', planFormApi: { validate: () => validation.promise },
+    normalizeVolumeInput: (values) => values, normalizePlanInput: (values) => values,
+  }));
+  await waitFor(() => assert.equal(result.current.loading, false));
+  act(() => result.current.setEditingPlan({ mode: 'edit', plan: plan('a') }));
+  let saving!: Promise<void>;
+  act(() => { saving = result.current.savePlan(); });
+  act(() => result.current.setEditingPlan({ mode: 'edit', plan: plan('b') }));
+  await act(async () => { validation.resolve({ title: '旧编辑' }); await saving; });
+  assert.deepEqual(writes, []);
+  assert.equal(result.current.editingPlan?.mode === 'edit' && result.current.editingPlan.plan.id, 'b');
+});
+
+test('planning single-field clear submits null instead of an empty request', async () => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=novel&section=planning&volumeId=a');
+  const writes: unknown[] = [];
+  mock.method(globalThis, 'fetch', async (path: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') { const patch = JSON.parse(String(init.body)); writes.push(patch); return reply({ ...plan('a'), ...patch }); }
+    return reply(path.endsWith('/volumes') ? [volume('a')] : [{ ...plan('a'), goal: '原目标' }]);
+  });
+  render(<PlanningWorkspace projectId="novel" />);
+  await screen.findByRole('heading', { name: 'Plan a' });
+  fireEvent.click(screen.getByRole('button', { name: '修改章节目标' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '章节目标' }), { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存此项' }));
+  await waitFor(() => assert.equal(writes.length, 1));
+  assert.deepEqual(writes, [{ goal: null }]);
+});
+
+test('planning retains dirty protection when navigation rejects an approved discard', async () => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=novel&section=planning&volumeId=a');
+  mock.method(window, 'confirm', () => true);
+  mock.method(globalThis, 'fetch', async (path: string) => reply(path.endsWith('/volumes')
+    ? [volume('a'), volume('b')] : [{ ...plan('a'), goal: '原目标' }]));
+  const cancel = (event: Event) => { (event as CustomEvent).detail.accepted = false; };
+  render(<PlanningWorkspace projectId="novel" />);
+  await screen.findByRole('heading', { name: 'Plan a' });
+  fireEvent.click(screen.getByRole('button', { name: '修改章节目标' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '章节目标' }), { target: { value: '仍需保护' } });
+  window.addEventListener('ai-novel:workspace-detail-change', cancel);
+  try {
+    fireEvent.click(screen.getByRole('button', { name: /^Volume b/ }));
+    assert.equal(hasUnsavedChanges(), true);
+    assert.equal((screen.getByRole('textbox', { name: '章节目标' }) as HTMLTextAreaElement).value, '仍需保护');
+  } finally { window.removeEventListener('ai-novel:workspace-detail-change', cancel); }
+});
+
+test('saving plan membership follows the destination volume and keeps the saved plan selected', async () => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=novel&section=planning&volumeId=a');
+  const original = { ...plan('a'), volumeId: 'a' };
+  let saved = original;
+  const requests: string[] = [];
+  mock.method(globalThis, 'fetch', async (path: string, init?: RequestInit) => {
+    requests.push(path);
+    if (init?.method === 'PATCH') {
+      saved = { ...original, ...JSON.parse(String(init.body)) };
+      return reply(saved);
+    }
+    if (path.endsWith('/volumes')) return reply([volume('a'), volume('b')]);
+    return reply(path.includes('volumeId=b') ? [saved] : [original]);
+  });
+  render(<PlanningWorkspace projectId="novel" />);
+  await screen.findByRole('heading', { name: 'Plan a' });
+  fireEvent.click(screen.getByRole('button', { name: /整页执笔态/ }));
+  fireEvent.click(screen.getByRole('combobox', { name: '所属分卷' }));
+  fireEvent.click(await screen.findByText('Volume b', { selector: '.semi-select-option-text' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存全部改动' }));
+  await waitFor(() => assert.equal(screen.getByRole('button', { name: /^Volume b/ }).getAttribute('aria-pressed'), 'true'));
+  assert.ok(requests.some((path) => path.includes('volumeId=b')));
+  assert.ok(screen.getByRole('heading', { name: 'Plan a' }));
+});
+
+test('planning volume validation cannot write after a new volume editor is opened', async () => {
+  const validation = deferred<unknown>();
+  const writes: string[] = [];
+  mock.method(globalThis, 'fetch', async (path: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') writes.push(path);
+    return reply(path.endsWith('/volumes') ? [volume('a')] : []);
+  });
+  const { result } = renderHook(() => usePlanningWorkspace({
+    projectId: 'novel', volumeFormApi: { validate: () => validation.promise },
+    normalizeVolumeInput: (values) => values, normalizePlanInput: (values) => values,
+  }));
+  await waitFor(() => assert.equal(result.current.loading, false));
+  act(() => result.current.setEditingVolume({ mode: 'edit', volume: volume('a') }));
+  let saving!: Promise<void>;
+  act(() => { saving = result.current.saveVolume(); });
+  act(() => result.current.setEditingVolume({ mode: 'create' }));
+  await act(async () => { validation.resolve({ title: '旧分卷' }); await saving; });
+  assert.deepEqual(writes, []);
+  assert.equal(result.current.editingVolume?.mode, 'create');
 });
 
 test('relationship panel retains rows on failed create sync and retries only in the error state', async () => {
@@ -407,12 +620,154 @@ test('location map preserves the ancestor path and loads real state records in t
   fireEvent.click(within(editor).getByRole('button', { name: '保存' }));
   assert.ok(await screen.findByRole('tab', { name: '地点状态 3' }));
   assert.ok(screen.getByText('解封'));
-  fireEvent.click(screen.getByRole('button', { name: '编辑', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: '整页执笔态', exact: true }));
   fireEvent.click(screen.getByRole('combobox'));
   fireEvent.click(await screen.findByText('顶层地点'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存全部改动' }));
   await waitFor(() => assert.equal(screen.getByRole('navigation', { name: '层级路径' }).textContent, '望潮塔'));
   assert.ok(screen.getByText(/又名 北钟楼/));
+});
+
+test('character inline edit keeps roster and saves only the selected field', async () => {
+  Object.assign(window.HTMLElement.prototype, { scrollIntoView() {} });
+  const character = { id: 'character-inline', name: '沈砚', personality: '谨慎', motivation: '找回名字', importance: 9, lifeStatus: 'alive', canonStatus: 'confirmed', updatedAt: 'baseline' };
+  const patches: Record<string, unknown>[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      const patch = JSON.parse(String(init.body));
+      patches.push(patch); Object.assign(character, patch);
+      return reply(character);
+    }
+    return reply(input.endsWith('/characters') ? [character] : []);
+  });
+  render(<EntityModule projectId="inline-novel" config={moduleConfigs.characters} />);
+  await screen.findByRole('heading', { name: '沈砚' });
+  fireEvent.click(screen.getByRole('button', { name: '修改动机' }));
+  const input = screen.getByRole('textbox', { name: '动机' });
+  fireEvent.change(input, { target: { value: '新的动机' } });
+  fireEvent.click(screen.getByRole('button', { name: '退出执笔' }));
+  fireEvent.click(screen.getByRole('button', { name: '继续执笔' }));
+  assert.equal(screen.getByRole('textbox', { name: '动机' }), input);
+  assert.equal((input as HTMLTextAreaElement).value, '新的动机');
+  fireEvent.click(screen.getByRole('button', { name: '保存此项' }));
+  await waitFor(() => assert.deepEqual(patches, [{ motivation: '新的动机' }]));
+  assert.equal(character.personality, '谨慎');
+});
+
+test('new character opens a blank centered form and abandoning it returns to existing roster', async () => {
+  Object.assign(window.HTMLElement.prototype, { scrollIntoView() {} });
+  mock.method(globalThis, 'fetch', async (input: string) => reply(input.endsWith('/characters') ? [{ id: 'existing', name: '旧人物', importance: 5, canonStatus: 'draft' }] : []));
+  render(<EntityModule projectId="create-novel" config={moduleConfigs.characters} />);
+  await screen.findByRole('heading', { name: '旧人物' });
+  fireEvent.click(screen.getByRole('button', { name: /新增人物/ }));
+  const dialog = await screen.findByRole('dialog');
+  assert.ok(dialog.closest('.semi-modal-wrap-center'));
+  const input = within(dialog).getByRole('textbox', { name: '人物名' });
+  assert.equal((input as HTMLInputElement).value, '');
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  assert.ok(screen.getByRole('heading', { name: '旧人物' }));
+});
+
+test('character field remains mounted when a delayed save changes empty state', async () => {
+  Object.assign(window.HTMLElement.prototype, { scrollIntoView() {} });
+  const character = { id: 'crossing', name: '沈砚', motivation: null as string | null, importance: 9, canonStatus: 'confirmed', updatedAt: 'baseline' };
+  const saving = deferred<unknown>();
+  const patches: Record<string, unknown>[] = [];
+  mock.method(globalThis, 'fetch', async (path: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      patches.push(JSON.parse(String(init.body)));
+      return reply(await saving.promise);
+    }
+    return reply(path.endsWith('/characters') ? [character] : []);
+  });
+  render(<EntityModule projectId="crossing-novel" config={moduleConfigs.characters} />);
+  await screen.findByRole('heading', { name: '沈砚' });
+  const missing = document.querySelector('.spirit-empty-fold')!;
+  fireEvent.click(missing.querySelector('summary')!);
+  fireEvent.click(screen.getByRole('button', { name: '补写动机' }));
+  const input = screen.getByRole('textbox', { name: '动机' });
+  fireEvent.change(input, { target: { value: '提交动机' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存此项' }));
+  await waitFor(() => assert.equal(patches.length, 1));
+  fireEvent.change(input, { target: { value: '保存中继续输入' } });
+  await act(async () => saving.resolve({ ...character, motivation: '提交动机' }));
+  assert.equal(screen.getByRole('textbox', { name: '动机' }), input);
+  assert.equal((input as HTMLTextAreaElement).value, '保存中继续输入');
+});
+
+test('location inline editing preserves tree selection and sends only the selected patch', async () => {
+  const location = { id: 'inline-location', name: '望潮塔', environment: '潮湿', climate: '寒冷',
+    parentId: 'region', canonStatus: 'confirmed', importance: 8, updatedAt: 'baseline' };
+  const records = [{ id: 'region', name: '北境', canonStatus: 'confirmed' }, location];
+  const patches: Record<string, unknown>[] = [];
+  mock.method(globalThis, 'fetch', async (path: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      const patch = JSON.parse(String(init.body));
+      patches.push(patch); Object.assign(location, patch); return reply(location);
+    }
+    return reply(path.endsWith('/locations') ? records : []);
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(<QueryClientProvider client={client}><EntityModule projectId="location-inline" config={moduleConfigs.locations} /></QueryClientProvider>);
+  await screen.findByRole('heading', { name: '北境' });
+  fireEvent.click(screen.getByRole('button', { name: /望潮塔/ }));
+  fireEvent.click(screen.getByRole('button', { name: '修改环境' }));
+  const input = screen.getByRole('textbox', { name: '环境' });
+  fireEvent.change(input, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: '退出执笔' }));
+  fireEvent.click(screen.getByRole('button', { name: '继续执笔' }));
+  assert.equal(screen.getByRole('textbox', { name: '环境' }), input);
+  fireEvent.click(screen.getByRole('button', { name: '保存此项' }));
+  await waitFor(() => assert.deepEqual(patches, [{ environment: null }]));
+  assert.equal(location.climate, '寒冷');
+  assert.equal(location.parentId, 'region');
+});
+
+test('new location uses a blank centered editor and excludes itself from parent choices', async () => {
+  mock.method(globalThis, 'fetch', async (path: string) => reply(path.endsWith('/locations')
+    ? [{ id: 'root', name: '雾港', locationType: 'region', canonStatus: 'confirmed' }] : []));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(<QueryClientProvider client={client}><EntityModule projectId="new-location" config={moduleConfigs.locations} /></QueryClientProvider>);
+  await screen.findByRole('heading', { name: '雾港' });
+  fireEvent.click(screen.getByRole('button', { name: '新增地点' }));
+  const dialog = await screen.findByRole('dialog');
+  assert.ok(dialog.closest('.semi-modal-wrap-center'));
+  const name = within(dialog).getByRole('textbox', { name: '地点名' });
+  assert.equal((name as HTMLInputElement).value, '');
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  assert.ok(screen.getByRole('heading', { name: '雾港' }));
+});
+
+test('location saving across empty state keeps later input and rejecting a tree switch keeps its editor', async () => {
+  const location = { id: 'location-crossing', name: '望潮塔', environment: null as string | null,
+    canonStatus: 'confirmed', importance: 8, updatedAt: 'baseline' };
+  const records = [location, { id: 'other-location', name: '旧码头', canonStatus: 'confirmed' }];
+  const saving = deferred<unknown>();
+  let submitted = false;
+  mock.method(globalThis, 'fetch', async (path: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') { submitted = true; return reply(await saving.promise); }
+    return reply(path.endsWith('/locations') ? records : []);
+  });
+  mock.method(window, 'confirm', () => false);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(<QueryClientProvider client={client}><EntityModule projectId="location-crossing" config={moduleConfigs.locations} /></QueryClientProvider>);
+  await screen.findByRole('heading', { name: '望潮塔' });
+  fireEvent.click(document.querySelector('.spirit-empty-fold summary')!);
+  fireEvent.click(screen.getByRole('button', { name: '补写环境' }));
+  const input = screen.getByRole('textbox', { name: '环境' });
+  fireEvent.change(input, { target: { value: '提交环境' } });
+  fireEvent.click(screen.getByRole('button', { name: /旧码头/ }));
+  assert.equal(screen.getByRole('textbox', { name: '环境' }), input);
+  fireEvent.click(screen.getByRole('button', { name: '保存此项' }));
+  await waitFor(() => assert.equal(submitted, true));
+  fireEvent.change(input, { target: { value: '保存中继续输入的环境' } });
+  await act(async () => saving.resolve({ ...location, environment: '提交环境' }));
+  assert.equal(screen.getByRole('textbox', { name: '环境' }), input);
+  assert.equal((input as HTMLTextAreaElement).value, '保存中继续输入的环境');
 });
 
 test('shared editor is a centered dialog with explicit footer and no accidental mask dismissal', async () => {

@@ -9,6 +9,7 @@ const publicTargets = {
   'scenes:entities': ['api', 'types'],
   'relationships:entities': ['api', 'types', 'relationships', 'relationshipQuery'],
   'entities:chapters': ['api', 'types'],
+  'entities:ai-drafts': ['api', 'types'],
   'planning:chapters': ['api', 'types'],
   'projects:ai-drafts': ['api', 'types', 'useGenerationStream'],
   'projects:chapters': ['ChapterWorkspace'],

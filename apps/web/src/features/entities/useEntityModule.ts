@@ -4,7 +4,8 @@ import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuar
 import { t } from '../../shared/i18n';
 import { readEntityModuleState, writeEntityModuleState } from '../../shared/navigation/workspaceLocation';
 import { moduleConfigs } from './config';
-import { draftRecord, filterEntityRecords, isPersistedEntityId, mergeSavedRecord, type DetailTab, type EntityRecord, type FilterState, type ModuleKind } from './model';
+import { locationAliases, rootLocationOption } from './locationFields';
+import { draftRecord, filterEntityRecords, isPersistedEntityId, type DetailTab, type EntityRecord, type FilterState, type ModuleKind } from './model';
 
 type EditorFormApi = { validate: () => Promise<Record<string, unknown>> };
 type Notice = { type: 'success' | 'error'; title: string; content?: string };
@@ -12,6 +13,7 @@ export type EntityModuleDependencies = {
   loadRecords: (projectId: string, kind: ModuleKind) => Promise<EntityRecord[]>;
   loadProfile: (projectId: string, kind: ModuleKind, id: string) => Promise<EntityRecord | undefined>;
   saveRecord: (projectId: string, kind: ModuleKind, selected: EntityRecord, values: Record<string, unknown>) => Promise<EntityRecord>;
+  saveField?: EntityModuleDependencies['saveRecord'];
   deleteRecord: (projectId: string, kind: ModuleKind, id: string) => Promise<void>;
   notify?: (notice: Notice) => void;
 };
@@ -20,7 +22,8 @@ const dirtyKey = 'entity-detail';
 const ignoreNotice = () => {};
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export function useEntityModule({ projectId, kind, loadRecords, loadProfile, saveRecord, deleteRecord, notify = ignoreNotice, onRecordsChanged }: EntityModuleDependencies & { projectId: string; kind: ModuleKind; onRecordsChanged?: () => void | Promise<void> }) {
+export function useEntityModule({ projectId, kind, loadRecords, loadProfile, saveRecord, saveField, deleteRecord, notify = ignoreNotice, onRecordsChanged }: EntityModuleDependencies & { projectId: string; kind: ModuleKind; onRecordsChanged?: () => void | Promise<void> }) {
+  const paperEditing = kind === 'characters' || kind === 'locations';
   const scope = useMemo(() => ({ projectId, kind }), [projectId, kind]);
   const initial = useMemo(() => {
     const stored = readEntityModuleState(scope.projectId, scope.kind);
@@ -37,10 +40,17 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
   const [filter, setFilter] = useState<FilterState>(initial.filter);
   const [detailTab, setDetailTab] = useState<DetailTab>(initial.detailTab);
   const [editing, setEditing] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formApi, setFormApi] = useState<EditorFormApi>();
   const [editorError, setEditorError] = useState<string>();
-  const { guard, markDirty, resetDirty } = useUnsavedChangesGuard();
+  const [fieldKey, setFieldKey] = useState<string>();
+  const [confirming, setConfirming] = useState(false);
+  const [initialValues, setInitialValues] = useState<Record<string, unknown>>({});
+  const { guard, markDirty, resetDirty, isDirty } = useUnsavedChangesGuard();
+  const editorRevision = useRef(0);
+  const saveInFlight = useRef(false);
+  const pendingEditorAction = useRef<(() => void)>();
   const currentScope = useRef<typeof scope | undefined>(scope);
   const currentId = useRef(initial.selectedId);
   const listRequest = useRef(0);
@@ -62,9 +72,12 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
     setFilter(initial.filter);
     setDetailTab(initial.detailTab);
     setEditing(false);
+    setCreating(false);
     setSaving(false);
     setFormApi(undefined);
     setEditorError(undefined);
+    setFieldKey(undefined); setConfirming(false);
+    saveInFlight.current = false; pendingEditorAction.current = undefined;
     resetDirty(dirtyKey);
     return () => {
       currentScope.current = undefined;
@@ -153,9 +166,14 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
   function changeEditor(open: boolean) {
     mutation.current++;
     setEditing(open);
+    setCreating(false);
     setSaving(false);
     setFormApi(undefined);
     setEditorError(undefined);
+    setFieldKey(undefined); setConfirming(false);
+    setInitialValues(kind === 'locations' ? { ...selected?.fields, parentId: selected?.fields.parentId || rootLocationOption, aliases: locationAliases(selected?.fields.aliases) } : selected?.fields ?? {});
+    editorRevision.current++;
+    saveInFlight.current = false;
   }
 
   function openCreate() {
@@ -166,11 +184,33 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
       moveSelection(fresh.id);
       setDetailTab('overview');
       changeEditor(true);
+      setCreating(true);
+      setInitialValues(kind === 'locations' ? { ...fresh.fields, parentId: rootLocationOption, aliases: [] } : fresh.fields);
     });
   }
 
   function openEdit() {
     if (selected && !editing && confirmUnsavedNavigation()) changeEditor(true);
+  }
+  function requestEditorAction(action: () => void) {
+    if (saveInFlight.current) return;
+    if (isDirty(dirtyKey)) { pendingEditorAction.current = action; setConfirming(true); }
+    else action();
+  }
+  function openField(key: string) {
+    if (!paperEditing || !selected || !isPersistedEntityId(selected.id) || !saveField) return;
+    requestEditorAction(() => { changeEditor(true); setFieldKey(key); setInitialValues({ [key]: selected.fields[key] }); });
+  }
+  function requestCancel() {
+    requestEditorAction(() => {
+      resetDirty(dirtyKey);
+      cancelEdit();
+    });
+  }
+  function stayEditing() { pendingEditorAction.current = undefined; setConfirming(false); }
+  function discardEditing() {
+    const action = pendingEditorAction.current;
+    resetDirty(dirtyKey); stayEditing(); action?.();
   }
 
   function cancelEdit() {
@@ -194,31 +234,47 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
   }
 
   async function save() {
-    if (!editing || !formApi || !selected || saving) return;
+    if (!editing || !formApi || !selected || saving || saveInFlight.current) return;
+    saveInFlight.current = true;
     const request = ++mutation.current;
+    const revision = editorRevision.current;
     const isCurrent = () => currentScope.current === scope && currentId.current === selected.id && mutation.current === request;
     let values: Record<string, unknown>;
     try {
       values = await formApi.validate();
     } catch {
       // Semi marks invalid fields in place.
+      if (isCurrent()) saveInFlight.current = false;
       return;
     }
     if (!isCurrent()) return;
     setSaving(true);
     setEditorError(undefined);
     try {
-      const saved = await saveRecord(scope.projectId, scope.kind, selected, values);
+      const submitted = fieldKey ? { [fieldKey]: values[fieldKey] } : values;
+      const saved = await (fieldKey && saveField ? saveField : saveRecord)(scope.projectId, scope.kind, selected, submitted);
       if (currentScope.current !== scope) return;
       listRequest.current++;
       listPending.current = false;
       setLoading(false);
-      setRecords((current) => mergeSavedRecord(current, saved));
+      setRecords((current) => {
+        const remaining = current.filter((item) => item.id !== saved.id && (isPersistedEntityId(selected.id) || item.id !== selected.id));
+        return [saved, ...remaining];
+      });
       void onRecordsChanged?.();
       if (isCurrent()) {
         profileRequest.current++;
         setProfile(undefined);
         setProfileRevision((value) => value + 1);
+        if (paperEditing && editorRevision.current !== revision) {
+          // A new character is now persisted. Keep the live form, but the next
+          // save must update this ID instead of creating another character.
+          if (saved.id !== selected.id) {
+            updateSelection(saved.id);
+          }
+          setSaving(false); saveInFlight.current = false;
+          return;
+        }
         updateSelection(saved.id);
         setDetailTab('overview');
         resetDirty(dirtyKey);
@@ -232,7 +288,7 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
       setEditorError(content);
       notify({ type: 'error', title: t('messages.updateFailed'), content });
     } finally {
-      if (isCurrent()) setSaving(false);
+      if (isCurrent()) { setSaving(false); saveInFlight.current = false; }
     }
   }
 
@@ -261,7 +317,11 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
   return {
     list: { records, visibleRecords: filterEntityRecords(records, query, filter, kind), loading, loadError, query, filter, selectedId },
     selection: { selected, detailTab },
-    editor: { editing, saving, formApi, error: editorError, setFormApi, markDirty: () => markDirty(dirtyKey) },
-    actions: { setQuery, setFilter, setDetailTab: (tab: DetailTab) => { if (tab !== detailTab && confirmUnsavedNavigation()) setDetailTab(tab); }, selectRecord, openCreate, openEdit, cancelEdit, save, remove, retry },
+    editor: { editing, creating, saving, formApi, fieldKey, confirming, initialValues, error: editorError, setFormApi, markDirty: () => { editorRevision.current++; markDirty(dirtyKey); } },
+    actions: { setQuery, setFilter, setDetailTab: (tab: DetailTab) => {
+      if (tab === detailTab || !confirmUnsavedNavigation()) return;
+      if (paperEditing && editing) changeEditor(false);
+      setDetailTab(tab);
+    }, selectRecord, openCreate, openEdit, openField, requestCancel, stayEditing, discardEditing, cancelEdit, save, remove, retry },
   };
 }
