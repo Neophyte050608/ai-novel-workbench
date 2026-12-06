@@ -18,19 +18,13 @@ test('creation keeps its functional panel and separate draft review', () => {
 
 test('writing styles use explicit roots without probing unrelated DOM structure', () => {
   assert.match(source('features/chapters/ChapterWorkspace.tsx'), /className="chapter-workspace spirit-chapter-workspace"/);
-  assert.match(source('features/scenes/SceneWorkspace.tsx'), /return <div className="spirit-scene-studio">/);
   assert.doesNotMatch(allStyles(), /div:not\(\[class\]\):has\(> \.semi-card \.semi-select\)/);
-  for (const [path, scope] of [
-    ['features/chapters/chapterWorkspace.css', 'spirit-chapter-workspace'],
-    ['features/scenes/scenePaper.css', 'spirit-scene-studio'],
-  ]) {
-    const css = readStyle(path);
-    assert.ok(css.includes(`.${scope} .book-spirit-avatar`));
-    assert.match(css + readStyle('shared/ui/semi/semiTheme.css'), /transform:\s*none/);
-    assert.match(css, /max-width:\s*34px/);
-    assert.match(css, /max-height:\s*34px/);
-    assert.match(css, /animation:\s*none/);
-  }
+  const css = readStyle('features/chapters/chapterWorkspace.css');
+  assert.ok(css.includes('.spirit-chapter-workspace .book-spirit-avatar'));
+  assert.match(css + readStyle('shared/ui/semi/semiTheme.css'), /transform:\s*none/);
+  assert.match(css, /max-width:\s*34px/);
+  assert.match(css, /max-height:\s*34px/);
+  assert.match(css, /animation:\s*none/);
 });
 
 test('finite confirmation motion and reduced-motion fallback remain shared', () => {

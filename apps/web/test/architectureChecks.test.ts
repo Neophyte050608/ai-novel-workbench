@@ -36,24 +36,24 @@ it('keeps global app.css below the global-style budget', () => {
 });
 
 it('allows scoped resource APIs and workspace composition, while rejecting internals and cross-feature CSS', () => {
-  assert.equal(checkImportBoundary('features/scenes/useSceneWorkspace.ts', 'features/chapters/api'), undefined);
+  assert.equal(checkImportBoundary('features/chapters/hooks/useProjectSceneIndex.ts', 'features/scenes/api'), undefined);
   assert.equal(checkImportBoundary('features/projects/workspace/ProjectWorkspace.tsx', 'features/chapters/ChapterWorkspace'), undefined);
-  assert.equal(checkImportBoundary('features/scenes/sceneWorkspaceModel.ts', 'features/chapters/types', true), undefined);
-  assert.match(checkImportBoundary('features/scenes/useSceneWorkspace.ts', 'features/chapters/writingModels')!, /internal/);
+  assert.equal(checkImportBoundary('features/chapters/chapterNavigatorModel.ts', 'features/scenes/types', true), undefined);
+  assert.match(checkImportBoundary('features/planning/PlanningWorkspace.tsx', 'features/chapters/writingModels')!, /internal/);
   assert.match(checkImportBoundary('features/projects/workspace/ProjectWorkspace.tsx', 'features/entities/entityPaper.css')!, /stylesheet/);
   assert.match(checkImportBoundary('features/projects/shelf/ProjectShelf.tsx', 'features/chapters/ChapterWorkspace')!, /composition/);
   assert.match(checkImportBoundary('shared/ui/Example.tsx', 'features/scenes/api')!, /shared/);
-  assert.match(checkImportBoundary('features/scenes/Example.tsx', 'features/chapters/types')!, /import type/);
+  assert.match(checkImportBoundary('features/chapters/Example.tsx', 'features/scenes/types')!, /import type/);
 });
 
 it('checks re-exports and dynamic imports using the same boundaries', () => {
   const source = `export { useChapterWorkspaceReads } from '../chapters/hooks/useChapterWorkspaceReads';
     const api = import('../chapters/api');
     import type { Chapter } from '../chapters/types';`;
-  const targets = importTargets(source, 'features/scenes/example.ts', '/web/src');
+  const targets = importTargets(source, 'features/planning/example.ts', '/web/src');
   assert.equal(targets.length, 3);
   assert.ok(targets.some(({ target, typeOnly }) => target.endsWith('/types') && typeOnly));
-  assert.equal(targets.filter(({ target, typeOnly }) => checkImportBoundary('features/scenes/example.ts', target, typeOnly)).length, 1);
+  assert.equal(targets.filter(({ target, typeOnly }) => checkImportBoundary('features/planning/example.ts', target, typeOnly)).length, 1);
 });
 
 it('rejects business layout and token definitions in global patches', () => {
@@ -68,10 +68,10 @@ it('handles comments, import options and type-only named specifiers without fals
     import { type Chapter } from '../chapters/types';
     // import { internal } from '../chapters/ignored';
     const copy = "import('../chapters/also-ignored')";`;
-  const targets = importTargets(source, 'features/scenes/example.ts', '/web/src');
+  const targets = importTargets(source, 'features/planning/example.ts', '/web/src');
   assert.equal(targets.length, 3);
   assert.ok(targets.some(({ target, typeOnly }) => target.endsWith('/types') && typeOnly));
-  assert.equal(targets.filter(({ target, typeOnly }) => checkImportBoundary('features/scenes/example.ts', target, typeOnly)).length, 1);
+  assert.equal(targets.filter(({ target, typeOnly }) => checkImportBoundary('features/planning/example.ts', target, typeOnly)).length, 1);
 });
 
 it('enforces CSS imports and all global spirit token definitions', () => {
@@ -79,9 +79,9 @@ it('enforces CSS imports and all global spirit token definitions', () => {
     `@import url('../chapters/chapterWorkspace.css');`,
     `@import /* shared? */ "../chapters/chapterWorkspace.css" screen;`,
   ]) {
-    const targets = importTargets(source, 'features/scenes/example.css', '/web/src');
+    const targets = importTargets(source, 'features/planning/example.css', '/web/src');
     assert.equal(targets.length, 1);
-    assert.match(checkImportBoundary('features/scenes/example.css', targets[0].target)!, /stylesheet/);
+    assert.match(checkImportBoundary('features/planning/example.css', targets[0].target)!, /stylesheet/);
   }
   assert.match(checkGlobalStyles('app/new.css', ':root { --spirit-paper: red; }')!, /designTokens/);
   assert.match(checkGlobalStyles('app/new.css', '.spirit-relation-board { display: grid; }')!, /feature/);

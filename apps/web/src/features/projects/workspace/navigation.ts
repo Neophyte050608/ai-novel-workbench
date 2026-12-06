@@ -6,7 +6,6 @@ export type ProjectLocationPatch = Partial<ProjectLocation>;
 type DetailKey = Exclude<keyof NovelLocationState, 'app' | 'view' | 'projectId' | 'section'>;
 const sectionDetailKeys: Partial<Record<WorkspaceSection, readonly DetailKey[]>> = {
   chapters: ['chapterId', 'sceneId', 'sceneTab', 'chapterTab'],
-  scenes: ['chapterId', 'sceneId'],
   planning: ['volumeId', 'planId', 'includeArchived'],
   preparation: ['preparationKind', 'preparationQuickEntry', 'preparationFromAiCreate'],
 };

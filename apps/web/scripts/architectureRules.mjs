@@ -5,8 +5,6 @@ const publicTargets = {
   'chapters:ai-drafts': ['api', 'types', 'useGenerationStream'],
   'chapters:entities': ['api', 'types'],
   'chapters:scenes': ['api', 'types'],
-  'scenes:chapters': ['api', 'types'],
-  'scenes:entities': ['api', 'types'],
   'relationships:entities': ['api', 'types', 'relationships', 'relationshipQuery'],
   'relationships:scenes': ['api'],
   'relationships:chapters': ['api'],
@@ -16,7 +14,6 @@ const publicTargets = {
   'projects:ai-drafts': ['api', 'types', 'useGenerationStream'],
   'projects:chapters': ['ChapterWorkspace'],
   'projects:planning': ['PlanningWorkspace'],
-  'projects:scenes': ['SceneWorkspace'],
   'projects:relationships': ['RelationshipWorkspace'],
   'projects:entities': ['config', 'AssetsModule', 'EntityModule'],
   'projects:story-preparation': ['StoryPreparationWorkspace'],
@@ -28,8 +25,12 @@ const publicTargets = {
   'settings:llm-provider': ['LlmProviderSettings'],
 };
 
+function toPosix(file) {
+  return normalize(file).replaceAll('\\', '/');
+}
+
 function parts(file) {
-  return normalize(file).split('/');
+  return toPosix(file).split('/');
 }
 
 function layer(file) {
@@ -37,10 +38,12 @@ function layer(file) {
 }
 
 export function checkImportBoundary(from, target, typeOnly = false) {
-  const sourceParts = parts(from);
-  const targetParts = parts(target);
-  const sourceLayer = layer(from);
-  const targetLayer = layer(target);
+  const normalizedFrom = toPosix(from);
+  const normalizedTarget = toPosix(target);
+  const sourceParts = parts(normalizedFrom);
+  const targetParts = parts(normalizedTarget);
+  const sourceLayer = layer(normalizedFrom);
+  const targetLayer = layer(normalizedTarget);
   if (sourceLayer === 'shared' && targetLayer !== 'shared' && targetLayer !== 'assets') {
     return `shared must not import ${targetLayer}`;
   }
@@ -49,13 +52,13 @@ export function checkImportBoundary(from, target, typeOnly = false) {
   }
   if (sourceLayer === 'pages' && targetLayer === 'app') return 'page must not import app layer';
   if (sourceLayer !== 'features' || targetLayer !== 'features' || sourceParts[1] === targetParts[1]) return;
-  if (target.endsWith('.css')) return 'feature must not import another feature stylesheet';
+  if (normalizedTarget.endsWith('.css')) return 'feature must not import another feature stylesheet';
   const key = `${sourceParts[1]}:${targetParts[1]}`;
   const entry = targetParts.slice(2).join('/').replace(/\.(ts|tsx)$/, '');
-  if (!publicTargets[key]?.includes(entry)) return `unexpected cross-feature internal import: ${target}`;
+  if (!publicTargets[key]?.includes(entry)) return `unexpected cross-feature internal import: ${normalizedTarget}`;
   if (entry === 'types' && !typeOnly) return 'cross-feature types require import type';
   if (sourceParts[1] === 'projects' && targetParts[1] !== 'ai-drafts'
-    && from !== 'features/projects/workspace/ProjectWorkspace.tsx') {
+    && normalizedFrom !== 'features/projects/workspace/ProjectWorkspace.tsx') {
     return 'project feature composition belongs to ProjectWorkspace';
   }
 }
@@ -65,7 +68,7 @@ export function importTargets(source, from, srcRoot) {
   function add(specifier, typeOnly = false) {
     if (!specifier.startsWith('.')) return;
     const target = normalize(join(dirname(join(srcRoot, from)), specifier));
-    const rel = relative(srcRoot, target);
+    const rel = toPosix(relative(srcRoot, target));
     if (rel.startsWith('..')) return;
     targets.push({ target: rel, typeOnly });
   }
@@ -105,8 +108,9 @@ export function importTargets(source, from, srcRoot) {
 }
 
 export function checkGlobalStyles(file, source) {
-  if (file === 'app/designTokens.css') return;
-  if (!file.startsWith('app/') || !file.endsWith('.css')) return;
+  const normalized = toPosix(file);
+  if (normalized === 'app/designTokens.css') return;
+  if (!normalized.startsWith('app/') || !normalized.endsWith('.css')) return;
   const css = source.replace(/\/\*[\s\S]*?\*\//g, '');
   if (/--spirit-[\w-]+\s*:/.test(css)) return 'theme tokens belong to designTokens.css';
   if (/\.(?:spirit-(?:chapter|scene|planning|plan-|entity|character|world-|assets|dossier|library|shelf|project-ai|ai-create|create-|relation|provider|settings)|project-(?:shelf|create)|planning-workspace|chapter-workspace)/.test(css)) {

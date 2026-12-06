@@ -5,7 +5,6 @@ import { readFileSync } from 'node:fs';
 const paths = [
   'entities/GroupedFields.tsx',
   'entities/SubResourceSection.tsx',
-  'scenes/SceneFieldsForm.tsx',
   'planning/PlanningWorkspace.tsx',
   'projects/ProjectProfileAiWorkspace.tsx',
   'projects/create/ProjectCreatePage.tsx',
@@ -21,12 +20,12 @@ for (const [path, source] of sources) {
     }
     assert.doesNotMatch(source, /\bspacing=\{\s*\d/);
     assert.doesNotMatch(source, /\bspacing=["']var\(/, 'Semi Space only accepts named string presets; CSS variables belong in style');
-    if (path !== 'scenes/SceneFieldsForm.tsx') assert.match(source, /var\(--spirit-(?:space-[1-6]|panel-padding|section-gap)\)/);
+    assert.match(source, /var\(--spirit-(?:space-[1-6]|panel-padding|section-gap)\)/);
   });
 }
 
 test('two-column business forms use the shared responsive grid', () => {
-  for (const path of paths.slice(0, 4)) {
+  for (const path of paths.slice(0, 3)) {
     const source = sources.get(path)!;
     assert.match(source, /className="spirit-form-grid"/, path);
     assert.doesNotMatch(source, /gridTemplateColumns: '(?:1fr 1fr|repeat\(2, minmax\(0, 1fr\)\))'/, path);

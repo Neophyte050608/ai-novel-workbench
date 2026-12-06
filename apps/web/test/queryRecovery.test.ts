@@ -106,15 +106,13 @@ test('relationship pagination stops cancelled scope before loading the next page
   assert.equal(calls, 1);
 });
 
-test('keeps SceneWorkspace free of direct request orchestration', () => {
-  const source = readFileSync('/Users/bytedance/bits/My/ai-novel-workbench/apps/web/src/features/scenes/SceneWorkspace.tsx', 'utf8');
-  assert.ok(source.split('\n').length <= 720, `SceneWorkspace should be reduced after extracting request orchestration, got ${source.split('\n').length}`);
-  assert.doesNotMatch(source, /Promise\.all|requestVersion|scopeEpoch/);
-  assert.match(source, /useSceneWorkspace/);
+test('keeps ChapterWorkspace cross-chapter scene indexing delegated to a domain hook', () => {
+  const source = readFileSync(new URL('../src/features/chapters/ChapterWorkspace.tsx', import.meta.url), 'utf8');
+  assert.match(source, /useProjectSceneIndex/);
 });
 
 test('keeps PlanningWorkspace delegated to a domain hook', () => {
-  const source = readFileSync('/Users/bytedance/bits/My/ai-novel-workbench/apps/web/src/features/planning/PlanningWorkspace.tsx', 'utf8');
+  const source = readFileSync(new URL('../src/features/planning/PlanningWorkspace.tsx', import.meta.url), 'utf8');
   assert.match(source, /usePlanningWorkspace/);
 });
 

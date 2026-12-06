@@ -90,7 +90,6 @@ export const zhCN = {
         info: '小说卷宗',
         planning: '卷章规划',
         chapters: '章节执笔',
-        scenes: '场景工坊',
         characters: '人物档案',
         relationships: '关系脉络',
         locations: '地点风物',

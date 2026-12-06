@@ -1,7 +1,7 @@
 import './chapterWorkspace.css';
 import '../../shared/ui/workbench/workbenchShell.css';
 import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
-import { ChapterNavigator } from './ChapterNavigator';
+import { ChapterNavigator, type ChapterNavigatorMode } from './ChapterNavigator';
 import { ChapterBodyPanel, ChapterOverviewPanel } from './ChapterBodyPanel';
 import { WritingFlowPanel } from './ChapterFlowPanel';
 import { ChapterSummaryPanel } from './ChapterSummaryPanel';
@@ -18,6 +18,7 @@ import { fieldLabelStyle, textareaStyle, versionLabel } from './chapterDisplay';
 import { useChapterWorkspaceReads } from './hooks/useChapterWorkspaceReads';
 import { useChapterSceneResources } from './hooks/useChapterSceneResources';
 import { useChapterSummarySession } from './hooks/useChapterSummarySession';
+import { useProjectSceneIndex } from './hooks/useProjectSceneIndex';
 import { requestWorkspaceDetailChange } from '../../shared/navigation/workspaceNavigationEvents';
 import { useChapterBodySession, chapterBodyKey } from './hooks/useChapterBodySession';
 import { useWritingDraftReview } from './hooks/useWritingDraftReview';
@@ -96,7 +97,29 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     setSelectedChapterId(id);
     setSelectedSceneId(undefined);
   }
+  function selectChapterScene(chapterId: string, sceneId: string) {
+    if (chapterId === selectedChapterId) {
+      if (activeTab === 'summaries' && !unsavedGuard.confirmDiscard('summary')) return;
+      if (sceneId !== selectedSceneId && !unsavedGuard.confirmDiscard('scene-resource')) return;
+      if (!requestWorkspaceDetailChange({ chapterTab: 'flow', sceneId })) return;
+      if (activeTab !== 'flow') closeInlineSummary();
+      if (sceneId !== selectedSceneId) closeInlineResource();
+      setSceneFilter('all');
+      setActiveTabLocal('flow');
+      setSelectedSceneId(sceneId);
+      return;
+    }
+    if (!requestWorkspaceDetailChange({ chapterId, sceneId, chapterTab: 'flow' })) return;
+    closeInlineResource();
+    closeInlineSummary();
+    setSceneFilter('all');
+    setActiveTabLocal('flow');
+    setSelectedChapterId(chapterId);
+    setSelectedSceneId(sceneId);
+  }
   const [selectedSceneId, setSelectedSceneId] = useState<string | undefined>(() => initialMatchesProject ? initialLocation.sceneId : undefined);
+  const [navigatorMode, setNavigatorMode] = useState<ChapterNavigatorMode>('chapters');
+  const [sceneIndexRevision, setSceneIndexRevision] = useState(0);
   const [editingChapter, setEditingChapter] = useState<EditingChapterState>();
   const [editingScene, setEditingScene] = useState<EditingSceneState>();
   const [saving, setSaving] = useState(false);
@@ -121,6 +144,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     catalogs: { characters, locations },
     actions: { refreshChapters, refreshProfile, refreshSelectedChapterScenes, refreshAllChapterProgress, resetSelection, setSceneProfiles },
   } = useChapterWorkspaceReads({ projectId, selectedChapterId, chapterScope, selectedSceneRef, setSelectedChapterId, setSelectedSceneId, hasDirtyBody: () => Boolean(latestBody.current?.dirty) });
+  const sceneIndex = useProjectSceneIndex({ projectId, chapters, chaptersLoading: loading, enabled: navigatorMode === 'scenes', revision: sceneIndexRevision });
   const currentVersion = profile?.currentVersion;
   const currentProgress = selectedChapterId ? chapterProgress[selectedChapterId] : undefined;
   const { draftContent, draftSummary, hasDirtyBody, editBody, latestBody, replaceBody, saveAndActivate, setSaveAndActivate, savingVersion, setSavingVersion, includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, setAssembling, handleSaveVersion, handleActivateVersion, handlePreviewVersion, handleAssembleFromScenes } = useChapterBodySession({ projectId, selectedChapter, profile, profileLoading, chapterScope, currentProgress, unsavedGuard, refreshChapters, refreshProfile, setActiveTab, clearInlineError, keepInlineError });
@@ -203,6 +227,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
 
   async function refreshAfterSceneChange(preferredSceneId?: string) {
     if (!selectedChapter) return;
+    setSceneIndexRevision((value) => value + 1);
     await Promise.all([refreshProfile(selectedChapter.id), refreshSelectedChapterScenes(selectedChapter.id, preferredSceneId), refreshAllChapterProgress(), refreshAiDrafts()]);
     if (preferredSceneId) await refreshSelectedSceneDetail(preferredSceneId);
   }
@@ -310,6 +335,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
 
   async function refreshAfterDraftApply(draft: GeneratedDraft, appliedDraft?: GeneratedDraft) {
     if (!selectedChapter) return;
+    if (draft.targetType === 'chapter_scenes') setSceneIndexRevision((value) => value + 1);
     const appliedIds = ((appliedDraft?.generationMetadata ?? draft.generationMetadata) as { appliedSceneIds?: string[] } | null | undefined)?.appliedSceneIds;
     const preferredSceneId = draft.targetType === 'chapter_scenes' ? appliedIds?.[0] ?? selectedSceneId : selectedSceneId;
     await Promise.all([
@@ -419,7 +445,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
       <div className="spirit-module-head__copy">
         <span className="spirit-module-head__kicker">执笔创作</span>
         <Title heading={3} className="spirit-module-head__title" style={{ margin: 0 }}>章节执笔</Title>
-        <Text type="tertiary" className="spirit-module-head__description">选择章节，整理场景计划、撰写正文，再补齐摘要和交接，装配成完整章节。</Text>
+        <Text type="tertiary" className="spirit-module-head__description">选择章节或检索全书场景，整理计划、撰写正文，再补齐摘要和交接，装配成完整章节。</Text>
       </div>
       <Space className="spirit-module-head__actions">
         <SpiritPrimaryButton icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</SpiritPrimaryButton>
@@ -437,7 +463,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
 
     <div className="spirit-chapter-layout">
       <aside className="spirit-chapter-nav-card chapter-workspace__chapters">
-        <ChapterNavigator chapters={chapters} volumes={volumes} progress={chapterProgress} selectedChapterId={selectedChapterId} loading={loading} onSelectChapter={selectChapter} onCreateChapter={() => setEditingChapter({ mode: 'create' })} />
+        <ChapterNavigator chapters={chapters} volumes={volumes} progress={chapterProgress} selectedChapterId={selectedChapterId} selectedSceneId={selectedSceneId} loading={loading} onSelectChapter={selectChapter} onCreateChapter={() => setEditingChapter({ mode: 'create' })} navigatorMode={navigatorMode} onNavigatorModeChange={setNavigatorMode} sceneIndex={sceneIndex} onSelectChapterScene={selectChapterScene} />
       </aside>
 
       <main className="spirit-chapter-main-card chapter-workspace__main">
