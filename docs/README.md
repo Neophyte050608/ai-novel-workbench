@@ -18,6 +18,8 @@ v6 原型逐页对齐的第一页面「小说卷宗」已实现原地编辑、�
 
 第七页面「书灵推演台」已补六阶段导航、三拍引导、完整实体建议卡和逐卡保存/采用/丢弃，见 [推演台前端对齐记录](development/preparation-v6-alignment-2026-12-06.md)。
 
+第八页面「关系脉络」已补人物图谱/台账双视图、关系原地编辑、阶段记录与真实证据回跳，见 [关系前端对齐记录](development/relationships-v6-alignment-2026-12-06.md)。
+
 主角建档、人物关系分类、字段补全和写作增补的行业参考见 [故事准备质量调研](research/story-preparation-industry-review-2026-12-05.md)。
 
 新书与故事准备的流式预览、停止及恢复见 [流式生成](modules/streaming-generation.md)。

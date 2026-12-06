@@ -8,6 +8,8 @@ const publicTargets = {
   'scenes:chapters': ['api', 'types'],
   'scenes:entities': ['api', 'types'],
   'relationships:entities': ['api', 'types', 'relationships', 'relationshipQuery'],
+  'relationships:scenes': ['api'],
+  'relationships:chapters': ['api'],
   'entities:chapters': ['api', 'types'],
   'entities:ai-drafts': ['api', 'types'],
   'planning:chapters': ['api', 'types'],

@@ -72,10 +72,145 @@ const { StreamingPreview } = await import('../src/shared/ui/workbench/StreamingP
 const { GenerationSources } = await import('../src/shared/ui/workbench/GenerationSources');
 const { StoryPreparationWorkspace } = await import('../src/features/story-preparation/StoryPreparationWorkspace');
 const { preparationApi } = await import('../src/features/story-preparation/useStoryPreparation');
+const { useRelationshipWorkspace } = await import('../src/features/relationships/useRelationshipWorkspace');
+const { RelationshipLedger } = await import('../src/features/relationships/RelationshipLedger');
+const { RelationshipWorkspace } = await import('../src/features/relationships/RelationshipWorkspace');
+const { RelationshipEvidenceButton } = await import('../src/features/relationships/RelationshipEvidenceButton');
+const { relationshipEditorInput, relationshipStages } = await import('../src/features/relationships/relationshipEditorModel');
 canvas.mock.restore();
 hooks.deregister();
 
 afterEach(() => { cleanup(); mock.restoreAll(); window.localStorage.clear(); });
+
+const relation = { id: 'relation-one', projectId: 'novel', sourceType: 'character', sourceId: 'a', targetType: 'character', targetId: 'b',
+  relationType: 'ally', label: '同行', description: '一起追查', isCurrent: true, importance: 5, strength: 7, canonStatus: 'draft', createdAt: '', updatedAt: '' } as const;
+
+test('relationship inline patch preserves endpoints and deliberate text clearing', () => {
+  const input = relationshipEditorInput({ relationType: 'ally', label: '', description: '新说明', direction: 'bidirectional',
+    startsAt: '', endsAt: '第 8 章', strength: 8, importance: 4, isCurrent: false }, false);
+  assert.equal(input.label, '');
+  assert.equal(input.startsAt, '');
+  assert.equal(input.description, '新说明');
+  assert.equal('sourceId' in input, false);
+  assert.equal('canonStatus' in input, false);
+  assert.deepEqual(relationshipStages([relation, { ...relation, id: 'reverse', sourceId: 'b', targetId: 'a', isCurrent: false }], relation)
+    .map(item => item.id), ['reverse', 'relation-one']);
+});
+
+test('relationship save keeps later input and selection after the old request finishes', async () => {
+  const pending = deferred<unknown>();
+  const writes: any[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') { writes.push(JSON.parse(String(init.body))); return reply(await pending.promise); }
+    if (input.endsWith('/characters')) return reply(['a', 'b'].map(id => ({ id, projectId: 'novel', name: id })));
+    return reply({ items: [relation], page: 1, pageSize: 100, total: 1 });
+  });
+  const { result } = renderHook(() => useRelationshipWorkspace('novel'));
+  await waitFor(() => assert.equal(result.current.loading, false));
+  act(() => result.current.openEditor(relation));
+  let values = { ...relation, label: '提交标签', direction: 'bidirectional' };
+  act(() => result.current.setFormApi({ getValues: () => values, validate: async () => values } as never));
+  act(() => { void result.current.save(); });
+  await waitFor(() => assert.equal(writes.length, 1));
+  values = { ...values, label: '保存中的新标签' };
+  act(() => result.current.markDirty());
+  await act(async () => { pending.resolve({ ...relation, label: '提交标签' }); });
+  assert.ok(result.current.editor);
+  assert.equal(result.current.guard.isDirty('relationship'), true);
+  assert.equal(result.current.data.relationships[0].label, '提交标签');
+  assert.equal(writes[0].label, '提交标签');
+  assert.equal('sourceId' in writes[0], false);
+});
+
+test('relationship ledger exposes full descriptions and opens the selected relation', () => {
+  const selected = mock.fn();
+  render(<RelationshipLedger relationships={[relation]} characterById={new Map([
+    ['a', { id: 'a', name: '甲' } as any], ['b', { id: 'b', name: '乙' } as any],
+  ])} onSelect={selected} />);
+  assert.ok(screen.getByText('一起追查'));
+  fireEvent.click(screen.getByRole('button', { name: '查看并编辑' }));
+  assert.equal(selected.mock.calls[0].arguments[0], 'relation-one');
+});
+
+test('relationship workspace ledger opens an inline editor and cancel preserves the same input', async () => {
+  mock.method(globalThis, 'fetch', async (input: string) => input.endsWith('/characters')
+    ? reply(['a', 'b'].map(id => ({ id, projectId: 'novel', name: id, importance: 5 })))
+    : reply({ items: [relation], page: 1, pageSize: 100, total: 1 }));
+  render(<RelationshipWorkspace projectId="novel" onOpenCharacter={() => undefined} />);
+  fireEvent.click(screen.getByRole('radio', { name: '关系台账' }));
+  fireEvent.click(await screen.findByRole('button', { name: '查看并编辑' }));
+  fireEvent.click(screen.getByRole('button', { name: '原地编辑' }));
+  const editor = screen.getByRole('region', { name: '原地编辑关系' });
+  assert.equal(screen.queryByRole('dialog'), null);
+  const label = within(editor).getByRole('textbox', { name: '具体称谓 / 标签' });
+  fireEvent.change(label, { target: { value: '未保存的牵连' } });
+  fireEvent.click(within(editor).getByRole('button', { name: '取消' }));
+  fireEvent.click(within(editor).getByRole('button', { name: '继续编辑' }));
+  assert.equal(within(editor).getByRole('textbox', { name: '具体称谓 / 标签' }), label);
+  fireEvent.change(screen.getByRole('textbox', { name: '检索关系' }), { target: { value: '没有结果' } });
+  assert.equal(within(editor).getByRole('textbox', { name: '具体称谓 / 标签' }), label);
+});
+
+test('relationship late validation cannot write after a different editor opens', async () => {
+  const validation = deferred<Record<string, unknown>>();
+  let writes = 0;
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') writes++;
+    return input.endsWith('/characters') ? reply([])
+      : reply({ items: [], page: 1, pageSize: 100, total: 0 });
+  });
+  const { result } = renderHook(() => useRelationshipWorkspace('novel'));
+  await waitFor(() => assert.equal(result.current.loading, false));
+  act(() => {
+    result.current.openEditor(relation);
+    result.current.setFormApi({ getValues: () => ({ ...relation, direction: 'bidirectional' }), validate: () => validation.promise } as never);
+  });
+  act(() => { void result.current.save(); });
+  act(() => result.current.openEditor({ ...relation, id: 'second' }));
+  await act(async () => { validation.resolve({ ...relation, direction: 'bidirectional' }); });
+  assert.equal(writes, 0);
+  assert.equal(result.current.editor?.item?.id, 'second');
+});
+
+test('relationship lifecycle blocks overlapping saves and leaves a newer editor open', async () => {
+  const pending = deferred<unknown>();
+  const writes: string[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'POST') { writes.push('POST'); return reply(await pending.promise); }
+    if (init?.method === 'PATCH') { writes.push('PATCH'); return reply(relation); }
+    return input.endsWith('/characters') ? reply([])
+      : reply({ items: [relation], page: 1, pageSize: 100, total: 1 });
+  });
+  const { result } = renderHook(() => useRelationshipWorkspace('novel'));
+  await waitFor(() => assert.equal(result.current.loading, false));
+  act(() => {
+    result.current.openEditor(relation);
+    result.current.setFormApi({ getValues: () => ({ ...relation, direction: 'bidirectional' }), validate: async () => relation } as never);
+    void result.current.lifecycle(relation, 'confirm');
+  });
+  act(() => { void result.current.save(); });
+  assert.deepEqual(writes, ['POST']);
+  act(() => result.current.openEditor({ ...relation, id: 'newer-editor' }));
+  await act(async () => { pending.resolve({ ...relation, canonStatus: 'confirmed' }); });
+  assert.equal(result.current.editor?.item?.id, 'newer-editor');
+});
+
+test('relationship chapter evidence rejects an unavailable source and late scene evidence does not navigate', async () => {
+  const pending = deferred<unknown>();
+  const onOpen = mock.fn();
+  mock.method(globalThis, 'fetch', async (input: string) => input.includes('/chapters/')
+    ? reply({ id: 'chapter', projectId: 'other' }) : reply(await pending.promise));
+  const chapter = render(<RelationshipEvidenceButton projectId="novel" type="chapter" id="chapter" onOpen={onOpen} />);
+  fireEvent.click(screen.getByRole('button', { name: '回到来源章节 / 场景' }));
+  await screen.findByText('来源章节已不可用');
+  assert.equal(onOpen.mock.callCount(), 0);
+  chapter.unmount();
+  const scene = render(<RelationshipEvidenceButton projectId="novel" type="scene" id="scene" onOpen={onOpen} />);
+  fireEvent.click(screen.getByRole('button', { name: '回到来源章节 / 场景' }));
+  scene.unmount();
+  await act(async () => { pending.resolve({ id: 'scene', projectId: 'novel', chapterId: 'chapter' }); });
+  assert.equal(onOpen.mock.callCount(), 0);
+});
 
 test('preparation six-stage guide keeps the same instruction through beat navigation and routes planning', async () => {
   const onOpenStage = mock.fn();

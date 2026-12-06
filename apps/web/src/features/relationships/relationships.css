@@ -421,3 +421,47 @@
 .book-spirit-app .spirit-relation-detail {
   background: var(--spirit-paper);
 }
+
+.spirit-relation-view-tools {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spirit-space-2);
+}
+.spirit-relation-ledger { padding: var(--spirit-panel-padding); }
+.spirit-relation-ledger header,
+.spirit-relation-ledger-actions,
+.spirit-relation-detail-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spirit-space-2);
+}
+.spirit-relation-ledger header { justify-content: space-between; margin-bottom: var(--spirit-space-3); }
+.spirit-relation-ledger h3 { margin: 0; font-family: var(--spirit-font-serif); }
+.spirit-relation-ledger-rows { display: grid; gap: var(--spirit-space-3); }
+.spirit-relation-ledger article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spirit-space-3);
+  padding: var(--spirit-space-3);
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-paper-2);
+}
+.spirit-relation-ledger p { margin: var(--spirit-space-2) 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+.spirit-relation-ledger small { color: var(--spirit-ink-3); }
+.spirit-relation-stage-list { display: grid; gap: var(--spirit-space-2); padding-block: var(--spirit-space-3); }
+.spirit-relation-stage-list > button {
+  padding: var(--spirit-space-2);
+  text-align: left;
+  color: var(--spirit-ink);
+  background: var(--spirit-paper-2);
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+  cursor: pointer;
+}
+.spirit-relation-stage-list > button[aria-pressed=true] { border-color: var(--spirit-gold); }
+.spirit-relation-detail .semi-form { min-width: 0; }
+.spirit-relation-selection-card { min-width: 0; }
