@@ -11,8 +11,8 @@ test('shelf task count does not claim to count drafts', () => {
   assert.doesNotMatch(source('features/projects/shelf/ProjectShelf.tsx'), /\{aiTaskCount\}<\/strong> 草稿/);
   assert.match(source('features/projects/shelf/ProjectShelf.tsx'), /aria-pressed=\{active\}/);
 });
-test('standalone scene has explicit quiet writing scope and draft copy remains truthful', () => {
-  assert.match(source('features/scenes/SceneWorkspace.tsx'), /return <div className="spirit-scene-studio">/);
+test('writing workspace keeps unified chapter-scene scope and truthful draft copy', () => {
+  assert.match(source('features/chapters/ChapterNavigator.tsx'), /全书场景/);
   const chapters = source('features/chapters/ChapterWorkspace.tsx') + source('features/chapters/ChapterContextPanel.tsx') + source('features/chapters/ChapterSummaryPanel.tsx');
   assert.doesNotMatch(chapters, /P1|新草稿 mock/);
   assert.match(chapters, /不会调用 AI|未调用 AI/);

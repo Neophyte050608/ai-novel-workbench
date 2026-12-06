@@ -1,6 +1,6 @@
 type AppView = 'shelf' | 'settings';
 type ProjectViewMode = 'shelf' | 'manual-create' | 'workspace';
-export type WorkspaceSection = 'info' | 'preparation' | 'planning' | 'chapters' | 'scenes' | 'characters' | 'locations' | 'factions' | 'species' | 'rules' | 'worldItems' | 'assets' | 'relationships';
+export type WorkspaceSection = 'info' | 'preparation' | 'planning' | 'chapters' | 'characters' | 'locations' | 'factions' | 'species' | 'rules' | 'worldItems' | 'assets' | 'relationships';
 type ChapterTab = 'flow' | 'body' | 'summaries' | 'versions' | 'overview';
 type SceneTab = 'plan' | 'version' | 'summary' | 'handoff';
 type EntityDetailTab = 'overview' | 'relations' | 'identities' | 'states' | 'locationRules' | 'locationFactions';
@@ -35,7 +35,8 @@ const locationStorageKey = 'ai-novel-workbench.location.v1';
 const entityStoragePrefix = 'ai-novel-workbench.entity-module.v1';
 const projectViewModes: ProjectViewMode[] = ['shelf', 'manual-create', 'workspace'];
 const appViews: AppView[] = ['shelf', 'settings'];
-const workspaceSections: WorkspaceSection[] = ['info', 'preparation', 'planning', 'chapters', 'scenes', 'characters', 'locations', 'factions', 'species', 'rules', 'worldItems', 'assets', 'relationships'];
+const workspaceSections: WorkspaceSection[] = ['info', 'preparation', 'planning', 'chapters', 'characters', 'locations', 'factions', 'species', 'rules', 'worldItems', 'assets', 'relationships'];
+const legacyAllSceneChapters = '__all_scene_chapters__';
 const chapterTabs: ChapterTab[] = ['flow', 'body', 'summaries', 'versions', 'overview'];
 const sceneTabs: SceneTab[] = ['plan', 'version', 'summary', 'handoff'];
 const entityDetailTabs: EntityDetailTab[] = ['overview', 'relations', 'identities', 'states'];
@@ -74,13 +75,16 @@ function normalizeString(value: unknown) {
 }
 
 function normalizeLocation(value: NovelLocationState): NovelLocationState {
+  const rawSection = value.section as string | undefined;
+  const legacyScenes = rawSection === 'scenes';
+  const rawChapterId = normalizeString(value.chapterId);
   return {
     app: pickAllowed(value.app, appViews),
     view: pickAllowed(value.view, projectViewModes),
     projectId: normalizeString(value.projectId),
-    section: pickAllowed(value.section, workspaceSections),
-    chapterId: normalizeString(value.chapterId),
-    chapterTab: pickAllowed(value.chapterTab, chapterTabs),
+    section: legacyScenes ? 'chapters' : pickAllowed(value.section, workspaceSections),
+    chapterId: legacyScenes && rawChapterId === legacyAllSceneChapters ? undefined : rawChapterId,
+    chapterTab: pickAllowed(value.chapterTab, chapterTabs) ?? (legacyScenes ? 'flow' : undefined),
     sceneId: normalizeString(value.sceneId),
     sceneTab: pickAllowed(value.sceneTab, sceneTabs),
     volumeId: normalizeString(value.volumeId),
@@ -96,16 +100,19 @@ export function readUrlLocation(): NovelLocationState {
   if (typeof window === 'undefined') return {};
   const params = new URLSearchParams(window.location.search);
   const app = pickAllowed(params.get('app'), appViews);
-  const section = pickAllowed(params.get('section'), workspaceSections);
+  const rawSection = params.get('section');
+  const legacyScenes = rawSection === 'scenes';
+  const section = legacyScenes ? 'chapters' : pickAllowed(rawSection, workspaceSections);
   const view = params.get('view') === 'create' ? 'manual-create' : pickAllowed(params.get('view'), projectViewModes);
   const includeArchivedParam = params.get('includeArchived');
+  const rawChapterId = params.get('chapterId') ?? undefined;
   return normalizeLocation({
     app,
     view,
     projectId: params.get('projectId') ?? undefined,
     section,
-    chapterId: params.get('chapterId') ?? undefined,
-    chapterTab: pickAllowed(params.get('chapterTab'), chapterTabs),
+    chapterId: legacyScenes && rawChapterId?.trim() === legacyAllSceneChapters ? undefined : rawChapterId,
+    chapterTab: pickAllowed(params.get('chapterTab'), chapterTabs) ?? (legacyScenes ? 'flow' : undefined),
     sceneId: params.get('sceneId') ?? undefined,
     sceneTab: pickAllowed(params.get('sceneTab'), sceneTabs),
     volumeId: params.get('volumeId') ?? undefined,
@@ -155,7 +162,8 @@ function writeUrlLocation(next: NovelLocationState, history: 'push' | 'replace' 
 export function readInitialNovelLocation(): NovelLocationState {
   const stored = readStoredLocation();
   const url = readUrlLocation();
-  return normalizeLocation({ ...stored, ...url });
+  const hasUrlLocation = Object.values(url).some((value) => value !== undefined);
+  return hasUrlLocation ? url : stored;
 }
 
 export function commitNovelLocation(value: NovelLocationState, history: 'push' | 'replace' = 'replace') {

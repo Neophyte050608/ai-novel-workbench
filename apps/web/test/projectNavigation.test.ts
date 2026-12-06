@@ -64,27 +64,43 @@ test('switching projects drops scoped details even if the patch supplies them', 
 });
 
 test('switching sections within a project keeps only explicit destination details', () => {
-  assert.deepEqual(mergeProjectLocation(chapters, { section: 'scenes', chapterId: 'c2', sceneTab: 'summary' }), {
-    app: 'shelf', view: 'workspace', projectId: 'p1', section: 'scenes', chapterId: 'c2',
-  });
-  assert.deepEqual(mergeProjectLocation(chapters, { section: 'scenes' }), {
-    app: 'shelf', view: 'workspace', projectId: 'p1', section: 'scenes',
-  });
   assert.deepEqual(mergeProjectLocation(chapters, { section: 'planning', volumeId: 'v2', planId: 'plan2', includeArchived: true }), {
     app: 'shelf', view: 'workspace', projectId: 'p1', section: 'planning', volumeId: 'v2', planId: 'plan2', includeArchived: true,
+  });
+  assert.deepEqual(mergeProjectLocation(chapters, { section: 'planning' }), {
+    app: 'shelf', view: 'workspace', projectId: 'p1', section: 'planning',
+  });
+  assert.deepEqual(mergeProjectLocation(chapters, { section: 'preparation', preparationKind: 'locations', chapterId: 'c2' }), {
+    app: 'shelf', view: 'workspace', projectId: 'p1', section: 'preparation', preparationKind: 'locations',
   });
 });
 
 test('each section retains only its own detail fields', () => {
   const base = { app: 'shelf', view: 'workspace', projectId: 'p1' } as const;
-  assert.deepEqual(mergeProjectLocation({ ...base, section: 'scenes' }, chapters), chapters);
-  assert.deepEqual(mergeProjectLocation({ ...chapters, section: 'scenes' }, { sceneTab: 'plan' }), {
-    ...base, section: 'scenes', chapterId: 'c1', sceneId: 's1',
-  });
+  assert.deepEqual(mergeProjectLocation({ ...base, section: 'planning' }, chapters), chapters);
   assert.deepEqual(mergeProjectLocation({ ...base, section: 'planning', volumeId: 'v1' }, {
     includeArchived: false, planId: 'plan1', chapterId: 'c1',
   }), { ...base, section: 'planning', volumeId: 'v1', planId: 'plan1', includeArchived: false });
   assert.deepEqual(mergeProjectLocation({ ...chapters, section: 'info' }, {}), { ...base, section: 'info' });
+});
+
+test('legacy scenes URLs and stored locations transparently redirect to chapters flow while preserving selection', () => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=p1&section=scenes&chapterId=c2&sceneId=s2');
+  const fromUrl = readInitialNovelLocation();
+  assert.equal(fromUrl.section, 'chapters');
+  assert.equal(fromUrl.chapterId, 'c2');
+  assert.equal(fromUrl.sceneId, 's2');
+  assert.equal(fromUrl.chapterTab, 'flow');
+
+  window.history.replaceState(null, '', '/');
+  localStorage.setItem(storageKey, JSON.stringify({
+    app: 'shelf', view: 'workspace', projectId: 'p1', section: 'scenes', chapterId: '__all_scene_chapters__', sceneId: 's2',
+  }));
+  const fromStorage = readInitialNovelLocation();
+  assert.equal(fromStorage.section, 'chapters');
+  assert.equal(fromStorage.chapterId, undefined);
+  assert.equal(fromStorage.sceneId, 's2');
+  assert.equal(fromStorage.chapterTab, 'flow');
 });
 
 test('leaving the workspace clears section and all detail fields', () => {
@@ -171,8 +187,8 @@ test('workspace and section transitions push once; create, shelf and detail edit
   assert.equal(result.current.openSection, openSection);
 });
 
-test('openSection pushes an explicit scene-to-chapter jump with all four destination details', (context) => {
-  window.history.replaceState(null, '', '/?view=workspace&projectId=p1&section=scenes&chapterId=previous&sceneId=previous');
+test('openSection pushes an explicit jump to chapters with all four destination details', (context) => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=p1&section=relationships');
   const { result } = renderHook(useProjectNavigation);
   const push = context.mock.method(window.history, 'pushState');
   const details = { chapterId: 'c1', sceneId: 's1', chapterTab: 'flow', sceneTab: 'version' } as const;
@@ -213,7 +229,7 @@ test('domain requests update only same-scope details including intentional clear
   act(() => {
     requestWorkspaceDetailChange({ projectId: 'p2', chapterId: 'other-project' });
     navigate({ sceneTab: 'summary' });
-    requestWorkspaceDetailChange({ section: 'scenes', chapterId: 'other-section' });
+    requestWorkspaceDetailChange({ section: 'planning', chapterId: 'other-section' });
     navigate({ sceneId: 's2' });
   });
   assert.deepEqual(result.current.location, {

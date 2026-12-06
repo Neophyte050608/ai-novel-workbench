@@ -330,6 +330,121 @@
   min-height: 0;
 }
 
+.spirit-chapter-nav-mode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-canvas-soft);
+}
+
+.spirit-chapter-nav-mode button {
+  border: 1px solid transparent;
+  border-radius: calc(var(--spirit-radius-paper) - 2px);
+  background: transparent;
+  color: var(--spirit-ink-2);
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.spirit-chapter-nav-mode button.is-active {
+  border-color: var(--spirit-cinnabar-border);
+  background: var(--spirit-paper);
+  color: var(--spirit-cinnabar-text);
+  font-weight: 600;
+}
+
+.spirit-scene-index-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spirit-scene-index-error {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--semi-color-danger);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--semi-color-danger-light-default);
+}
+
+.spirit-scene-index-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.spirit-scene-index-row {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-paper);
+  color: var(--spirit-ink);
+  cursor: pointer;
+}
+
+.spirit-scene-index-row:hover {
+  background: var(--spirit-surface-hover);
+  border-color: var(--spirit-gold-border);
+}
+
+.spirit-scene-index-row.is-active {
+  border-color: var(--spirit-cinnabar-border);
+  background: var(--spirit-cinnabar-soft);
+}
+
+.spirit-scene-index-row__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.spirit-scene-index-row__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--spirit-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spirit-scene-index-row__status {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--spirit-ink-3);
+}
+
+.spirit-scene-index-row__chapter {
+  font-size: 11px;
+  color: var(--spirit-gold-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spirit-scene-index-row__sub {
+  font-size: 12px;
+  color: var(--spirit-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .spirit-chapter-navigator__tools {
   display: grid;
   gap: 8px;

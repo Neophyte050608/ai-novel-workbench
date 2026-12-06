@@ -1,3 +1,4 @@
+import type { Scene } from '../scenes/types';
 import type { Chapter, VolumeLite } from './types';
 import type { SceneProgress } from './writingModels';
 
@@ -64,4 +65,37 @@ export function matchChapterQuery(chapter: Chapter, query: string): boolean {
     return numericQuery === chapter.orderIndex || titleNumbers.includes(numericQuery);
   }
   return chapter.title.includes(trimmed) || (chapter.plannedTitle?.includes(trimmed) ?? false);
+}
+
+export function matchProjectSceneQuery(scene: Scene, chapter: Chapter | undefined, query: string): boolean {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return true;
+  const fields = [
+    scene.title,
+    scene.goal,
+    scene.storyTimeLabel,
+    `#${scene.orderIndex}`,
+    chapter?.title,
+    chapter?.plannedTitle,
+    chapter ? `第${chapter.orderIndex}章` : undefined,
+    chapter ? `第 ${chapter.orderIndex} 章` : undefined,
+  ];
+  return fields.some((value) => value?.toLowerCase().includes(trimmed));
+}
+
+export function sortProjectScenes(scenes: Scene[], chapters: Chapter[]): Scene[] {
+  const chapterOrder = new Map(chapters.map((chapter, index) => [chapter.id, { orderIndex: chapter.orderIndex, index }]));
+  return [...scenes].sort((a, b) => {
+    const ca = chapterOrder.get(a.chapterId);
+    const cb = chapterOrder.get(b.chapterId);
+    const chapterDiff = (ca?.orderIndex ?? Number.MAX_SAFE_INTEGER) - (cb?.orderIndex ?? Number.MAX_SAFE_INTEGER);
+    if (chapterDiff !== 0) return chapterDiff;
+    const indexDiff = (ca?.index ?? Number.MAX_SAFE_INTEGER) - (cb?.index ?? Number.MAX_SAFE_INTEGER);
+    if (indexDiff !== 0) return indexDiff;
+    return a.orderIndex - b.orderIndex || (a.title ?? '').localeCompare(b.title ?? '', 'zh-CN');
+  });
+}
+
+export function sceneIndexStatusLabel(status: string): string {
+  return ({ planned: '计划中', writing: '写作中', reviewing: '审阅中', done: '已收束' } as Record<string, string>)[status] ?? status;
 }

@@ -2,8 +2,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, normalize, relative } from 'node:path';
 import { checkImportBoundary, checkGlobalStyles, importTargets } from './architectureRules.mjs';
 
-const cwd = process.cwd();
-const root = cwd.endsWith('/apps/web') ? join(cwd, '../..') : cwd;
+const cwd = process.cwd().replaceAll('\\', '/');
+const root = cwd.endsWith('/apps/web') ? join(process.cwd(), '../..') : process.cwd();
 const srcRoot = join(root, 'apps/web/src');
 const errors = [];
 
@@ -17,7 +17,7 @@ function walk(dir) {
 }
 
 function layerOf(file) {
-  const rel = normalize(relative(srcRoot, file));
+  const rel = normalize(relative(srcRoot, file)).replaceAll('\\', '/');
   if (rel.startsWith('app/')) return 'app';
   if (rel.startsWith('pages/')) return 'pages';
   if (rel.startsWith('features/')) return 'features';
@@ -26,11 +26,11 @@ function layerOf(file) {
 }
 
 function report(file, message) {
-  errors.push(`${relative(root, file)}: ${message}`);
+  errors.push(`${relative(root, file).replaceAll('\\', '/')}: ${message}`);
 }
 
 for (const file of walk(srcRoot)) {
-  const rel = relative(root, file);
+  const rel = relative(root, file).replaceAll('\\', '/');
   const source = readFileSync(file, 'utf8');
   const layer = layerOf(file);
   const srcPath = relative(srcRoot, file);

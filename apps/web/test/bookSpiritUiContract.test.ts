@@ -21,9 +21,8 @@ const _aiCreatePanel = readFileSync(new URL('../src/features/projects/ProjectPro
 const aiWorkspace = readFileSync(new URL('../src/features/projects/ProjectProfileAiWorkspace.tsx', import.meta.url), 'utf8');
 const planningWorkspace = readFileSync(new URL('../src/features/planning/PlanningWorkspace.tsx', import.meta.url), 'utf8');
 const planningWorkspaceCss = readFileSync(new URL('../src/features/planning/planningPaper.css', import.meta.url), 'utf8');
-const chapterWorkspace = readSources('features/chapters/ChapterWorkspace.tsx', 'features/chapters/ChapterFlowPanel.tsx', 'features/chapters/ChapterContextPanel.tsx');
+const chapterWorkspace = readSources('features/chapters/ChapterWorkspace.tsx', 'features/chapters/ChapterFlowPanel.tsx', 'features/chapters/ChapterContextPanel.tsx', 'features/chapters/ChapterNavigator.tsx');
 const chapterWorkspaceCss = readFileSync(new URL('../src/features/chapters/chapterWorkspace.css', import.meta.url), 'utf8');
-const sceneWorkspace = readFileSync(new URL('../src/features/scenes/SceneWorkspace.tsx', import.meta.url), 'utf8');
 const settingsPage = readFileSync(new URL('../src/features/settings/SettingsPage.tsx', import.meta.url), 'utf8');
 const llmProviderSettings = readFileSync(new URL('../src/features/llm-provider/LlmProviderSettings.tsx', import.meta.url), 'utf8');
 const bookSpiritPrimitives = readFileSync(new URL('../src/shared/ui/book-spirit/BookSpiritPrimitives.tsx', import.meta.url), 'utf8');
@@ -191,7 +190,7 @@ test('planning, chapter, scene, and settings pages use the new book-spirit surfa
   assert.match(chapterWorkspace, /spirit-module-head__kicker/);
   assert.match(chapterWorkspace, /<main className="spirit-chapter-main-card/);
   assert.doesNotMatch(chapterWorkspace, /<Card className="spirit-chapter-main-card/);
-  assert.match(sceneWorkspace, /spirit-scene-studio/);
+  assert.match(chapterWorkspace, /spirit-chapter-nav-mode/);
   assert.match(settingsPage, /灵枢设置/);
   assert.match(llmProviderSettings, /spirit-provider-gateway/);
 });
