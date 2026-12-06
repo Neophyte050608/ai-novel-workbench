@@ -3,14 +3,14 @@ import type { Scene, SceneHandoff, SceneInput, ScenePlan, SceneProfile, SceneSum
 import type { Chapter, ChapterInput, ChapterProfile, ChapterSummary, ChapterSummaryInput } from './types';
 
 
-export type EditingSummaryState = ({ mode: 'create'; chapterId: string; currentVersionId?: string | null } | { mode: 'edit'; chapterId: string; currentVersionId?: string | null; summary: ChapterSummary }) & { formKey?: string };
+export type EditingSummaryState = ({ mode: 'create'; chapterId: string; currentVersionId?: string | null } | { mode: 'edit'; chapterId: string; currentVersionId?: string | null; summary: ChapterSummary }) & { formKey?: string; initialValues?: Record<string, unknown>; baselineValues?: Record<string, unknown> };
 export type EditingAiDraftState = { draft: GeneratedDraft; payloadText: string; textPreview: string; feedback: string };
 export type DraftActionBusy = { draftId: string; action: 'apply' | 'discard' | 'regenerate' | 'edit' };
 export type DetailTab = 'flow' | 'body' | 'summaries' | 'versions' | 'overview';
 export type SceneDetailTab = 'plan' | 'version' | 'summary' | 'handoff';
 export type SceneResourceKind = 'plan' | 'version' | 'summary' | 'handoff';
 export type SceneResourceItem = ScenePlan | SceneVersion | SceneSummary | SceneHandoff;
-export type EditingSceneResourceState = ({ kind: SceneResourceKind; mode: 'create' } | { kind: SceneResourceKind; mode: 'edit'; item: SceneResourceItem }) & { sceneId: string; currentVersionId?: string | null; formKey?: string };
+export type EditingSceneResourceState = ({ kind: SceneResourceKind; mode: 'create' } | { kind: SceneResourceKind; mode: 'edit'; item: SceneResourceItem }) & { sceneId: string; currentVersionId?: string | null; formKey?: string; initialValues?: Record<string, unknown>; baselineValues?: Record<string, unknown>; pendingActivation?: boolean };
 export type SceneProgress = {
   scenes: Scene[];
   profiles: Record<string, SceneProfile | undefined>;
@@ -104,22 +104,28 @@ export function normalizeSummaryInput(values: Record<string, unknown>): ChapterS
 }
 
 export function summaryInitialValues(editing: EditingSummaryState, currentVersionId?: string | null) {
+  if (editing.initialValues) return editing.initialValues;
   if (editing.mode === 'create') return { chapterVersionId: currentVersionId ?? undefined };
-  return { summary: editing.summary.summary, chapterVersionId: editing.summary.chapterVersionId ?? undefined, keyEventsText: jsonText(editing.summary.keyEvents), characterChangesText: jsonText(editing.summary.characterChanges), newFactsText: jsonText(editing.summary.newFacts) };
+  return { summary: editing.summary.summary, chapterVersionId: editing.summary.chapterVersionId ?? undefined, keyEventsText: structuredEditorText(editing.summary.keyEvents), characterChangesText: structuredEditorText(editing.summary.characterChanges), newFactsText: structuredEditorText(editing.summary.newFacts) };
 }
 
 export function resourceInitialValues(editing: EditingSceneResourceState, currentVersionId?: string | null) {
+  if (editing.initialValues) return editing.initialValues;
   if (editing.mode === 'create') return editing.kind === 'version' ? { source: 'user' } : editing.kind === 'summary' || editing.kind === 'handoff' ? { sceneVersionId: currentVersionId ?? undefined } : {};
   const item = editing.item;
   if (editing.kind === 'summary') {
     const summary = item as SceneSummary;
-    return { sceneVersionId: summary.sceneVersionId ?? currentVersionId ?? undefined, summary: summary.summary, keyEventsText: displayValue(summary.keyEvents), characterChangesText: displayValue(summary.characterChanges), newFactsText: displayValue(summary.newFacts) };
+    return { sceneVersionId: summary.sceneVersionId ?? undefined, summary: summary.summary, keyEventsText: structuredEditorText(summary.keyEvents), characterChangesText: structuredEditorText(summary.characterChanges), newFactsText: structuredEditorText(summary.newFacts) };
   }
   if (editing.kind === 'handoff') {
     const handoff = item as SceneHandoff;
-    return { sceneVersionId: handoff.sceneVersionId ?? currentVersionId ?? undefined, nextSceneId: handoff.nextSceneId ?? undefined, readerKnowsText: displayValue(handoff.readerKnows), actualChangesText: displayValue(handoff.actualChanges), openQuestionsText: displayValue(handoff.openQuestions), nextSceneMustText: displayValue(handoff.nextSceneMust), riskNotesText: displayValue(handoff.riskNotes) };
+    return { sceneVersionId: handoff.sceneVersionId ?? undefined, nextSceneId: handoff.nextSceneId ?? undefined, ...Object.fromEntries(['readerKnows', 'actualChanges', 'openQuestions', 'promisesOpened', 'promisesClosed', 'nextSceneMust', 'riskNotes'].map(key => [key + 'Text', structuredEditorText((handoff as unknown as Record<string, unknown>)[key])])) };
   }
   return item;
+}
+
+export function structuredEditorText(value: unknown) {
+  return typeof value === 'string' ? value : jsonText(value);
 }
 
 export function nextSuggestions(chapter?: Chapter, profile?: ChapterProfile, progress?: SceneProgress): NextSuggestion[] {

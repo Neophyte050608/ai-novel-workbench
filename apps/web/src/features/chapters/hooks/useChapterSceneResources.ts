@@ -24,7 +24,12 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
   const [editingSceneResource, setEditingSceneResource] = useState<EditingSceneResourceState>();
   const [resourceFormApi, setResourceFormApi] = useState<FormApi>();
   const [resourceSaveError, setResourceSaveError] = useState<{ title: string; message: string }>();
+  const latestEditor = useRef(editingSceneResource);
+  latestEditor.current = editingSceneResource;
+  const saveLock = useRef<object>();
+  const resetResourceDirty = unsavedGuard.resetDirty;
   useLayoutEffect(() => {
+    resetResourceDirty('scene-resource');
     const requestCounter = sceneDetailRequest;
     selectedSceneRef.current = selectedSceneId;
     sceneDetailRequest.current++;
@@ -35,9 +40,12 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
     setSceneSummaries([]);
     setSceneHandoffs([]);
     setEditingSceneResource(undefined);
+    latestEditor.current = undefined;
+    saveLock.current = undefined;
+    setSaving(false);
     setResourceSaveError(undefined);
-    return () => { requestCounter.current++; };
-  }, [selectedChapterId, selectedSceneId, selectedSceneRef]);
+    return () => { requestCounter.current++; latestEditor.current = undefined; saveLock.current = undefined; };
+  }, [projectId, selectedChapterId, selectedSceneId, selectedSceneRef, resetResourceDirty, setSaving]);
 
 
   useEffect(() => {
@@ -75,29 +83,44 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
   }
 
   async function saveSceneResource() {
-    if (!resourceFormApi || !editingSceneResource || !selectedScene) return;
+    if (!resourceFormApi || !editingSceneResource || !selectedScene || saveLock.current) return;
     const submitted = editingSceneResource;
     const scope = chapterScope.current;
     const sceneAtStart = selectedSceneRef.current;
+    const lock = {};
+    saveLock.current = lock;
+    const snapshot = structuredClone(resourceFormApi.getValues());
+    const sameSession = () => chapterScope.current === scope && selectedSceneRef.current === sceneAtStart
+      && latestEditor.current?.formKey === submitted.formKey;
     setSaving(true);
     setResourceSaveError(undefined);
     try {
-      const values = await resourceFormApi.validate() as Record<string, unknown>;
-      const result = await saveResource(projectId, editingSceneResource.sceneId, editingSceneResource, values, editingSceneResource.currentVersionId);
-      if ((editingSceneResource.kind === 'plan' || editingSceneResource.kind === 'version') && editingSceneResource.mode === 'create') {
-        if (editingSceneResource.kind === 'plan') await activateScenePlan(projectId, editingSceneResource.sceneId, result.id);
-        if (editingSceneResource.kind === 'version') await activateSceneVersion(projectId, editingSceneResource.sceneId, result.id);
+      await resourceFormApi.validate();
+      if (!sameSession()) return;
+      const retryingActivation = submitted.mode === 'edit' && submitted.pendingActivation
+        && JSON.stringify(snapshot) === JSON.stringify(submitted.baselineValues);
+      const writeSession = submitted.kind === 'version' && submitted.mode === 'edit'
+        ? { ...submitted, mode: 'create' as const } : submitted;
+      const result = retryingActivation && submitted.mode === 'edit' ? submitted.item
+        : await saveResource(projectId, submitted.sceneId, writeSession,
+          submitted.kind === 'version' && submitted.mode === 'edit' ? { ...snapshot, basedOnVersionId: submitted.item.id } : snapshot,
+          submitted.currentVersionId);
+      const shouldActivate = submitted.kind === 'plan' && (submitted.mode === 'create' || submitted.pendingActivation)
+        || submitted.kind === 'version' && snapshot.setCurrent !== false;
+      // Keep the persisted identity even if subsequent activation fails.
+      if (sameSession()) setEditingSceneResource(current => current ? {
+        ...current, mode: 'edit', item: result, baselineValues: snapshot, pendingActivation: Boolean(shouldActivate),
+      } : current);
+      if (shouldActivate) {
+        if (submitted.kind === 'plan') await activateScenePlan(projectId, submitted.sceneId, result.id);
+        if (submitted.kind === 'version') await activateSceneVersion(projectId, submitted.sceneId, result.id);
       }
-      Notification.success({ title: `${resourceTitle[editingSceneResource.kind]}已保存` });
-      if (chapterScope.current !== scope || selectedSceneRef.current !== sceneAtStart) return;
+      Notification.success({ title: `${resourceTitle[submitted.kind]}已保存` });
+      if (!sameSession()) return;
+      const hasLaterEdits = JSON.stringify(resourceFormApi.getValues()) !== JSON.stringify(snapshot);
       setEditingSceneResource((current) => {
-        if (current !== submitted) {
-          if (current?.mode === 'create' && submitted.mode === 'create' && submitted.formKey
-            && current.formKey === submitted.formKey) {
-            return { ...current, mode: 'edit', item: result };
-          }
-          return current;
-        }
+        if (!current || current.formKey !== submitted.formKey) return current;
+        if (hasLaterEdits) return { ...current, pendingActivation: false };
         unsavedGuard.resetDirty('scene-resource');
         return undefined;
       });
@@ -105,10 +128,10 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
     } catch (error) {
       const message = String((error as Error).message ?? error);
       const title = '场景资料保存失败';
-      if (chapterScope.current === scope && selectedSceneRef.current === sceneAtStart) setResourceSaveError({ title, message });
+      if (sameSession()) setResourceSaveError({ title, message });
       Notification.error({ title, content: message });
     } finally {
-      if (chapterScope.current === scope && selectedSceneRef.current === sceneAtStart) setSaving(false);
+      if (saveLock.current === lock) { saveLock.current = undefined; setSaving(false); }
     }
   }
 

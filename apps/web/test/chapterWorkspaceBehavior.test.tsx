@@ -60,6 +60,8 @@ const { SceneWorkspace } = await import('../src/features/scenes/SceneWorkspace')
 const { useSceneChildSession } = await import('../src/features/scenes/useSceneChildSession');
 const { childConfigs } = await import('../src/features/scenes/sceneWorkspaceModel');
 const { useProjectNavigation } = await import('../src/features/projects/workspace/useProjectNavigation');
+const { useChapterSceneResources } = await import('../src/features/chapters/hooks/useChapterSceneResources');
+const { useUnsavedChangesGuard } = await import('../src/shared/hooks/useUnsavedChangesGuard');
 canvas.mock.restore();
 hooks.deregister();
 
@@ -308,12 +310,13 @@ test('late summary create cannot adopt a newly opened summary session', async ()
   await waitFor(() => assert.ok(submitted));
   mock.method(window, 'confirm', () => true);
   fireEvent.click(screen.getByRole('button', { name: '取消' }));
-  await waitFor(() => assert.equal(screen.queryByRole('textbox', { name: '章节摘要' }), null));
+  fireEvent.click(screen.getByRole('button', { name: '放弃修改' }));
+  assert.equal(screen.queryByRole('textbox', { name: '章节摘要' }), null);
   fireEvent.click(screen.getByRole('button', { name: /新增章节摘要/ }));
   const next = await screen.findByRole('textbox', { name: '章节摘要' });
   fireEvent.change(next, { target: { value: '独立的新摘要' } });
   await act(async () => { pending.resolve({ id: 'first-summary', summary: '第一份' }); });
-  assert.ok(screen.getByRole('heading', { name: '新增章节摘要' }));
+  assert.ok(screen.getByRole('region', { name: '新增章节摘要' }));
   assert.equal(screen.getByRole('textbox', { name: '章节摘要' }), next);
   assert.equal((next as HTMLTextAreaElement).value, '独立的新摘要');
 });
@@ -344,8 +347,190 @@ test('current scene plan exposes every writing field without changing saved reco
   for (const value of Object.values(fields)) assert.ok(plan.textContent?.includes(value));
   assert.equal(calls.some((call) => call.method !== 'GET'), false);
   fireEvent.click(plan.querySelector('button')!);
-  await screen.findByRole('dialog', { name: '编辑场景计划' });
+  await screen.findByRole('region', { name: '编辑场景计划' });
+  assert.equal(screen.queryByRole('dialog', { name: '编辑场景计划' }), null);
   assert.equal((screen.getByLabelText('目标') as HTMLTextAreaElement).value, fields.goal);
+});
+
+test('inline scene resource exit keeps the same input until discard is accepted', async () => {
+  setup({ withDraft: true });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  tab('写作流');
+  fireEvent.click(screen.getByRole('button', { name: /新增计划/ }));
+  const goal = await screen.findByRole('textbox', { name: '目标' });
+  fireEvent.change(goal, { target: { value: '保留这场的计划' } });
+  assert.equal(screen.queryByRole('dialog', { name: '新增场景计划' }), null);
+  assert.ok(screen.getByRole('region', { name: '新增场景计划' }));
+  assert.ok(document.querySelector('aside.spirit-chapter-nav-card'));
+  assert.ok(screen.getAllByRole('button', { name: /#0 Scene A/ }).some(button => button.classList.contains('spirit-scene-slip')));
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  assert.ok(screen.getByText('这份纸页有未保存的修改。'));
+  fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
+  assert.equal(screen.getByRole('textbox', { name: '目标' }), goal);
+  assert.equal((goal as HTMLTextAreaElement).value, '保留这场的计划');
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  fireEvent.click(screen.getByRole('button', { name: '放弃修改' }));
+  assert.equal(screen.queryByRole('textbox', { name: '目标' }), null);
+});
+
+test('scene body revision creates a new version and can leave current body active', async () => {
+  setup({ withDraft: true });
+  const existingFetch = globalThis.fetch;
+  const originalVersion = { id: 'original-version', content: '原始场景正文', source: 'user', sceneId: scene.id };
+  const writes: { path: string; method: string; body?: Record<string, unknown> }[] = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method && init.method !== 'GET') {
+      writes.push({ path: input, method: init.method, body: init.body ? JSON.parse(String(init.body)) : undefined });
+      return Response.json({ id: 'revision-version', content: '修订场景正文' });
+    }
+    if (input.endsWith('/scenes/scene-a/versions')) return Response.json([originalVersion]);
+    return existingFetch(input, init);
+  });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  tab('写作流');
+  fireEvent.click(screen.getByRole('tab', { name: '正文' }));
+  fireEvent.click(await screen.findByRole('button', { name: '修订为新版本' }));
+  const content = screen.getByRole('textbox', { name: '正文' });
+  assert.equal((content as HTMLTextAreaElement).value, originalVersion.content);
+  fireEvent.change(content, { target: { value: '修订场景正文' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: '保存后设为当前场景正文' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(writes.length, 1));
+  assert.equal(writes[0].method, 'POST');
+  assert.ok(writes[0].path.endsWith('/scenes/scene-a/versions'));
+  assert.equal(writes[0].body?.basedOnVersionId, originalVersion.id);
+  assert.equal(writes[0].body?.content, '修订场景正文');
+  assert.equal('setCurrent' in writes[0].body!, false);
+  await act(async () => { await Promise.resolve(); });
+  assert.equal(writes.length, 1);
+});
+
+test('accepted chapter switch clears guarding for the discarded inline resource', async () => {
+  setup({ withDraft: true, withNavigation: true });
+  const confirm = mock.method(window, 'confirm', () => true);
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  tab('写作流');
+  fireEvent.click(screen.getByRole('button', { name: /新增计划/ }));
+  fireEvent.change(await screen.findByRole('textbox', { name: '目标' }), { target: { value: '丢弃的 A 计划' } });
+  switchToB();
+  await screen.findByRole('heading', { name: /Chapter B/ });
+  assert.equal(confirm.mock.callCount(), 1);
+  tab('章节正文');
+  fireEvent.click(screen.getByRole('button', { name: 'Other module' }));
+  assert.equal(confirm.mock.callCount(), 1);
+});
+
+function ResourceSessionHarness({ validate, sceneId = scene.id }: { validate: () => Promise<Record<string, unknown>>; sceneId?: string }) {
+  const guard = useUnsavedChangesGuard();
+  const chapterScope = React.useRef({ id: 'a' });
+  const selectedSceneRef = React.useRef(sceneId);
+  const [saving, setSaving] = React.useState(false);
+  const session = useChapterSceneResources({
+    projectId, selectedChapterId: 'a', selectedSceneId: sceneId, selectedScene: { ...scene, id: sceneId },
+    chapterScope, selectedSceneRef, unsavedGuard: guard, setSaving,
+    onProfileLoaded: () => undefined, refreshAfterSceneChange: async () => undefined,
+  });
+  return <div>
+    <span data-testid="resource-saving">{String(saving)}</span>
+    <button onClick={() => {
+      session.setEditingSceneResource({ kind: 'plan', mode: 'create', sceneId, formKey: 'old' });
+      session.setResourceFormApi({ getValues: () => ({ goal: '旧目标' }), validate } as never);
+    }}>打开会话</button>
+    <button onClick={session.saveSceneResource}>保存会话</button>
+    <button onClick={() => session.setEditingSceneResource({ kind: 'plan', mode: 'create', sceneId: scene.id, formKey: 'new' })}>替换会话</button>
+  </div>;
+}
+
+test('scene resource ignores late validation and locks duplicate submissions synchronously', async () => {
+  const validation = deferred<Record<string, unknown>>();
+  const writes: string[] = [];
+  let validations = 0;
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'POST') writes.push(input);
+    return Response.json(input.endsWith('/profile') ? { scene } : []);
+  });
+  render(<ResourceSessionHarness validate={() => { validations++; return validation.promise; }} />);
+  fireEvent.click(screen.getByRole('button', { name: '打开会话' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存会话' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存会话' }));
+  assert.equal(validations, 1);
+  fireEvent.click(screen.getByRole('button', { name: '替换会话' }));
+  await act(async () => { validation.resolve({ goal: '旧目标' }); });
+  assert.deepEqual(writes, []);
+});
+
+test('switching scenes releases the old saving indicator and old completion cannot lock the new scene', async () => {
+  const validation = deferred<Record<string, unknown>>();
+  mock.method(globalThis, 'fetch', async (input: string) => Response.json(input.endsWith('/profile') ? { scene } : []));
+  const { rerender } = render(<ResourceSessionHarness validate={() => validation.promise} />);
+  fireEvent.click(screen.getByRole('button', { name: '打开会话' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存会话' }));
+  assert.equal(screen.getByTestId('resource-saving').textContent, 'true');
+  rerender(<ResourceSessionHarness validate={async () => ({})} sceneId="scene-b" />);
+  assert.equal(screen.getByTestId('resource-saving').textContent, 'false');
+  await act(async () => { validation.resolve({ goal: '旧目标' }); });
+  assert.equal(screen.getByTestId('resource-saving').textContent, 'false');
+});
+
+test('later scene body edits save another version with independent activation', async () => {
+  setup({ withDraft: true });
+  const existingFetch = globalThis.fetch;
+  const pending = deferred<unknown>();
+  const writes: string[] = [];
+  let creates = 0;
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'POST' || init?.method === 'PATCH') {
+      writes.push(`${init.method} ${input}`);
+      if (input.endsWith('/versions')) return Response.json(++creates === 1 ? await pending.promise : { id: 'body-two', content: '后续正文' });
+      return Response.json(scene);
+    }
+    return existingFetch(input, init);
+  });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  tab('写作流');
+  fireEvent.click(screen.getByRole('tab', { name: '正文' }));
+  fireEvent.click(screen.getByRole('button', { name: /写场景正文/ }));
+  const content = screen.getByRole('textbox', { name: '正文' });
+  fireEvent.change(content, { target: { value: '首次正文' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(creates, 1));
+  fireEvent.change(content, { target: { value: '后续正文' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: '保存后设为当前场景正文' }));
+  await act(async () => { pending.resolve({ id: 'body-one', content: '首次正文' }); });
+  assert.equal(screen.getByRole('textbox', { name: '正文' }), content);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(creates, 2));
+  assert.equal(writes.filter(path => path.endsWith('/activate')).length, 1);
+  assert.equal(writes.some(path => path.startsWith('PATCH')), false);
+});
+
+test('activation retry updates the saved plan without creating another record', async () => {
+  setup({ withDraft: true });
+  const existingFetch = globalThis.fetch;
+  const writes: string[] = [];
+  let activations = 0;
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    if (init?.method === 'POST' || init?.method === 'PATCH') {
+      writes.push(`${init.method} ${input}`);
+      if (input.endsWith('/activate')) {
+        activations++;
+        if (activations === 1) return Response.json({ message: '激活失败' }, { status: 500 });
+        return Response.json(scene);
+      }
+      return Response.json({ id: 'saved-plan', goal: '已保存目标' });
+    }
+    return existingFetch(input, init);
+  });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  tab('写作流');
+  fireEvent.click(screen.getByRole('button', { name: /新增计划/ }));
+  fireEvent.change(await screen.findByRole('textbox', { name: '目标' }), { target: { value: '已保存目标' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await screen.findByRole('region', { name: '编辑场景计划' });
+  await waitFor(() => assert.ok(screen.getByRole('region', { name: '编辑场景计划' }).textContent?.includes('激活失败')));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.equal(activations, 2));
+  assert.deepEqual(writes.map(write => write.split(' ')[0]), ['POST', 'POST', 'POST']);
 });
 
 test('sample novel default chapter appears through the normal chapter API path without demo controls', async () => {

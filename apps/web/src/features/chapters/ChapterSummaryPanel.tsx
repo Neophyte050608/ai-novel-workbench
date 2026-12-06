@@ -5,6 +5,7 @@ import { CanonMark, replayAnimation, SpiritSealTag, spiritMotion } from '../../s
 import type { ChapterSummary } from './types';
 import { EmptyState } from './ChapterWorkspaceParts';
 import { formatDate, shortId } from './chapterDisplay';
+import { displayValue } from './writingModels';
 
 const { Text, Paragraph } = Typography;
 
@@ -53,7 +54,8 @@ function SummaryItem({ summary, currentSummaryId, currentVersionId, stamped, onE
         {summary.chapterVersionId === currentVersionId && currentVersionId ? <SpiritSealTag tone="jade">当前正文版本</SpiritSealTag> : summary.chapterVersionId ? <SpiritSealTag tone="gold">版本 {shortId(summary.chapterVersionId)}</SpiritSealTag> : null}
         <Text type="tertiary" size="small">{formatDate(summary.createdAt)}</Text>
       </Space>
-      <Paragraph ellipsis={{ rows: 4, showTooltip: true }} style={{ margin: '8px 0', whiteSpace: 'pre-wrap' }}>{summary.summary}</Paragraph>
+      <Paragraph style={{ margin: '8px 0', whiteSpace: 'pre-wrap' }}>{summary.summary}</Paragraph>
+      <dl className="spirit-scene-plan-grid spirit-scene-reading-fields">{([['keyEvents', '关键事件'], ['characterChanges', '人物变化'], ['newFacts', '新增事实']] as const).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{displayValue(summary[key]) || '未填写'}</dd></div>)}</dl>
     </div>
     <Space wrap>
       <Button onClick={onEdit}>编辑</Button>

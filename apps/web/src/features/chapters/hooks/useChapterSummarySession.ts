@@ -1,8 +1,9 @@
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Form, Notification } from '@douyinfe/semi-ui';
 import { createChapterSummary, updateChapterSummary, confirmChapterSummary, archiveChapterSummary, restoreChapterSummary, deleteChapterSummary, rollupChapterSummaryFromScenes } from '../api';
 import type { Chapter, ChapterSummary } from '../types';
-import { normalizeSummaryInput } from '../writingModels';
+import { normalizeSummaryInput, summaryInitialValues } from '../writingModels';
+import { structuredResourceFields, summaryStructuredFields } from '../sceneResourceInputModel';
 import type { EditingSummaryState, DetailTab } from '../writingModels';
 import type { useUnsavedChangesGuard } from '../../../shared/hooks/useUnsavedChangesGuard';
 type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
@@ -16,41 +17,53 @@ export function useChapterSummarySession({ projectId, selectedChapter, chapterSc
   const [summarySaving, setSummarySaving] = useState(false);
   const [summaryFormApi, setSummaryFormApi] = useState<FormApi>();
   const [rollingUpSummary, setRollingUpSummary] = useState(false);
+  const latestEditor = useRef(editingSummary);
+  latestEditor.current = editingSummary;
+  const saveLock = useRef<object>();
+  const resetSummaryDirty = unsavedGuard.resetDirty;
   useLayoutEffect(() => {
+    resetSummaryDirty('summary');
     setEditingSummary(undefined);
+    latestEditor.current = undefined;
+    saveLock.current = undefined;
     setSummarySaving(false);
     setRollingUpSummary(false);
-  }, [selectedChapter?.id]);
+    return () => { latestEditor.current = undefined; saveLock.current = undefined; };
+  }, [projectId, selectedChapter?.id, resetSummaryDirty]);
 
   async function saveSummary() {
-    if (!selectedChapter || !editingSummary || !summaryFormApi) return;
+    if (!selectedChapter || !editingSummary || !summaryFormApi || saveLock.current) return;
     const submitted = editingSummary;
     const scope = chapterScope.current;
+    const lock = {};
+    saveLock.current = lock;
+    const snapshot = structuredClone(summaryFormApi.getValues());
+    const sameSession = () => chapterScope.current === scope && latestEditor.current?.formKey === submitted.formKey;
     setSummarySaving(true);
     clearInlineError();
     try {
-      const values = await summaryFormApi.validate() as Record<string, unknown>;
-      const input = normalizeSummaryInput(values);
+      await summaryFormApi.validate();
+      if (!sameSession()) return;
+      const input = normalizeSummaryInput(snapshot);
+      const original = submitted.mode === 'edit' ? submitted.summary as unknown as Record<string, unknown> : {};
+      Object.assign(input, structuredResourceFields(snapshot, original, submitted.baselineValues ?? summaryInitialValues(submitted, submitted.currentVersionId), summaryStructuredFields));
+      if (submitted.mode === 'edit') delete input.createdBy;
+      if (snapshot.chapterVersionId === '') input.chapterVersionId = null;
       const saved = await (editingSummary.mode === 'create' ? createChapterSummary(projectId, editingSummary.chapterId, input) : updateChapterSummary(projectId, editingSummary.summary.id, input));
       Notification.success({ title: '章节摘要已保存' });
-      if (chapterScope.current !== scope) return;
+      if (!sameSession()) return;
+      const hasLaterEdits = JSON.stringify(summaryFormApi.getValues()) !== JSON.stringify(snapshot);
       setEditingSummary((current) => {
-        if (current !== submitted) {
-          if (current?.mode === 'create' && submitted.mode === 'create' && submitted.formKey
-            && current.formKey === submitted.formKey) {
-            return { ...current, mode: 'edit', summary: saved };
-          }
-          return current;
-        }
+        if (!current || current.formKey !== submitted.formKey) return current;
+        if (hasLaterEdits) return { ...current, mode: 'edit', summary: saved, baselineValues: snapshot };
         unsavedGuard.resetDirty('summary');
         return undefined;
       });
       await refreshProfile(selectedChapter.id);
-      if (chapterScope.current === scope) setActiveTab('summaries');
     } catch (error) {
-      if (chapterScope.current === scope) keepInlineError('章节摘要保存失败', error);
+      if (sameSession()) keepInlineError('章节摘要保存失败', error);
     } finally {
-      if (chapterScope.current === scope) setSummarySaving(false);
+      if (saveLock.current === lock) { saveLock.current = undefined; setSummarySaving(false); }
     }
   }
 

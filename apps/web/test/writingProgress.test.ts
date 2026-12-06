@@ -3,7 +3,8 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { buildSceneProgress, filterScenes, nextSuggestions, normalizeChapterInput, normalizeSummaryInput, resourceInitialValues } from '../src/features/chapters/writingModels';
 import type { Chapter } from '../src/features/chapters/types';
-import type { Scene, SceneProfile } from '../src/features/scenes/types';
+import type { Scene, SceneProfile, SceneHandoff } from '../src/features/scenes/types';
+import { sceneResourceInput } from '../src/features/chapters/sceneResourceInputModel';
 
 const scene: Scene = { id: 's', projectId: 'p', chapterId: 'c', title: 'Scene', status: 'planned', orderIndex: 0, createdAt: '', updatedAt: '', currentVersionId: 'v' };
 const chapter = { id: 'c', projectId: 'p' } as Chapter;
@@ -52,4 +53,25 @@ test('keeps ChapterWorkspace focused as a composition container', () => {
   assert.match(source, /ChapterFlowPanel|WritingFlowPanel/);
   assert.match(source, /ChapterSummaryPanel/);
   assert.match(source, /ChapterVersionPanel/);
+});
+
+test('scene resource inputs preserve untouched structured values and explicitly clear edits', () => {
+  const item = { id: 'h', readerKnows: ['见到灯'], actualChanges: { name: '失名' },
+    openQuestions: '["这是一段原始字符串"]', promisesOpened: ['灯的来历'], riskNotes: ['旧风险'] } as SceneHandoff;
+  const editing = { mode: 'edit' as const, kind: 'handoff' as const, sceneId: 's', item };
+  const values = resourceInitialValues(editing);
+  assert.deepEqual(sceneResourceInput(editing, { ...values, riskNotesText: '' }), {
+    readerKnows: item.readerKnows, actualChanges: item.actualChanges, openQuestions: item.openQuestions,
+    promisesOpened: item.promisesOpened, riskNotes: null,
+  });
+});
+
+test('scene resource Select clearing sends null instead of silently restoring defaults', () => {
+  const item = { id: 'h', sceneVersionId: 'v', nextSceneId: 'next' } as SceneHandoff;
+  const editing = { mode: 'edit' as const, kind: 'handoff' as const, sceneId: 's', item };
+  const values = resourceInitialValues(editing);
+  assert.deepEqual(sceneResourceInput(editing, { ...values, sceneVersionId: undefined, nextSceneId: undefined }), {
+    sceneVersionId: null, nextSceneId: null,
+  });
+  assert.deepEqual(sceneResourceInput({ mode: 'create', kind: 'handoff', sceneId: 's' }, { sceneVersionId: undefined }, 'v'), { sceneVersionId: null, createdBy: 'user' });
 });
