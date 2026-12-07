@@ -19,6 +19,8 @@ export type ContextPurpose = (typeof contextPurposes)[number];
 
 export class BuildContextDto {
   purpose!: ContextPurpose;
+  volumeId?: string;
+  planId?: string;
   chapterId?: string;
   sceneId?: string;
   includeDrafts?: boolean;

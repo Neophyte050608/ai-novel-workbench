@@ -9,6 +9,9 @@ import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 type StreamingTaskType =
   | 'generateProjectProfile'
   | 'generateStoryEntities'
+  | 'generateVolumes'
+  | 'generateChapterPlans'
+  | 'generateChapterPlan'
   | 'generateChapterScenes'
   | 'generateScenePlan'
   | 'generateScene'
@@ -191,6 +194,9 @@ export class GenerationProgressService implements OnModuleInit {
               in: [
                 'generateProjectProfile',
                 'generateStoryEntities',
+                'generateVolumes',
+                'generateChapterPlans',
+                'generateChapterPlan',
                 'generateChapterScenes',
                 'generateScenePlan',
                 'generateScene',

@@ -79,5 +79,5 @@ export const writeSchemas = {
   providerTest: fields('baseUrl gatewayKey model providerId'),
   draft: fields('targetType targetId draftType textPreview sourceTaskId feedback previousDraftId', { payload: 'json' }),
   draftUpdate: fields('textPreview feedback', { payload: 'json', review: 'object' }),
-  context: fields('purpose chapterId sceneId userInput userGuidance', { includeDrafts: 'boolean', selectedDraftIds: 'strings', selectedCharacterIds: 'strings', selectedLocationIds: 'strings', previousChapterCount: 'integer', count: 'integer' }),
+  context: fields('purpose volumeId planId chapterId sceneId userInput userGuidance', { includeDrafts: 'boolean', selectedDraftIds: 'strings', selectedCharacterIds: 'strings', selectedLocationIds: 'strings', previousChapterCount: 'integer', count: 'integer' }),
 } satisfies Record<string, Schema>;

@@ -427,3 +427,167 @@
     top: 0;
   }
 }
+
+.spirit-planning-paper__head-actions {
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.spirit-planning-ai-trigger.semi-button {
+  color: var(--spirit-lilac);
+  border: 1px solid var(--spirit-lilac-border);
+  background: var(--spirit-lilac-soft);
+}
+
+.spirit-planning-ai-trigger.semi-button:hover:not(:disabled) {
+  color: var(--spirit-lilac);
+  border-color: var(--spirit-lilac);
+  background: var(--spirit-lilac-soft);
+}
+
+.spirit-planning-ai-trigger.is-pending.semi-button {
+  font-weight: 600;
+  border-color: var(--spirit-lilac);
+  box-shadow: 0 0 0 1px var(--spirit-lilac-border);
+}
+
+.spirit-planning-ai-body {
+  display: grid;
+  gap: 16px;
+}
+
+.spirit-planning-ai-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--spirit-lilac-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-lilac-soft);
+}
+
+.spirit-planning-ai-banner__copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+
+.spirit-planning-ai-compose {
+  display: grid;
+  gap: 16px;
+}
+
+.spirit-planning-ai-count-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-paper-2);
+}
+
+.spirit-planning-ai-compose__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.spirit-planning-ai-review {
+  display: grid;
+  gap: 16px;
+}
+
+.spirit-planning-ai-review__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.spirit-planning-ai-cards {
+  display: grid;
+  gap: 12px;
+}
+
+.spirit-planning-ai-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-paper);
+}
+
+.spirit-planning-ai-card.is-selected {
+  border-color: var(--spirit-lilac-border);
+  box-shadow: inset 3px 0 0 var(--spirit-lilac);
+}
+
+.spirit-planning-ai-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spirit-planning-ai-single {
+  padding: 14px 16px;
+  border: 1px solid var(--spirit-lilac-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-paper);
+}
+
+.spirit-planning-ai-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.spirit-planning-ai-fields--grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.spirit-planning-ai-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.spirit-planning-ai-field.is-full {
+  grid-column: 1 / -1;
+}
+
+.spirit-planning-ai-field > span {
+  font-size: 12px;
+  color: var(--spirit-ink-2);
+}
+
+.spirit-planning-ai-feedback {
+  padding: 14px 16px;
+  border: 1px dashed var(--spirit-lilac-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-paper-2);
+}
+
+.spirit-planning-ai-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+@media (max-width: 680px) {
+  .spirit-planning-ai-fields--grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spirit-planning-ai-count-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

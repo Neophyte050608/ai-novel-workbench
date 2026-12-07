@@ -1,11 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
-import { lockChapter, lockProject, lockScene } from '../../infrastructure/prisma/row-lock';
+import { lockChapter, lockChapterPlan, lockProject, lockScene } from '../../infrastructure/prisma/row-lock';
 import { ScenesService } from '../scenes/scenes.service';
 import { ChaptersService } from '../chapters/chapters.service';
 import { LlmProviderReferenceService } from '../llm-provider/llm-provider-reference.service';
 import { PlanningService } from '../planning/planning.service';
-import { chapterTaskTargets, sceneRecapTaskTargets, sceneTaskTargets, storyEntityTaskTargets, type ChapterTaskType, type SceneTaskType } from './generation.contracts';
+import { chapterTaskTargets, planningTaskTargets, sceneRecapTaskTargets, sceneTaskTargets, storyEntityTaskTargets, type ChapterTaskType, type PlanningTaskType, type SceneTaskType } from './generation.contracts';
 
 @Injectable()
 export class GenerationReferencesService {
@@ -14,10 +14,11 @@ export class GenerationReferencesService {
     private readonly scenes: ScenesService = new ScenesService(prisma),
     private readonly chapters: ChaptersService = new ChaptersService(prisma),
     private readonly providers: LlmProviderReferenceService = new LlmProviderReferenceService(prisma),
+    private readonly planning: PlanningService = new PlanningService(prisma),
   ) {}
 
   withClient(client: unknown) {
-    return new GenerationReferencesService(client as PrismaService, this.scenes.withClient(client), this.chapters.withClient(client), this.providers.withClient(client));
+    return new GenerationReferencesService(client as PrismaService, this.scenes.withClient(client), this.chapters.withClient(client), this.providers.withClient(client), this.planning.withClient(client));
   }
 
   async task(projectId: string | null, taskId: string) {
@@ -72,6 +73,27 @@ export class GenerationReferencesService {
     return scene;
   }
 
+  async planningVolumeTarget(projectId: string, volumeId: string, locking = false) {
+    if (locking) await lockProject(this.prisma, projectId);
+    await this.ensureProject(projectId);
+    const volume = await this.planning.findActiveVolume(projectId, volumeId);
+    if (!volume) throw new BadRequestException('target_unavailable');
+    return volume;
+  }
+
+  async planningChapterPlanTarget(projectId: string, planId: string, locking = false) {
+    if (locking) {
+      await lockProject(this.prisma, projectId);
+      await lockChapterPlan(this.prisma, projectId, planId);
+    }
+    await this.ensureProject(projectId);
+    const plan = await this.planning.findActiveChapterPlan(projectId, planId);
+    if (!plan || plan.status === 'archived' || plan.canonStatus === 'archived') {
+      throw new BadRequestException('target_unavailable');
+    }
+    return plan;
+  }
+
   async validateDraftSource(projectId: string | null, draft: { sourceTaskId?: string | null; sourceAttemptId?: string | null; outputIndex?: number | null; targetType: string; targetId?: string | null }, completing = false) {
     if (!draft.sourceTaskId) {
       if (projectId === null || draft.sourceAttemptId != null || draft.outputIndex != null) throw new BadRequestException('generation source must include task, attempt and output index');
@@ -81,6 +103,9 @@ export class GenerationReferencesService {
     if (!task.inputFrozenAt && !draft.sourceAttemptId && ![
       'generateProjectProfile',
       'generateStoryEntities',
+      'generateVolumes',
+      'generateChapterPlans',
+      'generateChapterPlan',
       'generateChapterScenes',
       'generateChapter',
       'polishChapter',
@@ -95,6 +120,22 @@ export class GenerationReferencesService {
       if (!task.inputFrozenAt || task.status !== (completing ? 'running' : 'succeeded')
         || draft.targetType !== 'project_profile' || draft.targetId !== projectId || draft.outputIndex !== 0) {
         throw new BadRequestException('draft target does not match project profile generation task');
+      }
+      return;
+    }
+    if (task.type in planningTaskTargets) {
+      const expectedTargetType = planningTaskTargets[task.type as PlanningTaskType];
+      const input = (task.input && typeof task.input === 'object' ? task.input : {}) as Record<string, any>;
+      const request = (input.request && typeof input.request === 'object' ? input.request : {}) as Record<string, any>;
+      const expectedTargetId = task.type === 'generateVolumes'
+        ? projectId
+        : task.type === 'generateChapterPlans'
+          ? (typeof request.volumeId === 'string' && request.volumeId.trim() ? request.volumeId.trim() : projectId)
+          : (typeof request.planId === 'string' && request.planId.trim() ? request.planId.trim() : null);
+      if (!task.inputFrozenAt || task.status !== (completing ? 'running' : 'succeeded')
+        || !expectedTargetId || draft.targetType !== expectedTargetType
+        || draft.targetId !== expectedTargetId || draft.outputIndex !== 0) {
+        throw new BadRequestException(`draft target does not match ${task.type} generation task`);
       }
       return;
     }

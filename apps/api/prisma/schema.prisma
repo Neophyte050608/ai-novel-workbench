@@ -28,6 +28,9 @@ enum ChapterVersionSource {
 }
 
 enum GenerationTaskType {
+  generateVolumes
+  generateChapterPlans
+  generateChapterPlan
   generateChapterScenes
   generateScenePlan
   generateScene

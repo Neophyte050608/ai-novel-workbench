@@ -15,6 +15,12 @@ import {
   GenerateSceneVersionDto,
   SceneWritingGenerationService,
 } from './scene-writing-generation.service';
+import {
+  GenerateChapterPlanDto,
+  GenerateChapterPlansDto,
+  GenerateVolumesDto,
+  PlanningGenerationService,
+} from './planning-generation.service';
 
 @Controller()
 export class ProjectProfileGenerationController {
@@ -68,6 +74,56 @@ export class StoryPreparationGenerationController {
   @Post('story-entities/context')
   preview(@Param('projectId') projectId: string, @Body() dto: GenerateStoryEntitiesDto) {
     return this.storyPreparation.preview(projectId, dto);
+  }
+}
+
+@Controller('projects/:projectId/ai-drafts/generation')
+export class PlanningGenerationController {
+  constructor(private readonly planning: PlanningGenerationService) {}
+
+  @Post('volumes')
+  generateVolumes(@Param('projectId') projectId: string, @Body() dto: GenerateVolumesDto) {
+    return this.planning.generateVolumes(projectId, dto);
+  }
+
+  @Post('volumes/stream')
+  startVolumes(@Param('projectId') projectId: string, @Body() dto: GenerateVolumesDto) {
+    return this.planning.generateVolumes(projectId, dto, true);
+  }
+
+  @Post('volumes/context')
+  previewVolumes(@Param('projectId') projectId: string, @Body() dto: GenerateVolumesDto) {
+    return this.planning.previewVolumes(projectId, dto);
+  }
+
+  @Post('chapter-plans')
+  generateChapterPlans(@Param('projectId') projectId: string, @Body() dto: GenerateChapterPlansDto) {
+    return this.planning.generateChapterPlans(projectId, dto);
+  }
+
+  @Post('chapter-plans/stream')
+  startChapterPlans(@Param('projectId') projectId: string, @Body() dto: GenerateChapterPlansDto) {
+    return this.planning.generateChapterPlans(projectId, dto, true);
+  }
+
+  @Post('chapter-plans/context')
+  previewChapterPlans(@Param('projectId') projectId: string, @Body() dto: GenerateChapterPlansDto) {
+    return this.planning.previewChapterPlans(projectId, dto);
+  }
+
+  @Post('chapter-plan')
+  generateChapterPlan(@Param('projectId') projectId: string, @Body() dto: GenerateChapterPlanDto) {
+    return this.planning.generateChapterPlan(projectId, dto);
+  }
+
+  @Post('chapter-plan/stream')
+  startChapterPlan(@Param('projectId') projectId: string, @Body() dto: GenerateChapterPlanDto) {
+    return this.planning.generateChapterPlan(projectId, dto, true);
+  }
+
+  @Post('chapter-plan/context')
+  previewChapterPlan(@Param('projectId') projectId: string, @Body() dto: GenerateChapterPlanDto) {
+    return this.planning.previewChapterPlan(projectId, dto);
   }
 }
 

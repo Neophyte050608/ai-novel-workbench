@@ -26,7 +26,7 @@ type AnyRecord = Record<string, any>;
 type BuiltContext = {
   projectId: string;
   purpose: ContextPurpose;
-  targetType: 'project' | 'chapter' | 'scene';
+  targetType: 'project' | 'volume' | 'chapter_plan' | 'chapter' | 'scene';
   targetId: string;
   chapterId?: string;
   sceneId?: string;
@@ -105,7 +105,7 @@ function pickVolume(volume: AnyRecord | null) {
 
 function pickChapterPlan(plan: AnyRecord | null) {
   if (!plan) return null;
-  return compactRecord({ id: plan.id, volumeId: plan.volumeId, chapterId: plan.chapterId, title: plan.title, goal: plan.goal, outline: plan.outline, pov: plan.pov, constraints: plan.constraints, canonStatus: plan.canonStatus });
+  return compactRecord({ id: plan.id, volumeId: plan.volumeId, chapterId: plan.chapterId, orderIndex: plan.orderIndex, title: plan.title, goal: plan.goal, outline: plan.outline, pov: plan.pov, constraints: plan.constraints, status: plan.status, canonStatus: plan.canonStatus });
 }
 
 function pickChapterVersion(version: AnyRecord | null) {
@@ -319,6 +319,8 @@ function pickTag(projectTag: AnyRecord) {
 export class ContextBuilderService {
   private readonly purposeBuilders: Partial<Record<ContextPurpose, (project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>) => Promise<BuiltContext>>> = {
     generate_project_profile: (project, dto) => this.buildGenerateProjectProfile(project, dto),
+    generate_volume: (project, dto) => this.buildGenerateVolume(project, dto),
+    generate_chapter_plan: (project, dto) => this.buildGenerateChapterPlan(project, dto),
     generate_chapter: (project, dto) => this.buildGenerateChapter(project, dto),
     summarize_chapter: (project, dto) => this.buildSummarizeChapter(project, dto),
     generate_chapter_scenes: (project, dto) => this.buildGenerateChapterScenes(project, dto),
@@ -499,15 +501,17 @@ export class ContextBuilderService {
     return snapshot;
   }
 
-  private normalizeDto(dto: BuildContextDto): Required<Pick<BuildContextDto, 'purpose' | 'includeDrafts' | 'selectedDraftIds' | 'previousChapterCount'>> & Pick<BuildContextDto, 'chapterId' | 'sceneId' | 'userInput' | 'userGuidance' | 'count' | 'selectedCharacterIds' | 'selectedLocationIds'> {
+  private normalizeDto(dto: BuildContextDto): Required<Pick<BuildContextDto, 'purpose' | 'includeDrafts' | 'selectedDraftIds' | 'previousChapterCount'>> & Pick<BuildContextDto, 'volumeId' | 'planId' | 'chapterId' | 'sceneId' | 'userInput' | 'userGuidance' | 'count' | 'selectedCharacterIds' | 'selectedLocationIds'> {
     validateWrite(dto, writeSchemas.context);
     if (!dto || typeof dto !== 'object') throw new BadRequestException('request body is required');
     const purpose = dto.purpose;
     if (!knownPurposes.has(purpose)) throw new BadRequestException(`purpose must be one of: ${contextPurposes.join(', ')}`);
     const selectedDraftIds = Array.isArray(dto.selectedDraftIds) ? [...new Set(dto.selectedDraftIds.map((id) => trimId(id)).filter(Boolean) as string[])] : [];
-    const count = dto.count === undefined ? undefined : positiveCount(dto.count, 1, 10);
+    const count = dto.count === undefined ? undefined : positiveCount(dto.count, 1, 12);
     return {
       purpose,
+      volumeId: trimId(dto.volumeId),
+      planId: trimId(dto.planId),
       chapterId: trimId(dto.chapterId),
       sceneId: trimId(dto.sceneId),
       includeDrafts: dto.includeDrafts === true,
@@ -602,6 +606,176 @@ export class ContextBuilderService {
     });
 
     return this.completeBuild(project.id, dto.purpose, 'project', project.id, undefined, undefined, payload, refs, dto);
+  }
+
+  private async buildGenerateVolume(project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
+    const refs: SourceRef[] = [];
+    addSourceRef(refs, 'project', project.id, project.title);
+
+    const [{ genres, tags }, volumes, plans, previousChapterSummaries, assets, selectedDrafts] = await Promise.all([
+      this.projects.getContextTaxonomy(project.id),
+      this.planning.listVolumesForContext(project.id),
+      this.planning.listChapterPlansForContext(project.id, { limit: 40 }),
+      this.chapters.listRecentConfirmedSummaries(project.id, dto.previousChapterCount),
+      this.findTopAssets(project.id),
+      this.findSelectedDrafts(project.id, dto, project.id),
+    ]);
+
+    genres.forEach((item: AnyRecord) => addSourceRef(refs, 'genre', item.genreId ?? item.genre?.id, item.genre?.name));
+    tags.forEach((item: AnyRecord) => addSourceRef(refs, 'tag', item.tagId ?? item.tag?.id, item.tag?.name));
+    volumes.forEach((volume) => addSourceRef(refs, 'volume', volume.id, volume.title));
+    plans.forEach((plan) => addSourceRef(refs, 'chapter_plan', plan.id, plan.title));
+    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id));
+    this.addAssetRefs(refs, assets);
+    selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
+
+    const payload = compactRecord({
+      project: pickProject(project),
+      genres: genres.map(pickGenre),
+      tags: tags.map(pickTag),
+      request: compactRecord({
+        count: dto.count ?? 3,
+        userGuidance: dto.userGuidance ?? dto.userInput ?? null,
+      }),
+      existingVolumes: volumes.map((volume) => pickVolume(volume)),
+      existingChapterPlans: plans.map((plan) => compactRecord({
+        id: plan.id,
+        volumeId: plan.volumeId,
+        orderIndex: plan.orderIndex,
+        title: plan.title,
+        goal: plan.goal,
+        status: plan.status,
+        canonStatus: plan.canonStatus,
+      })),
+      previousChapterSummaries: previousChapterSummaries.map(pickChapterSummary),
+      assets: this.pickAssets(assets),
+      selectedDrafts: selectedDrafts.map((draft) => ({ ...pickDraft(draft), candidate: true })),
+    });
+
+    return this.completeBuild(project.id, dto.purpose, 'project', project.id, undefined, undefined, payload, refs, dto);
+  }
+
+  private async buildGenerateChapterPlan(project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
+    const refs: SourceRef[] = [];
+    addSourceRef(refs, 'project', project.id, project.title);
+
+    if (dto.planId) {
+      const targetPlan = await this.planning.findActiveChapterPlan(project.id, dto.planId);
+      if (!targetPlan) throw new NotFoundException(`ChapterPlan ${dto.planId} not found in project ${project.id}`);
+      if (targetPlan.status === 'archived' || targetPlan.canonStatus === 'archived') {
+        throw new BadRequestException('已归档的章节计划不能补写');
+      }
+      addSourceRef(refs, 'chapter_plan', targetPlan.id, targetPlan.title);
+
+      const [{ genres, tags }, allVolumes, siblingPlans, previousChapterSummaries, assets, characterDirectory, locationDirectory, selectedDrafts] = await Promise.all([
+        this.projects.getContextTaxonomy(project.id),
+        this.planning.listVolumesForContext(project.id),
+        this.planning.listChapterPlansForContext(project.id, targetPlan.volumeId ? { volumeId: targetPlan.volumeId } : { unassignedOnly: true }),
+        this.chapters.listRecentConfirmedSummaries(project.id, dto.previousChapterCount, targetPlan.volumeId ?? undefined),
+        this.findTopAssets(project.id),
+        this.characters.listNameDirectoryForContext(project.id),
+        this.locations.listNameDirectoryForContext(project.id),
+        this.findSelectedDrafts(project.id, dto, targetPlan.id),
+      ]);
+
+      const volume = targetPlan.volumeId ? allVolumes.find((item) => item.id === targetPlan.volumeId) ?? null : null;
+      const linkedChapter = targetPlan.chapterId ? await this.chapters.getChapter(project.id, targetPlan.chapterId).catch(() => null) : null;
+
+      genres.forEach((item: AnyRecord) => addSourceRef(refs, 'genre', item.genreId ?? item.genre?.id, item.genre?.name));
+      tags.forEach((item: AnyRecord) => addSourceRef(refs, 'tag', item.tagId ?? item.tag?.id, item.tag?.name));
+      if (volume) addSourceRef(refs, 'volume', volume.id, volume.title);
+      if (linkedChapter) addSourceRef(refs, 'chapter', linkedChapter.id, linkedChapter.title);
+      siblingPlans.forEach((plan) => addSourceRef(refs, 'chapter_plan', plan.id, plan.title));
+      previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id));
+      this.addAssetRefs(refs, assets);
+      selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
+
+      const payload = compactRecord({
+        project: pickProject(project),
+        genres: genres.map(pickGenre),
+        tags: tags.map(pickTag),
+        request: compactRecord({
+          planId: targetPlan.id,
+          volumeId: targetPlan.volumeId ?? null,
+          userGuidance: dto.userGuidance ?? dto.userInput ?? null,
+        }),
+        volume: pickVolume(volume),
+        allVolumes: allVolumes.map((item) => compactRecord({ id: item.id, orderIndex: item.orderIndex, title: item.title, goal: item.goal })),
+        targetPlan: pickChapterPlan(targetPlan),
+        linkedChapter: linkedChapter ? pickChapter(linkedChapter) : null,
+        siblingPlans: siblingPlans.map((plan) => compactRecord({
+          id: plan.id,
+          orderIndex: plan.orderIndex,
+          title: plan.title,
+          goal: plan.goal,
+          pov: plan.pov,
+          status: plan.status,
+          isTarget: plan.id === targetPlan.id,
+        })),
+        previousChapterSummaries: previousChapterSummaries.map(pickChapterSummary),
+        assets: this.pickAssets(assets),
+        characterDirectory,
+        locationDirectory,
+        selectedDrafts: selectedDrafts.map((draft) => ({ ...pickDraft(draft), candidate: true })),
+      });
+
+      return this.completeBuild(project.id, dto.purpose, 'chapter_plan', targetPlan.id, linkedChapter?.id, undefined, payload, refs, dto);
+    }
+
+    let volume: AnyRecord | null = null;
+    if (dto.volumeId) {
+      volume = await this.planning.findActiveVolume(project.id, dto.volumeId);
+      if (!volume) throw new NotFoundException(`Volume ${dto.volumeId} not found in project ${project.id}`);
+      addSourceRef(refs, 'volume', volume.id, volume.title);
+    }
+
+    const targetId = volume?.id ?? project.id;
+    const [{ genres, tags }, allVolumes, existingPlans, allPlans, previousChapterSummaries, assets, characterDirectory, locationDirectory, selectedDrafts] = await Promise.all([
+      this.projects.getContextTaxonomy(project.id),
+      this.planning.listVolumesForContext(project.id),
+      this.planning.listChapterPlansForContext(project.id, volume ? { volumeId: volume.id } : { unassignedOnly: true }),
+      this.planning.listChapterPlansForContext(project.id, { limit: 60 }),
+      this.chapters.listRecentConfirmedSummaries(project.id, dto.previousChapterCount, volume ? volume.id : undefined),
+      this.findTopAssets(project.id),
+      this.characters.listNameDirectoryForContext(project.id),
+      this.locations.listNameDirectoryForContext(project.id),
+      this.findSelectedDrafts(project.id, dto, targetId),
+    ]);
+
+    genres.forEach((item: AnyRecord) => addSourceRef(refs, 'genre', item.genreId ?? item.genre?.id, item.genre?.name));
+    tags.forEach((item: AnyRecord) => addSourceRef(refs, 'tag', item.tagId ?? item.tag?.id, item.tag?.name));
+    allVolumes.forEach((item) => addSourceRef(refs, 'volume', item.id, item.title));
+    existingPlans.forEach((plan) => addSourceRef(refs, 'chapter_plan', plan.id, plan.title));
+    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id));
+    this.addAssetRefs(refs, assets);
+    selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
+
+    const otherVolumePlans = allPlans
+      .filter((plan) => (volume ? plan.volumeId !== volume.id : plan.volumeId !== null))
+      .slice(0, 24)
+      .map((plan) => compactRecord({ id: plan.id, volumeId: plan.volumeId, orderIndex: plan.orderIndex, title: plan.title, goal: plan.goal }));
+
+    const payload = compactRecord({
+      project: pickProject(project),
+      genres: genres.map(pickGenre),
+      tags: tags.map(pickTag),
+      request: compactRecord({
+        volumeId: volume?.id ?? null,
+        count: dto.count ?? 5,
+        userGuidance: dto.userGuidance ?? dto.userInput ?? null,
+      }),
+      volume: pickVolume(volume),
+      allVolumes: allVolumes.map((item) => compactRecord({ id: item.id, orderIndex: item.orderIndex, title: item.title, goal: item.goal, summary: item.summary })),
+      existingPlans: existingPlans.map((plan) => pickChapterPlan(plan)),
+      otherVolumePlans,
+      previousChapterSummaries: previousChapterSummaries.map(pickChapterSummary),
+      assets: this.pickAssets(assets),
+      characterDirectory,
+      locationDirectory,
+      selectedDrafts: selectedDrafts.map((draft) => ({ ...pickDraft(draft), candidate: true })),
+    });
+
+    return this.completeBuild(project.id, dto.purpose, volume ? 'volume' : 'project', targetId, undefined, undefined, payload, refs, dto);
   }
 
   private async buildGenerateChapter(project: AnyRecord, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
@@ -942,7 +1116,7 @@ export class ContextBuilderService {
     return this.completeBuild(project.id, dto.purpose, 'scene', scene.id, chapter.id, scene.id, payload, refs, dto);
   }
 
-  private completeBuild(projectId: string, purpose: ContextPurpose, targetType: 'project' | 'chapter' | 'scene', targetId: string, chapterId: string | undefined, sceneId: string | undefined, payload: JsonRecord, sourceRefs: SourceRef[], dto: ReturnType<ContextBuilderService['normalizeDto']>): BuiltContext {
+  private completeBuild(projectId: string, purpose: ContextPurpose, targetType: 'project' | 'volume' | 'chapter_plan' | 'chapter' | 'scene', targetId: string, chapterId: string | undefined, sceneId: string | undefined, payload: JsonRecord, sourceRefs: SourceRef[], dto: ReturnType<ContextBuilderService['normalizeDto']>): BuiltContext {
     if (dto.userInput) payload.userInput = dto.userInput;
     if (dto.userGuidance) payload.userGuidance = dto.userGuidance;
     const tokenEstimate = Math.ceil(JSON.stringify(payload).length / 4);

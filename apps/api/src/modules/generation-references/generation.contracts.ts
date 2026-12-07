@@ -12,6 +12,13 @@ export const chapterTaskTargets = {
 } as const;
 export type ChapterTaskType = keyof typeof chapterTaskTargets;
 
+export const planningTaskTargets = {
+  generateVolumes: 'volumes',
+  generateChapterPlans: 'chapter_plans',
+  generateChapterPlan: 'chapter_plan',
+} as const;
+export type PlanningTaskType = keyof typeof planningTaskTargets;
+
 export const sceneRecapTaskTargets = ['scene_summary', 'scene_handoff'] as const;
 export type SceneRecapTargetType = (typeof sceneRecapTaskTargets)[number];
 

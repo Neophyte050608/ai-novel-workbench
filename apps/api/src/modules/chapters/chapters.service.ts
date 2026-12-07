@@ -152,6 +152,22 @@ export class ChaptersService {
     return summaries.filter((summary) => summary !== null);
   }
 
+  async listRecentConfirmedSummaries(projectId: string, take: number, volumeId?: string | null) {
+    if (take <= 0) return [];
+    const chapters = await this.prisma.chapter.findMany({
+      where: {
+        projectId,
+        deletedAt: null,
+        status: { not: 'archived' },
+        ...(volumeId !== undefined ? { volumeId } : {}),
+      },
+      orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      take: Math.min(take, 6),
+    });
+    const summaries = await Promise.all(chapters.reverse().map((chapter) => this.findConfirmedSummary(projectId, chapter.id)));
+    return summaries.filter((summary) => summary !== null);
+  }
+
   async updateChapter(projectId: string, chapterId: string, dto: UpdateChapterDto) {
     this.validateUpdateChapter(dto);
     await this.getChapter(projectId, chapterId);

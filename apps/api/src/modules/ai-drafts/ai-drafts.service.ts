@@ -9,7 +9,7 @@ import { RegenerateAiDraftDto } from './dto/regenerate-ai-draft.dto';
 import { UpdateAiDraftDto } from './dto/update-ai-draft.dto';
 import { buildProjectProfileProjectUpdatePayload, sanitizeProjectProfilePayload } from './project-profile-payload';
 import { fields, validateWrite, writeSchemas } from '../../common/validation/write-input';
-import { lockChapter, lockDraft, lockProject, lockScene } from '../../infrastructure/prisma/row-lock';
+import { lockChapter, lockChapterPlan, lockDraft, lockProject, lockScene } from '../../infrastructure/prisma/row-lock';
 import { GenerationReferencesService } from '../generation-references/generation-references.service';
 import { sceneTaskTargets, type GenerationOutput, type SceneTaskType } from '../generation-references/generation.contracts';
 import { ProjectsService } from '../projects/projects.service';
@@ -18,6 +18,7 @@ import { characterRoleOptions } from '@ai-novel/shared-types';
 import { CharactersService } from '../characters/characters.service';
 import { LocationsService } from '../locations/locations.service';
 import { RelationshipsService } from '../relationships/relationships.service';
+import { PlanningService } from '../planning/planning.service';
 import { storyAliases } from '../../common/validation/story-dossier';
 
 type DraftListQuery = { targetType?: string; targetId?: string; status?: string };
@@ -25,7 +26,7 @@ type JsonRecord = Record<string, unknown>;
 type TxClient = Prisma.TransactionClient;
 
 const draftStatuses = new Set<string>(Object.values(GeneratedDraftStatus));
-const supportedApplyTargets = new Set(['chapter_version', 'chapter_scenes', 'scene_version', 'scene_plan', 'scene_summary', 'scene_handoff', 'chapter_summary', 'project_profile', 'story_character', 'story_location', 'story_relationship']);
+const supportedApplyTargets = new Set(['volumes', 'chapter_plans', 'chapter_plan', 'chapter_version', 'chapter_scenes', 'scene_version', 'scene_plan', 'scene_summary', 'scene_handoff', 'chapter_summary', 'project_profile', 'story_character', 'story_location', 'story_relationship']);
 
 function assertNonEmptyBody(dto: object | undefined) {
   if (!dto || Object.keys(dto).length === 0) throw new BadRequestException('request body cannot be empty');
@@ -69,6 +70,7 @@ export class AiDraftsService {
     private readonly characters: CharactersService = new CharactersService(prisma),
     private readonly locations: LocationsService = new LocationsService(prisma),
     private readonly relationships: RelationshipsService = new RelationshipsService(prisma),
+    private readonly planningService: PlanningService = new PlanningService(prisma),
   ) {}
 
   listTaskDrafts(projectId: string | null, taskId: string, options: { activeOnly?: boolean } = {}) {
@@ -289,7 +291,7 @@ export class AiDraftsService {
     return this.prisma.$transaction(async (tx) => {
       const scoped = new AiDraftsService(tx as unknown as PrismaService);
       const first = await scoped.getDraft(projectId, normalizedId);
-      await lockProject(tx, projectId, first.targetType === 'project_profile' || first.targetType.startsWith('story_'));
+      await lockProject(tx, projectId, first.targetType === 'project_profile' || first.targetType.startsWith('story_') || first.targetType === 'volumes' || first.targetType === 'chapter_plans');
       if (first.targetId && ['scene_plan', 'scene_version', 'scene_summary', 'scene_handoff'].includes(first.targetType)) {
         const scene = await this.scenesService.withClient(tx).getHistoricalScene(projectId, first.targetId);
         if (scene) {
@@ -298,6 +300,8 @@ export class AiDraftsService {
         }
       } else if (first.targetId && ['chapter_version', 'chapter_summary', 'chapter_scenes'].includes(first.targetType)) {
         await lockChapter(tx, projectId, first.targetId, true);
+      } else if (first.targetId && first.targetType === 'chapter_plan') {
+        await lockChapterPlan(tx, projectId, first.targetId);
       }
       await lockDraft(tx, projectId, normalizedId);
       const draft = await scoped.getPendingDraft(projectId, normalizedId);
@@ -527,6 +531,80 @@ export class AiDraftsService {
     });
   }
 
+  async createVolumesGenerationOutput(
+    client: Prisma.TransactionClient,
+    taskId: string,
+    attemptId: string,
+    projectId: string,
+    output: { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject },
+    previousDraftId?: string,
+  ) {
+    const source = { targetType: 'volumes', targetId: projectId, sourceTaskId: taskId, sourceAttemptId: attemptId, outputIndex: 0 };
+    await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
+    return client.generatedDraft.create({
+      data: {
+        ...source,
+        projectId,
+        draftType: 'generateVolumes',
+        payload: output.payload,
+        textPreview: output.textPreview,
+        previousDraftId: previousDraftId ?? null,
+        generationMetadata: output.metadata,
+        status: 'pending',
+      },
+    });
+  }
+
+  async createChapterPlansGenerationOutput(
+    client: Prisma.TransactionClient,
+    taskId: string,
+    attemptId: string,
+    projectId: string,
+    targetId: string,
+    output: { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject },
+    previousDraftId?: string,
+  ) {
+    const source = { targetType: 'chapter_plans', targetId, sourceTaskId: taskId, sourceAttemptId: attemptId, outputIndex: 0 };
+    await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
+    return client.generatedDraft.create({
+      data: {
+        ...source,
+        projectId,
+        draftType: 'generateChapterPlans',
+        payload: output.payload,
+        textPreview: output.textPreview,
+        previousDraftId: previousDraftId ?? null,
+        generationMetadata: output.metadata,
+        status: 'pending',
+      },
+    });
+  }
+
+  async createChapterPlanGenerationOutput(
+    client: Prisma.TransactionClient,
+    taskId: string,
+    attemptId: string,
+    projectId: string,
+    planId: string,
+    output: { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject },
+    previousDraftId?: string,
+  ) {
+    const source = { targetType: 'chapter_plan', targetId: planId, sourceTaskId: taskId, sourceAttemptId: attemptId, outputIndex: 0 };
+    await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
+    return client.generatedDraft.create({
+      data: {
+        ...source,
+        projectId,
+        draftType: 'generateChapterPlan',
+        payload: output.payload,
+        textPreview: output.textPreview,
+        previousDraftId: previousDraftId ?? null,
+        generationMetadata: output.metadata,
+        status: 'pending',
+      },
+    });
+  }
+
   async createProjectFromCandidate(draftId: string, input: CreateProjectDto) {
     return this.prisma.$transaction(async (tx) => {
       await lockDraft(tx, null, draftId);
@@ -549,6 +627,9 @@ export class AiDraftsService {
   }
 
   private async applyToTarget(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto): Promise<{ type: string; id: string; metadata?: Record<string, unknown> }> {
+    if (draft.targetType === 'volumes') return this.applyVolumes(client, draft, dto);
+    if (draft.targetType === 'chapter_plans') return this.applyChapterPlans(client, draft, dto);
+    if (draft.targetType === 'chapter_plan') return this.applyChapterPlan(client, draft);
     if (draft.targetType === 'chapter_version') return this.applyChapterVersion(client, draft, dto);
     if (draft.targetType === 'chapter_scenes') return this.applyChapterScenes(client, draft, dto);
     if (draft.targetType === 'scene_version') return this.applySceneVersion(client, draft, dto);
@@ -561,6 +642,141 @@ export class AiDraftsService {
     if (draft.targetType === 'story_location') return this.applyStoryLocation(client, draft);
     if (draft.targetType === 'story_relationship') return this.applyStoryRelationship(client, draft, dto);
     throw new BadRequestException(`Applying targetType ${draft.targetType} is not supported in AI Draft P1`);
+  }
+
+  private resolveSelectedIndexes(total: number, selectedIndexes?: number[]): number[] {
+    if (selectedIndexes === undefined) return Array.from({ length: total }, (_, index) => index);
+    if (!Array.isArray(selectedIndexes) || selectedIndexes.length === 0) {
+      throw new BadRequestException('selectedIndexes must be a non-empty integer array');
+    }
+    const unique = new Set<number>();
+    for (const index of selectedIndexes) {
+      if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= total) {
+        throw new BadRequestException('selectedIndexes contains an out-of-range index');
+      }
+      unique.add(index);
+    }
+    return [...unique].sort((a, b) => a - b);
+  }
+
+  private normalizePlanConstraints(value: unknown): Prisma.InputJsonValue | null | undefined {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    if (Array.isArray(value)) {
+      const items = value.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean);
+      return items.length > 0 ? (items as Prisma.InputJsonValue) : null;
+    }
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed ? trimmed : null;
+    }
+    if (typeof value === 'object') return value as Prisma.InputJsonValue;
+    return undefined;
+  }
+
+  private async applyVolumes(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
+    const payload = jsonObject(draft.payload);
+    if (!Array.isArray(payload.volumes) || payload.volumes.length === 0) {
+      throw new BadRequestException('payload.volumes must be a non-empty array');
+    }
+    const indexes = this.resolveSelectedIndexes(payload.volumes.length, dto.selectedIndexes);
+    const service = this.planningService.withClient(client);
+    let nextOrderIndex = await service.getNextVolumeOrderIndex(draft.projectId);
+    const createdVolumeIds: string[] = [];
+
+    for (const index of indexes) {
+      const item = jsonObject(payload.volumes[index], `payload.volumes[${index}]`);
+      const title = requiredTrimmed(item.title, `payload.volumes[${index}].title`);
+      const goal = nullableStringFromPayload(item, 'goal') ?? undefined;
+      const summary = nullableStringFromPayload(item, 'summary') ?? undefined;
+      const volume = await service.createGeneratedVolume(draft.projectId, {
+        title,
+        goal,
+        summary,
+        orderIndex: nextOrderIndex++,
+      });
+      createdVolumeIds.push(volume.id);
+    }
+
+    return {
+      type: 'volumes',
+      id: createdVolumeIds[0],
+      metadata: {
+        appliedIndexes: indexes,
+        appliedVolumeIds: createdVolumeIds,
+      },
+    };
+  }
+
+  private async applyChapterPlans(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
+    const payload = jsonObject(draft.payload);
+    if (!Array.isArray(payload.plans) || payload.plans.length === 0) {
+      throw new BadRequestException('payload.plans must be a non-empty array');
+    }
+    const indexes = this.resolveSelectedIndexes(payload.plans.length, dto.selectedIndexes);
+    const service = this.planningService.withClient(client);
+
+    const payloadVolumeId = nullableStringFromPayload(payload, 'volumeId') ?? null;
+    const targetVolumeId = draft.targetId && draft.targetId !== draft.projectId ? draft.targetId : null;
+    const volumeId = targetVolumeId ?? payloadVolumeId;
+    if (volumeId) {
+      const volume = await service.findActiveVolume(draft.projectId, volumeId);
+      if (!volume) throw new NotFoundException(`Volume ${volumeId} not found in project ${draft.projectId}`);
+    }
+
+    let nextOrderIndex = await service.getNextChapterPlanOrderIndex(draft.projectId, volumeId);
+    const createdPlanIds: string[] = [];
+
+    for (const index of indexes) {
+      const item = jsonObject(payload.plans[index], `payload.plans[${index}]`);
+      const title = requiredTrimmed(item.title, `payload.plans[${index}].title`);
+      const goal = nullableStringFromPayload(item, 'goal') ?? undefined;
+      const outline = nullableStringFromPayload(item, 'outline') ?? undefined;
+      const pov = nullableStringFromPayload(item, 'pov') ?? undefined;
+      const constraints = this.normalizePlanConstraints(item.constraints);
+      const plan = await service.createGeneratedChapterPlan(draft.projectId, {
+        volumeId: volumeId ?? undefined,
+        title,
+        goal,
+        outline,
+        pov,
+        ...(constraints !== undefined && constraints !== null ? { constraints } : {}),
+        orderIndex: nextOrderIndex++,
+      }, draft.id);
+      createdPlanIds.push(plan.id);
+    }
+
+    return {
+      type: 'chapter_plans',
+      id: createdPlanIds[0],
+      metadata: {
+        appliedIndexes: indexes,
+        appliedPlanIds: createdPlanIds,
+        volumeId,
+      },
+    };
+  }
+
+  private async applyChapterPlan(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) {
+    const planId = requiredTrimmed(draft.targetId, 'chapter_plan targetId');
+    const payload = jsonObject(draft.payload);
+    const service = this.planningService.withClient(client);
+    const title = nullableStringFromPayload(payload, 'title');
+    const goal = nullableStringFromPayload(payload, 'goal');
+    const outline = nullableStringFromPayload(payload, 'outline');
+    const pov = nullableStringFromPayload(payload, 'pov');
+    const constraints = this.normalizePlanConstraints(payload.constraints);
+    const updateInput: Record<string, unknown> = {};
+    if (title !== undefined) updateInput.title = title;
+    if (goal !== undefined) updateInput.goal = goal;
+    if (outline !== undefined) updateInput.outline = outline;
+    if (pov !== undefined) updateInput.pov = pov;
+    if (constraints !== undefined) updateInput.constraints = constraints;
+    if (Object.keys(updateInput).length === 0) {
+      throw new BadRequestException('payload must contain at least one chapter plan field');
+    }
+    const updated = await service.applyGeneratedChapterPlanUpdate(draft.projectId, planId, updateInput, draft.id);
+    return { type: 'chapter_plan', id: updated.id };
   }
 
   private async applyChapterScenes(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {

@@ -196,6 +196,74 @@ export interface GenerateChapterSummaryInput {
   temperature?: number;
 }
 
+export interface GenerateVolumesInput {
+  count?: number;
+  instruction?: string;
+  feedback?: string;
+  sourceDraftId?: string;
+  selectedDraftIds?: string[];
+  previousChapterCount?: number;
+  providerId?: string;
+  model?: string;
+  temperature?: number;
+}
+
+export interface GenerateChapterPlansInput {
+  volumeId?: string | null;
+  count?: number;
+  instruction?: string;
+  feedback?: string;
+  sourceDraftId?: string;
+  selectedDraftIds?: string[];
+  previousChapterCount?: number;
+  providerId?: string;
+  model?: string;
+  temperature?: number;
+}
+
+export interface GenerateChapterPlanInput {
+  planId: string;
+  instruction?: string;
+  feedback?: string;
+  sourceDraftId?: string;
+  selectedDraftIds?: string[];
+  previousChapterCount?: number;
+  providerId?: string;
+  model?: string;
+  temperature?: number;
+}
+
+export interface VolumeDraftItem {
+  title: string;
+  goal?: string | null;
+  summary?: string | null;
+}
+
+export interface VolumesDraftPayload {
+  volumes: VolumeDraftItem[];
+}
+
+export interface ChapterPlanDraftItem {
+  title: string;
+  goal?: string | null;
+  outline?: string | null;
+  pov?: string | null;
+  constraints?: string[];
+}
+
+export interface ChapterPlansDraftPayload {
+  volumeId?: string | null;
+  plans: ChapterPlanDraftItem[];
+}
+
+export interface ChapterPlanDraftPayload {
+  title?: string | null;
+  goal?: string | null;
+  outline?: string | null;
+  pov?: string | null;
+  constraints?: string[];
+}
+
 export interface ChapterSceneDraftItem {
   title: string;
   goal?: string | null;

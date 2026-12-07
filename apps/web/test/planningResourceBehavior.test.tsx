@@ -762,6 +762,81 @@ test('planning volume validation cannot write after a new volume editor is opene
   assert.equal(result.current.editingVolume?.mode, 'create');
 });
 
+test('planning exposes AI entry buttons, resumes pending drafts, and applies selected volume draft items', async () => {
+  window.history.replaceState(null, '', '/?view=workspace&projectId=novel&section=planning&volumeId=a');
+  let volumesData = [volume('a')];
+  let pendingDrafts: Record<string, unknown>[] = [
+    {
+      id: 'draft-vol-1',
+      projectId: 'novel',
+      targetType: 'volumes',
+      targetId: 'novel',
+      status: 'pending',
+      payload: {
+        volumes: [
+          { title: '第二卷：暗潮渐起', goal: '追查沉船幕后', summary: '线索指向海事会。' },
+          { title: '第三卷：雾海决战', goal: '揭晓真相并决战', summary: '各方齐聚雾港。' },
+        ],
+      },
+      createdAt: '2026-12-06T00:00:00.000Z',
+      updatedAt: '2026-12-06T00:00:00.000Z',
+    },
+    {
+      id: 'draft-plan-1',
+      projectId: 'novel',
+      targetType: 'chapter_plan',
+      targetId: 'a',
+      status: 'pending',
+      payload: { title: '第一章补写', goal: '补写目标', outline: '补写大纲', pov: '林砚', constraints: ['保留线索'] },
+      createdAt: '2026-12-06T00:00:00.000Z',
+      updatedAt: '2026-12-06T00:00:00.000Z',
+    },
+  ];
+  const appliedBodies: Array<{ path: string; body: unknown }> = [];
+  mock.method(globalThis, 'fetch', async (path: string, init?: RequestInit) => {
+    if (path.includes('/ai-drafts/generation/volumes/context')) return reply({ payload: { project: { title: '雾港潮声' } } });
+    if (path.includes('/ai-drafts/draft-vol-1/apply') && init?.method === 'POST') {
+      appliedBodies.push({ path, body: JSON.parse(String(init.body)) });
+      volumesData = [...volumesData, { ...volume('b'), title: '第二卷：暗潮渐起', orderIndex: 2 }];
+      pendingDrafts = pendingDrafts.filter((draft) => draft.id !== 'draft-vol-1');
+      return reply({
+        id: 'draft-vol-1',
+        projectId: 'novel',
+        targetType: 'volumes',
+        targetId: 'novel',
+        status: 'applied',
+        appliedTargetId: 'b',
+        payload: {},
+        createdAt: '2026-12-06T00:00:00.000Z',
+        updatedAt: '2026-12-06T00:00:01.000Z',
+      });
+    }
+    if (path.includes('/ai-drafts')) return reply(pendingDrafts);
+    if (path.endsWith('/volumes')) return reply(volumesData);
+    return reply([plan('a')]);
+  });
+
+  render(<PlanningWorkspace projectId="novel" onOpenPreparation={() => undefined} />);
+  await screen.findByRole('heading', { name: 'Plan a' });
+  assert.ok(screen.getByRole('button', { name: '去书灵推演台' }));
+  assert.ok(screen.getByRole('button', { name: '书灵拆章' }));
+  assert.ok(await screen.findByRole('button', { name: '继续审阅补写（待审）' }));
+
+  const resumeVolumesBtn = await screen.findByRole('button', { name: '继续审阅（待审）' });
+  fireEvent.click(resumeVolumesBtn);
+
+  const dialog = await screen.findByRole('dialog');
+  assert.ok(within(dialog).getByText('书灵排卷 · 规划分卷结构'));
+  const secondCheckbox = within(dialog).getByRole('checkbox', { name: /第 2 卷/ });
+  fireEvent.click(secondCheckbox);
+  fireEvent.click(within(dialog).getByRole('button', { name: '追加写入选中分卷（1）' }));
+
+  await waitFor(() => assert.equal(appliedBodies.length, 1));
+  assert.deepEqual(appliedBodies[0]?.body, { selectedIndexes: [0] });
+  await waitFor(() => assert.ok(screen.getByRole('button', { name: '书灵排卷' })));
+  assert.ok(await screen.findByText('第二卷：暗潮渐起'));
+});
+
 test('relationship panel retains rows on failed create sync and retries only in the error state', async () => {
   const relation = { id: 'r1', projectId: 'novel', sourceType: 'character', sourceId: 'character-a', targetType: 'character', targetId: 'character-b', relationType: 'related_to', canonStatus: 'draft', isCurrent: true };
   let failed = false;

@@ -72,8 +72,122 @@ function pickAllowedFields<T extends Record<string, unknown>>(data: T, fields: s
 export class PlanningService {
   constructor(private readonly prisma: PrismaService) {}
 
+  withClient(client: unknown) {
+    return new PlanningService(client as PrismaService);
+  }
+
   findActiveVolume(projectId: string, volumeId: string, client: Prisma.TransactionClient = this.prisma) {
     return client.volume.findFirst({ where: { id: volumeId, projectId, deletedAt: null } });
+  }
+
+  findActiveChapterPlan(projectId: string, planId: string, client: Prisma.TransactionClient = this.prisma) {
+    return client.chapterPlan.findFirst({ where: { id: planId, projectId, deletedAt: null } });
+  }
+
+  listVolumesForContext(projectId: string) {
+    return this.prisma.volume.findMany({ where: { projectId, deletedAt: null }, orderBy });
+  }
+
+  listChapterPlansForContext(
+    projectId: string,
+    options: { volumeId?: string | null; unassignedOnly?: boolean; limit?: number } = {},
+  ) {
+    const where: Prisma.ChapterPlanWhereInput = {
+      projectId,
+      deletedAt: null,
+      status: { not: 'archived' },
+      canonStatus: { not: CanonStatus.archived },
+      ...(options.unassignedOnly
+        ? { volumeId: null }
+        : options.volumeId !== undefined
+          ? { volumeId: options.volumeId }
+          : {}),
+    };
+    return this.prisma.chapterPlan.findMany({
+      where,
+      orderBy,
+      ...(options.limit ? { take: options.limit } : {}),
+    });
+  }
+
+  async getNextVolumeOrderIndex(projectId: string) {
+    const latest = await this.prisma.volume.findFirst({
+      where: { projectId, deletedAt: null },
+      orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }],
+      select: { orderIndex: true },
+    });
+    return (latest?.orderIndex ?? -1) + 1;
+  }
+
+  async getNextChapterPlanOrderIndex(projectId: string, volumeId: string | null) {
+    const latest = await this.prisma.chapterPlan.findFirst({
+      where: { projectId, volumeId, deletedAt: null },
+      orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }],
+      select: { orderIndex: true },
+    });
+    return (latest?.orderIndex ?? -1) + 1;
+  }
+
+  async createGeneratedVolume(projectId: string, dto: CreateVolumeDto) {
+    this.validateVolumeBody(dto, false);
+    await this.ensureProject(projectId);
+    const orderIndex = dto.orderIndex ?? (await this.getNextVolumeOrderIndex(projectId));
+    return this.prisma.volume.create({
+      data: {
+        ...this.normalizeVolumeData(dto),
+        projectId,
+        title: dto.title!.trim(),
+        orderIndex,
+      },
+    });
+  }
+
+  async createGeneratedChapterPlan(projectId: string, dto: CreateChapterPlanDto, draftId: string) {
+    this.validatePlanBody(dto, false);
+    await this.ensureProject(projectId);
+    const volumeId = this.normalizeNullableId(dto.volumeId);
+    await this.ensureVolumeBoundary(projectId, volumeId);
+    const orderIndex = dto.orderIndex ?? (await this.getNextChapterPlanOrderIndex(projectId, volumeId));
+    return this.prisma.chapterPlan.create({
+      data: {
+        ...this.normalizePlanData(dto),
+        projectId,
+        volumeId,
+        chapterId: null,
+        orderIndex,
+        status: 'planned',
+        canonStatus: CanonStatus.draft,
+        sourceType: 'generated_draft',
+        sourceId: draftId,
+      },
+    });
+  }
+
+  async applyGeneratedChapterPlanUpdate(
+    projectId: string,
+    planId: string,
+    dto: Pick<UpdateChapterPlanDto, 'title' | 'goal' | 'outline' | 'pov' | 'constraints'>,
+    draftId: string,
+  ) {
+    this.validatePlanBody(dto, true);
+    const plan = await this.getPlanBoundary(projectId, planId, false);
+    if (plan.status === 'archived' || plan.canonStatus === CanonStatus.archived) {
+      throw new BadRequestException('archived chapter plan cannot be updated by AI draft');
+    }
+    const allowed = pickAllowedFields(
+      dto as Record<string, unknown>,
+      ['title', 'goal', 'outline', 'pov', 'constraints'],
+      ['title', 'goal', 'outline', 'pov'],
+    );
+    assertWritableData(allowed);
+    return this.prisma.chapterPlan.update({
+      where: { id: planId },
+      data: {
+        ...allowed,
+        sourceType: 'generated_draft',
+        sourceId: draftId,
+      },
+    });
   }
 
   async findChapterPlanForContext(projectId: string, chapterId: string) {

@@ -5,6 +5,7 @@ import { lockPromptTemplate } from '../../infrastructure/prisma/row-lock';
 import { projectProfilePromptVersions, type ProjectProfileIntent } from './project-profile.prompts';
 import { storyEntityPromptVersion } from './story-entity.prompts';
 import { sceneWritingPromptVersions, type SceneWritingPromptIntent } from './scene-writing.prompts';
+import { planningPromptVersions, type PlanningPromptIntent } from './planning.prompts';
 
 @Injectable()
 export class PromptsService {
@@ -92,6 +93,24 @@ export class PromptsService {
       systemPrompt,
       userPrompt,
       'Scene writing',
+      client,
+    );
+  }
+
+  getPlanningVersion(intent: PlanningPromptIntent, systemPrompt: string, userPrompt: string, client: Prisma.TransactionClient) {
+    const taskByIntent: Record<PlanningPromptIntent, string> = {
+      volumes: 'generateVolumes',
+      chapter_plans: 'generateChapterPlans',
+      chapter_plan: 'generateChapterPlan',
+    };
+    return this.getBuiltinVersion(
+      `builtin:planning:${intent}`,
+      `planning-${intent}`,
+      taskByIntent[intent],
+      planningPromptVersions[intent],
+      systemPrompt,
+      userPrompt,
+      'Planning',
       client,
     );
   }

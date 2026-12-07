@@ -1,5 +1,5 @@
 import { apiGet, apiPost } from '../../shared/api/client';
-import type { CreateProjectProfileDraftInput, GenerateChapterScenesInput, GenerateChapterSummaryInput, GenerateChapterVersionInput, GenerateScenePlanInput, GenerateSceneRecapInput, GenerateSceneVersionInput, GenerateStoryEntitiesInput, GeneratedDraft } from './types';
+import type { CreateProjectProfileDraftInput, GenerateChapterPlanInput, GenerateChapterPlansInput, GenerateChapterScenesInput, GenerateChapterSummaryInput, GenerateChapterVersionInput, GenerateScenePlanInput, GenerateSceneRecapInput, GenerateSceneVersionInput, GenerateStoryEntitiesInput, GenerateVolumesInput, GeneratedDraft } from './types';
 
 export type GenerationProgress = {
   taskId: string;
@@ -42,6 +42,18 @@ export function startChapterVersionStream(projectId: string, input: GenerateChap
 
 export function startChapterSummaryStream(projectId: string, input: GenerateChapterSummaryInput & { requestKey: string }) {
   return startRequest(`/projects/${projectId}/ai-drafts/generation/chapter-summary/stream`, input);
+}
+
+export function startVolumesStream(projectId: string, input: GenerateVolumesInput & { requestKey: string }) {
+  return startRequest(`/projects/${projectId}/ai-drafts/generation/volumes/stream`, input);
+}
+
+export function startChapterPlansStream(projectId: string, input: GenerateChapterPlansInput & { requestKey: string }) {
+  return startRequest(`/projects/${projectId}/ai-drafts/generation/chapter-plans/stream`, input);
+}
+
+export function startChapterPlanStream(projectId: string, input: GenerateChapterPlanInput & { requestKey: string }) {
+  return startRequest(`/projects/${projectId}/ai-drafts/generation/chapter-plan/stream`, input);
 }
 
 async function startRequest(path: string, input: unknown): Promise<{ taskId: string }> {

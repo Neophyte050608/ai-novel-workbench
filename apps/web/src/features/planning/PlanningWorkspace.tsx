@@ -1,6 +1,6 @@
 import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
 import './planningPaper.css';
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatDate as formatSharedDate } from '../../shared/i18n/formatDate';
 import { Button, Form, Popconfirm, Skeleton, Space, Switch, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit, IconPlus } from '@douyinfe/semi-icons';
@@ -11,6 +11,10 @@ import type { ChapterPlan, ChapterPlanInput, Volume, VolumeInput } from './types
 import { PlanEditorForm } from './PlanEditorForm';
 import { planFormValues } from './planningEditorModel';
 import { ReadingField } from '../../shared/ui/book-spirit';
+import { listAiDrafts } from '../ai-drafts/api';
+import type { GeneratedDraft } from '../ai-drafts/types';
+import { PlanningAiDialog } from './PlanningAiDialog';
+import { findPendingPlanningDraft, type PlanningAiMode } from './planningGenerationModel';
 
 const { Title, Text, Paragraph } = Typography;
 type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
@@ -23,6 +27,56 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
   const state = usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, normalizeVolumeInput, normalizePlanInput, onChaptersChanged });
   const { volumes, plans, selectedVolumeId, includeArchived, loading, plansLoading, editingVolume, setEditingVolume, editingPlan, setEditingPlan, saving, unsavedGuard, volumeError, planError, selectedVolume, selectedPlan, nextVolumeOrderIndex, nextPlanOrderIndex, changeDetail, refreshVolumes, refreshPlans, saveVolume, savePlan, handleDeleteVolume, mutatePlan } = state;
   const [planInitialValues, setPlanInitialValues] = useState<Record<string, unknown>>({});
+  const [pendingDrafts, setPendingDrafts] = useState<GeneratedDraft[]>([]);
+  const [aiMode, setAiMode] = useState<PlanningAiMode>();
+
+  const refreshPendingDrafts = useCallback(async () => {
+    try {
+      const drafts = await listAiDrafts(projectId, { status: 'pending' });
+      setPendingDrafts(Array.isArray(drafts) ? drafts : []);
+    } catch {
+      setPendingDrafts([]);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    void refreshPendingDrafts();
+  }, [refreshPendingDrafts]);
+
+  const pendingVolumesDraft = useMemo(
+    () => findPendingPlanningDraft(pendingDrafts, 'volumes', projectId),
+    [pendingDrafts, projectId],
+  );
+  const pendingChapterPlansDraft = useMemo(
+    () => findPendingPlanningDraft(pendingDrafts, 'chapter_plans', projectId, selectedVolume?.id),
+    [pendingDrafts, projectId, selectedVolume?.id],
+  );
+  const pendingSinglePlanDraft = useMemo(
+    () => (selectedPlan ? findPendingPlanningDraft(pendingDrafts, 'chapter_plan', projectId, selectedPlan.id) : undefined),
+    [pendingDrafts, projectId, selectedPlan],
+  );
+
+  function openAiDialog(mode: PlanningAiMode) {
+    if (!unsavedGuard.confirmAllDiscard()) return;
+    setAiMode(mode);
+  }
+
+  async function handleAiApplied(mode: PlanningAiMode, appliedDraft: GeneratedDraft) {
+    await refreshPendingDrafts();
+    if (mode === 'volumes') {
+      await refreshVolumes();
+      if (appliedDraft.appliedTargetId) {
+        changeDetail({ volumeId: appliedDraft.appliedTargetId, planId: undefined });
+      }
+      return;
+    }
+    if (mode === 'chapter_plans') {
+      await refreshPlans(appliedDraft.appliedTargetId ?? undefined);
+      return;
+    }
+    await refreshPlans(selectedPlan?.id);
+  }
+
   function openPlan(next: NonNullable<typeof editingPlan>) {
     if (!unsavedGuard.confirmAllDiscard()) return;
     setPlanInitialValues(next.mode === 'create' ? { volumeId: selectedVolumeId === noVolumeId ? undefined : selectedVolumeId, status: 'planned', orderIndex: nextPlanOrderIndex }
@@ -40,7 +94,7 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
       <Space className="spirit-module-head__actions spirit-planning-actions">
         <Switch aria-label="显示归档计划" checked={includeArchived} onChange={(value) => changeDetail({ includeArchived: value })} />
         <Text type="tertiary">显示归档计划</Text>
-        {onOpenPreparation && <Button onClick={onOpenPreparation}>去推演台排卷纲</Button>}
+        {onOpenPreparation && <Button onClick={onOpenPreparation}>去书灵推演台</Button>}
         <Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => openPlan({ mode: 'create' })}>新增章节计划</Button>
       </Space>
     </section>
@@ -48,9 +102,18 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
 
     <div className="planning-workspace__grid spirit-planning-layout">
       <aside className="planning-workspace__card spirit-planning-paper spirit-planning-volume-paper">
-        <div className="spirit-planning-paper__head">
+        <div className="spirit-planning-paper__head spirit-planning-paper__head--stacked">
           <Title heading={5} style={{ margin: '0' }}>分卷 / 故事单元</Title>
-          <Button size="small" icon={<IconPlus />} theme="light" type="primary" onClick={() => state.openVolume({ mode: 'create' })}>新增</Button>
+          <Space wrap className="spirit-planning-paper__head-actions">
+            <Button
+              size="small"
+              className={`spirit-planning-ai-trigger ${pendingVolumesDraft ? 'is-pending' : ''}`}
+              onClick={() => openAiDialog('volumes')}
+            >
+              {pendingVolumesDraft ? '继续审阅（待审）' : '书灵排卷'}
+            </Button>
+            <Button size="small" icon={<IconPlus />} theme="light" type="primary" onClick={() => state.openVolume({ mode: 'create' })}>新增</Button>
+          </Space>
         </div>
         {volumeError ? <div role="alert"><Text type="danger">分卷加载失败：{volumeError}</Text><Button onClick={() => refreshVolumes()}>重试</Button></div> : null}
         {loading && volumes.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spirit-space-2)' }}>
@@ -81,14 +144,27 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
             <Title heading={5} style={{ margin: '0' }}>章节计划</Title>
             <Text type="tertiary" size="small">{selectedVolume ? selectedVolume.title : '未分卷'} · {plans.length} 条</Text>
           </div>
-          <Button size="small" icon={<IconPlus />} theme="light" type="primary" onClick={() => openPlan({ mode: 'create' })}>新增</Button>
+          <Space wrap className="spirit-planning-paper__head-actions">
+            <Button
+              size="small"
+              className={`spirit-planning-ai-trigger ${pendingChapterPlansDraft ? 'is-pending' : ''}`}
+              onClick={() => openAiDialog('chapter_plans')}
+            >
+              {pendingChapterPlansDraft ? '继续审阅（待审）' : '书灵拆章'}
+            </Button>
+            <Button size="small" icon={<IconPlus />} theme="light" type="primary" onClick={() => openPlan({ mode: 'create' })}>新增</Button>
+          </Space>
         </div>
         {selectedVolume && <div className="spirit-planning-volume-reference">
           {selectedVolume.goal && <ReadingField label="分卷目标" value={selectedVolume.goal} />}
           {selectedVolume.summary && <ReadingField label="卷纲简介" value={selectedVolume.summary} />}
         </div>}
         {planError ? <div role="alert"><Text type="danger">章节计划加载失败：{planError}</Text><Button onClick={() => refreshPlans()}>重试</Button></div> : null}
-        {plansLoading && plans.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={7} />} loading /> : plans.length === 0 ? <EmptyState title="暂无章节计划" description="点击新增章节计划，先记录章节目标和大纲。" /> : <div className="spirit-plan-axis" style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
+        {plansLoading && plans.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={7} />} loading /> : plans.length === 0 ? <EmptyState
+          title="暂无章节计划"
+          description="点击新增章节计划，或让书灵按当前分卷拆解一批章节计划。"
+          action={<Button size="small" className={`spirit-planning-ai-trigger ${pendingChapterPlansDraft ? 'is-pending' : ''}`} onClick={() => openAiDialog('chapter_plans')}>{pendingChapterPlansDraft ? '继续审阅（待审）' : '书灵拆章'}</Button>}
+        /> : <div className="spirit-plan-axis" style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
           {plans.map((plan) => <button key={plan.id} type="button" className="spirit-plan-row" aria-pressed={plan.id === selectedPlan?.id} onClick={() => changeDetail({ planId: plan.id })} style={{ textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 'var(--spirit-radius-paper)', border: `1px solid ${plan.id === selectedPlan?.id ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: plan.id === selectedPlan?.id ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
             <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
               <Text strong>{plan.title || `计划 #${plan.orderIndex}`}</Text>
@@ -122,6 +198,8 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
           onEdit={() => openPlan({ mode: 'edit', plan: selectedPlan })}
           onEditField={(field) => openPlan({ mode: 'edit', plan: selectedPlan, field })}
           onOpenChapter={onOpenChapter}
+          onAiRefine={() => openAiDialog('chapter_plan')}
+          hasPendingAiDraft={Boolean(pendingSinglePlanDraft)}
           onAction={(action) => mutatePlan(selectedPlan, action)} />}
       </main>
     </div>
@@ -143,13 +221,29 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
       <PlanEditorForm initialValues={planInitialValues} volumes={volumes} setFormApi={setPlanFormApi} disabled={saving} onDirty={() => state.markEditorDirty('plan')} />
       {state.editorError && <p role="alert">{state.editorError}</p>}
     </EditorDialog>}
+
+    {aiMode && <PlanningAiDialog
+      visible
+      mode={aiMode}
+      projectId={projectId}
+      volume={selectedVolume}
+      plan={selectedPlan}
+      existingVolumeCount={volumes.length}
+      existingPlanCount={plans.length}
+      pendingDraft={aiMode === 'volumes' ? pendingVolumesDraft : aiMode === 'chapter_plans' ? pendingChapterPlansDraft : pendingSinglePlanDraft}
+      onClose={() => setAiMode(undefined)}
+      onDraftsChanged={refreshPendingDrafts}
+      onApplied={handleAiApplied}
+    />}
   </div>;
 }
 
-function PlanDetail({ plan, volume, onEdit, onEditField, onOpenChapter, onAction, editingField, fieldEditor, disabled }: {
+function PlanDetail({ plan, volume, onEdit, onEditField, onOpenChapter, onAiRefine, hasPendingAiDraft, onAction, editingField, fieldEditor, disabled }: {
   plan: ChapterPlan; volume?: Volume; onEdit: () => void;
   onEditField: (field: 'goal' | 'outline' | 'pov' | 'constraints') => void;
   onOpenChapter?: (chapterId: string) => void;
+  onAiRefine?: () => void;
+  hasPendingAiDraft?: boolean;
   onAction: (action: 'delete' | 'confirm' | 'archive' | 'restore' | 'createChapter') => void;
   editingField?: 'goal' | 'outline' | 'pov' | 'constraints';
   fieldEditor?: React.ReactNode;
@@ -168,6 +262,15 @@ function PlanDetail({ plan, volume, onEdit, onEditField, onOpenChapter, onAction
         </Space>
       </div>
       <Space wrap>
+        {onAiRefine && (
+          <Button
+            className={`spirit-planning-ai-trigger ${hasPendingAiDraft ? 'is-pending' : ''}`}
+            disabled={disabled || plan.status === 'archived'}
+            onClick={onAiRefine}
+          >
+            {hasPendingAiDraft ? '继续审阅补写（待审）' : '书灵补写'}
+          </Button>
+        )}
         <Button icon={<IconEdit />} disabled={disabled} onClick={onEdit}>整页执笔态</Button>
         <Button theme="light" type="primary" onClick={() => onAction('confirm')} disabled={disabled || plan.canonStatus === 'confirmed'}>确认</Button>
         {plan.status === 'archived' || plan.canonStatus === 'archived' ? <Button disabled={disabled} onClick={() => onAction('restore')}>恢复</Button> : <Button disabled={disabled} onClick={() => onAction('archive')}>归档</Button>}
@@ -194,8 +297,8 @@ function InfoBlock({ label, value, onEdit }: { label: string; value: unknown; on
   </section>;
 }
 
-function EmptyState({ title, description }: { title: string; description: string }) {
-  return <div className="spirit-planning-empty"><Text strong>{title}</Text><Text type="tertiary">{description}</Text></div>;
+function EmptyState({ title, description, action }: { title: string; description: string; action?: React.ReactNode }) {
+  return <div className="spirit-planning-empty"><Text strong>{title}</Text><Text type="tertiary">{description}</Text>{action}</div>;
 }
 
 function SheetFooter({ onCancel, onSave, saving }: { onCancel: () => void; onSave: () => void; saving: boolean }) {

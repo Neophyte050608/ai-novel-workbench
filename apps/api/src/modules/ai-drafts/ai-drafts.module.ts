@@ -9,9 +9,10 @@ import { ProjectsModule } from '../projects/projects.module';
 import { CharactersModule } from '../characters/characters.module';
 import { LocationsModule } from '../locations/locations.module';
 import { RelationshipsModule } from '../relationships/relationships.module';
+import { PlanningModule } from '../planning/planning.module';
 
 @Module({
-  imports: [PrismaModule, ChaptersModule, ScenesModule, GenerationReferencesModule, ProjectsModule, CharactersModule, LocationsModule, RelationshipsModule],
+  imports: [PrismaModule, ChaptersModule, ScenesModule, PlanningModule, GenerationReferencesModule, ProjectsModule, CharactersModule, LocationsModule, RelationshipsModule],
   controllers: [AiDraftsController, NewProjectCandidateController],
   providers: [AiDraftsService],
   exports: [AiDraftsService],

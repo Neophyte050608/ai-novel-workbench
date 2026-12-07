@@ -10,6 +10,7 @@ const publicTargets = {
   'relationships:chapters': ['api'],
   'entities:chapters': ['api', 'types'],
   'entities:ai-drafts': ['api', 'types'],
+  'planning:ai-drafts': ['api', 'types', 'useGenerationStream'],
   'planning:chapters': ['api', 'types'],
   'projects:ai-drafts': ['api', 'types', 'useGenerationStream'],
   'projects:chapters': ['ChapterWorkspace'],

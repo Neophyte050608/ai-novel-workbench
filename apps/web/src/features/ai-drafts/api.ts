@@ -1,6 +1,6 @@
 import { apiGet, apiPatch, apiPost } from '../../shared/api/client';
-import type { AiDraftListQuery, ApplyAiDraftInput, CreateAiDraftInput, CreateProjectProfileDraftInput, GenerateChapterScenesInput, GenerateChapterSummaryInput, GenerateChapterVersionInput, GenerateScenePlanInput, GenerateSceneRecapInput, GenerateSceneVersionInput, GenerateStoryEntitiesInput, GeneratedDraft, GeneratedProjectProfileCandidate, GenerationContextPreview, RegenerateAiDraftInput, ReviseProjectProfileInput, UpdateAiDraftInput } from './types';
-export { startProfileStream, startStoryStream, startChapterScenesStream, startScenePlanStream, startSceneVersionStream, startSceneRecapStream, startChapterVersionStream, startChapterSummaryStream, subscribeGeneration, cancelGeneration, getGenerationProgress } from './streaming';
+import type { AiDraftListQuery, ApplyAiDraftInput, CreateAiDraftInput, CreateProjectProfileDraftInput, GenerateChapterPlanInput, GenerateChapterPlansInput, GenerateChapterScenesInput, GenerateChapterSummaryInput, GenerateChapterVersionInput, GenerateScenePlanInput, GenerateSceneRecapInput, GenerateSceneVersionInput, GenerateStoryEntitiesInput, GenerateVolumesInput, GeneratedDraft, GeneratedProjectProfileCandidate, GenerationContextPreview, RegenerateAiDraftInput, ReviseProjectProfileInput, UpdateAiDraftInput } from './types';
+export { startProfileStream, startStoryStream, startVolumesStream, startChapterPlansStream, startChapterPlanStream, startChapterScenesStream, startScenePlanStream, startSceneVersionStream, startSceneRecapStream, startChapterVersionStream, startChapterSummaryStream, subscribeGeneration, cancelGeneration, getGenerationProgress } from './streaming';
 
 function buildQuery(query: AiDraftListQuery = {}) {
   const params = new URLSearchParams();
@@ -53,6 +53,18 @@ export function previewChapterVersionContext(projectId: string, input: GenerateC
 
 export function previewChapterSummaryContext(projectId: string, input: GenerateChapterSummaryInput) {
   return apiPost<GenerationContextPreview>(`/projects/${projectId}/ai-drafts/generation/chapter-summary/context`, input);
+}
+
+export function previewVolumesContext(projectId: string, input: GenerateVolumesInput) {
+  return apiPost<GenerationContextPreview>(`/projects/${projectId}/ai-drafts/generation/volumes/context`, input);
+}
+
+export function previewChapterPlansContext(projectId: string, input: GenerateChapterPlansInput) {
+  return apiPost<GenerationContextPreview>(`/projects/${projectId}/ai-drafts/generation/chapter-plans/context`, input);
+}
+
+export function previewChapterPlanContext(projectId: string, input: GenerateChapterPlanInput) {
+  return apiPost<GenerationContextPreview>(`/projects/${projectId}/ai-drafts/generation/chapter-plan/context`, input);
 }
 
 export function getAiDraft(projectId: string, draftId: string) {

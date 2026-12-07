@@ -85,6 +85,9 @@ export class GenerationTraceService {
         error: [
           'generateProjectProfile',
           'generateStoryEntities',
+          'generateVolumes',
+          'generateChapterPlans',
+          'generateChapterPlan',
           'generateChapterScenes',
           'generateScenePlan',
           'generateScene',
@@ -149,9 +152,17 @@ export class GenerationTraceService {
         if (task.sourceDraftId) {
           try {
             const source = await this.drafts.getHistoricalDraft(projectId, task.sourceDraftId);
-            const expectedTargetId = ['generateChapterScenes', 'generateChapter', 'polishChapter', 'rewriteChapter', 'summarizeChapter'].includes(task.type)
-              ? task.chapterId
-              : task.sceneId;
+            const taskInput = (task.input && typeof task.input === 'object' ? task.input : {}) as Record<string, any>;
+            const request = (taskInput.request && typeof taskInput.request === 'object' ? taskInput.request : {}) as Record<string, any>;
+            const expectedTargetId = task.type === 'generateVolumes'
+              ? projectId
+              : task.type === 'generateChapterPlans'
+                ? (typeof request.volumeId === 'string' && request.volumeId.trim() ? request.volumeId.trim() : projectId)
+                : task.type === 'generateChapterPlan'
+                  ? (typeof request.planId === 'string' && request.planId.trim() ? request.planId.trim() : null)
+                  : ['generateChapterScenes', 'generateChapter', 'polishChapter', 'rewriteChapter', 'summarizeChapter'].includes(task.type)
+                    ? task.chapterId
+                    : task.sceneId;
             if (source.targetId !== expectedTargetId) issues.push({ code: 'target_mismatch', id: task.id, field: 'sourceDraftId' });
           } catch (error) {
             if (!(error instanceof NotFoundException)) throw error;
