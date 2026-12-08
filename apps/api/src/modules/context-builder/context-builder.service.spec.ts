@@ -609,6 +609,93 @@ if (process.env.T03_TEST_DATABASE_URL) test('isolated PostgreSQL counts complete
   }
 });
 
+if (process.env.T03_TEST_DATABASE_URL) test('direct scene generation rechecks edited current plan before consuming preview cache', async () => {
+  const prisma = new PrismaClient({ datasourceUrl: process.env.T03_TEST_DATABASE_URL });
+  const project = await prisma.project.create({ data: { title: 'C2 direct scene source' } });
+  try {
+    const chapter = await prisma.chapter.create({ data: { projectId: project.id, title: 'target' } });
+    const scenes = new ScenesService(prisma as any);
+    const scene = await scenes.createScene(project.id, chapter.id, {});
+    const plan = await scenes.createPlan(project.id, scene.id, { goal: 'old goal' });
+    await scenes.activatePlan(project.id, scene.id, plan.id);
+    const builder = new ContextBuilderService(prisma as any);
+    let captured: AnyRecord | undefined;
+    const execution = { async start(input: AnyRecord) { captured = input.context; await builder.saveSnapshot(input.context); return { taskId: 'test', created: true }; } };
+    const generation = new SceneWritingGenerationService(builder, {} as any, execution as any);
+    const dto = { sceneId: scene.id, chapterId: chapter.id, mode: 'draft' as const, previousChapterCount: 0 };
+    await generation.previewSceneVersion(project.id, dto);
+    await scenes.updatePlan(project.id, plan.id, { goal: 'new goal' });
+    await generation.generateSceneVersion(project.id, dto, true);
+    const cold = await new ContextBuilderService(prisma as any).preview(project.id, { purpose: 'generate_scene', sceneId: scene.id, chapterId: chapter.id, previousChapterCount: 0 });
+    assert.equal(captured!.payload.scenePlan.goal, cold.payload.scenePlan.goal);
+    const snapshot = await prisma.contextSnapshot.findFirstOrThrow({ where: { projectId: project.id } });
+    assert.equal((snapshot.payload as AnyRecord).scenePlan.goal, 'new goal');
+    console.log('C2 direct scene currentPlanId unchanged: generated goal equals cold new goal');
+  } finally {
+    await prisma.project.delete({ where: { id: project.id } });
+    await prisma.$disconnect();
+  }
+});
+
+if (process.env.T03_TEST_DATABASE_URL) test('direct scene generation revalidates current plan and version availability and ownership', async () => {
+  const prisma = new PrismaClient({ datasourceUrl: process.env.T03_TEST_DATABASE_URL });
+  const project = await prisma.project.create({ data: { title: 'C2 availability' } });
+  const foreign = await prisma.project.create({ data: { title: 'foreign' } });
+  try {
+    const chapter = await prisma.chapter.create({ data: { projectId: project.id, title: 'target' } });
+    const other = await prisma.chapter.create({ data: { projectId: project.id, title: 'other' } });
+    const scenes = new ScenesService(prisma as any);
+    for (const change of ['delete-plan', 'archive-plan', 'edit-version', 'same-pointer-version', 'delete-version', 'wrong-version', 'move-chapter', 'move-project'] as const) {
+      const scene = await scenes.createScene(project.id, chapter.id, { title: change });
+      const plan = await scenes.createPlan(project.id, scene.id, { goal: 'before' });
+      const version = await scenes.createVersion(project.id, scene.id, { content: 'before body' });
+      await scenes.activatePlan(project.id, scene.id, plan.id);
+      await scenes.activateVersion(project.id, scene.id, version.id);
+      const builder = new ContextBuilderService(prisma as any);
+      let captured: AnyRecord | undefined;
+      const execution = { async start(input: AnyRecord) { captured = input.context; await builder.saveSnapshot(input.context); return { taskId: change, created: true }; } };
+      const generation = new SceneWritingGenerationService(builder, {} as any, execution as any);
+      const dto = { sceneId: scene.id, chapterId: chapter.id, mode: 'draft' as const, previousChapterCount: 0 };
+      await generation.previewSceneVersion(project.id, dto);
+      if (change === 'delete-plan') {
+        await scenes.deletePlan(project.id, plan.id);
+        await prisma.scene.update({ where: { id: scene.id }, data: { currentPlanId: plan.id } });
+      }
+      if (change === 'archive-plan') await prisma.scenePlan.update({ where: { id: plan.id }, data: { canonStatus: 'archived' } });
+      if (change === 'edit-version') await scenes.updateVersion(project.id, version.id, { content: 'after body' });
+      if (change === 'same-pointer-version') await prisma.sceneVersion.update({ where: { id: version.id }, data: { content: 'changed at same pointer' } });
+      if (change === 'delete-version') {
+        await scenes.deleteVersion(project.id, version.id);
+        await prisma.scene.update({ where: { id: scene.id }, data: { currentVersionId: version.id } });
+      }
+      if (change === 'wrong-version') {
+        const foreignScene = await scenes.createScene(project.id, other.id, { title: 'foreign pointer' });
+        const foreignVersion = await scenes.createVersion(project.id, foreignScene.id, { content: 'foreign body' });
+        await prisma.scene.update({ where: { id: scene.id }, data: { currentVersionId: foreignVersion.id } });
+      }
+      if (change === 'move-chapter') await prisma.scene.update({ where: { id: scene.id }, data: { chapterId: other.id } });
+      if (change === 'move-project') await prisma.scene.update({ where: { id: scene.id }, data: { projectId: foreign.id } });
+      const coldBuilder = new ContextBuilderService(prisma as any);
+      const cold = await coldBuilder.preview(project.id, { purpose: 'generate_scene', sceneId: scene.id, chapterId: chapter.id, previousChapterCount: 0 })
+        .then((value) => ({ value, error: undefined }), (error: Error) => ({ value: undefined, error }));
+      if (cold.error) {
+        await assert.rejects(() => generation.generateSceneVersion(project.id, dto, true), (error: Error) => error.constructor === cold.error!.constructor && error.message === cold.error!.message);
+        assert.equal(captured, undefined);
+      } else {
+        await generation.generateSceneVersion(project.id, dto, true);
+        for (const key of ['scene', 'scenePlan', 'currentVersion']) assert.deepEqual(captured!.payload[key] ?? null, cold.value!.payload[key] ?? null, change);
+        assert.deepEqual(captured!.sourceRefs, cold.value!.sourceRefs, change);
+        const snapshot = await prisma.contextSnapshot.findFirstOrThrow({ where: { projectId: project.id, sceneId: scene.id }, orderBy: { createdAt: 'desc' } });
+        assert.deepEqual((snapshot.payload as AnyRecord).currentVersion ?? null, cold.value!.payload.currentVersion ?? null, change);
+      }
+    }
+    console.log('C2 direct scene plan delete/archive, version revision/delete/wrong pointer and chapter/project move match cold behavior');
+  } finally {
+    await prisma.project.deleteMany({ where: { id: { in: [project.id, foreign.id] } } });
+    await prisma.$disconnect();
+  }
+});
+
 if (process.env.T03_TEST_DATABASE_URL) test('PostgreSQL generation cannot save revoked scene sources from preview cache', async () => {
   const prisma = new PrismaClient({ datasourceUrl: process.env.T03_TEST_DATABASE_URL });
   const project = await prisma.project.create({ data: { title: 'C1 revocation' } });

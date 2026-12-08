@@ -113,20 +113,12 @@ function pickChapter(chapter: AnyRecord) {
 
 function pickVolume(volume: AnyRecord | null) {
   if (!volume) return null;
-  return compactRecord({ id: volume.id, title: volume.title, orderIndex: volume.orderIndex, summary: volume.summary, goal: volume.goal, status: volume.status });
+  return pickFields(volume, ['id', 'title', 'orderIndex', 'summary', 'goal', 'status']);
 }
 
 function pickChapterPlan(plan: AnyRecord | null) {
   if (!plan) return null;
-  return compactRecord({ id: plan.id, volumeId: plan.volumeId, chapterId: plan.chapterId, orderIndex: plan.orderIndex, title: plan.title, goal: plan.goal, outline: plan.outline, pov: plan.pov, constraints: plan.constraints, status: plan.status, canonStatus: plan.canonStatus });
-}
-
-function pickChapterVersion(version: AnyRecord | null) {
-  return pickTextVersion(version, 'chapterId', false);
-}
-
-function pickSceneVersionSummary(version: AnyRecord | null) {
-  return pickTextVersion(version, 'sceneId', true);
+  return pickFields(plan, ['id', 'volumeId', 'chapterId', 'orderIndex', 'title', 'goal', 'outline', 'pov', 'constraints', 'status', 'canonStatus']);
 }
 
 function pickTextVersion(version: AnyRecord | null, parentKey: 'chapterId' | 'sceneId', useStoredCount: boolean) {
@@ -285,7 +277,7 @@ export class ContextBuilderService {
       const profile = built.targetType === 'chapter' ? await this.loadVerifiedChapterProfile(project, dto) : null;
       const chapter = profile?.chapter ?? await this.ensureChapter(project.id, built.chapterId);
       if (JSON.stringify(pickChapter(chapter)) !== JSON.stringify(built.payload.chapter)) return false;
-      if (profile && dto.purpose !== 'generate_chapter_scenes' && JSON.stringify([pickChapterVersion(profile.currentVersion), profile.previousChapterSummaries.map(pickChapterSummary), profile.currentChapterSummary && pickChapterSummary(profile.currentChapterSummary)])
+      if (profile && dto.purpose !== 'generate_chapter_scenes' && JSON.stringify([pickTextVersion(profile.currentVersion, 'chapterId', false), profile.previousChapterSummaries.map(pickChapterSummary), profile.currentChapterSummary && pickChapterSummary(profile.currentChapterSummary)])
         !== JSON.stringify([built.payload.currentVersion ?? null, built.payload.previousChapterSummaries, built.payload.currentChapterSummary ?? null])) return false;
       if ((chapter.currentVersionId ?? null) !== (built.payload.currentVersion?.id ?? null)
         && built.targetType === 'chapter' && dto.purpose !== 'generate_chapter_scenes') return false;
@@ -304,6 +296,10 @@ export class ContextBuilderService {
       if (dto.chapterId && dto.chapterId !== scene.chapterId) throw new BadRequestException('scene does not belong to the supplied chapterId');
       if (JSON.stringify(pickScene(scene)) !== JSON.stringify(built.payload.scene)) return false;
       if (dto.purpose !== 'generate_scene_plan' && (scene.currentVersionId ?? null) !== (built.payload.currentVersion?.id ?? null)) return false;
+      const plan = await this.scenes.findPlanForContext(project.id, scene);
+      if (JSON.stringify(pickScenePlan(plan)) !== JSON.stringify(built.payload.scenePlan ?? null)) return false;
+      const version = dto.purpose === 'generate_scene_plan' ? null : await this.scenes.findCurrentVersionForContext(project.id, scene);
+      if (JSON.stringify(version && pickFields(version, ['id', 'content', 'wordCount', 'source', 'changeSummary'])) !== JSON.stringify(built.payload.currentVersion ?? null)) return false;
     }
     if (dto.volumeId && !await this.planning.findActiveVolume(project.id, dto.volumeId)) throw new NotFoundException(`Volume ${dto.volumeId} not found in project ${project.id}`);
     if (dto.planId) {
@@ -738,7 +734,7 @@ export class ContextBuilderService {
       if (handoff) addSourceRef(refs, 'scene_handoff', handoff.id);
       return compactRecord({
         scene: pickScene(scene), currentPlan: pickScenePlan(plan ?? null),
-        ...(includeVersion ? { currentVersion: pickSceneVersionSummary(version ?? null) } : {}),
+        ...(includeVersion ? { currentVersion: pickTextVersion(version ?? null, 'sceneId', true) } : {}),
         confirmedSummary: summary ? pickSceneSummary(summary) : null,
         confirmedHandoff: handoff ? pickSceneHandoff(handoff) : null,
       });
@@ -772,7 +768,7 @@ export class ContextBuilderService {
       volume: pickVolume(volume),
       chapter: pickChapter(chapter),
       chapterPlan: pickChapterPlan(chapterPlan),
-      ...(!splitting ? { currentVersion: pickChapterVersion(currentVersion) } : {}),
+      ...(!splitting ? { currentVersion: pickTextVersion(currentVersion, 'chapterId', false) } : {}),
       previousChapterSummaries: previousChapterSummaries.map(pickChapterSummary),
       ...(splitting ? { existingScenes: sceneContexts } : {
         currentChapterSummary: currentChapterSummary ? pickChapterSummary(currentChapterSummary) : null,
