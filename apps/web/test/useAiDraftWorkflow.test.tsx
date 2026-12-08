@@ -186,3 +186,108 @@ test('a replaced editor ignores a late save and rejects stale feedback even with
   await assert.rejects(hook.result.current.startGenerate({ instruction: '陈旧反馈' }, [draft]), /待审草案已切换/);
   assert.equal(fetch.mock.callCount(), 1);
 });
+
+test('completion rejects an old result after the editor changes in the same project, scope and storage', async () => {
+  const success = mock.method(Notification, 'success', () => '');
+  const generated = mock.fn(options().onGenerated);
+  const changed = mock.fn(async () => {});
+  const opts = { ...options(), editorKey: 'original', onGenerated: generated, onDraftsChanged: changed };
+  const hook = renderHook((value) => useAiDraftWorkflow(value), { initialProps: opts });
+  await act(() => hook.result.current.startGenerate({ instruction: '原稿' }));
+  hook.rerender({ ...opts, editorKey: 'replacement' });
+  await act(async () => Source.instances[0].emit({ status: 'succeeded', drafts: [{ ...draft, id: 'old-result' }] }));
+  assert.equal(changed.mock.callCount(), 0);
+  assert.equal(generated.mock.callCount(), 0);
+  assert.equal(success.mock.callCount(), 0);
+});
+
+test('completion awaiting draft refresh rejects an editor replacement before delivering its result', async () => {
+  const success = mock.method(Notification, 'success', () => '');
+  let release!: () => void;
+  const changed = mock.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+  const generated = mock.fn(options().onGenerated);
+  const opts = { ...options(), editorKey: 'original', onDraftsChanged: changed, onGenerated: generated };
+  const hook = renderHook((value) => useAiDraftWorkflow(value), { initialProps: opts });
+  await act(() => hook.result.current.startGenerate({ instruction: '原稿' }));
+  act(() => Source.instances[0].emit({ status: 'succeeded', drafts: [draft] }));
+  assert.equal(changed.mock.callCount(), 1);
+  hook.rerender({ ...opts, editorKey: 'replacement' });
+  await act(async () => release());
+  assert.equal(generated.mock.callCount(), 0);
+  assert.equal(success.mock.callCount(), 0);
+});
+
+test('a new task started during completion refresh supersedes the old callback before creation returns', async () => {
+  const success = mock.method(Notification, 'success', () => '');
+  let releaseRefresh!: () => void;
+  let resolveStart!: (result: { taskId: string }) => void;
+  const generated = mock.fn(options().onGenerated);
+  let starts = 0;
+  const changed = mock.fn(() => starts === 1
+    ? new Promise<void>((resolve) => { releaseRefresh = resolve; }) : Promise.resolve());
+  const hook = renderHook(() => useAiDraftWorkflow({
+    ...options(), editorKey: 'original', onGenerated: generated, onDraftsChanged: changed,
+    startStream: async () => ++starts === 1 ? { taskId: 'old-task' }
+      : new Promise<{ taskId: string }>((resolve) => { resolveStart = resolve; }),
+  }));
+  await act(() => hook.result.current.startGenerate({ instruction: '旧任务' }));
+  act(() => Source.instances[0].emit({ status: 'succeeded', drafts: [{ ...draft, id: 'old-result' }] }));
+  let starting!: Promise<void>;
+  act(() => { starting = hook.result.current.startGenerate({ instruction: '新任务' }); });
+  await act(async () => releaseRefresh());
+  assert.equal(generated.mock.callCount(), 0);
+  assert.equal(success.mock.callCount(), 0);
+  assert.equal(hook.result.current.stream.starting, true);
+  await act(async () => { resolveStart({ taskId: 'new-task' }); await starting; });
+  assert.equal(hook.result.current.generating, true);
+  await act(async () => Source.instances[1].emit({ status: 'succeeded', drafts: [{ ...draft, id: 'new-result' }] }));
+  assert.deepEqual(generated.mock.calls.map((call) => call.arguments[0].map((item) => item.id)), [['new-result']]);
+  assert.equal(success.mock.callCount(), 1);
+});
+
+test('returning to the same editor key does not restore ownership of a task from its previous editor session', async () => {
+  mock.method(Notification, 'success', () => '');
+  const generated = mock.fn(options().onGenerated);
+  const opts = { ...options(), editorKey: 'original', onGenerated: generated };
+  const hook = renderHook((value) => useAiDraftWorkflow(value), { initialProps: opts });
+  await act(() => hook.result.current.startGenerate({ instruction: '旧会话' }));
+  hook.rerender({ ...opts, editorKey: 'replacement' });
+  hook.rerender(opts);
+  await act(async () => Source.instances[0].emit({ status: 'succeeded', drafts: [draft] }));
+  assert.equal(generated.mock.callCount(), 0);
+});
+
+test('a restored task can complete in the unchanged editor session', async () => {
+  mock.method(Notification, 'success', () => '');
+  localStorage.setItem('workflow', 'restored-task');
+  const generated = mock.fn(options().onGenerated);
+  const hook = renderHook(() => useAiDraftWorkflow({ ...options(), editorKey: 'original', onGenerated: generated }));
+  await act(async () => Source.instances[0].emit({ status: 'succeeded', drafts: [draft] }));
+  assert.deepEqual(generated.mock.calls[0].arguments[0], [draft]);
+  assert.equal(hook.result.current.generating, false);
+});
+
+test('completion refresh from an old task cannot deliver or dismiss an already accepted new task', async () => {
+  mock.method(Notification, 'success', () => '');
+  let release!: () => void;
+  let starts = 0;
+  const generated = mock.fn(options().onGenerated);
+  const hook = renderHook(() => useAiDraftWorkflow({
+    ...options(), editorKey: 'original', onGenerated: generated,
+    startStream: async () => ({ taskId: `task-${++starts}` }),
+    onDraftsChanged: () => starts === 1 ? new Promise<void>((resolve) => { release = resolve; }) : Promise.resolve(),
+  }));
+  await act(() => hook.result.current.startGenerate({ instruction: '旧任务' }));
+  act(() => Source.instances[0].emit({ status: 'succeeded', drafts: [{ ...draft, id: 'old-result' }] }));
+  await act(() => hook.result.current.startGenerate({ instruction: '新任务' }));
+  act(() => Source.instances[1].emit({ text: '新任务片段' }));
+  await act(async () => release());
+  assert.equal(generated.mock.callCount(), 0);
+  assert.equal(hook.result.current.generating, true);
+  assert.equal(hook.result.current.stream.progress?.taskId, 'task-2');
+  assert.equal(hook.result.current.stream.progress?.text, '新任务片段');
+  await act(async () => Source.instances[1].emit({
+    status: 'succeeded', sequence: 2, drafts: [{ ...draft, id: 'new-result' }],
+  }));
+  assert.deepEqual(generated.mock.calls[0].arguments[0].map((item) => item.id), ['new-result']);
+});

@@ -27,6 +27,10 @@ export function useAiDraftWorkflow<TPreview, TStartParams>(opts: UseAiDraftWorkf
   const identity = `${opts.projectId}:${opts.scopeKey}:${opts.storageKey}:${opts.visible}`;
   const owner = useRef({ identity, mounted: true });
   if (owner.current.identity !== identity) owner.current = { identity, mounted: true };
+  const editor = useRef({ owner: owner.current, key: opts.editorKey });
+  if (editor.current.owner !== owner.current || editor.current.key !== opts.editorKey) {
+    editor.current = { owner: owner.current, key: opts.editorKey };
+  }
   const [preview, setPreview] = useState<TPreview>();
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState('');
@@ -34,9 +38,12 @@ export function useAiDraftWorkflow<TPreview, TStartParams>(opts: UseAiDraftWorkf
   const [feedback, setFeedback] = useState('');
   const [busyAction, setBusyAction] = useState<string>();
   const lock = useRef<object>();
-  const completed = useRef(false);
-  const taskOwners = useRef(new Map<string, typeof owner.current>());
+  type TaskOwner = { scope: typeof owner.current; editor: typeof editor.current };
+  const completed = useRef<TaskOwner>();
+  const activeTask = useRef<TaskOwner>();
+  const taskOwners = useRef(new Map<string, TaskOwner>());
   const current = (token: typeof owner.current) => token === owner.current && token.mounted && latest.current.visible;
+  const currentTask = (task: TaskOwner) => activeTask.current === task && current(task.scope) && editor.current === task.editor;
 
   useEffect(() => {
     const token = owner.current;
@@ -74,7 +81,11 @@ export function useAiDraftWorkflow<TPreview, TStartParams>(opts: UseAiDraftWorkf
   useEffect(() => {
     try {
       const restored = localStorage.getItem(opts.storageKey);
-      if (restored && !taskOwners.current.has(restored)) taskOwners.current.set(restored, owner.current);
+      if (restored && !taskOwners.current.has(restored)) {
+        const task = { scope: owner.current, editor: editor.current };
+        taskOwners.current.set(restored, task);
+        activeTask.current = task;
+      }
     } catch { /* The stream hook also supports browsers without storage access. */ }
   }, [identity, opts.storageKey]);
 
@@ -82,20 +93,22 @@ export function useAiDraftWorkflow<TPreview, TStartParams>(opts: UseAiDraftWorkf
     storageKey: opts.storageKey,
     projectId: opts.projectId,
     onComplete: async (progress) => {
-      const token = owner.current;
-      if (taskOwners.current.get(progress.taskId) !== token) return;
+      const task = taskOwners.current.get(progress.taskId);
+      if (!task || !currentTask(task)) return;
       const options = latest.current;
       const drafts = (progress.drafts ?? []).filter((draft) => draft.projectId === options.projectId && options.acceptDraft(draft));
+      if (taskOwners.current.get(progress.taskId) !== task || !currentTask(task)) return;
       await options.onDraftsChanged();
-      if (!current(token)) return;
+      if (taskOwners.current.get(progress.taskId) !== task || !currentTask(task)) return;
       options.onGenerated(drafts);
-      completed.current = true;
+      if (activeTask.current !== task) return;
+      completed.current = task;
       Notification.success({ title: options.generatedTitle });
     },
   });
   useEffect(() => {
-    if (completed.current && !stream.active) {
-      completed.current = false;
+    if (completed.current && completed.current === activeTask.current && !stream.active) {
+      completed.current = undefined;
       stream.dismiss();
     }
   }, [stream]);
@@ -170,11 +183,14 @@ export function useAiDraftWorkflow<TPreview, TStartParams>(opts: UseAiDraftWorkf
     sources.forEach(validDraft);
     const token = owner.current;
     const options = latest.current;
+    const task = { scope: token, editor: editor.current };
     await stream.start(async (requestKey) => {
-      if (!current(token)) throw new Error('生成工作区已切换');
+      if (!current(token) || editor.current !== task.editor) throw new Error('生成工作区已切换');
       sources.forEach(validDraft);
+      activeTask.current = task;
+      completed.current = undefined;
       const result = await options.startStream(params, requestKey);
-      taskOwners.current.set(result.taskId, token);
+      taskOwners.current.set(result.taskId, task);
       return result;
     });
   }
