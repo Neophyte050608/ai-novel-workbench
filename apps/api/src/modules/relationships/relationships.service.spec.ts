@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { RelationshipsService } from './relationships.service';
 
 type AnyRecord = Record<string, any>;
@@ -26,6 +26,7 @@ function createPrismaStub() {
   const matchesValue = (actual: unknown, expected: unknown): boolean => {
     if (expected && typeof expected === 'object' && !Array.isArray(expected)) {
       const typed = expected as AnyRecord;
+      if ('in' in typed) return typed.in.includes(actual);
       if ('not' in typed) return actual !== typed.not;
     }
     return actual === expected;
@@ -136,12 +137,32 @@ async function testDuplicateDetection() {
 }
 
 async function run() {
+  await testSelectedBatch();
   await testCreateDefaults();
   await testCrossProjectTargetRejected();
   await testEntityQueryMatchesSourceOrTarget();
   await testBidirectionalRelationshipAppearsFromEitherSide();
   await testDuplicateDetection();
   console.log('relationships service behavior tests passed');
+}
+
+async function testSelectedBatch() {
+  const { prisma, relationships } = createPrismaStub();
+  const service = new RelationshipsService(prisma as any);
+  relationships.push(
+    { id: 'r1', projectId: 'project-1', deletedAt: null },
+    { id: 'r2', projectId: 'project-1', deletedAt: null },
+    { id: 'foreign', projectId: 'project-2', deletedAt: null },
+    { id: 'deleted', projectId: 'project-1', deletedAt: new Date() },
+  );
+  let reads = 0;
+  const read = prisma.relationship.findMany;
+  prisma.relationship.findMany = async (args) => { reads++; return read(args); };
+  assert.deepEqual((await service.listSelectedForContext('project-1', ['r2', 'r1', 'r2'])).map((row) => row.id), ['r2', 'r1', 'r2']);
+  assert.equal(reads, 1);
+  assert.deepEqual(await service.listSelectedForContext('project-1', []), []);
+  assert.equal(reads, 1);
+  for (const id of ['missing', 'deleted', 'foreign']) await assert.rejects(() => service.listSelectedForContext('project-1', [id]), NotFoundException);
 }
 
 run().catch((error) => { console.error(error); process.exit(1); });

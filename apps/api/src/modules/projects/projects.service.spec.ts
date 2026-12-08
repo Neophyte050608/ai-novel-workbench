@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { ProjectsService } from './projects.service';
+import { test } from 'node:test';
 
 type AnyRecord = Record<string, any>;
 
@@ -23,13 +24,22 @@ function createPrismaStub() {
     { id: 'task-1', projectId: 'project-1' },
     { id: 'task-2', projectId: 'project-1' },
   ];
+  const generatedDrafts = [
+    { id: 'd1', projectId: 'project-1', deletedAt: null, status: 'pending', targetType: 'story_character' },
+    { id: 'd2', projectId: 'project-1', deletedAt: null, status: 'pending', targetType: 'story_location' },
+    { id: 'd3', projectId: 'project-1', deletedAt: null, status: 'pending', targetType: 'story_relationship' },
+    { id: 'd4', projectId: 'project-1', deletedAt: null, status: 'pending', targetType: 'scene_version' },
+    { id: 'd5', projectId: 'project-1', deletedAt: null, status: 'applied', targetType: 'story_character' },
+    { id: 'd6', projectId: 'project-1', deletedAt: new Date(), status: 'pending', targetType: 'story_location' },
+    { id: 'd7', projectId: 'other', deletedAt: null, status: 'pending', targetType: 'story_character' },
+  ];
 
   const matches = (row: AnyRecord, where?: AnyRecord): boolean => !where || Object.entries(where).every(([key, value]) => {
     if (value && typeof value === 'object' && 'in' in value) return value.in.includes(row[key]);
     return row[key] === value;
   });
 
-  const relationRows: Record<string, AnyRecord[]> = { chapters, characters, worldItems, generationTasks };
+  const relationRows: Record<string, AnyRecord[]> = { chapters, characters, worldItems, generationTasks, generatedDrafts };
   const applyInclude = (row: AnyRecord, include?: AnyRecord) => {
     if (!include?._count?.select) return row;
     const counts = Object.fromEntries(Object.entries(include._count.select).map(([relation, selector]) => {
@@ -72,11 +82,59 @@ function createPrismaStub() {
     tag: makeModel(tags, 'tag'),
     projectGenre: makeModel([], 'project-genre'),
     projectTag: makeModel([], 'project-tag'),
+    generatedDraft: {
+      async groupBy({ where }: AnyRecord) {
+        const counts = new Map<string, number>();
+        for (const draft of generatedDrafts.filter((row) => matches(row, where))) counts.set(draft.projectId, (counts.get(draft.projectId) ?? 0) + 1);
+        return [...counts].map(([projectId, count]) => ({ projectId, _count: { _all: count } }));
+      },
+    },
+    $queryRaw: async () => [],
     $transaction: async (fn: any) => fn(prisma),
   };
 
-  return { prisma };
+  return { prisma, projects };
 }
+
+test('list draft group count equals get filtered count with one batch', async () => {
+  const { prisma, projects } = createPrismaStub();
+  projects.push({ id: 'project-2', title: '空项目', status: 'active', deletedAt: null });
+  const service = new ProjectsService(prisma as any);
+  let batches = 0;
+  const groupBy = prisma.generatedDraft.groupBy;
+  prisma.generatedDraft.groupBy = async (args) => { batches++; return groupBy(args); };
+  const list = await service.list();
+  assert.equal(batches, 1);
+  assert.equal(list[0]._count.generatedDrafts, 3);
+  assert.deepEqual(list[0], await service.get('project-1'));
+  assert.equal(list[1]._count.generatedDrafts, 0);
+  projects.splice(0);
+  assert.deepEqual(await service.list(), []);
+  assert.equal(batches, 1);
+});
+
+test('taxonomy expires at fifteen seconds and update/remove invalidate committed data', async (t) => {
+  t.mock.method(Date, 'now', () => 0);
+  const { prisma } = createPrismaStub();
+  let reads = 0;
+  const read = prisma.projectGenre.findMany;
+  prisma.projectGenre.findMany = async (args) => { reads++; return read(args); };
+  const service = new ProjectsService(prisma as any);
+  await service.getContextTaxonomy('project-1');
+  await service.getContextTaxonomy('project-1');
+  assert.equal(reads, 1);
+  await service.getContextTaxonomy('other');
+  assert.equal(reads, 2);
+  t.mock.method(Date, 'now', () => 15000);
+  await service.getContextTaxonomy('project-1');
+  assert.equal(reads, 3);
+  await service.update('project-1', { title: '更新' });
+  await service.getContextTaxonomy('project-1');
+  assert.equal(reads, 4);
+  await service.remove('project-1');
+  await service.getContextTaxonomy('project-1');
+  assert.equal(reads, 5);
+});
 
 async function testProjectCountsIgnoreSoftDeletedResources() {
   const { prisma } = createPrismaStub();

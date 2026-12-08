@@ -116,6 +116,18 @@ export class LocationsService {
     return location;
   }
 
+  async listSelectedForContext(projectId: string, ids: readonly string[]) {
+    if (!ids.length) return [];
+    await this.ensureProject(projectId);
+    const rows = await this.prisma.location.findMany({ where: { projectId, id: { in: [...ids] }, deletedAt: null } });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.map((id) => {
+      const row = byId.get(id);
+      if (!row) throw new NotFoundException(`Location ${id} not found in project ${projectId}`);
+      return row;
+    });
+  }
+
   async createLocation(projectId: string, dto: CreateLocationDto) {
     this.validateCreateLocation(dto);
     await this.ensureProject(projectId);

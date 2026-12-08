@@ -7,6 +7,7 @@ import { validateWrite, writeSchemas } from '../../common/validation/write-input
 import { lockProject } from '../../infrastructure/prisma/row-lock';
 
 const activeResourceCount = { where: { deletedAt: null } } as const;
+const pendingStoryDraftWhere = { deletedAt: null, status: 'pending', targetType: { in: ['story_character', 'story_location', 'story_relationship'] as string[] } } as const;
 
 const projectInclude = {
   genres: { include: { genre: true }, orderBy: { createdAt: 'asc' as const } },
@@ -17,7 +18,7 @@ const projectInclude = {
       characters: activeResourceCount,
       worldItems: activeResourceCount,
       generationTasks: true,
-      generatedDrafts: { where: { deletedAt: null, status: 'pending', targetType: { in: ['story_character', 'story_location', 'story_relationship'] as string[] } } },
+      generatedDrafts: { where: pendingStoryDraftWhere },
     },
   },
 } as const;
@@ -36,30 +37,44 @@ function uniqueIds(ids?: string[]) {
 
 @Injectable()
 export class ProjectsService {
+  private readonly taxonomyCache = new Map<string, { value: Awaited<ReturnType<ProjectsService['getContextTaxonomy']>>; expiresAt: number }>();
   constructor(private readonly prisma: PrismaService) {}
 
   getActiveProject(projectId: string, client: Prisma.TransactionClient = this.prisma) {
     return client.project.findFirst({ where: { id: projectId, deletedAt: null } });
   }
 
-  async getContextTaxonomy(projectId: string) {
+  async getContextTaxonomy(projectId: string): Promise<{ genres: Prisma.ProjectGenreGetPayload<{ include: { genre: true } }>[]; tags: Prisma.ProjectTagGetPayload<{ include: { tag: true } }>[] }> {
+    const cached = this.taxonomyCache.get(projectId);
+    if (cached && cached.expiresAt > Date.now()) return structuredClone(cached.value);
     const [genres, tags] = await Promise.all([
       this.prisma.projectGenre.findMany({ where: { projectId }, include: { genre: true }, orderBy: { createdAt: 'asc' } }),
       this.prisma.projectTag.findMany({ where: { projectId }, include: { tag: true }, orderBy: { createdAt: 'asc' } }),
     ]);
-    return { genres, tags };
+    const value = { genres, tags };
+    for (const [key, entry] of this.taxonomyCache) if (entry.expiresAt <= Date.now()) this.taxonomyCache.delete(key);
+    this.taxonomyCache.set(projectId, { value: structuredClone(value), expiresAt: Date.now() + 15_000 });
+    return value;
   }
 
   updateProfile(projectId: string, data: Prisma.ProjectUpdateInput, client: Prisma.TransactionClient) {
     return client.project.update({ where: { id: projectId, deletedAt: null }, data });
   }
 
-  list() {
-    return this.prisma.project.findMany({
+  async list() {
+    const { generatedDrafts: _generatedDrafts, ...counts } = projectInclude._count.select;
+    const projects = await this.prisma.project.findMany({
       where: { deletedAt: null },
-      include: projectInclude,
+      include: { ...projectInclude, _count: { select: counts } },
       orderBy: { updatedAt: 'desc' },
     });
+    if (!projects.length) return [];
+    const drafts = await this.prisma.generatedDraft.groupBy({
+      by: ['projectId'], where: { ...pendingStoryDraftWhere, projectId: { in: projects.map((project) => project.id) } },
+      _count: { _all: true },
+    });
+    const draftCounts = new Map(drafts.map((draft) => [draft.projectId, draft._count._all]));
+    return projects.map((project) => ({ ...project, _count: { ...project._count, generatedDrafts: draftCounts.get(project.id) ?? 0 } }));
   }
 
   async get(id: string, client: Prisma.TransactionClient = this.prisma) {
@@ -102,7 +117,7 @@ export class ProjectsService {
     const normalizedTagIds = uniqueIds(tagIds);
     await this.validateRelations(normalizedGenreIds, normalizedTagIds, primaryGenreId);
 
-    return this.prisma.$transaction(async (tx) => {
+    const project = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.project.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
       if (!existing) {
         throw new NotFoundException(`Project ${id} not found`);
@@ -124,10 +139,12 @@ export class ProjectsService {
       }
       return tx.project.update({ where: { id }, data: this.normalizeProjectData(data), include: projectInclude });
     });
+    this.taxonomyCache.delete(id);
+    return project;
   }
 
   async remove(id: string) {
-    return this.prisma.$transaction(async (tx) => {
+    const project = await this.prisma.$transaction(async (tx) => {
       await lockProject(tx, id, true);
       const existing = await tx.project.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
       if (!existing) {
@@ -140,6 +157,8 @@ export class ProjectsService {
         include: projectInclude,
       });
     });
+    this.taxonomyCache.delete(id);
+    return project;
   }
 
   private validateCreate(dto: CreateProjectDto) {

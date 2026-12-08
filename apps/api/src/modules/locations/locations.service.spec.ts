@@ -144,11 +144,29 @@ async function testWhitespaceRelationIdsAreTrimmedBeforeBoundaryChecks() {
 }
 
 async function run() {
+  await testSelectedBatch();
   await testCreateLocationDraftFirstAndTrimmed();
   await testProfileUsesLatestStateRulesAndCurrentFactions();
   await testLocationRelationsEnforceProjectBoundary();
   await testWhitespaceRelationIdsAreTrimmedBeforeBoundaryChecks();
   console.log('locations service behavior tests passed');
+}
+
+async function testSelectedBatch() {
+  const { prisma } = createPrismaStub();
+  const service = new LocationsService(prisma as any);
+  const first = await service.createLocation('project-1', { name: '甲' });
+  const second = await service.createLocation('project-1', { name: '乙' });
+  let reads = 0;
+  const read = prisma.location.findMany;
+  prisma.location.findMany = async (args) => { reads++; return read(args); };
+  assert.deepEqual(await service.listSelectedForContext('project-1', [second.id, first.id, second.id]), [second, first, second]);
+  assert.equal(reads, 1);
+  assert.deepEqual(await service.listSelectedForContext('project-1', []), []);
+  assert.equal(reads, 1);
+  await assert.rejects(() => service.listSelectedForContext('project-1', ['missing']), NotFoundException);
+  await service.deleteLocation('project-1', first.id);
+  await assert.rejects(() => service.listSelectedForContext('project-1', [first.id]), NotFoundException);
 }
 
 run().catch((error) => {

@@ -139,11 +139,29 @@ async function testNumericValidationAndEmptyChapterBoundary() {
 }
 
 async function run() {
+  await testSelectedBatch();
   await testCreateCharacterDraftFirst();
   await testProfileUsesLatestStateAndVisibleIdentities();
   await testProjectBoundaryRejectsForeignCharacter();
   await testNumericValidationAndEmptyChapterBoundary();
   console.log('characters service behavior tests passed');
+}
+
+async function testSelectedBatch() {
+  const { prisma } = createPrismaStub();
+  const service = new CharactersService(prisma as any);
+  const first = await service.createCharacter('project-1', { name: '甲' });
+  const second = await service.createCharacter('project-1', { name: '乙' });
+  let reads = 0;
+  const read = prisma.character.findMany;
+  prisma.character.findMany = async (args) => { reads++; return read(args); };
+  assert.deepEqual(await service.listSelectedForContext('project-1', [second.id, first.id, second.id]), [second, first, second]);
+  assert.equal(reads, 1);
+  assert.deepEqual(await service.listSelectedForContext('project-1', []), []);
+  assert.equal(reads, 1);
+  await assert.rejects(() => service.listSelectedForContext('project-1', ['missing']), NotFoundException);
+  await service.deleteCharacter('project-1', first.id);
+  await assert.rejects(() => service.listSelectedForContext('project-1', [first.id]), NotFoundException);
 }
 
 run().catch((error) => {

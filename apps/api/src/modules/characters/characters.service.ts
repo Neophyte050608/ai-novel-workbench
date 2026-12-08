@@ -126,6 +126,18 @@ export class CharactersService {
     return character;
   }
 
+  async listSelectedForContext(projectId: string, ids: readonly string[]) {
+    if (!ids.length) return [];
+    await this.ensureProject(projectId);
+    const rows = await this.prisma.character.findMany({ where: { projectId, id: { in: [...ids] }, deletedAt: null } });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.map((id) => {
+      const row = byId.get(id);
+      if (!row) throw new NotFoundException(`Character ${id} not found in project ${projectId}`);
+      return row;
+    });
+  }
+
   async createCharacter(projectId: string, dto: CreateCharacterDto) {
     this.validateCreateCharacter(dto);
     await this.ensureProject(projectId);
