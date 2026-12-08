@@ -4,16 +4,18 @@ window.U = window.U || {};
 U.img = (name) => {
   if (window.PROTO_IMG_BASE) return `${window.PROTO_IMG_BASE}/${name}.png`;
   if (typeof location !== 'undefined' && /^\/a\//.test(location.pathname)) return `img/${name}.png`;
+  if (name === 'spirit') return '../../../../apps/web/public/live2d/book-spirit/fallback-portrait.png';
   return `../../../../apps/web/src/assets/book-spirit/optimized/book-spirit-character-${name}.png`;
 };
 
-/* 工作台导航：将「故事准备」升级为串联全书 6 阶 AI 生成的「书灵推演台」 */
+/* 工作台导航：保留「书灵推演台」作为 L3 宽屏批量工坊与全书待审总站（方案 A） */
 V.nav = [
   {
     title: '执笔创作',
     items: [
       ['info', '卷', '小说卷宗'],
       ['preparation', '灵', '书灵推演台', () => {
+        if (window.BS?.allPendingDrafts) return BS.allPendingDrafts().length;
         const p1 = D.prepRounds.reduce((t, r) => t + r.drafts.filter((d) => d.status === 'pending').length, 0);
         const p2 = (D.studio?.worldBundleDrafts || []).filter((d) => d.status === 'pending').length;
         return p1 + p2;
@@ -82,10 +84,13 @@ V.shell = (active, body, opts = {}) => {
         return `<button class="wb-item ${k === active ? 'on' : ''}" data-goto="${k}"><span class="glyph">${glyph}</span><span>${label}</span>${flag ? `<span class="tag light new-flag">${flag}</span>` : n ? `<span class="wb-count">${n}</span>` : ''}</button>`;
       }).join('')}
       </div>`).join('')}
-    <div class="wb-spirit" style="cursor:pointer" data-goto="preparation" title="前往书灵推演台">
-      <div class="spirit-ava" data-mood="${mood}" ${count ? `data-count="${count}"` : ''}><img src="${U.img('avatar')}" alt=""></div>
-      <div class="small"><div class="serif">书灵在侧</div><div class="muted">${moodText}</div></div>
-    </div>
+    <button type="button" class="wb-spirit-lite" data-bs-rail-toggle title="唤出 / 切换右下角 Live2D 案头书灵">
+      <span class="wb-spirit-lite__dot"></span>
+      <span class="wb-spirit-lite__copy">
+        <b>案头书灵 · Ctrl+K</b>
+        <span data-bs-rail-status>${pend > 0 ? `案头伴写中 · ${pend} 笺待审` : '案头伴写中 · 可任意拖拽'}</span>
+      </span>
+    </button>
   </aside>
   <div class="wb-main">${body}</div>
 </div>`;

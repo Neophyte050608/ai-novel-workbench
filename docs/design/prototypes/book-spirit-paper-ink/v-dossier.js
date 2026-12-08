@@ -100,8 +100,8 @@ ${V.moduleHead(
   '在宣纸阅读态上直接改字，或切入整页执笔态一次大修；每一项旁均可原地请书灵补写/润色。',
   `${DZ.fullEdit
     ? '<button class="btn ink" id="dzFullSaveTop">保存全部改动</button><button class="btn" id="dzFullCancelTop">退出执笔</button>'
-    : '<button class="btn light" id="dzToStudio">去书灵推演台</button><button class="btn ink" id="dzEnterEdit">整页执笔态</button><button class="btn ghost" id="dzDel">删除</button>'}`,
-  '已取消覆盖全屏的大编辑弹窗：默认阅读态下点任意字段的「改 / 补写」（或双击正文）即可原地编辑，点「请书灵润色/补写」在段下直接浮出灵光建议；大改时点「整页执笔态」，左侧 20 项目录仍可随时对照跳转。'
+    : '<button class="btn light" type="button" data-bs-l2="dossier-revise">请书灵修订卷宗</button><button class="btn ink" id="dzEnterEdit">整页执笔态</button><button class="btn ghost" id="dzDel">删除</button>'}`,
+  'v7 入口收敛：顶栏仅留 1 个「请书灵修订卷宗」（打开 L2 880px 灵案双栏）与字段旁 L1 原位补写；批量推演世界/人物归由案头书灵或左侧「书灵推演台」进入。'
 )}
 <div class="dz">
   <nav class="dz-toc paper">

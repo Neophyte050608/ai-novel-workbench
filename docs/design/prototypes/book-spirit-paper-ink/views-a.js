@@ -3,12 +3,52 @@ window.V = window.V || {};
 V.lang = () => `
 <div class="lang-hero paper">
   <div class="lang-hero__copy">
-    <div class="kicker">DESIGN DIRECTION · 纸上有灵 · v6 原地执笔 · 推演台 · 全域关系脉络</div>
+    <div class="kicker">DESIGN DIRECTION · 纸上有灵 · v7.2 案头空间化交互</div>
     <h1>纸是底，墨是你，光是她，<br>印是定论，金线是因果。</h1>
-    <p class="muted">整套界面以书灵为锚：宣纸米白为底，墨黑立骨，金线织序，朱砂落定。淡紫蓝灵光只属于书灵——只有 AI 在做事、记忆被唤起时才出现。v6 在「原地执笔」与 6 阶「书灵推演台」基础上，将关系脉络升级为三视角全域因果网（人物/全域/势力格局），支持点击金线原地执笔与阶段演进、灵光待审层叠加及书灵诊脉。</p>
-    <div class="lang-hero__tags"><span class="tag">宣纸 · 底</span><span class="tag">墨 · 结构</span><span class="tag gold">金线 · 秩序</span><span class="tag light">灵光 · AI</span><span class="seal">朱印</span><span class="tag" style="color:var(--jade);border-color:var(--jade)">青玉 · 系统</span></div>
+    <p class="muted">告别传统后台表单与右下角客服方框。v7.2 让 <b>Live2D 案头书灵</b> 真正走进宣纸空间干活：<b>① 推演台升级为 100% 宣纸沙盘桌</b>（SVG 因果金线铺牌、点牌原位展卷、底部悬浮递笺）；<b>② 书灵改为无框环身灵签 + 拖放指读</b>（把她拖到任意正文/字段/纸牌上松手即原地微修）；<b>③ 长文生成改用硫酸描图纸「灵光夹页」</b>，书灵不被黑遮罩压死，自动滑停纸角伴写。</p>
+    <div class="lang-hero__tags"><span class="tag">宣纸 · 沙盘案头</span><span class="tag">墨 · 正史</span><span class="tag gold">金线 · 因果</span><span class="tag light">灵光 · 唯一书灵域</span><span class="seal">朱印</span></div>
   </div>
   <img class="lang-hero__art" src="${U.img('portrait')}" alt="">
+</div>
+
+<div class="section-title"><h2>v7.2 三大空间交互创新（直接点开或拖着右下角书灵实测）</h2><span class="muted small">不堆横幅 · 不套聊天框 · 不挤小弹窗 · 守住宣纸水墨与草稿优先底色</span></div>
+<div class="v7-matrix">
+  <article class="paper v7-tier is-l3">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><span class="bs-tier-badge t-l3">创新一 · 宣纸推演沙盘</span><span class="v7-tier__w">100% 整屏展案</span></div>
+    <h3 class="serif">因果金线铺牌 · 原位展卷</h3>
+    <ul>
+      <li>彻底砍掉左栏固定表单与多层横幅，只留<b>顶缘极简墨尺 + 宽阔沙盘桌 + 底部悬浮递笺条</b>。</li>
+      <li>联动实体横向铺牌并用真实 <b>SVG 金线</b> 相连，悬停高亮关联因果；骨架草图与灵光排阵同桌演化。</li>
+      <li>点任意牌原位展开 <b>780px 宣纸长卷</b> 细审改字与盖印落墨。</li>
+    </ul>
+    <div class="v7-tier__foot">
+      <button class="btn sm ink" type="button" data-lang-demo="v7-l3">进入宣纸推演沙盘</button>
+    </div>
+  </article>
+  <article class="paper v7-tier is-spirit">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><span class="tag light">创新二 · 环身灵签 + 拖放指读</span><span class="v7-tier__w">Live2D 空间交互</span></div>
+    <h3 class="serif">轻点展灵签 · 拖到哪看哪</h3>
+    <ul>
+      <li>干掉 380px 客服方盒：轻点书灵，身侧阶梯浮出 <b>3 枚无框宣纸短签</b> + 一句话墨线交代条。</li>
+      <li><b>拖放指读（Drag-to-Act）</b>：直接把右下角书灵拖到章节正文、卷宗/人物空字段或沙盘纸牌上松手，纸块感应发光并就地触发原位微修！</li>
+    </ul>
+    <div class="v7-tier__foot">
+      <button class="btn sm light" type="button" data-lang-demo="v7-slip">展开环身灵签</button>
+      <button class="btn sm" type="button" data-lang-demo="v7-l1">去正文试拖放 / 划词</button>
+    </div>
+  </article>
+  <article class="paper v7-tier is-l2">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><span class="bs-tier-badge t-l2">创新三 · 灵光夹页伴写</span><span class="v7-tier__w">硫酸描图纸 · 980px</span></div>
+    <h3 class="serif">书灵滑停纸角 · 85% 沉浸稿面</h3>
+    <ul>
+      <li>取代传统黑遮罩双栏弹窗：抽出半透明宽幅宣纸夹页，支持一键切换「<b>对照原文</b>」。</li>
+      <li><b>Live2D 书灵不被遮罩盖死</b>，自动滑停到夹页右下角执笔伴写，落墨后微笑致意并自动归位。</li>
+    </ul>
+    <div class="v7-tier__foot">
+      <button class="btn sm light" type="button" data-lang-demo="v7-l2">铺开灵光夹页体验</button>
+      <button class="btn sm ghost" type="button" data-lang-demo="v7-whisper">演示灵签轻语</button>
+    </div>
+  </article>
 </div>
 
 <div class="section-title"><h2>色板 · 取自书灵本身</h2><span class="muted small">点右上角「夜读」看深色：暖墨黑底，灵光成为唯一冷光</span></div>

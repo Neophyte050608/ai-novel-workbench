@@ -1,21 +1,25 @@
-/* 书灵推演台：串联全书六阶因果生长流（立意卷宗 → 世界法则与舆图 → 群像与关系网 → 卷纲与章纲 → 场景拆解 → 执笔与记忆闭环）
-   统一三拍节奏：一·递纸笺（透明金线上下文） → 二·定骨架（轻排盘可直改） → 三·灵光落墨（实体纸型灵光卡 + 因果联动包 + 单卡重拟） */
+/* 书灵推演台（v7.2 · 宣纸推演沙盘）：
+   顶缘极简墨尺 + 100% 宣纸沙盘桌（SVG 因果金线铺牌 + 点牌 780px 原位展卷细审 + 骨架/灵光同桌演化） + 底部悬浮宣纸递笺条 */
 const PR = {
   stage: 'world', // dossier | world | cast | planning | scenes | writing
-  beat: 3,        // 1: 递纸笺 | 2: 定骨架 | 3: 灵光落墨
+  mode: 'board',  // 'board' (灵光排阵) | 'skeleton' (骨架草图)
+  beat: 3,        // 保留兼容旧链接与快捷跳转
   intentIdx: 0,
   note: '',
+  ctxOpen: false,
+  unfoldId: null,
+  hoverId: null,
   editing: new Set(),
   cardFeedback: {},
   stream: null,
   timer: null,
   dossierDrafts: [
-    { id: 'dd_intro', targetType: 'dossier_field', fieldKey: 'intro', label: '介绍', status: 'pending', selected: true,
-      payload: { name: '介绍（intro）', text: '这是一本关于“被记住”的书。雾港城的雾会吞掉名字，而一个只会抄书的少年决定把每个消失的人重新写回世上——哪怕代价是他自己的名字。' } },
-    { id: 'dd_seed', targetType: 'dossier_field', fieldKey: 'storySeed', label: '故事种子', status: 'pending', selected: true,
-      payload: { name: '故事种子（storySeed）', text: '一页不属于任何书的空白残章，每逢雾起便自行渗出半行湿墨，写着下一个即将被全城遗忘之人的名字。' } },
-    { id: 'dd_tone', targetType: 'dossier_field', fieldKey: 'tone', label: '基调', status: 'pending', selected: true,
-      payload: { name: '基调（tone）', text: '清冷克制，悬疑之下保有温度；雾既是吞噬名字的灾厄，也是旧秘密的庇护。' } },
+    { id: 'dd_intro', targetType: 'dossier_field', fieldKey: 'intro', label: '介绍', status: 'pending', selected: true, links: ['承接 → [本轮] 故事种子'],
+      payload: { name: '介绍（intro）', role: '面向读者的核心钩子', text: '这是一本关于“被记住”的书。雾港城的雾会吞掉名字，而一个只会抄书的少年决定把每个消失的人重新写回世上——哪怕代价是他自己的名字。' } },
+    { id: 'dd_seed', targetType: 'dossier_field', fieldKey: 'storySeed', label: '故事种子', status: 'pending', selected: true, links: ['定调 → [本轮] 基调'],
+      payload: { name: '故事种子（storySeed）', role: '开篇意象起点', text: '一页不属于任何书的空白残章，每逢雾起便自行渗出半行湿墨，写着下一个即将被全城遗忘之人的名字。' } },
+    { id: 'dd_tone', targetType: 'dossier_field', fieldKey: 'tone', label: '基调', status: 'pending', selected: true, links: [],
+      payload: { name: '基调（tone）', role: '全书情绪温度', text: '清冷克制，悬疑之下保有温度；雾既是吞噬名字的灾厄，也是旧秘密的庇护。' } },
   ],
 };
 
@@ -32,68 +36,160 @@ PR.draftsOf = (stageId = PR.stage) => {
 
 PR.pendingCount = (stageId) => PR.draftsOf(stageId).filter((d) => d.status === 'pending').length;
 
-PR.stageBadge = (s) => {
-  const pend = PR.pendingCount(s.id);
-  if (pend > 0) return `<span class="tag light">${pend} 份灵稿待审</span>`;
-  if (s.id === 'dossier') return `<span>已填 ${D.projectGroups.flatMap((g) => g.fields).filter(([k]) => D.project[k]).length}/20</span>`;
-  if (s.id === 'world') return `<span>${D.factions.length} 势 · ${D.locations.length} 地 · ${D.rules.length} 界</span>`;
-  if (s.id === 'cast') return `<span>${D.characters.length} 人 · ${D.relationships.length} 络</span>`;
-  if (s.id === 'planning') return `<span>${D.volumes.length} 卷 · ${D.chapterPlans.length} 纲</span>`;
-  if (s.id === 'scenes') return `<span>${D.scenes.length} 场已排</span>`;
-  return `<span>第 3 章执笔中</span>`;
-};
-
 PR.defaultNote = () => {
   const s = PR.stageObj();
   return s.intents[PR.intentIdx]?.[1] || '';
 };
 
 PR.kindMeta = (t) => ({
-  dossier_field: { glyph: '卷', band: 'name', tag: '卷宗字段' },
-  story_faction: { glyph: '势', band: 'sigil', tag: '势力 · 印信' },
-  story_location: { glyph: '地', band: 'map', tag: '地点 · 舆图' },
-  story_rule: { glyph: '界', band: 'law', tag: '规则 · 律令' },
-  story_item: { glyph: '器', band: 'item', tag: '器物 · 器物签' },
-  story_character: { glyph: '人', band: 'name', tag: '人物 · 名帖' },
-  story_relationship: { glyph: '络', band: 'lineage', tag: '关系 · 金线' },
-  chapter_plan: { glyph: '纲', band: 'map', tag: '章纲 · 节拍' },
-  scene_plan: { glyph: '场', band: 'name', tag: '场景 · 戏牌' },
-}[t] || { glyph: '灵', band: 'name', tag: '灵稿提案' });
+  dossier_field: { glyph: '卷', tag: '卷宗字段' },
+  story_faction: { glyph: '势', tag: '势力 · 印信' },
+  story_location: { glyph: '地', tag: '地点 · 舆图' },
+  story_rule: { glyph: '界', tag: '规则 · 律令' },
+  story_item: { glyph: '器', tag: '器物 · 器物签' },
+  story_character: { glyph: '人', tag: '人物 · 名帖' },
+  story_relationship: { glyph: '络', tag: '关系 · 金线' },
+  chapter_plan: { glyph: '纲', tag: '章纲 · 节拍' },
+  scene_plan: { glyph: '场', tag: '场景 · 戏牌' },
+}[t] || { glyph: '灵', tag: '灵稿提案' });
 
-PR.renderDraftCard = (d) => {
+PR.cardTitle = (d) => {
+  const p = d.payload || {};
+  return d.targetType === 'story_relationship'
+    ? `${p.relationType || '关系'} · ${p.label || '人物脉络'}`
+    : (p.name || p.title || d.label || '未命名提案');
+};
+
+PR.cardRole = (d) => {
+  const p = d.payload || {};
+  return p.role || p.narrativeRole || p.factionType || p.locationType || p.ruleType || p.pov || PR.kindMeta(d.targetType).tag;
+};
+
+PR.cardExcerpt = (d) => {
+  const p = d.payload || {};
+  return p.text || p.summary || p.description || p.personality || p.goal || p.outline || p.ideology || '点击展卷查看完整字段并审阅落墨。';
+};
+
+/* ---------- 计算沙盘卡片之间的因果金线（纯前端解析 links / 因果顺序） ---------- */
+PR.computeEdges = (items, isSkel) => {
+  const edges = [];
+  const seen = new Set();
+  const norm = (s) => String(s || '').replace(/（.*?）/g, '').trim();
+  const titleOf = (x) => norm(isSkel ? x.title : PR.cardTitle(x));
+
+  items.forEach((src) => {
+    const links = src.links || [];
+    links.forEach((raw) => {
+      const m = String(raw).match(/^([^→]+?)→\s*(?:\[本轮\]\s*)?(.+)$/);
+      const label = m ? m[1].trim() : '因果';
+      const targetName = norm(m ? m[2] : raw);
+      const dst = items.find((x) => x.id !== src.id && (titleOf(x).includes(targetName) || targetName.includes(titleOf(x))));
+      if (dst) {
+        const pairKey = [src.id, dst.id].sort().join('::');
+        if (!seen.has(pairKey)) {
+          seen.add(pairKey);
+          edges.push({ from: src.id, to: dst.id, label });
+        }
+      }
+    });
+  });
+
+  /* 若没有显式内部连线（如章纲/场景顺承或人物群像），自动拉出秩序金线 */
+  if (!edges.length && items.length >= 2) {
+    for (let i = 0; i < items.length - 1; i++) {
+      const label = PR.stage === 'planning' ? '续章' : PR.stage === 'scenes' ? '交接' : PR.stage === 'cast' ? '同卷群像' : '承接';
+      edges.push({ from: items[i].id, to: items[i + 1].id, label });
+    }
+  }
+  return edges;
+};
+
+/* ---------- 渲染单张沙盘纸牌（极简 3 行精要，绝不拥挤） ---------- */
+PR.renderSandCard = (d) => {
   const km = PR.kindMeta(d.targetType);
-  const p = d.payload;
+  const title = PR.cardTitle(d);
+  const role = PR.cardRole(d);
+  const excerpt = PR.cardExcerpt(d);
+  const done = d.status !== 'pending';
+  const statusTag = d.status === 'applied'
+    ? '<span class="seal">已落墨</span>'
+    : d.status === 'discarded'
+      ? '<span class="cmark cmark--faded">已光散</span>'
+      : '<span class="tag light">灵 · 待审</span>';
+
+  return `<article class="sb-card ${d.status === 'applied' ? 'is-applied' : d.status === 'discarded' ? 'is-discarded' : ''}" data-sb-id="${d.id}" data-prd="${d.id}">
+    <div class="sb-card__top">
+      <span class="sb-card__glyph">${km.glyph}</span>
+      <h4 class="sb-card__title">${U.esc(title)}</h4>
+      ${statusTag}
+    </div>
+    <div class="sb-card__role">${U.esc(role)}</div>
+    <p class="sb-card__excerpt">${U.esc(excerpt)}</p>
+    ${(d.links || []).length ? `<div class="sb-card__links">${d.links.slice(0, 2).map((lk) => `<span class="sb-card__link">${U.esc(lk.replace(/\[本轮\]\s*/g, ''))}</span>`).join('')}</div>` : ''}
+    <div class="sb-card__ops">
+      <button class="btn sm ghost" type="button" data-sb-unfold="${d.id}">展卷细审</button>
+      <span class="grow"></span>
+      ${!done ? `
+        <button class="btn sm ghost" type="button" data-pr-discard="${d.id}">光散</button>
+        <button class="btn sm ink" type="button" data-pr-apply="${d.id}">落墨</button>
+      ` : '<span class="small muted">点卡片可回看</span>'}
+    </div>
+  </article>`;
+};
+
+PR.renderSkelCard = (sk) => `
+  <article class="sb-card is-skel ${sk.selected ? '' : 'is-off'}" data-sb-id="${sk.id}">
+    <div class="sb-card__top">
+      <input type="checkbox" data-sk-sel="${sk.id}" ${sk.selected ? 'checked' : ''} title="勾选以展开">
+      <span class="sb-card__glyph">${sk.glyph}</span>
+      <input class="sb-skel-in" data-sk-title="${sk.id}" value="${U.esc(sk.title)}">
+      <button class="btn ghost sm" type="button" data-sk-del="${sk.id}" title="移出草图">×</button>
+    </div>
+    <div class="sb-card__role">${U.esc(sk.role)}</div>
+    <textarea class="sb-skel-note" data-sk-note="${sk.id}" rows="3">${U.esc(sk.note)}</textarea>
+    ${(sk.links || []).length ? `<div class="sb-card__links">${sk.links.slice(0, 2).map((lk) => `<span class="sb-card__link">${U.esc(lk.replace(/\[本轮\]\s*/g, ''))}</span>`).join('')}</div>` : ''}
+  </article>`;
+
+/* ---------- 点牌原位「展卷细审」（780px 宽幅宣纸阅读与编辑面板） ---------- */
+PR.renderUnfold = (drafts) => {
+  if (!PR.unfoldId) return '';
+  const idx = drafts.findIndex((x) => x.id === PR.unfoldId);
+  const d = drafts[idx];
+  if (!d) return '';
+  const km = PR.kindMeta(d.targetType);
+  const p = d.payload || {};
   const done = d.status !== 'pending';
   const edit = PR.editing.has(d.id);
-  const title = d.targetType === 'story_relationship' ? `${p.relationType} · ${p.label || '人物关系'}` : (p.name || p.title || d.label);
-  const statusTag = d.status === 'applied' ? '<span class="seal">已落墨</span>' : d.status === 'discarded' ? '<span class="cmark cmark--faded">已光散</span>' : '<span class="tag light">灵 · 待审</span>';
+  const title = PR.cardTitle(d);
+  const prev = idx > 0 ? drafts[idx - 1] : null;
+  const next = idx < drafts.length - 1 ? drafts[idx + 1] : null;
 
-  let content = '';
+  let detailHtml = '';
   if (edit && !done) {
     if (d.targetType === 'dossier_field') {
-      content = `<div class="f-grid" data-pr-form="${d.id}">${U.fText('text', d.label, p.text, { rows: 4 })}</div>`;
+      detailHtml = `<div class="f-grid" data-pr-form="${d.id}">${U.fText('text', d.label, p.text, { rows: 5 })}</div>`;
     } else if (d.targetType === 'story_rule') {
-      content = `<div class="f-grid" data-pr-form="${d.id}">
+      detailHtml = `<div class="f-grid" data-pr-form="${d.id}">
         ${U.fInput('title', '规则标题', p.title, { span: true })}
         ${U.fInput('ruleType', '规则类型', p.ruleType || '')}${U.fInput('priority', '优先级', p.priority || '高')}
-        ${U.fText('summary', '规则简介', p.summary || '', { rows: 2 })}
+        ${U.fText('summary', '规则简介', p.summary || '', { rows: 3 })}
         ${U.fText('cost', '代价', p.cost || '', { rows: 2 })}
         ${U.fText('violationConsequence', '违背后果', p.violationConsequence || '', { rows: 2 })}
       </div>`;
     } else if (d.targetType === 'story_relationship') {
-      content = `<div class="f-grid" data-pr-form="${d.id}">
+      detailHtml = `<div class="f-grid" data-pr-form="${d.id}">
         ${U.fSelect('relationType', '关系类型', p.relationType, D.relTypes)}
         ${U.fInput('label', '关系标签', p.label || '')}
-        ${U.fText('description', '说明', p.description || '', { rows: 2 })}
+        ${U.fText('description', '关系说明', p.description || '', { rows: 3 })}
       </div>`;
     } else {
-      content = `<div class="f-grid" data-pr-form="${d.id}">
+      detailHtml = `<div class="f-grid" data-pr-form="${d.id}">
         ${U.fInput(p.title !== undefined && !p.name ? 'title' : 'name', '名称 / 标题', p.name || p.title || '', { span: true })}
-        ${p.summary !== undefined ? U.fText('summary', '简介', p.summary, { rows: 2 }) : ''}
+        ${p.summary !== undefined ? U.fText('summary', '核心简介', p.summary, { rows: 3 }) : ''}
         ${p.personality !== undefined ? U.fText('personality', '性格', p.personality, { rows: 2 }) : ''}
         ${p.motivation !== undefined ? U.fText('motivation', '动机', p.motivation, { rows: 2 }) : ''}
         ${p.goal !== undefined ? U.fText('goal', '目标', p.goal, { rows: 2 }) : ''}
-        ${p.outline !== undefined ? U.fText('outline', '大纲 / 剧情', p.outline, { rows: 3 }) : ''}
+        ${p.outline !== undefined ? U.fText('outline', '大纲 / 背景', p.outline, { rows: 4 }) : ''}
         ${p.conflict !== undefined ? U.fText('conflict', '核心冲突', p.conflict, { rows: 2 }) : ''}
         ${p.ideology !== undefined ? U.fText('ideology', '核心理念', p.ideology, { rows: 2 }) : ''}
         ${p.atmosphere !== undefined ? U.fText('atmosphere', '氛围 / 规则', p.atmosphere, { rows: 2 }) : ''}
@@ -101,240 +197,236 @@ PR.renderDraftCard = (d) => {
     }
   } else if (d.targetType === 'dossier_field') {
     const cur = D.project[d.fieldKey] || '';
-    content = `<div class="pr-card__grid">
+    detailHtml = `<div class="pr-card__grid">
       <div class="plan-f"><span>当前卷宗</span><p class="serif ${cur ? '' : 'muted'}">${U.esc(cur || '（未落笔）')}</p></div>
-      <div class="plan-f" style="border-color:color-mix(in srgb,var(--light) 35%,transparent)"><span>书灵提案</span><p class="serif">${U.esc(p.text)}</p></div>
+      <div class="plan-f" style="border-color:color-mix(in srgb,var(--light) 42%,transparent)"><span>书灵提案</span><p class="serif">${U.esc(p.text)}</p></div>
     </div>`;
   } else if (d.targetType === 'story_rule') {
-    content = `<p class="serif" style="margin:0;font-size:14.5px">${U.esc(p.summary)}</p>
+    detailHtml = `<p class="serif" style="margin:0;font-size:15.5px;line-height:1.9">${U.esc(p.summary)}</p>
       <div class="wd-rule-box">
         <div class="wd-callout"><b>代价</b><span class="small">${U.esc(p.cost)}</span></div>
         <div class="wd-callout gold"><b>违背后果</b><span class="small">${U.esc(p.violationConsequence)}</span></div>
       </div>
       <div class="pr-card__grid"><div class="plan-f"><span>触发条件</span><p>${U.esc(p.condition)}</p></div><div class="plan-f"><span>生效效果</span><p>${U.esc(p.effect)}</p></div></div>`;
-  } else if (d.targetType === 'story_relationship') {
-    const map = d.endpointMap || {};
-    const epName = (k) => D.charById[k]?.name || PR.draftsOf('cast').find((x) => x.payload?.key === k)?.payload?.name || k;
-    content = `<div class="pr-endpoint">
-      <b>${U.esc(epName(p.sourceKey))}</b>
-      <span class="tag gold">${U.esc(p.relationType)} · ${U.esc(p.label)}</span>
-      <span>→ <b>${U.esc(epName(p.targetKey))}</b></span>
-      <span class="grow"></span>
-      <label class="small muted">源端点映射：
-        <select class="f-select" style="width:auto;display:inline-block;padding:2px 8px;font-size:12px" data-pr-ep="${d.id}:${p.sourceKey}">
-          <option value="">随本轮人物落墨自动绑定</option>
-          ${D.characters.slice(0, 6).map((c) => `<option value="${c.id}" ${map[p.sourceKey] === c.id ? 'selected' : ''}>已有：${c.name}</option>`).join('')}
-        </select>
-      </label>
-    </div>
-    <p class="serif" style="margin:0;font-size:14px">${U.esc(p.description)}</p>`;
   } else {
     const pairs = [
-      ['定位 / 类型', p.role || p.factionType || p.locationType || p.pov],
-      ['核心简介', p.summary],
+      ['定位 / 类型', p.role || p.narrativeRole || p.factionType || p.locationType || p.pov],
+      ['核心简介', p.summary || p.description],
       ['性格 / 理念', p.personality || p.ideology],
       ['动机 / 目标', p.motivation || p.goal],
       ['大纲 / 背景', p.outline || p.background],
       ['冲突 / 氛围', p.conflict || p.atmosphere],
-      ['进入规则 / 下场钩子', p.accessRule || p.nextHook || p.constraints],
+      ['规则 / 钩子', p.accessRule || p.nextHook || p.constraints],
     ].filter(([, v]) => v);
-    content = `<div class="pr-card__grid">${pairs.map(([l, v]) => `<div class="plan-f"><span>${l}</span><p class="serif">${U.esc(v)}</p></div>`).join('')}</div>`;
+    detailHtml = `<div class="pr-card__grid">${pairs.map(([k, v]) => `<div class="plan-f"><span>${k}</span><p class="serif">${U.esc(v)}</p></div>`).join('')}</div>`;
   }
 
-  return `<article class="pr-card ${done ? 'applied' : ''}" data-prd="${d.id}">
-    <div class="ent__band ${km.band}" style="margin:-16px -18px 2px;padding:7px 16px">
-      ${!done ? `<input type="checkbox" data-pr-sel="${d.id}" ${d.selected ? 'checked' : ''} style="margin-right:4px">` : ''}
-      <span class="glyph">${km.glyph}</span>
-      <span>${km.tag}</span>
-      <b class="serif" style="font-size:15px;color:var(--ink);margin-left:4px">${U.esc(title)}</b>
-      <span class="grow"></span>
-      ${statusTag}
-    </div>
-    ${(d.links || []).length ? `<div class="td-links">${d.links.map((lk) => `<span class="td-link-tag">⟶ ${U.esc(lk)}</span>`).join('')}</div>` : ''}
-    ${content}
-    ${!done ? `
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <button class="btn sm ink" type="button" data-pr-apply="${d.id}">落墨采用</button>
-        ${edit
-          ? `<button class="btn sm" type="button" data-pr-save="${d.id}">保存微调</button><button class="btn sm ghost" type="button" data-pr-edit="${d.id}">取消</button>`
-          : `<button class="btn sm" type="button" data-pr-edit="${d.id}">原地微调</button>`}
-        <button class="btn sm ghost" type="button" data-pr-discard="${d.id}">光散丢弃</button>
-      </div>
-      <div class="td-card-fb">
-        <input data-pr-fb="${d.id}" value="${U.esc(PR.cardFeedback[d.id] || '')}" placeholder="对这一张不满意？写一句意见让书灵单独重拟（例：代价再重一点 / 性格更克制）">
-        <button class="btn sm light-text" type="button" data-pr-rewrite="${d.id}">重拟这张</button>
-      </div>` : ''}
-  </article>`;
-};
+  return `<div class="sb-unfold-mask" id="sbUnfoldMask">
+    <section class="sb-unfold">
+      <header class="sb-unfold__head">
+        <span class="sb-card__glyph">${km.glyph}</span>
+        <div class="grow">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h3 class="serif" style="font-size:18px;margin:0">${U.esc(title)}</h3>
+            <span class="tag">${km.tag}</span>
+            ${d.status === 'applied' ? '<span class="seal">已落墨入正史</span>' : d.status === 'discarded' ? '<span class="cmark cmark--faded">已光散</span>' : '<span class="tag light">灵 · 待审</span>'}
+          </div>
+          ${(d.links || []).length ? `<div class="sb-card__links" style="margin-top:5px">${d.links.map((lk) => `<span class="sb-card__link">${U.esc(lk)}</span>`).join('')}</div>` : ''}
+        </div>
+        <button class="btn sm ghost" type="button" data-sb-nav="${prev ? prev.id : ''}" ${prev ? '' : 'disabled'}>← 上一张</button>
+        <span class="small muted">${idx + 1}/${drafts.length}</span>
+        <button class="btn sm ghost" type="button" data-sb-nav="${next ? next.id : ''}" ${next ? '' : 'disabled'}>下一张 →</button>
+        <button class="btn sm ghost" type="button" id="sbUnfoldClose">收卷</button>
+      </header>
 
-PR.renderWritingBridge = () => {
-  const c = D.chapters[2];
-  return `<div class="paper pad" style="display:flex;flex-direction:column;gap:14px">
-    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-      <div class="grow">
-        <div class="kicker">阶 ⑥ · 执笔与记忆闭环</div>
-        <h3 class="serif">第 ${c.n} 章《${U.esc(c.title)}》· 4 场戏牌就绪</h3>
-        <p class="small muted" style="margin:4px 0 0">章节执笔台内可直接按场景计划让书灵流式起草/润色正文，完稿后一键提炼「场景摘要 + 场景交接 + 待收记忆碎片」，全部以草稿浮在页边，等你落印确认。</p>
+      <div class="sb-unfold__body">
+        ${detailHtml}
+        ${!done && !edit ? `<div class="td-card-fb">
+          <input type="text" data-pr-fb="${d.id}" value="${U.esc(PR.cardFeedback[d.id] || '')}" placeholder="对这张提案提一句批注（如：冲突更冷峻、和夜巡司纠葛更深）…">
+          <button class="btn sm light" type="button" data-pr-rewrite="${d.id}">按批注重拟</button>
+        </div>` : ''}
       </div>
-      <button class="btn light" type="button" id="tdGoChapter">进入第 3 章执笔台（体验流式写正文）</button>
-      <button class="btn" type="button" data-view="memory">打开记忆册</button>
-    </div>
-    <div class="td-skel-grid">
-      ${D.scenes.map((sc) => `<div class="td-skel-card ${sc.sum === 'confirmed' && sc.hand === 'confirmed' ? '' : 'on'}">
-        <div class="td-skel-card__h">
-          <span class="tag">#${sc.n}</span>
-          <b class="serif grow">${U.esc(sc.title)}</b>
-          <span class="small muted">${sc.words} 字</span>
-        </div>
-        <div class="small muted">${U.esc(sc.pov)} · ${U.esc(sc.loc)} · ${U.esc(sc.time)}</div>
-        <div class="sc-lamps">${CH.sceneLamps(sc)}</div>
-        <div style="display:flex;gap:6px;margin-top:4px">
-          <button class="btn sm" type="button" data-td-open-scene="${sc.n}:version">起草 / 润色正文</button>
-          <button class="btn sm ghost light-text" type="button" data-td-open-scene="${sc.n}:summary">提炼摘要与交接</button>
-        </div>
-      </div>`).join('')}
-    </div>
+
+      <footer class="sb-unfold__foot">
+        <span class="small muted">采用前不会写入正式档案</span>
+        <span class="grow"></span>
+        ${!done ? (edit
+          ? `<button class="btn sm" type="button" data-pr-edit="${d.id}">取消修改</button><button class="btn sm ink" type="button" data-pr-save="${d.id}">保存微调</button>`
+          : `<button class="btn sm" type="button" data-pr-edit="${d.id}">原地改字</button><button class="btn sm ghost" type="button" data-pr-discard="${d.id}">光散丢弃</button><button class="btn sm ink" type="button" data-pr-apply="${d.id}">落墨入正史</button>`)
+          : `<button class="btn sm" type="button" id="sbUnfoldClose2">返回沙盘</button>`}
+      </footer>
+    </section>
   </div>`;
 };
 
+/* ---------- 阶 ⑥ 执笔闭环沙盘视图 ---------- */
+PR.renderWritingDesk = () => `
+  <div class="sb-board">
+    ${D.scenes.map((sc) => `
+      <article class="sb-card ${sc.sum === 'confirmed' && sc.hand === 'confirmed' ? 'is-applied' : ''}" data-sb-id="sc_${sc.n}">
+        <div class="sb-card__top">
+          <span class="sb-card__glyph">场</span>
+          <h4 class="sb-card__title">#${sc.n} ${U.esc(sc.title)}</h4>
+          <span class="small muted">${sc.words} 字</span>
+        </div>
+        <div class="sb-card__role">${U.esc(sc.pov)} · ${U.esc(sc.loc)} · ${U.esc(sc.time)}</div>
+        <div class="sc-lamps">${CH.sceneLamps(sc)}</div>
+        <div class="sb-card__ops">
+          <button class="btn sm light" type="button" data-td-open-scene="${sc.n}:version">铺夹页起草</button>
+          <span class="grow"></span>
+          <button class="btn sm ghost" type="button" data-td-open-scene="${sc.n}:summary">提炼摘要 →</button>
+        </div>
+      </article>`).join('')}
+  </div>`;
+
+/* ---------- 主渲染：仅「顶缘墨尺 + 100% 宣纸沙盘桌 + 底部悬浮递笺条」 ---------- */
 V.prep = () => {
   const st = PR.stageObj();
   const drafts = PR.draftsOf();
   const pendList = drafts.filter((d) => d.status === 'pending');
-  const selPend = pendList.filter((d) => d.selected).length;
+  const selPend = pendList.filter((d) => d.selected).length || pendList.length;
   const noteVal = PR.note || PR.defaultNote();
   const skelSel = st.skeleton.filter((x) => x.selected).length;
+  const relPend = (D.relDrafts || []).filter((x) => x.status === 'pending').length;
+  const isSkel = PR.mode === 'skeleton' || (!drafts.length && st.id !== 'writing');
+  const activeCtx = st.contexts.filter((c) => c.on).length;
+  const boardItems = isSkel ? st.skeleton : drafts;
+  const isTriad = boardItems.length === 3;
 
   return V.shell('preparation', `
-  ${V.moduleHead(
-    '全书 AI 生成中枢',
-    '书灵推演台',
-    '按「立意 → 世界 → 群像 → 卷章 → 场景 → 执笔记忆」六阶因果脉络推演整本小说；每一阶统一走「递纸笺 → 定骨架 → 灵光落墨」。',
-    `${st.roadmap ? `<span class="proto-note future">${st.roadmap}（后端待分批接入）</span>` : '<span class="tag gold">当前已有真实后端能力</span>'}`,
-    '上游正史自动以「金线参考」流入下游，作者可随时勾选/剔除；支持同一轮产出「因果联动包」（同时建势力、地点、规则、人物与关系，按依赖顺序一键落墨）。'
-  )}
+  <div class="sb-wrap">
+    <nav class="sb-ruler" aria-label="六阶推演墨尺">
+      ${D.studio.stages.map((s) => {
+        const pend = PR.pendingCount(s.id);
+        return `<button type="button" class="sb-ruler__tab ${s.id === PR.stage ? 'on' : ''}" data-td-stage="${s.id}">
+          <span class="sb-ruler__num">${s.num}</span>
+          <span>${s.title}</span>
+          ${pend ? `<span class="sb-ruler__dot">${pend}</span>` : ''}
+        </button>`;
+      }).join('')}
 
-  <nav class="paper td-rail" aria-label="六阶因果生长流">
-    ${D.studio.stages.map((s) => {
-      const pend = PR.pendingCount(s.id);
-      return `<button type="button" class="td-stage ${s.id === PR.stage ? 'on' : ''} ${s.status === 'done' ? 'done' : ''} ${pend ? 'has-pending' : ''}" data-td-stage="${s.id}">
-        <div class="td-stage__top">
-          <span class="td-stage__num">${s.num}</span>
-          <span class="td-stage__title">${s.title}</span>
-        </div>
-        <div class="td-stage__sub">${PR.stageBadge(s)}</div>
-      </button>`;
-    }).join('')}
-  </nav>
-
-  <section class="paper td-guide">
-    <div class="spirit-ava" data-mood="${PR.stream && !['succeeded', 'canceled', 'failed'].includes(PR.stream.status) ? 'writing' : pendList.length ? 'draft' : 'idle'}" ${pendList.length ? `data-count="${pendList.length}"` : ''}><img src="${U.img('avatar')}" alt=""></div>
-    <div class="td-guide__copy">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <b class="serif">书灵案头观察 · 阶 ${st.num}「${st.title}」</b>
-        <span class="small muted">${st.desc}</span>
+      <div class="sb-ruler__right">
+        ${st.id !== 'writing' ? `
+          <div class="sb-mode-seg" role="tablist">
+            <button type="button" class="${!isSkel ? 'on' : ''}" data-sb-mode="board">灵光排阵 · ${drafts.length}</button>
+            <button type="button" class="${isSkel ? 'on' : ''}" data-sb-mode="skeleton">骨架草图 · ${st.skeleton.length}</button>
+          </div>
+          ${!isSkel && pendList.length ? `<button class="btn sm ink" type="button" id="tdBatchApply">按金线顺序一键落墨（${selPend}）</button>` : ''}
+          ${isSkel ? `<button class="btn sm" type="button" id="tdAddSkel">+ 添一空位</button>` : ''}
+        ` : `<button class="btn sm light" type="button" id="tdGoChapter">前往章节执笔 →</button>`}
       </div>
-      <p>${U.esc(st.diagnosis)}</p>
-    </div>
-    <button class="btn sm" type="button" id="tdNextStage">${st.id === 'writing' ? '去章节执笔台 →' : '推进下一阶 →'}</button>
-  </section>
+    </nav>
 
-  ${st.id === 'writing' ? PR.renderWritingBridge() : `
-    <div class="td-beats">
-      <button type="button" class="td-beat ${PR.beat === 1 ? 'on' : PR.beat > 1 ? 'done' : ''}" data-td-beat="1"><i>一</i><div><b>递纸笺 · 定意图与参考</b><span>勾选上游金线正史，告诉书灵方向</span></div></button>
-      <button type="button" class="td-beat ${PR.beat === 2 ? 'on' : PR.beat > 2 ? 'done' : ''}" data-td-beat="2"><i>二</i><div><b>定骨架 · 轻排盘先拍板</b><span>${st.skeleton.length} 项骨架 · 点字直改、增删低成本</span></div></button>
-      <button type="button" class="td-beat ${PR.beat === 3 ? 'on' : ''}" data-td-beat="3"><i>三</i><div><b>灵光落墨 · 审阅入正史</b><span>${pendList.length ? `${pendList.length} 份灵稿待审` : drafts.length ? '本轮已全部落墨' : '展开骨架后在此审阅'}</span></div></button>
-    </div>
+    <section class="sb-desk" id="sbDesk">
+      <div class="sb-desk__whisper">
+        <span><b>书灵案头观察</b>${U.esc(st.diagnosis)}</span>
+        <div style="display:flex;align-items:center;gap:10px">
+          ${relPend ? `<button type="button" class="btn sm ghost light-text" data-view="rel">关系灵光层 · ${relPend} 条待审 →</button>` : ''}
+          ${st.roadmap ? `<span class="proto-note future">${st.roadmap}</span>` : ''}
+        </div>
+      </div>
 
-    <div class="td-grid">
-      <aside class="paper td-letter">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <div class="kicker">一 · 递给书灵的纸笺</div>
-          <span class="small muted">阶 ${st.num} · ${st.title}</span>
-        </div>
-        <div class="td-intents">
-          ${st.intents.map(([label], i) => `<button type="button" class="${i === PR.intentIdx ? 'on' : ''}" data-td-intent="${i}">${U.esc(label)}</button>`).join('')}
-        </div>
-        <div class="f-field">
-          <label>你想让书灵怎么推演？</label>
-          <textarea class="f-textarea" id="tdNote" rows="4" placeholder="用自然语言说明方向、冲突或避坑要求……">${U.esc(noteVal)}</textarea>
-        </div>
-        <div class="td-ctx">
-          <div style="display:flex;align-items:center;justify-content:space-between">
-            <b class="serif small" style="color:var(--gold)">金线参考（本次带入的上游正史）</b>
-            <span class="small muted">已选 ${st.contexts.filter((c) => c.on).length}/${st.contexts.length}</span>
-          </div>
-          <div class="td-ctx-chips">
-            ${st.contexts.map((c) => `<button type="button" class="td-ctx-chip ${c.on ? 'on' : ''}" data-td-ctx="${c.id}"><b>${c.kind}</b>${U.esc(c.name)}</button>`).join('')}
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn ink grow" type="button" id="tdGenSkel">先拟骨架排盘</button>
-          <button class="btn light grow" type="button" id="tdExpandNow">直接流式展开（${skelSel || st.skeleton.length} 项）</button>
-        </div>
-      </aside>
+      ${PR.stream ? `<div class="sb-stream-bar">
+        <span class="bs-tier-badge t-l2">${PR.stream.status === 'succeeded' ? '显墨完成' : '凝墨推演中'}</span>
+        <span class="sb-stream-bar__txt">${U.esc(PR.stream.fields[PR.stream.fields.length - 1]?.label || '正在翻阅金线正史…')} · ${U.esc((PR.stream.fields[PR.stream.fields.length - 1]?.text || '').slice(-46))}</span>
+        <span class="small muted">${PR.stream.elapsed}s</span>
+        ${!['succeeded', 'canceled'].includes(PR.stream.status)
+          ? `<button class="btn sm seal" type="button" id="tdStop">停止</button>`
+          : `<button class="btn sm ghost" type="button" id="tdDismissStream">收起</button>`}
+      </div>` : ''}
 
-      <div class="td-stage-pane">
-        ${PR.stream ? U.genView({
-          title: `阶 ${st.num}「${st.title}」推演`,
-          ...PR.stream,
-          sources: st.contexts.filter((c) => c.on).map((c) => ({ id: c.id, name: c.name, kind: c.kind })),
-          sourceDesc: '仅读取左侧勾选的金线正史上下文',
-          onStopId: 'tdStop',
-          onReturnId: 'tdDismissStream',
-          returnLabel: '收起进度，查看灵光提案卡',
-        }) : ''}
+      ${st.id === 'writing' ? PR.renderWritingDesk() : `
+        <div class="sb-board ${isTriad ? 'is-triad' : ''}" id="sbBoard">
+          <svg class="sb-svg" id="sbSvg" aria-hidden="true"></svg>
+          ${isSkel
+            ? st.skeleton.map(PR.renderSkelCard).join('')
+            : drafts.map(PR.renderSandCard).join('')}
+        </div>
 
-        ${PR.beat === 2 || (!drafts.length && !PR.stream) ? `
-          <section class="paper td-skel-box">
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <div class="grow">
-                <div class="kicker">二 · 轻骨架排盘（展开前随时改名、改方向或删去）</div>
-                <h3 class="serif">${st.title} · 拟定骨架（已选 ${skelSel}/${st.skeleton.length}）</h3>
-              </div>
-              <button class="btn sm" type="button" id="tdAddSkel">+ 加一个空位</button>
-              <button class="btn sm light" type="button" id="tdExpandSkel" ${skelSel ? '' : 'disabled'}>展开选中 ${skelSel} 项并流式生成 →</button>
-            </div>
-            <div class="td-skel-grid">
-              ${st.skeleton.map((sk) => `<div class="td-skel-card ${sk.selected ? 'on' : 'off'}">
-                <div class="td-skel-card__h">
-                  <input type="checkbox" data-sk-sel="${sk.id}" ${sk.selected ? 'checked' : ''}>
-                  <span class="tag">${sk.glyph} · ${U.esc(sk.kindLabel)}</span>
-                  <input class="td-skel-card__in" data-sk-title="${sk.id}" value="${U.esc(sk.title)}">
-                  <button class="btn ghost sm" type="button" data-sk-del="${sk.id}" title="移出骨架">×</button>
+        ${!isSkel ? PR.renderUnfold(drafts) : ''}
+
+        <div class="sb-dock-bar">
+          <div class="sb-dock-bar__top">
+            ${st.intents.map(([label], i) => `<button type="button" class="sb-intent-chip ${i === PR.intentIdx ? 'on' : ''}" data-td-intent="${i}">${U.esc(label)}</button>`).join('')}
+            <div class="sb-ctx-pop-wrap">
+              <button type="button" class="btn sm ghost" id="sbCtxToggle" style="color:var(--gold)">金线参考 ${activeCtx}/${st.contexts.length} ▴</button>
+              ${PR.ctxOpen ? `<div class="sb-ctx-pop">
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                  <b class="serif small" style="color:var(--gold)">本次带入的上游正史（透明勾选）</b>
+                  <button class="btn ghost sm" type="button" id="sbCtxClose">收起</button>
                 </div>
-                <div class="small muted">${U.esc(sk.role)}</div>
-                <textarea class="td-skel-card__note" data-sk-note="${sk.id}" rows="2">${U.esc(sk.note)}</textarea>
-                ${(sk.links || []).length ? `<div class="td-links">${sk.links.map((lk) => `<span class="td-link-tag">⟶ ${U.esc(lk)}</span>`).join('')}</div>` : ''}
-              </div>`).join('')}
+                <div class="td-ctx-chips">
+                  ${st.contexts.map((c) => `<button type="button" class="td-ctx-chip ${c.on ? 'on' : ''}" data-td-ctx="${c.id}"><b>${c.kind}</b>${U.esc(c.name)}</button>`).join('')}
+                </div>
+              </div>` : ''}
             </div>
-          </section>` : ''}
-
-        ${PR.beat === 3 && drafts.length ? `
-          <div class="td-bundle-head">
-            <div class="grow">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <b class="serif">${st.id === 'world' ? '因果联动包 · 西港暗线（势力 + 地点 + 规则）' : `${st.title} · 本轮灵光提案`}</b>
-                <span class="tag light">待审 ${pendList.length} / 共 ${drafts.length}</span>
-              </div>
-              <span class="small muted">${st.id === 'world' ? '金线标出跨实体依赖；一键顺序落墨时先建势力与地点，再自动绑定规则关联。' : '提案直接呈现对应实体纸型，支持原地微调或对单卡提意见重拟，采用前不改正式档案。'}</span>
-            </div>
-            <button class="btn sm" type="button" data-td-beat="2">返回调骨架</button>
-            ${pendList.length ? `<button class="btn sm ink" type="button" id="tdBatchApply">按依赖顺序一键落墨（${selPend}）</button>` : ''}
           </div>
-          ${drafts.map(PR.renderDraftCard).join('')}` : ''}
-      </div>
-    </div>`}`);
+          <div class="sb-dock-bar__row">
+            <input class="sb-dock-bar__in" id="tdNote" type="text" value="${U.esc(noteVal)}" placeholder="递给书灵一句推演要求（回车即在沙盘上铺牌显墨）…">
+            <button class="btn sm" type="button" id="tdGenSkel">拟骨架草图</button>
+            <button class="btn sm light" type="button" id="tdExpandNow">请书灵推演（${skelSel || st.skeleton.length}）</button>
+          </div>
+        </div>
+      `}
+    </section>
+  </div>`);
+};
+
+/* ---------- 动态绘制沙盘纸牌间的真实 SVG 因果金线 ---------- */
+PR.drawThreads = () => {
+  const board = $('#sbBoard');
+  const svg = $('#sbSvg');
+  if (!board || !svg) return;
+  const st = PR.stageObj();
+  if (st.id === 'writing') return;
+  const drafts = PR.draftsOf();
+  const isSkel = PR.mode === 'skeleton' || !drafts.length;
+  const items = isSkel ? st.skeleton : drafts;
+  const edges = PR.computeEdges(items, isSkel);
+  const bRect = board.getBoundingClientRect();
+  if (!bRect.width || !bRect.height) return;
+
+  svg.setAttribute('viewBox', `0 0 ${Math.round(bRect.width)} ${Math.round(bRect.height)}`);
+  const hot = PR.hoverId;
+
+  const html = edges.map((ed) => {
+    const elA = board.querySelector(`[data-sb-id="${ed.from}"]`);
+    const elB = board.querySelector(`[data-sb-id="${ed.to}"]`);
+    if (!elA || !elB) return '';
+    const rA = elA.getBoundingClientRect();
+    const rB = elB.getBoundingClientRect();
+    const ax = rA.left - bRect.left + rA.width / 2;
+    const ay = rA.top - bRect.top + rA.height / 2;
+    const bx = rB.left - bRect.left + rB.width / 2;
+    const by = rB.top - bRect.top + rB.height / 2;
+    const mx = (ax + bx) / 2;
+    const my = (ay + by) / 2 - (Math.abs(ay - by) < 40 ? 28 : 0);
+    const cls = !hot ? '' : (ed.from === hot || ed.to === hot) ? 'is-hot' : 'is-dim';
+    const labelW = Math.max(38, ed.label.length * 13 + 14);
+    return `
+      <path class="sb-thread ${cls}" d="M ${ax.toFixed(1)} ${ay.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${bx.toFixed(1)} ${by.toFixed(1)}" />
+      <rect class="sb-thread-bg ${cls}" x="${(mx - labelW / 2).toFixed(1)}" y="${(my - 10).toFixed(1)}" width="${labelW}" height="20" />
+      <text class="sb-thread-pill ${cls}" x="${mx.toFixed(1)}" y="${(my + 4).toFixed(1)}" text-anchor="middle">${U.esc(ed.label)}</text>`;
+  }).join('');
+
+  svg.innerHTML = html;
+
+  /* 悬停某张纸牌时柔化非关联牌 */
+  const linkedIds = new Set(hot ? [hot] : []);
+  if (hot) edges.forEach((e) => { if (e.from === hot) linkedIds.add(e.to); if (e.to === hot) linkedIds.add(e.from); });
+  board.querySelectorAll('.sb-card[data-sb-id]').forEach((c) => {
+    c.classList.toggle('is-dim', Boolean(hot) && !linkedIds.has(c.dataset.sbId));
+  });
 };
 
 PR.buildDraftFromSkel = (stageId, sk, idx) => {
   const id = `td_${stageId}_${Date.now()}_${idx}`;
-  if (stageId === 'dossier') return { id, targetType: 'dossier_field', fieldKey: 'intro', label: sk.title, status: 'pending', selected: true, payload: { name: sk.title, text: sk.note + '（书灵结合核心创意扩写而成，可原地微调后落墨。）' } };
+  if (stageId === 'dossier') return { id, targetType: 'dossier_field', fieldKey: 'intro', label: sk.title, status: 'pending', selected: true, links: sk.links || [], payload: { name: sk.title, role: sk.role, text: sk.note + '（书灵结合核心创意扩写而成，可展卷微调后落墨。）' } };
   if (stageId === 'world') {
     if (sk.kind === 'faction') return { id, targetType: 'story_faction', status: 'pending', selected: true, links: sk.links || [], payload: { name: sk.title, factionType: '地下组织', narrativeRole: sk.role, status: '存续', visibility: '隐秘', importance: 7, summary: sk.note, ideology: '在雾中守住旧物与契约。', goal: '争夺失落的残页线索。' } };
     if (sk.kind === 'location') return { id, targetType: 'story_location', status: 'pending', selected: true, links: sk.links || [], payload: { name: sk.title, aliases: [], locationType: '秘境', parentName: '西港', narrativeRole: sk.role, importance: 6, dangerLevel: '高', visibility: '隐秘', summary: sk.note, atmosphere: '海雾湿冷，灯火微弱。', accessRule: '须持信物入内。' } };
-    if (sk.kind === 'rule') return { id, targetType: 'story_rule', status: 'pending', selected: true, links: sk.links || [], payload: { title: sk.title, ruleType: '硬规则', category: '契约禁忌', priority: '高', status: '生效', importance: 7, summary: sk.note, condition: '双方立契并留下姓名一字。', effect: '雾中互通讯息并避开宵禁巡查。', cost: '违约者将加速遗忘亲友姓名。', violationConsequence: '三夜之内彻底失名。' } };
-    return { id, targetType: 'story_item', status: 'pending', selected: true, links: sk.links || [], payload: { name: sk.title, itemType: '秘器', narrativeRole: sk.role, importance: 6, summary: sk.note, cost: '使用后耳鸣失聪半日。' } };
+    if (sk.kind === 'rule') return { id, targetType: 'story_rule', status: 'pending', selected: true, links: sk.links || [], payload: { title: sk.title, ruleType: '契约法则', priority: '高', summary: sk.note, condition: '在沉船暗坞以旧物立契', effect: '契约生效且无法抵赖', cost: '抵押一段真实记忆', violationConsequence: '大雾之夜最先听见自己名字被念出' } };
+    return { id, targetType: 'story_item', status: 'pending', selected: true, links: sk.links || [], payload: { name: sk.title, itemType: '灵器', summary: sk.note, narrativeRole: sk.role, cost: '听雾后失聪半日' } };
   }
   if (stageId === 'cast') {
     if (sk.kind === 'relationship') return { id, targetType: 'story_relationship', status: 'pending', selected: true, links: sk.links || [], endpointMap: {}, payload: { sourceKey: 'c0', targetKey: 'c3', relationType: '对手', label: sk.title, description: sk.note } };
@@ -390,13 +482,16 @@ PR.applyOne = (d) => {
 PR.runStream = async () => {
   const st = PR.stageObj();
   const chosen = st.skeleton.filter((x) => x.selected);
-  if (!chosen.length) { toast('请至少勾选一项骨架再展开'); return; }
+  if (!chosen.length) { toast('请至少在骨架草图中勾选一项'); return; }
   if (PR.timer) clearInterval(PR.timer);
-  PR.beat = 3;
+  PR.mode = 'board';
+  PR.unfoldId = null;
+  PR.ctxOpen = false;
   PR.stream = { status: 'pending', phase: 'preparing', elapsed: 0, stopping: false, fields: [] };
+  window.BS?.setStreaming?.(true);
   PR.timer = setInterval(() => { if (PR.stream) { PR.stream.elapsed++; PR.rerender(); } }, 1000);
   PR.rerender();
-  await wait(420);
+  await wait(320);
   if (!PR.stream || PR.stream.status !== 'pending') return;
   PR.stream.status = 'running'; PR.stream.phase = 'writing'; PR.rerender();
   const built = [];
@@ -408,29 +503,50 @@ PR.runStream = async () => {
     const full = `${sk.role} —— ${sk.note}`;
     const item = { label: `${sk.kindLabel} · ${sk.title}`, text: '' };
     PR.stream.fields.push(item);
-    for (let i = 10; i <= full.length + 10; i += 10) {
+    for (let i = 14; i <= full.length + 14; i += 14) {
       if (!PR.stream || PR.stream.status !== 'running') return;
       item.text = full.slice(0, i);
       PR.rerender();
-      await wait(120);
+      await wait(90);
     }
   }
   if (!PR.stream || PR.stream.status !== 'running') return;
-  PR.stream.status = 'saving'; PR.stream.phase = 'saving'; PR.rerender();
-  await wait(420);
+  PR.stream.status = 'saving'; PR.rerender();
+  await wait(240);
   if (!PR.stream || PR.stream.status !== 'saving') return;
   clearInterval(PR.timer); PR.timer = null;
-  PR.stream.status = 'succeeded'; PR.stream.phase = 'review';
+  PR.stream.status = 'succeeded';
   if (st.id === 'dossier') PR.dossierDrafts = built;
   else if (st.id === 'world') D.studio.worldBundleDrafts = built;
   else if (st.id === 'cast') D.prepRounds.find((r) => r.id === 'round_2').drafts = built;
   else if (st.id === 'planning') D.studio.planDrafts = built;
   else if (st.id === 'scenes') D.studio.sceneDrafts = built;
+  window.BS?.setStreaming?.(false);
   PR.rerender();
+  window.BS?.whisperMsg?.(`宣纸沙盘已铺出 ${built.length} 张灵光牌，点任意牌可展卷细审`, '沙盘');
 };
 
-PR.rerender = () => { $('#view-prep').innerHTML = V.prep(); };
+PR.rerender = () => {
+  $('#view-prep').innerHTML = V.prep();
+  requestAnimationFrame(() => PR.drawThreads());
+  window.BS?.renderDock?.();
+};
 A.enter_prep = () => PR.rerender();
+window.addEventListener('resize', () => { if ($('#view-prep.on')) PR.drawThreads(); });
+
+/* 悬停沙盘纸牌高亮关联金线 */
+document.addEventListener('mouseover', (e) => {
+  if (!e.target.closest('#sbBoard')) return;
+  const c = e.target.closest('.sb-card[data-sb-id]');
+  const next = c ? c.dataset.sbId : null;
+  if (next !== PR.hoverId) { PR.hoverId = next; PR.drawThreads(); }
+});
+document.addEventListener('mouseout', (e) => {
+  if (!e.target.closest('#sbBoard')) return;
+  if (!e.relatedTarget || !e.relatedTarget.closest('#sbBoard')) {
+    if (PR.hoverId) { PR.hoverId = null; PR.drawThreads(); }
+  }
+});
 
 document.addEventListener('input', (e) => {
   if (!e.target.closest('#view-prep')) return;
@@ -440,53 +556,61 @@ document.addEventListener('input', (e) => {
   if (e.target.dataset.skNote) { const sk = st.skeleton.find((x) => x.id === e.target.dataset.skNote); if (sk) sk.note = e.target.value; }
   if (e.target.dataset.prFb) { PR.cardFeedback[e.target.dataset.prFb] = e.target.value; }
 });
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'tdNote' && e.key === 'Enter') { e.preventDefault(); PR.runStream(); }
+});
 document.addEventListener('change', (e) => {
   if (!e.target.closest('#view-prep')) return;
   const skSel = e.target.closest('[data-sk-sel]');
   if (skSel) { const sk = PR.stageObj().skeleton.find((x) => x.id === skSel.dataset.skSel); if (sk) sk.selected = skSel.checked; PR.rerender(); return; }
-  const sel = e.target.closest('[data-pr-sel]');
-  if (sel) { const d = PR.draftsOf().find((x) => x.id === sel.dataset.prSel); if (d) d.selected = sel.checked; PR.rerender(); return; }
-  const ep = e.target.closest('[data-pr-ep]');
-  if (ep) { const [did, key] = ep.dataset.prEp.split(':'); const d = PR.draftsOf().find((x) => x.id === did); if (d) (d.endpointMap ||= {})[key] = ep.value; }
 });
+
 document.addEventListener('click', async (e) => {
   if (!e.target.closest('#view-prep')) return;
   const sg = e.target.closest('[data-td-stage]');
   if (sg) {
-    PR.stage = sg.dataset.tdStage; PR.intentIdx = 0; PR.note = ''; PR.stream = null;
-    PR.beat = PR.draftsOf(PR.stage).length ? 3 : 2;
+    PR.stage = sg.dataset.tdStage; PR.intentIdx = 0; PR.note = ''; PR.stream = null; PR.unfoldId = null; PR.ctxOpen = false;
+    PR.mode = PR.draftsOf(PR.stage).length ? 'board' : 'skeleton';
     PR.rerender(); return;
   }
-  const bt = e.target.closest('[data-td-beat]');
-  if (bt) { PR.beat = Number(bt.dataset.tdBeat); PR.rerender(); return; }
+  const md = e.target.closest('[data-sb-mode]');
+  if (md) { PR.mode = md.dataset.sbMode; PR.unfoldId = null; PR.rerender(); return; }
   const it = e.target.closest('[data-td-intent]');
   if (it) { PR.intentIdx = Number(it.dataset.tdIntent); PR.note = ''; PR.rerender(); return; }
+  if (e.target.id === 'sbCtxToggle') { PR.ctxOpen = !PR.ctxOpen; PR.rerender(); return; }
+  if (e.target.id === 'sbCtxClose') { PR.ctxOpen = false; PR.rerender(); return; }
   const ctx = e.target.closest('[data-td-ctx]');
   if (ctx) { const c = PR.stageObj().contexts.find((x) => x.id === ctx.dataset.tdCtx); if (c) c.on = !c.on; PR.rerender(); return; }
-  if (e.target.id === 'tdNextStage') {
-    const idx = D.studio.stages.findIndex((s) => s.id === PR.stage);
-    if (idx === D.studio.stages.length - 1) { go('chapter'); return; }
-    PR.stage = D.studio.stages[idx + 1].id; PR.intentIdx = 0; PR.note = ''; PR.stream = null;
-    PR.beat = PR.draftsOf(PR.stage).length ? 3 : 2; PR.rerender(); return;
-  }
   if (e.target.id === 'tdGoChapter') { go('chapter'); return; }
   const os = e.target.closest('[data-td-open-scene]');
   if (os) { const [n, tab] = os.dataset.tdOpenScene.split(':'); CH.sel = 3; CH.tab = 'flow'; CH.scene = Number(n); CH.sceneTab = tab; go('chapter'); return; }
-  if (e.target.id === 'tdGenSkel') { PR.beat = 2; PR.rerender(); toast('已按纸笺与金线正史拟定轻骨架，可直接改名或增删'); return; }
+  if (e.target.id === 'tdGenSkel') { PR.mode = 'skeleton'; PR.unfoldId = null; PR.rerender(); toast('已切换至骨架草图，可直接改名增删再一键展开'); return; }
   if (e.target.id === 'tdAddSkel') {
     const st = PR.stageObj();
-    st.skeleton.push({ id: `sk_${Date.now()}`, kind: st.skeleton[0]?.kind || 'character', kindLabel: st.skeleton[0]?.kindLabel || '新增项', glyph: st.skeleton[0]?.glyph || '灵', title: '未命名新条目', role: '点击此处或下方备注补充定位', note: '输入你想让书灵围绕展开的方向……', selected: true });
-    PR.beat = 2; PR.rerender(); return;
+    st.skeleton.push({ id: `sk_${Date.now()}`, kind: st.skeleton[0]?.kind || 'character', kindLabel: st.skeleton[0]?.kindLabel || '新增项', glyph: st.skeleton[0]?.glyph || '灵', title: '未命名新条目', role: '点击补充定位', note: '输入你想让书灵围绕展开的方向……', selected: true, links: [] });
+    PR.mode = 'skeleton'; PR.rerender(); return;
   }
   const delSk = e.target.closest('[data-sk-del]');
   if (delSk) { const arr = PR.stageObj().skeleton; const i = arr.findIndex((x) => x.id === delSk.dataset.skDel); if (i >= 0) arr.splice(i, 1); PR.rerender(); return; }
-  if (e.target.id === 'tdExpandNow' || e.target.id === 'tdExpandSkel') { PR.runStream(); return; }
+  if (e.target.id === 'tdExpandNow') { PR.runStream(); return; }
   if (e.target.id === 'tdStop' && PR.stream && !PR.stream.stopping) {
-    PR.stream.stopping = true; PR.rerender(); await wait(240);
+    PR.stream.stopping = true; PR.rerender(); await wait(200);
     if (PR.timer) { clearInterval(PR.timer); PR.timer = null; }
-    PR.stream.stopping = false; PR.stream.status = 'canceled'; PR.rerender(); return;
+    PR.stream.stopping = false; PR.stream.status = 'canceled';
+    window.BS?.setStreaming?.(false); PR.rerender(); return;
   }
   if (e.target.id === 'tdDismissStream') { PR.stream = null; PR.rerender(); return; }
+
+  /* 展卷细审打开 / 翻页 / 收卷 */
+  const uf = e.target.closest('[data-sb-unfold]');
+  if (uf) { PR.unfoldId = uf.dataset.sbUnfold; PR.rerender(); return; }
+  const nav = e.target.closest('[data-sb-nav]');
+  if (nav && nav.dataset.sbNav) { PR.unfoldId = nav.dataset.sbNav; PR.rerender(); return; }
+  if (e.target.id === 'sbUnfoldClose' || e.target.id === 'sbUnfoldClose2' || e.target.id === 'sbUnfoldMask') {
+    PR.unfoldId = null; PR.rerender(); return;
+  }
+
+  /* 卡片微调 / 重拟 / 落墨 / 光散 */
   const ed = e.target.closest('[data-pr-edit]');
   if (ed) { PR.editing.has(ed.dataset.prEdit) ? PR.editing.delete(ed.dataset.prEdit) : PR.editing.add(ed.dataset.prEdit); PR.rerender(); return; }
   const sv = e.target.closest('[data-pr-save]');
@@ -494,42 +618,53 @@ document.addEventListener('click', async (e) => {
     const id = sv.dataset.prSave, d = PR.draftsOf().find((x) => x.id === id);
     const form = $(`[data-pr-form="${id}"]`);
     if (d && form) Object.assign(d.payload, U.readForm(form));
-    PR.editing.delete(id); toast('已保存卡片微调'); PR.rerender(); return;
+    PR.editing.delete(id); toast('已保存展卷微调'); PR.rerender(); return;
   }
   const rw = e.target.closest('[data-pr-rewrite]');
   if (rw) {
     const id = rw.dataset.prRewrite, d = PR.draftsOf().find((x) => x.id === id);
     const fb = (PR.cardFeedback[id] || '').trim() || '语言更克制、冲突更锋利';
     if (!d) return;
-    toast(`书灵正按「${fb}」单独重拟这一张…`);
+    window.BS?.setStreaming?.(true);
+    toast(`书灵正按「${fb}」重拟这一张…`);
     await wait(380);
     const targetKey = d.payload.text !== undefined ? 'text' : d.payload.summary !== undefined ? 'summary' : d.payload.personality !== undefined ? 'personality' : d.payload.outline !== undefined ? 'outline' : 'description';
-    if (d.payload[targetKey] !== undefined) d.payload[targetKey] = `${d.payload[targetKey]}\n（已按反馈「${fb}」重拟收紧。）`;
+    if (d.payload[targetKey] !== undefined) d.payload[targetKey] = `${d.payload[targetKey]}\n（已按批注「${fb}」重拟收紧。）`;
     PR.cardFeedback[id] = '';
-    PR.rerender();
-    const card = $(`[data-prd="${id}"]`); if (card) replay(card, 'just-inked');
-    return;
+    window.BS?.setStreaming?.(false);
+    PR.rerender(); return;
   }
   const ap = e.target.closest('[data-pr-apply]');
   if (ap) {
     const id = ap.dataset.prApply, card = $(`[data-prd="${id}"]`), d = PR.draftsOf().find((x) => x.id === id);
     if (!d) return;
-    if (card) { card.classList.add('ink-settled'); replay(card, 'anim-ink-settle'); await wait(380); }
+    if (card) { card.classList.add('ink-settled'); replay(card, 'anim-ink-settle'); await wait(340); }
     PR.applyOne(d);
-    toast(`已落墨写入正式档案：${d.payload.name || d.payload.title || d.label}`);
+    window.BS?.celebrate?.(`已落墨写入正史：${PR.cardTitle(d)}`);
+    if (PR.unfoldId === id) PR.unfoldId = null;
     PR.rerender(); return;
   }
   const dc = e.target.closest('[data-pr-discard]');
   if (dc) {
     const id = dc.dataset.prDiscard, card = $(`[data-prd="${id}"]`), d = PR.draftsOf().find((x) => x.id === id);
     if (!d) return;
-    if (card) { motes(card.parentElement, card, 12); card.classList.add('anim-dissipate'); await wait(420); }
-    d.status = 'discarded'; PR.rerender(); return;
+    if (card) { motes(card.parentElement, card, 12); card.classList.add('anim-dissipate'); await wait(380); }
+    d.status = 'discarded';
+    if (PR.unfoldId === id) PR.unfoldId = null;
+    PR.rerender(); return;
   }
   if (e.target.id === 'tdBatchApply') {
-    const list = PR.draftsOf().filter((d) => d.status === 'pending' && d.selected);
+    const list = PR.draftsOf().filter((d) => d.status === 'pending');
     list.forEach(PR.applyOne);
-    toast(`已按依赖顺序落墨 ${list.length} 项至正式模块`);
+    window.BS?.celebrate?.(`已按因果金线顺序一键落墨 ${list.length} 项`);
+    PR.unfoldId = null;
+    PR.rerender(); return;
+  }
+
+  /* 点击沙盘纸牌本身也可直接展卷细审 */
+  const cardEl = e.target.closest('.sb-card[data-sb-id]');
+  if (cardEl && !cardEl.classList.contains('is-skel') && !e.target.closest('button, input, textarea, select')) {
+    PR.unfoldId = cardEl.dataset.sbId;
     PR.rerender();
   }
 });

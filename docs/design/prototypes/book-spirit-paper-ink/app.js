@@ -26,6 +26,7 @@ function go(view) {
   history.replaceState(null, '', `${location.search}#${target}`);
   window.scrollTo({ top: 0 });
   A[`enter_${target}`]?.();
+  window.BS?.onViewChange?.(target);
 }
 
 document.addEventListener('click', (e) => {
@@ -45,6 +46,11 @@ document.addEventListener('click', (e) => {
     else if (ld.dataset.langDemo === 'studio') { PR.stage = 'world'; PR.beat = 3; go('prep'); }
     else if (ld.dataset.langDemo === 'rel-omni') { RG.mode = 'omni'; RG.viewMode = 'graph'; RG.showGhost = true; RG.focusKey = 'character:c0'; RG.sel = null; go('rel'); }
     else if (ld.dataset.langDemo === 'chapter-ai') { CH.tab = 'flow'; CH.sceneTab = 'version'; go('chapter'); }
+    else if (ld.dataset.langDemo === 'v7-slip') { if (window.BS) { BS.mode = 'desk'; BS.open = true; BS.renderDock(); } }
+    else if (ld.dataset.langDemo === 'v7-whisper') { window.BS?.whisperMsg('第 3 章 #3 草案已成 · 点此铺开灵光夹页伴写', '夹页', () => BS.openSheet('chapter-draft')); }
+    else if (ld.dataset.langDemo === 'v7-l1') { CH.tab = 'flow'; CH.sceneTab = 'version'; go('chapter'); setTimeout(() => BS.whisperMsg('按住我直接拖到下方正文上松手，或用鼠标划选任意句子', '拖放指读'), 180); }
+    else if (ld.dataset.langDemo === 'v7-l2') { BS.openSheet('chapter-draft'); }
+    else if (ld.dataset.langDemo === 'v7-l3') { PR.stage = 'world'; PR.mode = 'board'; PR.unfoldId = null; go('prep'); }
     else if (ld.dataset.langDemo === 'standard') RG.openRelDialog(D.relationships[0]);
     else if (ld.dataset.langDemo === 'danger') U.confirmDanger('确认删除记录？', '这是朱砂破坏性确认弹窗示例，用于删除小说、章节、实体或关系前的二次防误触。', () => toast('已演示破坏性操作确认'));
   }

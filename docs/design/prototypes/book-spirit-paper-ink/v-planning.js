@@ -76,8 +76,8 @@ V.planning = () => {
 
   return V.shell('planning', `
   ${V.moduleHead('执笔创作', '卷章规划', '把故事铺成分卷与章节计划，原地修订大纲与约束，再一键创建为正式章节。',
-    `<label class="small" style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="plArch" ${PL.includeArchived ? 'checked' : ''}> 显示归档计划</label><button class="btn light" type="button" id="plToStudio">去推演台排卷纲</button><button class="btn ink" type="button" id="plAddPlan">新增章节计划</button>`,
-    '三栏纸页布局（分卷 / 计划列表 / 计划详情）；右侧详情支持单字段原地改字、原地请书灵补写，以及整页执笔态调整分卷归属，左侧卷纲始终可见。')}
+    `<label class="small" style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="plArch" ${PL.includeArchived ? 'checked' : ''}> 显示归档计划</label><button class="btn light" type="button" data-bs-l2="planning-volumes">请书灵排卷 / 拆章</button><button class="btn ink" type="button" id="plAddPlan">新增章节计划</button>`,
+    'v7 入口收敛：单次排卷拆章由唯一主按钮或案头书灵打开 L2 880px 灵案中幅框；单字段补写走 L1 原位；全卷批量批阅可从灵案或左侧进入 L3 推演台宽屏。')}
   <div class="pl-grid">
     <aside class="paper pl-col">
       <div class="pl-col__h"><b class="serif">分卷 / 故事单元</b><button class="btn sm" type="button" id="plAddVol">新增</button></div>

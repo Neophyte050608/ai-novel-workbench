@@ -263,11 +263,11 @@ CH.flow = () => {
 
     body = `
       <div class="ch-ai-bar">
-        <span class="tag light">灵 · 书灵执笔</span>
-        <span class="small muted grow">依据本场计划、上一场正史交接与硬规则流式落笔，完稿后可一键提炼摘要与记忆。</span>
-        <button class="btn sm light" type="button" id="chAiDraft">按计划起草正文</button>
-        <button class="btn sm" type="button" id="chAiPolish">润色当前正文</button>
-        <button class="btn sm" type="button" id="chAiExtract">提炼摘要·交接·关系·记忆</button>
+        <span class="tag light">L1 / L2 协同</span>
+        <span class="small muted grow">鼠标<b>划选下方正文任意句子</b>可唤出 L1 原位润色条；整场流式起草自动开 880px 灵案中幅，绝不憋屈。</span>
+        <button class="btn sm light" type="button" data-bs-l2="chapter-draft">请书灵起草（L2 灵案）</button>
+        <button class="btn sm" type="button" data-bs-l1="polish">体验划词递笺（L1）</button>
+        <button class="btn sm ghost" type="button" id="chAiExtract">提炼摘要·交接</button>
       </div>
       ${streamHtml}
       ${CH.inlineEdit === 'body' ? `
@@ -278,8 +278,9 @@ CH.flow = () => {
         <div class="ver ${s.aiCurrent ? 'from-ai' : ''} current">
           <span class="bookmark"></span>
           <div class="ver__h"><b class="serif">场景正文 · 当前</b><span class="src">${s.aiCurrent ? '灵' : '笔'}</span></div>
-          <div class="small muted">${(s.words || 0).toLocaleString()} 字 · ${s.aiCurrent ? '书灵起草后由作者设为当前' : '作者手写'}</div>
-          <p class="serif" style="white-space:pre-wrap;line-height:1.9;margin:10px 0 0">${U.esc(s.text || D.sent.slice(0, 3).join(''))}</p>
+          <div class="small muted">${(s.words || 0).toLocaleString()} 字 · ${s.aiCurrent ? '书灵起草后由作者设为当前' : '作者手写'} · 划选文字即可触发 L1 轻灵微修</div>
+          <p class="serif ch-prose-selectable" style="white-space:pre-wrap;line-height:1.95;margin:10px 0 0">${U.esc(s.text || D.sent.slice(0, 3).join('\n\n'))}</p>
+          <div id="bsL1Host"></div>
           <div class="ver__a" style="margin-top:10px"><button class="btn sm" type="button" id="chInEditBody">原地改字并存新版本</button></div>
         </div>
         <div class="ver"><div class="ver__h"><b class="serif">更早版本</b><span class="src">笔</span></div><div class="small muted">${Math.max(0, (s.words || 800) - 210).toLocaleString()} 字</div><div class="ver__a"><button class="btn sm" type="button" data-ch-toast="已切换该历史版本为当前正文">设为当前正文</button></div></div>`}
@@ -348,9 +349,9 @@ V.chapter = () => {
 ${V.moduleHead(
   '执笔创作 · 阶 ⑥ 闭环',
   '章节写作',
-  '原地编辑场景计划/正文/摘要/交接，并直接唤起书灵按计划流式起草正文、完稿后一键提炼摘要与记忆碎片。',
-  '<button class="btn light" id="chToStudio">去推演台拆场景</button><button class="btn ink" id="chAdd">新增章节</button>',
-  '在「写作流 → 正文（含 AI 起草）」里可试「按计划起草正文 / 润色当前正文 / 提炼摘要·交接·记忆」；场景计划、正文、摘要、交接全部支持原地编辑，无需大弹窗打断写作。'
+  '原地编辑场景计划/正文/摘要/交接；划选正文触发 L1 原位润色，整场/整章起草与体检统一走 L2 880px 灵案中幅。',
+  '<button class="btn light" type="button" data-bs-l2="chapter-draft">请书灵起草正文</button><button class="btn ink" id="chAdd">新增章节</button>',
+  'v7 入口收敛：正文段落支持鼠标划词唤出 L1 原位润色/扩写/续写条；整场流式起草、拆场与设定体检由唯一主按钮或案头书灵打开 L2 880px 灵案双栏，不挤小框、不乱铺按钮。'
 )}
 <div class="ch-layout">
   <aside class="ch-col paper">
@@ -387,6 +388,8 @@ CH.rerender = (turn) => {
   const f = $('#chInPlanForm, #chInBodyForm, #chInSumForm, #chInHandForm'); if (f) U.bindCounters(f);
   if (turn) { const b = $('#chBody'); replay(b, 'anim-page-turn'); const s = document.createElement('i'); s.className = 'page-sweep'; b.appendChild(s); setTimeout(() => s.remove(), 550); }
   $('#chList .ch-row.on')?.scrollIntoView({ block: 'nearest' });
+  window.BS?.renderL1InChapter?.();
+  window.BS?.renderDock?.();
 };
 A.enter_chapter = () => CH.rerender();
 
@@ -424,7 +427,8 @@ document.addEventListener('click', async (e) => {
   if (e.target.id === 'chConfirmHand') { sc.hand = 'confirmed'; toast('场景交接已落印确认为正史'); CH.rerender(); return; }
 
   /* 章节内 AI 起草 / 润色 / 提炼 */
-  if (e.target.id === 'chAiDraft' || e.target.id === 'chSideDraft') { CH.tab = 'flow'; CH.sceneTab = 'version'; CH.runSceneAi('draft'); return; }
+  if (e.target.id === 'chSideDraft') { window.BS?.openL2Modal?.('chapter-draft'); return; }
+  if (e.target.id === 'chAiDraft') { CH.tab = 'flow'; CH.sceneTab = 'version'; CH.runSceneAi('draft'); return; }
   if (e.target.id === 'chAiPolish') { CH.runSceneAi('polish'); return; }
   if (e.target.id === 'chAiStop' && CH.aiStream && !CH.aiStream.stopping) {
     CH.aiStream.stopping = true; CH.rerender(); await wait(220);
