@@ -14,26 +14,12 @@ import { sceneWritingUserTemplates, type SceneWritingPromptIntent } from '../pro
 import { planningUserTemplates, type PlanningPromptIntent } from '../prompts/planning.prompts';
 import { GenerationProgressService, type GenerationProgress } from './generation-progress.service';
 import { GenerationReferencesService } from '../generation-references/generation-references.service';
+import { generationDraftRecords, GENERATION_OUTPUT_RULES, type GenerationDraftOutput, type GenerationTaskType } from './generation.types';
 
-type TracedTaskType =
-  | 'generateProjectProfile'
-  | 'generateStoryEntities'
-  | 'generateVolumes'
-  | 'generateChapterPlans'
-  | 'generateChapterPlan'
-  | 'generateChapterScenes'
-  | 'generateScenePlan'
-  | 'generateScene'
-  | 'summarizeScene'
-  | 'generateChapter'
-  | 'polishChapter'
-  | 'rewriteChapter'
-  | 'summarizeChapter';
-
-type TracedExecution = {
+export type TracedExecution = {
   context: Awaited<ReturnType<ContextBuilderService['preview']>> | null;
   payload: Prisma.InputJsonObject;
-  taskType: TracedTaskType;
+  taskType: GenerationTaskType;
   intent: ProjectProfileIntent | 'story_entities' | SceneWritingPromptIntent | PlanningPromptIntent;
   volumeId?: string;
   planId?: string;
@@ -46,11 +32,9 @@ type TracedExecution = {
   model?: string;
   temperature: number;
   maxTokens: number;
-  parse: (text: string) => StoryEntityOutput | StoryEntityOutput[];
+  parse: (text: string) => GenerationDraftOutput | GenerationDraftOutput[];
   sourceDrafts?: { id: string; updatedAt: Date; supersede?: boolean }[];
 };
-
-type StoryEntityOutput = { payload: Prisma.InputJsonObject; textPreview: string; metadata?: Prisma.InputJsonObject };
 
 @Injectable()
 export class TracedGenerationExecutionService {
@@ -66,7 +50,7 @@ export class TracedGenerationExecutionService {
     private readonly references: GenerationReferencesService = new GenerationReferencesService(prisma),
   ) {}
 
-  findReplay(projectId: string, type: Exclude<TracedTaskType, 'generateProjectProfile'>, requestKey: string, requestFingerprint: string) {
+  findReplay(projectId: string, type: Exclude<GenerationTaskType, 'generateProjectProfile'>, requestKey: string, requestFingerprint: string) {
     return this.progress.findReplay(projectId, type, requestKey, requestFingerprint);
   }
 
@@ -133,13 +117,7 @@ export class TracedGenerationExecutionService {
           if (state.status !== 'pending' || controller?.signal.aborted) throw new ConflictException('Generation is no longer pending');
           startedProgress = await this.progress.write(tx, { ...state, status: 'running' });
         }
-        const prompt = input.taskType === 'generateProjectProfile'
-          ? await this.prompts.getProfileVersion(input.intent as ProjectProfileIntent, input.messages[0].content, projectProfileUserTemplates[input.intent as ProjectProfileIntent], tx)
-          : input.taskType === 'generateStoryEntities'
-            ? await this.prompts.getStoryEntityVersion(input.messages[0].content, storyEntityUserTemplate, tx)
-            : input.taskType === 'generateVolumes' || input.taskType === 'generateChapterPlans' || input.taskType === 'generateChapterPlan'
-              ? await this.prompts.getPlanningVersion(input.intent as PlanningPromptIntent, input.messages[0].content, planningUserTemplates[input.intent as PlanningPromptIntent], tx)
-              : await this.prompts.getSceneWritingVersion(input.intent as SceneWritingPromptIntent, input.messages[0].content, sceneWritingUserTemplates[input.intent as SceneWritingPromptIntent], tx);
+        const prompt = await this.promptVersion(input, tx);
         const snapshot = input.context ? await this.context.saveSnapshot(input.context, tx) : await this.context.saveNewProjectSnapshot(input.payload, tx);
         await this.prompts.withClient(tx).recordRender({
           generationTaskId: task.id, promptVersionId: prompt.id, renderedSystem: input.messages[0].content,
@@ -190,27 +168,9 @@ export class TracedGenerationExecutionService {
           if (!current || current.updatedAt.getTime() !== source.updatedAt.getTime()) throw new ConflictException('Source suggestions changed during generation. Generate again using the latest edits.');
         }
         if (projectId === null && input.taskType !== 'generateProjectProfile') throw new BadRequestException(`${input.taskType} requires a project`);
-        const draft = input.taskType === 'generateProjectProfile'
-          ? await this.drafts.createProfileGenerationOutput(tx, task.id, attempt.id, projectId, output as StoryEntityOutput)
-          : input.taskType === 'generateStoryEntities'
-            ? await this.drafts.createStoryEntityGenerationOutputs(tx, task.id, attempt.id, projectId!, output as StoryEntityOutput[])
-            : input.taskType === 'generateVolumes'
-              ? await this.drafts.createVolumesGenerationOutput(tx, task.id, attempt.id, projectId!, output as StoryEntityOutput, input.sourceDraftId)
-              : input.taskType === 'generateChapterPlans'
-                ? await this.drafts.createChapterPlansGenerationOutput(tx, task.id, attempt.id, projectId!, input.volumeId ?? projectId!, output as StoryEntityOutput, input.sourceDraftId)
-                : input.taskType === 'generateChapterPlan'
-                  ? await this.drafts.createChapterPlanGenerationOutput(tx, task.id, attempt.id, projectId!, input.planId!, output as StoryEntityOutput, input.sourceDraftId)
-                  : input.taskType === 'generateChapterScenes'
-                    ? await this.drafts.createChapterScenesGenerationOutput(tx, task.id, attempt.id, projectId!, input.chapterId!, output as StoryEntityOutput, input.sourceDraftId)
-                    : input.taskType === 'generateChapter' || input.taskType === 'polishChapter' || input.taskType === 'rewriteChapter'
-                      ? await this.drafts.createChapterVersionGenerationOutput(tx, task.id, attempt.id, projectId!, input.chapterId!, input.taskType, output as StoryEntityOutput, input.sourceDraftId)
-                      : input.taskType === 'summarizeChapter'
-                        ? await this.drafts.createChapterSummaryGenerationOutput(tx, task.id, attempt.id, projectId!, input.chapterId!, output as StoryEntityOutput, input.sourceDraftId)
-                        : input.taskType === 'generateScenePlan'
-                          ? await this.drafts.createScenePlanGenerationOutput(tx, task.id, attempt.id, projectId!, input.sceneId!, output as StoryEntityOutput, input.sourceDraftId)
-                          : input.taskType === 'generateScene'
-                            ? await this.drafts.createSceneVersionGenerationOutput(tx, task.id, attempt.id, projectId!, input.sceneId!, output as StoryEntityOutput, input.sourceDraftId)
-                            : await this.drafts.createSceneRecapGenerationOutputs(tx, task.id, attempt.id, projectId!, input.sceneId!, output as StoryEntityOutput[], input.sourceDraftId);
+        const records = generationDraftRecords(input.taskType, { ...input, projectId, taskId: task.id }, output);
+        const drafts = await this.drafts.publishGenerationOutputs(tx, { projectId, taskId: task.id, attemptId: attempt.id }, records);
+        const draft = GENERATION_OUTPUT_RULES[input.taskType].array ? drafts : drafts[0];
         if (input.sourceDrafts?.some((source) => source.supersede !== false)) {
           await tx.generatedDraft.updateMany({
             where: { id: { in: input.sourceDrafts.filter((source) => source.supersede !== false).map((source) => source.id) }, projectId, status: 'pending' },
@@ -348,6 +308,21 @@ export class TracedGenerationExecutionService {
       return;
     }
     await this.requireProject(tx, projectId);
+  }
+
+  private promptVersion(input: TracedExecution, tx: Prisma.TransactionClient) {
+    const system = input.messages[0].content;
+    if (input.taskType === 'generateProjectProfile') {
+      const intent = input.intent as ProjectProfileIntent;
+      return this.prompts.getProfileVersion(intent, system, projectProfileUserTemplates[intent], tx);
+    }
+    if (input.taskType === 'generateStoryEntities') return this.prompts.getStoryEntityVersion(system, storyEntityUserTemplate, tx);
+    if (['generateVolumes', 'generateChapterPlans', 'generateChapterPlan'].includes(input.taskType)) {
+      const intent = input.intent as PlanningPromptIntent;
+      return this.prompts.getPlanningVersion(intent, system, planningUserTemplates[intent], tx);
+    }
+    const intent = input.intent as SceneWritingPromptIntent;
+    return this.prompts.getSceneWritingVersion(intent, system, sceneWritingUserTemplates[intent], tx);
   }
 
   private async requireProject(tx: Prisma.TransactionClient, projectId: string | null) {

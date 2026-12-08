@@ -549,6 +549,51 @@ export class ScenesService {
     });
   }
 
+  async createGeneratedScenesWithPlans(
+    projectId: string, chapterId: string, draftId: string,
+    inputs: { scene: CreateSceneDto; plan?: Omit<CreateScenePlanDto, 'chapterPlanId'> }[],
+  ) {
+    if (!this.transactionClient) throw new BadRequestException('draft application requires transaction');
+    await this.ensureChapterBoundary(projectId, chapterId);
+    const existing = await this.listChapterScenes(projectId, chapterId);
+    let orderIndex = existing.reduce((next, scene) => Math.max(next, scene.orderIndex + 1), 0);
+    const ids = (field: 'povCharacterId' | 'primaryLocationId') => [...new Set(inputs
+      .map((input) => input.scene[field]?.trim()).filter((id): id is string => Boolean(id)))];
+    const characterIds = ids('povCharacterId'), locationIds = ids('primaryLocationId');
+    const [characters, locations] = await Promise.all([
+      characterIds.length ? this.prisma.character.findMany({ where: { projectId, id: { in: characterIds }, deletedAt: null }, select: { id: true } }) : [],
+      locationIds.length ? this.prisma.location.findMany({ where: { projectId, id: { in: locationIds }, deletedAt: null }, select: { id: true } }) : [],
+    ]);
+    const knownCharacters = new Set(characters.map((character) => character.id));
+    const knownLocations = new Set(locations.map((location) => location.id));
+    const scenes = [], plans = [];
+    for (const input of inputs) {
+      const { povCharacterId, primaryLocationId, ...rest } = input.scene;
+      const sceneInput = {
+        ...rest, orderIndex: input.scene.orderIndex ?? orderIndex++,
+        ...(knownCharacters.has(povCharacterId?.trim() ?? '') ? { povCharacterId: povCharacterId!.trim() } : {}),
+        ...(knownLocations.has(primaryLocationId?.trim() ?? '') ? { primaryLocationId: primaryLocationId!.trim() } : {}),
+        sourceType: 'generated_draft', sourceId: draftId,
+      };
+      this.validateSceneBody(sceneInput, false);
+      const scene = await this.prisma.scene.create({
+        data: { ...this.normalizeSceneData(sceneInput), projectId, chapterId, status: sceneInput.status?.trim() ?? 'planned', canonStatus: 'draft' },
+      });
+      scenes.push(scene);
+      if (input.plan) {
+        const planInput = { ...input.plan, sourceType: 'generated_draft', sourceId: draftId };
+        this.validatePlanBody(planInput, false);
+        const plan = await this.prisma.scenePlan.create({
+          data: { ...this.normalizePlanData(planInput), projectId, chapterId, sceneId: scene.id, canonStatus: 'draft' },
+        });
+        await lockScene(this.prisma, projectId, scene.id);
+        await this.prisma.scene.update({ where: { id: scene.id }, data: { currentPlanId: plan.id } });
+        plans.push(plan);
+      }
+    }
+    return { scenes, plans };
+  }
+
   private async resolveOptionalCharacterId(projectId: string, characterId?: string | null) {
     if (typeof characterId !== 'string' || !characterId.trim()) return undefined;
     const found = await this.prisma.character.findFirst({ where: { id: characterId.trim(), projectId, deletedAt: null }, select: { id: true } });

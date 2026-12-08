@@ -161,6 +161,23 @@ export class PlanningService {
     });
   }
 
+  async createGeneratedVolumes(projectId: string, inputs: CreateVolumeDto[]) {
+    for (const input of inputs) this.validateVolumeBody(input, false);
+    await this.ensureProject(projectId);
+    const existing = await this.listVolumesForContext(projectId);
+    let nextOrderIndex = existing.reduce((next, volume) => Math.max(next, volume.orderIndex + 1), 0);
+    const results = [];
+    for (const input of inputs) {
+      results.push(await this.prisma.volume.create({
+        data: {
+          ...this.normalizeVolumeData(input), projectId, title: input.title!.trim(),
+          orderIndex: input.orderIndex ?? nextOrderIndex++,
+        },
+      }));
+    }
+    return results;
+  }
+
   async createGeneratedChapterPlan(projectId: string, dto: CreateChapterPlanDto, draftId: string) {
     this.validatePlanBody(dto, false);
     await this.ensureProject(projectId);

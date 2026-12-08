@@ -6,6 +6,7 @@ import { ContextBuilderService } from '../context-builder/context-builder.servic
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import { generationRequestHash } from './generation-input';
 import type { GenerationTask, GenerationTaskAttempt } from '@prisma/client';
+import type { GenerationTaskType } from './generation.types';
 
 export type TraceWarning = { code: string; id: string; field?: string };
 
@@ -82,7 +83,7 @@ export class GenerationTraceService {
       task: {
         id: task.id, projectId, chapterId: task.chapterId, sceneId: task.sceneId, type: task.type, status: task.status,
         previousTaskId: task.previousTaskId, sourceDraftId: task.sourceDraftId, inputFrozenAt: task.inputFrozenAt,
-        error: [
+        error: ([
           'generateProjectProfile',
           'generateStoryEntities',
           'generateVolumes',
@@ -96,7 +97,7 @@ export class GenerationTraceService {
           'polishChapter',
           'rewriteChapter',
           'summarizeChapter',
-        ].includes(task.type) ? task.error : undefined,
+        ] satisfies GenerationTaskType[]).includes(task.type as GenerationTaskType) ? task.error : undefined,
       },
       target,
       input: {

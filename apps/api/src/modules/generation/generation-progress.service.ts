@@ -6,21 +6,7 @@ import { stableJson } from './generation-input';
 import { ProjectsService } from '../projects/projects.service';
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import { GenerationProgressBus } from './generation-progress-bus';
-
-type StreamingTaskType =
-  | 'generateProjectProfile'
-  | 'generateStoryEntities'
-  | 'generateVolumes'
-  | 'generateChapterPlans'
-  | 'generateChapterPlan'
-  | 'generateChapterScenes'
-  | 'generateScenePlan'
-  | 'generateScene'
-  | 'summarizeScene'
-  | 'generateChapter'
-  | 'polishChapter'
-  | 'rewriteChapter'
-  | 'summarizeChapter';
+import type { GenerationTaskType as StreamingTaskType } from './generation.types';
 
 export type CreateProgressTaskScope = {
   chapterId?: string;

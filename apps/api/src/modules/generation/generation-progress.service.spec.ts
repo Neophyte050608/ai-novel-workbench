@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { NotFoundException } from '@nestjs/common';
+import { HttpException, NotFoundException } from '@nestjs/common';
 import { lastValueFrom, toArray } from 'rxjs';
 import { PrismaClient } from '@prisma/client';
 import { GenerationProgressService, type GenerationProgress } from './generation-progress.service';
@@ -388,16 +388,16 @@ test('10-second live push window has zero polling queries, zero delta writes and
   bus.onModuleDestroy();
 });
 
-function executionFixture(t: TestContext, options: { failure?: boolean; rejectSuccess?: boolean; rejectStart?: boolean } = {}) {
+function executionFixture(t: TestContext, options: { failure?: boolean; rejectSuccess?: boolean; rejectStart?: boolean; truncated?: boolean } = {}) {
   const f = fixture();
   t.after(() => f.bus.onModuleDestroy());
   const context = { saveNewProjectSnapshot: async () => ({ id: 'snapshot' }) };
   const drafts = {
-    createProfileGenerationOutput: async () => {
+    publishGenerationOutputs: async () => {
       const draft = { id: 'draft', projectId: null, sourceTaskId: 'task-0', deletedAt: null, outputIndex: 0 };
       f.draftRows.push(draft);
       if (options.rejectSuccess) f.rejectNextCommit('success rollback');
-      return draft;
+      return [draft];
     },
   };
   const providers = {
@@ -407,7 +407,7 @@ function executionFixture(t: TestContext, options: { failure?: boolean; rejectSu
         yield { type: 'delta', text: '全' };
         yield { type: 'delta', text: '文' };
         if (options.failure) yield { type: 'error', error: { code: 'TIMEOUT', message: 'timeout' } };
-        else yield { type: 'done', finishReason: 'stop' };
+        else yield { type: 'done', finishReason: options.truncated ? 'length' : 'stop' };
       },
     }),
   };
@@ -462,6 +462,20 @@ test('provider failure retains latest delta text in persisted failure and attemp
   assert.equal(f.events.get(`stream:${taskId}`).payload.text, '全文');
   assert.equal(f.attempts[0].rawOutputText, '全文');
   assert.equal(f.attempts[0].status, 'failed');
+  assert.equal(observed.isCompleted(), true);
+});
+
+test('OUTPUT_TRUNCATED keeps full preview and attempt while publishing no incomplete drafts', async (t) => {
+  const f = executionFixture(t, { truncated: true });
+  const { taskId } = await f.service.create(null, 'generateProjectProfile', {});
+  const observed = observe(await f.service.stream(null, taskId));
+  await assert.rejects(f.execution.execute(f.input, taskId), (error: unknown) =>
+    error instanceof HttpException && (error.getResponse() as { error: string }).error === 'OUTPUT_TRUNCATED');
+  assert.equal(f.draftRows.length, 0);
+  assert.equal(f.attempts[0].rawOutputText, '全文');
+  assert.equal(f.attempts[0].error.reason, 'OUTPUT_TRUNCATED');
+  assert.equal(observed.states.at(-1)!.status, 'failed');
+  assert.equal(observed.states.at(-1)!.text, '全文');
   assert.equal(observed.isCompleted(), true);
 });
 
@@ -659,10 +673,11 @@ if (process.env.T02_TEST_DATABASE_URL) {
       withClient: (tx: any) => ({ recordRender: (data: object) => tx.promptRender.create({ data }) }),
     };
     const drafts = {
-      createProfileGenerationOutput: (tx: any, taskId: string, attemptId: string, projectId: null, output: object) =>
-        tx.generatedDraft.create({ data: {
-          ...output, projectId, sourceTaskId: taskId, sourceAttemptId: attemptId, targetType: 'project_profile', draftType: 'create', outputIndex: 0,
+      publishGenerationOutputs: async (tx: any, meta: { taskId: string; attemptId: string; projectId: null }, records: any[]) => [
+        await tx.generatedDraft.create({ data: {
+          ...records[0], projectId: meta.projectId, sourceTaskId: meta.taskId, sourceAttemptId: meta.attemptId, outputIndex: 0,
         } }),
+      ],
     };
     const provider = {
       prepareTextGeneration: async () => ({
@@ -760,11 +775,14 @@ if (process.env.T02_TEST_DATABASE_URL) {
     const middle = await f.prisma.generatedDraft.create({ data: {
       projectId: null, targetType: 'project_profile', draftType: 'create', payload: {}, sourceTaskId: f.taskId, outputIndex: 2,
     } });
+    const legacy = await f.prisma.generatedDraft.create({ data: {
+      projectId: null, targetType: 'project_profile', draftType: 'create', payload: {}, sourceTaskId: f.taskId, outputIndex: null,
+    } });
     const recovered = await f.service.get(null, f.taskId);
-    assert.deepEqual(recovered.drafts, [result, middle, later]);
+    assert.deepEqual(recovered.drafts, [result, middle, later, legacy]);
     const reconnected = observe(await f.service.stream(null, f.taskId));
     assert.equal(reconnected.isCompleted(), true);
-    assert.deepEqual(reconnected.states[0].drafts, [result, middle, later]);
+    assert.deepEqual(reconnected.states[0].drafts, [result, middle, later, legacy]);
     t.diagnostic(JSON.stringify({ problem: 'B2', taskStatus: recovered.status, activeCompleted: observed.isCompleted(), reconnectCompleted: reconnected.isCompleted(), returnedDrafts: recovered.drafts!.length }));
   });
 

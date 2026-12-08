@@ -64,9 +64,8 @@ function createFixture(providerText: string, sourceDraft?: AnyRecord) {
   };
 
   const drafts = {
-    async getDraft(_projectId: string, draftId: string) {
-      if (!sourceDraft || sourceDraft.id !== draftId) throw new BadRequestException('draft not found');
-      return sourceDraft;
+    async getSourceDraftsBatch(projectId: string, ids: string[]) {
+      return sourceDraft && ids.includes(sourceDraft.id) ? [{ projectId, deletedAt: null, ...sourceDraft }] : [];
     },
   };
 

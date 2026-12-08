@@ -9,6 +9,7 @@ function createChapterScenesApplyHarness(existingOrderIndexes: number[] = [0, 1]
   const createdScenes: AnyRecord[] = [];
   const createdPlans: AnyRecord[] = [];
   const activatedPlans: Array<{ sceneId: string; planId: string }> = [];
+  const reads = { scenes: 0, characters: 0, locations: 0 };
   const draftState: AnyRecord = {
     id: 'draft-cs-1',
     projectId: 'proj-1',
@@ -62,16 +63,25 @@ function createChapterScenesApplyHarness(existingOrderIndexes: number[] = [0, 1]
       },
     },
     character: {
+      async findMany({ where }: AnyRecord) {
+        reads.characters++;
+        return where.projectId === 'proj-1' && where.id.in.includes('char-1') ? [{ id: 'char-1' }] : [];
+      },
       async findFirst({ where }: AnyRecord) {
         return where.id === 'char-1' && where.projectId === 'proj-1' ? { id: 'char-1' } : null;
       },
     },
     location: {
+      async findMany() { reads.locations++; return []; },
       async findFirst() {
         return null; // loc-deleted does not exist
       },
     },
     scene: {
+      async findMany() {
+        reads.scenes++;
+        return existingOrderIndexes.map((orderIndex) => ({ orderIndex }));
+      },
       async findFirst({ where, orderBy }: AnyRecord) {
         if (orderBy) {
           const max = existingOrderIndexes.length ? Math.max(...existingOrderIndexes) : null;
@@ -118,6 +128,7 @@ function createChapterScenesApplyHarness(existingOrderIndexes: number[] = [0, 1]
     createdScenes,
     createdPlans,
     activatedPlans,
+    reads,
   };
 }
 
@@ -150,6 +161,17 @@ test('applyDraft for chapter_scenes safely appends selected scenes after existin
   assert.equal(activatedPlans.length, 2);
   assert.deepEqual((applied.generationMetadata as AnyRecord).appliedIndexes, [0, 2]);
   assert.deepEqual((applied.generationMetadata as AnyRecord).appliedSceneIds, ['scene-new-1', 'scene-new-2']);
+});
+
+test('applying many scene candidates reads ordering and optional endpoints once before writing', async () => {
+  const f = createChapterScenesApplyHarness();
+  f.draftState.payload.scenes = Array.from({ length: 12 }, (_, index) => ({
+    title: `Scene ${index}`, povCharacterId: 'char-1', primaryLocationId: 'loc-deleted',
+  }));
+  await f.service.applyDraft('proj-1', 'draft-cs-1', {});
+  assert.deepEqual(f.reads, { scenes: 1, characters: 1, locations: 1 });
+  assert.equal(f.createdScenes.length, 12);
+  assert.ok(f.createdScenes.every((scene) => scene.povCharacterId === 'char-1' && !scene.primaryLocationId));
 });
 
 test('applyDraft for chapter_scenes rejects empty or out-of-range selectedIndexes', async () => {

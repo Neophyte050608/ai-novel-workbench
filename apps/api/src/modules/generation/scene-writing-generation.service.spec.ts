@@ -98,10 +98,10 @@ function createFixture(providerText: string, sourceDraft?: AnyRecord | AnyRecord
   };
 
   const drafts = {
-    async getDraft(_projectId: string, draftId: string) {
-      const found = sourceDraftList.find((item) => item.id === draftId);
-      if (!found) throw new BadRequestException('draft not found');
-      return found;
+    batchCalls: [] as string[][],
+    async getSourceDraftsBatch(projectId: string, ids: string[]) {
+      this.batchCalls.push(ids);
+      return sourceDraftList.filter((item) => ids.includes(item.id)).map((item) => ({ projectId, deletedAt: null, ...item })).reverse();
     },
   };
 
@@ -127,10 +127,24 @@ function createFixture(providerText: string, sourceDraft?: AnyRecord | AnyRecord
 
   return {
     contextBuilder,
+    drafts,
     execution,
     service: new SceneWritingGenerationService(contextBuilder as any, drafts as any, execution as any),
   };
 }
+
+test('recap feedback sources use one batch and preserve caller order and individual target checks', async () => {
+  const sources = [
+    { id: 'summary', targetType: 'scene_summary', targetId: 's', status: 'pending', payload: {}, updatedAt: new Date() },
+    { id: 'handoff', targetType: 'scene_handoff', targetId: 's', status: 'pending', payload: {}, updatedAt: new Date() },
+  ];
+  const f = createFixture('', sources);
+  await f.service.previewSceneRecap('p', { sceneId: 's', sourceDraftIds: ['summary', 'handoff'] });
+  assert.deepEqual(f.drafts.batchCalls, [['summary', 'handoff']]);
+  const preview = f.contextBuilder.previewCalls[0];
+  assert.deepEqual(preview.dto.selectedDraftIds, ['summary', 'handoff']);
+  await assert.rejects(() => f.service.previewSceneRecap('p', { sceneId: 's', scope: 'summary', sourceDraftIds: ['summary', 'handoff'] }), BadRequestException);
+});
 
 test('generateChapterScenes builds chapter context, parses scenes, and supports requestKey streaming replay', async () => {
   const { service, contextBuilder, execution } = createFixture(JSON.stringify({
