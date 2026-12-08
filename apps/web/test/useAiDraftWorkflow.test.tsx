@@ -93,7 +93,11 @@ test('generation forwards requestKey, cancellation retains stream text, and comp
   await waitFor(() => assert.equal(Source.instances.length, 2));
   await act(async () => Source.instances[1].emit({
     status: 'succeeded', sequence: 5,
-    drafts: [draft, { ...draft, id: 'foreign', projectId: 'foreign' }],
+    drafts: [
+      draft,
+      { ...draft, id: 'foreign', projectId: 'foreign' },
+      { ...draft, id: 'global', projectId: null },
+    ],
   }));
   assert.deepEqual(generated.mock.calls[0].arguments[0], [draft]);
 });
@@ -152,6 +156,11 @@ test('reentrant actions and invalid feedback sources cannot issue duplicate or f
   }, '反馈失败'));
   assert.equal(start.mock.callCount(), 0);
   assert.equal(errors.mock.callCount(), 1);
+  await act(() => hook.result.current.runAction('regenerate', async () => {
+    await hook.result.current.startGenerate({ instruction: '反馈' }, [{ ...draft, projectId: null }]);
+  }, '反馈失败'));
+  assert.equal(start.mock.callCount(), 0);
+  assert.equal(errors.mock.callCount(), 2);
 });
 
 test('late saved edits and old completion cannot take ownership of a replacement scope', async () => {

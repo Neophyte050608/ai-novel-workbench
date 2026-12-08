@@ -1,16 +1,7 @@
 import { apiGet, apiPost } from '../../shared/api/client';
-import type { CreateProjectProfileDraftInput, GenerateChapterPlanInput, GenerateChapterPlansInput, GenerateChapterScenesInput, GenerateChapterSummaryInput, GenerateChapterVersionInput, GenerateScenePlanInput, GenerateSceneRecapInput, GenerateSceneVersionInput, GenerateStoryEntitiesInput, GenerateVolumesInput, GeneratedDraft } from './types';
-
-export type GenerationProgress = {
-  taskId: string;
-  sequence: number;
-  status: 'pending' | 'running' | 'saving' | 'succeeded' | 'failed' | 'canceled';
-  text: string;
-  startedAt: string;
-  error?: string;
-  drafts?: GeneratedDraft[];
-  input?: Record<string, unknown>;
-};
+import type { CreateProjectProfileDraftInput, GenerateChapterPlanInput, GenerateChapterPlansInput, GenerateChapterScenesInput, GenerateChapterSummaryInput, GenerateChapterVersionInput, GenerateScenePlanInput, GenerateSceneRecapInput, GenerateSceneVersionInput, GenerateStoryEntitiesInput, GenerateVolumesInput } from './types';
+import type { GenerationProgress } from '@ai-novel/shared-types';
+export type { GenerationProgress } from '@ai-novel/shared-types';
 
 export function startProfileStream(input: CreateProjectProfileDraftInput & { requestKey: string }) {
   return startRequest('/ai-drafts/generation/project-profile/stream', input);

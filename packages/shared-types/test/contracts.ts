@@ -59,4 +59,7 @@ const httpDate: Chapter['createdAt'] = new Date();
 nullableDraft.payload.title;
 // @ts-expect-error A readonly JSON collection cannot be mutated.
 readonlyItems.push('c');
+declare const arbitraryFieldStatus: JsonValue;
+// @ts-expect-error Arbitrary database JSON requires semantic validation before StoryFieldStatus.
+const invalidFieldStatus: Character['fieldStatus'] = arbitraryFieldStatus;
 void [openCanon, internalTerminal, readonlyJson, scope, mode, active, legacyEvent, historical, httpDate];

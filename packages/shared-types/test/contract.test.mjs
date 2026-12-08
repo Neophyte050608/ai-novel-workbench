@@ -6,15 +6,21 @@ import { test } from 'node:test';
 import ts from 'typescript';
 
 const require = createRequire(import.meta.url);
-function compileFixture(file, fixture) {
+function compileFixture(file, fixture, frozen = new Map()) {
   const options = {
     strict: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
   };
   const host = ts.createCompilerHost(options);
+  const fileExists = host.fileExists.bind(host);
+  host.fileExists = (name) => frozen.has(name) || fileExists(name);
+  const readFile = host.readFile.bind(host);
+  host.readFile = (name) => frozen.get(name) ?? readFile(name);
   const getSourceFile = host.getSourceFile.bind(host);
   host.getSourceFile = (name, ...args) => name === file
-    ? ts.createSourceFile(file, fixture, options.target, true) : getSourceFile(name, ...args);
+    ? ts.createSourceFile(file, fixture, options.target, true)
+    : frozen.has(name) ? ts.createSourceFile(name, frozen.get(name), options.target, true)
+      : getSourceFile(name, ...args);
   const program = ts.createProgram([file, new URL('../../../apps/web/node_modules/vite/client.d.ts', import.meta.url).pathname], options, host);
   const diagnostics = ts.getPreEmitDiagnostics(program);
   assert.equal(diagnostics.length, 0, ts.formatDiagnosticsWithColorAndContext(diagnostics, {
@@ -60,18 +66,49 @@ test('every existing feature type export stays compatible with the shared transp
     'planning/types.ts', 'ai-drafts/types.ts',
   ];
   const root = new URL('../../../apps/web/src/features/', import.meta.url);
+  const expectedCounts = [58, 11, 13, 4, 38];
+  const frozen = new Map();
   let fixture = "import type * as Shared from '../src';\ntype Assert<T extends true> = T;\ntype Extends<A, B> = [A] extends [B] ? true : false;\n";
   sources.forEach((source, index) => {
     const text = readFileSync(new URL(source, root), 'utf8');
     fixture += `import type * as Old${index} from '../../../apps/web/src/features/${source.replace('.ts', '')}';\n`;
-    for (const [, name] of text.matchAll(/^export (?:interface|type) (\w+)/gm)) {
-      if (name === 'GeneratedDraft') continue; // Its real nullable projectId is tested separately.
+    const ast = ts.createSourceFile(source, text, ts.ScriptTarget.Latest, true);
+    const names = ast.statements.flatMap((node) => {
+      if (ts.isExportDeclaration(node) && node.exportClause && ts.isNamedExports(node.exportClause)) {
+        return node.exportClause.elements.map((element) => element.name.text);
+      }
+      if ((ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node))
+        && node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) return [node.name.text];
+      return [];
+    });
+    assert.equal(names.length, expectedCounts[index], `${source}: missing existing exports`);
+    const before = spawnSync('git', ['show', `6ef2b7badb02e92494c81c466aeac054a5811af3:apps/web/src/features/${source}`], {
+      cwd: new URL('../../..', import.meta.url), encoding: 'utf8',
+    });
+    assert.equal(before.status, 0, before.stderr);
+    const originalPath = new URL(source, root).pathname;
+    const frozenPath = new URL(`frozen-${index}.ts`, import.meta.url).pathname;
+    const original = before.stdout
+      .replace(/from '(\.[^']+)'/g, (_, value) => `from '${new URL(value, `file://${originalPath}`).pathname}'`)
+      .replace(/import\('@ai-novel\/shared-types'\)/g, `import('${new URL('../src', import.meta.url).pathname}')`);
+    frozen.set(frozenPath, original);
+    fixture += `import type * as Frozen${index} from '${frozenPath}';\n`;
+    for (const name of names) {
+      if (name === 'GeneratedDraft') {
+        fixture += `type CorrectedScope = Assert<Extends<Shared.GeneratedDraft['projectId'], string | null>>;\n`;
+        fixture += `type DraftRest = Assert<Extends<Omit<Shared.GeneratedDraft, 'projectId'>, Omit<Frozen${index}.GeneratedDraft, 'projectId'>>>;\n`;
+        continue;
+      }
       fixture += `type Check${index}${name} = Assert<Extends<Old${index}.${name}, Shared.${name}>>;\n`;
       fixture += `type Back${index}${name} = Assert<Extends<Shared.${name}, Old${index}.${name}>>;\n`;
+      // Frozen progress embeds the old erroneous non-nullable draft projectId.
+      if (name === 'GenerationProgress') continue;
+      fixture += `type FrozenCheck${index}${name} = Assert<Extends<Frozen${index}.${name}, Shared.${name}>>;\n`;
+      fixture += `type FrozenBack${index}${name} = Assert<Extends<Shared.${name}, Frozen${index}.${name}>>;\n`;
     }
   });
   const file = new URL('consumer-contracts.ts', import.meta.url).pathname;
-  compileFixture(file, fixture);
+  compileFixture(file, fixture, frozen);
 });
 
 test('actual Prisma results assign to internal Date contracts without assertions', () => {
