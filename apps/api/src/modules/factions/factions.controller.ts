@@ -1,15 +1,5 @@
+import { CreateFactionDto, UpdateFactionDto, ListFactionsQueryDto, CreateFactionStateDto, UpdateFactionStateDto, CreateFactionMembershipDto, UpdateFactionMembershipDto, CreateFactionRelationDto, UpdateFactionRelationDto, CreateFactionRuleDto, UpdateFactionRuleDto } from './factions.dto';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { CreateFactionDto } from './dto/create-faction.dto';
-import { UpdateFactionDto } from './dto/update-faction.dto';
-import { ListFactionsQueryDto } from './dto/list-factions-query.dto';
-import { CreateFactionStateDto } from './dto/create-faction-state.dto';
-import { UpdateFactionStateDto } from './dto/update-faction-state.dto';
-import { CreateFactionMembershipDto } from './dto/create-faction-membership.dto';
-import { UpdateFactionMembershipDto } from './dto/update-faction-membership.dto';
-import { CreateFactionRelationDto } from './dto/create-faction-relation.dto';
-import { UpdateFactionRelationDto } from './dto/update-faction-relation.dto';
-import { CreateFactionRuleDto } from './dto/create-faction-rule.dto';
-import { UpdateFactionRuleDto } from './dto/update-faction-rule.dto';
 import { FactionsService } from './factions.service';
 
 @Controller('projects/:projectId/factions')

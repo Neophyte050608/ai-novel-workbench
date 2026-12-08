@@ -1,12 +1,5 @@
+import { CreateSpeciesDto, UpdateSpeciesDto, CreateSpeciesTraitDto, UpdateSpeciesTraitDto, CreateSpeciesAbilityDto, UpdateSpeciesAbilityDto, CreateSpeciesRuleDto, UpdateSpeciesRuleDto } from './species.dto';
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
-import { CreateSpeciesDto } from './dto/create-species.dto';
-import { UpdateSpeciesDto } from './dto/update-species.dto';
-import { CreateSpeciesTraitDto } from './dto/create-species-trait.dto';
-import { UpdateSpeciesTraitDto } from './dto/update-species-trait.dto';
-import { CreateSpeciesAbilityDto } from './dto/create-species-ability.dto';
-import { UpdateSpeciesAbilityDto } from './dto/update-species-ability.dto';
-import { CreateSpeciesRuleDto } from './dto/create-species-rule.dto';
-import { UpdateSpeciesRuleDto } from './dto/update-species-rule.dto';
 import { SpeciesService } from './species.service';
 
 @Controller('projects/:projectId/species')

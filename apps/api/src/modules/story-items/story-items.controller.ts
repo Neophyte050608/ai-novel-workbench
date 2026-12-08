@@ -1,10 +1,5 @@
+import { CreateStoryItemDto, CreateStoryItemRuleDto, CreateStoryItemStateDto, UpdateStoryItemDto, UpdateStoryItemRuleDto, UpdateStoryItemStateDto } from './story-items.dto';
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
-import { CreateStoryItemDto } from './dto/create-story-item.dto';
-import { CreateStoryItemRuleDto } from './dto/create-story-item-rule.dto';
-import { CreateStoryItemStateDto } from './dto/create-story-item-state.dto';
-import { UpdateStoryItemDto } from './dto/update-story-item.dto';
-import { UpdateStoryItemRuleDto } from './dto/update-story-item-rule.dto';
-import { UpdateStoryItemStateDto } from './dto/update-story-item-state.dto';
 import { StoryItemsService } from './story-items.service';
 
 @Controller('projects/:projectId/story-items')

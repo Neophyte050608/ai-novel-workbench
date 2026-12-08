@@ -1,9 +1,6 @@
+import { CreateAbilityDto, CreateAbilityRuleDto, UpdateAbilityDto, UpdateAbilityRuleDto } from './abilities.dto';
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { AbilitiesService } from './abilities.service';
-import { CreateAbilityDto } from './dto/create-ability.dto';
-import { CreateAbilityRuleDto } from './dto/create-ability-rule.dto';
-import { UpdateAbilityDto } from './dto/update-ability.dto';
-import { UpdateAbilityRuleDto } from './dto/update-ability-rule.dto';
 
 @Controller('projects/:projectId/abilities')
 export class AbilitiesController {

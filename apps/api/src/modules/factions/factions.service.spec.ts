@@ -200,3 +200,39 @@ run().catch((error) => {
   console.error(error);
   process.exit(1);
 });
+
+
+import { test } from 'node:test';
+import type { PrismaService } from '../../infrastructure/prisma/prisma.service';
+
+test('Faction shared CRUD preserves lifecycle, JSON and parent ownership', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new FactionsService(prisma as unknown as PrismaService);
+  const first = await service.createFaction('project-1', { name: ' first ' });
+  const second = await service.createFaction('project-1', { name: 'second' });
+  assert.equal(first.canonStatus, 'draft');
+  assert.equal(first.name, 'first');
+  await service.confirmFaction('project-1', first.id);
+  assert.equal((await service.getFaction('project-1', first.id)).canonStatus, 'confirmed');
+  await service.archiveFaction('project-1', first.id);
+  assert.equal((await service.getFaction('project-1', first.id)).canonStatus, 'archived');
+  await assert.rejects(() => service.getFaction('project-1', 'missing'), { message: 'Faction missing not found in project project-1' });
+  await service.deleteFaction('project-1', first.id);
+  await assert.rejects(() => service.getFaction('project-1', first.id), NotFoundException);
+  assert.equal((await service.getFaction('project-1', second.id)).id, second.id);
+  const state = await service.createState('project-1', second.id, { stage: ' earlier ', orderIndex: 1 });
+  const third = await service.createFaction('project-1', { name: 'third' });
+  await assert.rejects(() => service.updateState('project-1', third.id, state.id, { stage: 'wrong parent' }), NotFoundException);
+  assert.equal((await service.getState('project-1', second.id, state.id)).stage, 'earlier');
+  await service.updateState('project-1', second.id, state.id, { stage: 'later' });
+  await service.deleteState('project-1', second.id, state.id);
+  assert.deepEqual(await service.listStates('project-1', second.id), []);
+  const rule = await service.createRule('project-1', second.id, { worldRuleId: ' rule-1 ', notes: ' keep ', isPrimary: true });
+  const other = await service.createFaction('project-1', { name: 'other' });
+  await assert.rejects(() => service.updateRule('project-1', other.id, rule.id, { notes: 'wrong parent' }), NotFoundException);
+  assert.equal((await service.getRule('project-1', second.id, rule.id)).notes, 'keep');
+  await service.updateRule('project-1', second.id, rule.id, { notes: ' changed ' });
+  assert.equal((await service.getRule('project-1', second.id, rule.id)).notes, 'changed');
+  await service.deleteRule('project-1', second.id, rule.id);
+  assert.deepEqual(await service.listRules('project-1', second.id), []);
+});

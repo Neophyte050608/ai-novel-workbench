@@ -18,3 +18,6 @@ export class CreateWorldRuleDto {
   sourceType?: string;
   sourceId?: string;
 }
+
+export interface UpdateWorldRuleDto extends Partial<CreateWorldRuleDto> {}
+export class UpdateWorldRuleDto {}

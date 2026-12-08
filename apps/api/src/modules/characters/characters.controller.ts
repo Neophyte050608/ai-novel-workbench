@@ -1,11 +1,6 @@
+import { CreateCharacterDto, UpdateCharacterDto, CreateCharacterStateDto, UpdateCharacterStateDto, CreateCharacterIdentityDto, UpdateCharacterIdentityDto } from './characters.dto';
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { CharactersService } from './characters.service';
-import { CreateCharacterDto } from './dto/create-character.dto';
-import { UpdateCharacterDto } from './dto/update-character.dto';
-import { CreateCharacterStateDto } from './dto/create-character-state.dto';
-import { UpdateCharacterStateDto } from './dto/update-character-state.dto';
-import { CreateCharacterIdentityDto } from './dto/create-character-identity.dto';
-import { UpdateCharacterIdentityDto } from './dto/update-character-identity.dto';
 
 @Controller('projects/:projectId/characters')
 export class CharactersController {

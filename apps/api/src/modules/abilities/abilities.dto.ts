@@ -1,3 +1,7 @@
+
+
+export { EntityRuleLinkDto as CreateAbilityRuleDto } from '../../common/entity-crud/entity-crud.helpers';
+
 export class CreateAbilityDto {
   name!: string;
   aliases?: string[];
@@ -19,3 +23,9 @@ export class CreateAbilityDto {
   sourceType?: string;
   sourceId?: string;
 }
+
+export { UpdateEntityRuleLinkDto as UpdateAbilityRuleDto } from '../../common/entity-crud/entity-crud.helpers';
+
+export interface UpdateAbilityDto extends Partial<CreateAbilityDto> {
+}
+export class UpdateAbilityDto {}

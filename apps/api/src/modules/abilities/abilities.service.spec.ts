@@ -48,3 +48,32 @@ async function run() {
   console.log('abilities service behavior tests passed');
 }
 run().catch((error) => { console.error(error); process.exit(1); });
+
+
+import { test } from 'node:test';
+import type { PrismaService } from '../../infrastructure/prisma/prisma.service';
+
+test('Ability shared CRUD preserves lifecycle, JSON and parent ownership', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new AbilitiesService(prisma as unknown as PrismaService);
+  const first = await service.createAbility('project-1', { name: ' first ' });
+  const second = await service.createAbility('project-1', { name: 'second' });
+  assert.equal(first.canonStatus, 'draft');
+  assert.equal(first.name, 'first');
+  await service.confirmAbility('project-1', first.id);
+  assert.equal((await service.getAbility('project-1', first.id)).canonStatus, 'confirmed');
+  await service.archiveAbility('project-1', first.id);
+  assert.equal((await service.getAbility('project-1', first.id)).canonStatus, 'archived');
+  await assert.rejects(() => service.getAbility('project-1', 'missing'), { message: 'Ability missing not found in project project-1' });
+  await service.deleteAbility('project-1', first.id);
+  await assert.rejects(() => service.getAbility('project-1', first.id), NotFoundException);
+  assert.equal((await service.getAbility('project-1', second.id)).id, second.id);
+  const rule = await service.createRule('project-1', second.id, { worldRuleId: ' rule-1 ', notes: ' keep ', isPrimary: true });
+  const other = await service.createAbility('project-1', { name: 'other' });
+  await assert.rejects(() => service.updateRule('project-1', other.id, rule.id, { notes: 'wrong parent' }), NotFoundException);
+  assert.equal((await service.getRule('project-1', second.id, rule.id)).notes, 'keep');
+  await service.updateRule('project-1', second.id, rule.id, { notes: ' changed ' });
+  assert.equal((await service.getRule('project-1', second.id, rule.id)).notes, 'changed');
+  await service.deleteRule('project-1', second.id, rule.id);
+  assert.deepEqual(await service.listRules('project-1', second.id), []);
+});

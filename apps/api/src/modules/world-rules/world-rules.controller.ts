@@ -1,6 +1,5 @@
+import { CreateWorldRuleDto, UpdateWorldRuleDto } from './world-rules.dto';
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
-import { CreateWorldRuleDto } from './dto/create-world-rule.dto';
-import { UpdateWorldRuleDto } from './dto/update-world-rule.dto';
 import { WorldRulesService } from './world-rules.service';
 
 @Controller('projects/:projectId/world-rules')

@@ -1,3 +1,5 @@
+
+
 export class CreateWorldItemDto {
   name!: string;
   type?: string;
@@ -9,3 +11,7 @@ export class CreateWorldItemDto {
   sourceType?: string;
   sourceId?: string;
 }
+
+export interface UpdateWorldItemDto extends Partial<CreateWorldItemDto> {
+}
+export class UpdateWorldItemDto {}

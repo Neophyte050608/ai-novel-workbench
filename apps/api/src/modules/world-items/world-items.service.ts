@@ -1,9 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { getActive, ensureActiveProject, listScoped, writeScoped, normalizeStrings, assertNonEmptyBody, assertNonNegativeInteger } from '../../common/entity-crud/entity-crud.helpers';
+import { CreateWorldItemDto, UpdateWorldItemDto } from './world-items.dto';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { WorldItemType } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
-import { CreateWorldItemDto } from './dto/create-world-item.dto';
-import { UpdateWorldItemDto } from './dto/update-world-item.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 
 const worldItemOrderBy = [{ importance: 'desc' as const }, { updatedAt: 'desc' as const }];
@@ -18,39 +18,25 @@ const allowedGenericTypes = new Set<WorldItemType>([
 
 type WorldItemData = Omit<UpdateWorldItemDto, never>;
 
-function normalizeOptionalStrings<T extends Record<string, unknown>>(data: T, fields: string[]) {
-  const normalized: Record<string, unknown> = { ...data };
-  for (const field of fields) if (field in normalized && typeof normalized[field] === 'string') normalized[field] = (normalized[field] as string).trim();
-  return normalized as T;
-}
-
-function assertNonEmptyBody(dto: object | undefined) { if (!dto || Object.keys(dto).length === 0) throw new BadRequestException('request body cannot be empty'); }
-function assertNonNegativeInteger(value: number | undefined, field: string) { if (value !== undefined && (!Number.isInteger(value) || value < 0)) throw new BadRequestException(`${field} must be a non-negative integer`); }
-
 @Injectable()
 export class WorldItemsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   listForContext(projectId: string, take: number) {
-    return this.prisma.worldItem.findMany(confirmedAssets(projectId, take));
+    return listScoped(this.prisma.worldItem, confirmedAssets(projectId, take));
   }
 
   async listWorldItems(projectId: string) {
-    await this.ensureProject(projectId);
-    return this.prisma.worldItem.findMany({ where: { projectId, deletedAt: null }, orderBy: worldItemOrderBy });
+    return listScoped(this.prisma.worldItem, { where: { projectId, deletedAt: null }, orderBy: worldItemOrderBy }, () => this.ensureProject(projectId));
   }
 
   async getWorldItem(projectId: string, worldItemId: string) {
-    await this.ensureProject(projectId);
-    const worldItem = await this.prisma.worldItem.findFirst({ where: { id: worldItemId, projectId, deletedAt: null } });
-    if (!worldItem) throw new NotFoundException(`WorldItem ${worldItemId} not found in project ${projectId}`);
-    return worldItem;
+    return getActive(this.prisma.worldItem, { id: worldItemId, projectId, deletedAt: null }, `WorldItem ${worldItemId} not found in project ${projectId}`, () => this.ensureProject(projectId));
   }
 
   async createWorldItem(projectId: string, dto: CreateWorldItemDto) {
     this.validateCreateWorldItem(dto);
-    await this.ensureProject(projectId);
-    return this.prisma.worldItem.create({
+    return writeScoped(() => this.ensureProject(projectId), () => this.prisma.worldItem.create({
       data: {
         ...this.normalizeWorldItemData(dto),
         name: dto.name.trim(),
@@ -59,40 +45,35 @@ export class WorldItemsService {
         projectId,
         canonStatus: 'draft',
       },
-    });
+    }));
   }
 
   async updateWorldItem(projectId: string, worldItemId: string, dto: UpdateWorldItemDto) {
     this.validateUpdateWorldItem(dto);
-    await this.getWorldItem(projectId, worldItemId);
-    return this.prisma.worldItem.update({
+    return writeScoped(() => this.getWorldItem(projectId, worldItemId), () => this.prisma.worldItem.update({
       where: { id: worldItemId },
       data: {
         ...this.normalizeWorldItemData(dto),
         type: dto.type === undefined ? undefined : this.normalizeType(dto.type),
         tags: dto.tags === undefined ? undefined : this.normalizeTags(dto.tags),
       },
-    });
+    }));
   }
 
   async deleteWorldItem(projectId: string, worldItemId: string) {
-    await this.getWorldItem(projectId, worldItemId);
-    return this.prisma.worldItem.update({ where: { id: worldItemId }, data: { deletedAt: new Date() } });
+    return writeScoped(() => this.getWorldItem(projectId, worldItemId), () => this.prisma.worldItem.update({ where: { id: worldItemId }, data: { deletedAt: new Date() } }));
   }
 
   async confirmWorldItem(projectId: string, worldItemId: string) {
-    await this.getWorldItem(projectId, worldItemId);
-    return this.prisma.worldItem.update({ where: { id: worldItemId }, data: { canonStatus: 'confirmed' } });
+    return writeScoped(() => this.getWorldItem(projectId, worldItemId), () => this.prisma.worldItem.update({ where: { id: worldItemId }, data: { canonStatus: 'confirmed' } }));
   }
 
   async archiveWorldItem(projectId: string, worldItemId: string) {
-    await this.getWorldItem(projectId, worldItemId);
-    return this.prisma.worldItem.update({ where: { id: worldItemId }, data: { canonStatus: 'archived' } });
+    return writeScoped(() => this.getWorldItem(projectId, worldItemId), () => this.prisma.worldItem.update({ where: { id: worldItemId }, data: { canonStatus: 'archived' } }));
   }
 
   private async ensureProject(projectId: string) {
-    const project = await this.prisma.project.findFirst({ where: { id: projectId, deletedAt: null }, select: { id: true } });
-    if (!project) throw new NotFoundException(`Project ${projectId} not found`);
+    await ensureActiveProject(this.prisma.project, projectId);
   }
 
   private validateCreateWorldItem(dto: CreateWorldItemDto) {
@@ -122,7 +103,7 @@ export class WorldItemsService {
   }
 
   private normalizeWorldItemData(data: WorldItemData) {
-    return normalizeOptionalStrings(data, ['name', 'summary', 'content', 'visibility', 'sourceType', 'sourceId']);
+    return normalizeStrings(data, ['name', 'summary', 'content', 'visibility', 'sourceType', 'sourceId']);
   }
 
   private normalizeTags(tags: string[] | undefined) {

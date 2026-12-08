@@ -1,6 +1,5 @@
+import { CreateWorldItemDto, UpdateWorldItemDto } from './world-items.dto';
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
-import { CreateWorldItemDto } from './dto/create-world-item.dto';
-import { UpdateWorldItemDto } from './dto/update-world-item.dto';
 import { WorldItemsService } from './world-items.service';
 
 @Controller('projects/:projectId/world-items')

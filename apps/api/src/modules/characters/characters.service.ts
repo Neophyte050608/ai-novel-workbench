@@ -1,13 +1,9 @@
+import { getActive, ensureActiveProject, listScoped, writeScoped, normalizeStrings, validateEntityWrite, ensureRelation, assertNonEmptyBody, assertNonNegativeInteger } from '../../common/entity-crud/entity-crud.helpers';
+import { CreateCharacterDto, UpdateCharacterDto, CreateCharacterStateDto, UpdateCharacterStateDto, CreateCharacterIdentityDto, UpdateCharacterIdentityDto } from './characters.dto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
-import { CreateCharacterDto } from './dto/create-character.dto';
-import { UpdateCharacterDto } from './dto/update-character.dto';
-import { CreateCharacterStateDto } from './dto/create-character-state.dto';
-import { UpdateCharacterStateDto } from './dto/update-character-state.dto';
-import { CreateCharacterIdentityDto } from './dto/create-character-identity.dto';
-import { UpdateCharacterIdentityDto } from './dto/update-character-identity.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { characterRoleOptions, storyCharacterFields } from '@ai-novel/shared-types';
 import { assertAvailableStoryIdentity, storyCompletionData, storyDossierData } from '../../common/validation/story-dossier';
@@ -21,38 +17,12 @@ type CharacterData = Omit<UpdateCharacterDto, never>;
 type StateData = Omit<UpdateCharacterStateDto, never>;
 type IdentityData = Omit<UpdateCharacterIdentityDto, never>;
 
-function normalizeString(value: string | null | undefined) {
-  return typeof value === 'string' ? value.trim() : value;
-}
-
-function normalizeOptionalStrings<T extends Record<string, unknown>>(data: T, fields: string[]) {
-  const normalized: Record<string, unknown> = { ...data };
-  for (const field of fields) {
-    if (field in normalized && typeof normalized[field] === 'string') {
-      normalized[field] = (normalized[field] as string).trim();
-    }
-  }
-  return normalized as T;
-}
-
-function assertNonEmptyBody(dto: object | undefined) {
-  if (!dto || Object.keys(dto).length === 0) {
-    throw new BadRequestException('request body cannot be empty');
-  }
-}
-
-function assertNonNegativeInteger(value: number | undefined, field: string) {
-  if (value !== undefined && (!Number.isInteger(value) || value < 0)) {
-    throw new BadRequestException(`${field} must be a non-negative integer`);
-  }
-}
-
 @Injectable()
 export class CharactersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   listForContext(projectId: string, take: number) {
-    return this.prisma.character.findMany(confirmedAssets(projectId, take));
+    return listScoped(this.prisma.character, confirmedAssets(projectId, take));
   }
 
   listNameDirectoryForContext(projectId: string) {
@@ -105,25 +75,11 @@ export class CharactersService {
   }
 
   async listCharacters(projectId: string) {
-    await this.ensureProject(projectId);
-
-    return this.prisma.character.findMany({
-      where: { projectId, deletedAt: null },
-      orderBy: characterOrderBy,
-    });
+    return listScoped(this.prisma.character, { where: { projectId, deletedAt: null }, orderBy: characterOrderBy }, () => this.ensureProject(projectId));
   }
 
   async getCharacter(projectId: string, characterId: string) {
-    await this.ensureProject(projectId);
-    const character = await this.prisma.character.findFirst({
-      where: { id: characterId, projectId, deletedAt: null },
-    });
-
-    if (!character) {
-      throw new NotFoundException(`Character ${characterId} not found in project ${projectId}`);
-    }
-
-    return character;
+    return getActive(this.prisma.character, { id: characterId, projectId, deletedAt: null }, `Character ${characterId} not found in project ${projectId}`, () => this.ensureProject(projectId));
   }
 
   async listSelectedForContext(projectId: string, ids: readonly string[]) {
@@ -140,16 +96,14 @@ export class CharactersService {
 
   async createCharacter(projectId: string, dto: CreateCharacterDto) {
     this.validateCreateCharacter(dto);
-    await this.ensureProject(projectId);
-
-    return this.prisma.character.create({
+    return writeScoped(() => this.ensureProject(projectId), () => this.prisma.character.create({
       data: {
         ...this.normalizeCharacterData(dto),
         name: dto.name.trim(),
         projectId,
         canonStatus: 'draft',
       },
-    });
+    }));
   }
 
   async updateCharacter(projectId: string, characterId: string, dto: UpdateCharacterDto) {
@@ -169,30 +123,15 @@ export class CharactersService {
   }
 
   async deleteCharacter(projectId: string, characterId: string) {
-    await this.getCharacter(projectId, characterId);
-
-    return this.prisma.character.update({
-      where: { id: characterId },
-      data: { deletedAt: new Date() },
-    });
+    return writeScoped(() => this.getCharacter(projectId, characterId), () => this.prisma.character.update({ where: { id: characterId }, data: { deletedAt: new Date() } }));
   }
 
   async confirmCharacter(projectId: string, characterId: string) {
-    await this.getCharacter(projectId, characterId);
-
-    return this.prisma.character.update({
-      where: { id: characterId },
-      data: { canonStatus: 'confirmed' },
-    });
+    return writeScoped(() => this.getCharacter(projectId, characterId), () => this.prisma.character.update({ where: { id: characterId }, data: { canonStatus: 'confirmed' }, }));
   }
 
   async archiveCharacter(projectId: string, characterId: string) {
-    await this.getCharacter(projectId, characterId);
-
-    return this.prisma.character.update({
-      where: { id: characterId },
-      data: { canonStatus: 'archived' },
-    });
+    return writeScoped(() => this.getCharacter(projectId, characterId), () => this.prisma.character.update({ where: { id: characterId }, data: { canonStatus: 'archived' }, }));
   }
 
   async getProfile(projectId: string, characterId: string) {
@@ -207,90 +146,57 @@ export class CharactersService {
         orderBy: identityOrderBy,
       }),
     ]);
-
     return { character, latestState, identities };
   }
 
   async listStates(projectId: string, characterId: string) {
-    await this.getCharacter(projectId, characterId);
-
-    return this.prisma.characterState.findMany({
-      where: { projectId, characterId },
-      orderBy: stateOrderBy,
-    });
+    return listScoped(this.prisma.characterState, { where: { projectId, characterId }, orderBy: stateOrderBy }, () => this.getCharacter(projectId, characterId));
   }
 
   async getState(projectId: string, characterId: string, stateId: string) {
-    await this.getCharacter(projectId, characterId);
-    const state = await this.prisma.characterState.findFirst({
-      where: { id: stateId, projectId, characterId },
-    });
-
-    if (!state) {
-      throw new NotFoundException(`CharacterState ${stateId} not found in character ${characterId}`);
-    }
-
-    return state;
+    return getActive(this.prisma.characterState, { id: stateId, projectId, characterId }, `CharacterState ${stateId} not found in character ${characterId}`, () => this.getCharacter(projectId, characterId));
   }
 
   async createState(projectId: string, characterId: string, dto: CreateCharacterStateDto) {
-    this.validateStateBody(dto, false);
-    await this.getCharacter(projectId, characterId);
-    await this.ensureChapterBoundary(projectId, dto.chapterId);
-
-    return this.prisma.characterState.create({
+    validateEntityWrite(dto, 'characterState', false, undefined, ['orderIndex']);
+    return writeScoped(async () => {
+      await this.getCharacter(projectId, characterId);
+      await this.ensureChapterBoundary(projectId, dto.chapterId);
+    }, () => this.prisma.characterState.create({
       data: {
         ...this.normalizeStateData(dto),
         projectId,
         characterId,
       },
-    });
+    }));
   }
 
   async updateState(projectId: string, characterId: string, stateId: string, dto: UpdateCharacterStateDto) {
-    this.validateStateBody(dto, true);
-    await this.getState(projectId, characterId, stateId);
-    await this.ensureChapterBoundary(projectId, dto.chapterId ?? undefined);
-
-    return this.prisma.characterState.update({
+    validateEntityWrite(dto, 'characterState', true, undefined, ['orderIndex']);
+    return writeScoped(async () => {
+      await this.getState(projectId, characterId, stateId);
+      await this.ensureChapterBoundary(projectId, dto.chapterId ?? undefined);
+    }, () => this.prisma.characterState.update({
       where: { id: stateId },
       data: this.normalizeStateData(dto),
-    });
+    }));
   }
 
   async deleteState(projectId: string, characterId: string, stateId: string) {
-    await this.getState(projectId, characterId, stateId);
-
-    return this.prisma.characterState.delete({ where: { id: stateId } });
+    return writeScoped(() => this.getState(projectId, characterId, stateId), () => this.prisma.characterState.delete({ where: { id: stateId } }));
   }
 
   async listIdentities(projectId: string, characterId: string) {
-    await this.getCharacter(projectId, characterId);
-
-    return this.prisma.characterIdentity.findMany({
-      where: { projectId, characterId, deletedAt: null },
-      orderBy: identityOrderBy,
-    });
+    return listScoped(this.prisma.characterIdentity, { where: { projectId, characterId, deletedAt: null }, orderBy: identityOrderBy }, () => this.getCharacter(projectId, characterId));
   }
 
   async getIdentity(projectId: string, characterId: string, identityId: string) {
-    await this.getCharacter(projectId, characterId);
-    const identity = await this.prisma.characterIdentity.findFirst({
-      where: { id: identityId, projectId, characterId, deletedAt: null },
-    });
-
-    if (!identity) {
-      throw new NotFoundException(`CharacterIdentity ${identityId} not found in character ${characterId}`);
-    }
-
-    return identity;
+    return getActive(this.prisma.characterIdentity, { id: identityId, projectId, characterId, deletedAt: null }, `CharacterIdentity ${identityId} not found in character ${characterId}`, () => this.getCharacter(projectId, characterId));
   }
 
   async createIdentity(projectId: string, characterId: string, dto: CreateCharacterIdentityDto) {
-    this.validateCreateIdentity(dto);
-    await this.getCharacter(projectId, characterId);
-
-    return this.prisma.characterIdentity.create({
+    validateEntityWrite(dto, 'characterIdentity', false, 'title', ['importance']);
+    return writeScoped(() => this.getCharacter(projectId, characterId), () => this.prisma.characterIdentity.create({
       data: {
         ...this.normalizeIdentityData(dto),
         title: dto.title.trim(),
@@ -298,47 +204,27 @@ export class CharactersService {
         characterId,
         canonStatus: 'draft',
       },
-    });
+    }));
   }
 
   async updateIdentity(projectId: string, characterId: string, identityId: string, dto: UpdateCharacterIdentityDto) {
-    this.validateUpdateIdentity(dto);
-    await this.getIdentity(projectId, characterId, identityId);
-
-    return this.prisma.characterIdentity.update({
+    validateEntityWrite(dto, 'characterIdentity', true, 'title', ['importance']);
+    return writeScoped(() => this.getIdentity(projectId, characterId, identityId), () => this.prisma.characterIdentity.update({
       where: { id: identityId },
       data: this.normalizeIdentityData(dto),
-    });
+    }));
   }
 
   async deleteIdentity(projectId: string, characterId: string, identityId: string) {
-    await this.getIdentity(projectId, characterId, identityId);
-
-    return this.prisma.characterIdentity.update({
-      where: { id: identityId },
-      data: { deletedAt: new Date() },
-    });
+    return writeScoped(() => this.getIdentity(projectId, characterId, identityId), () => this.prisma.characterIdentity.update({ where: { id: identityId }, data: { deletedAt: new Date() } }));
   }
 
   private async ensureProject(projectId: string) {
-    const project = await this.prisma.project.findFirst({ where: { id: projectId, deletedAt: null }, select: { id: true } });
-    if (!project) {
-      throw new NotFoundException(`Project ${projectId} not found`);
-    }
+    await ensureActiveProject(this.prisma.project, projectId);
   }
 
   private async ensureChapterBoundary(projectId: string, chapterId?: string | null) {
-    if (chapterId === undefined || chapterId === null) {
-      return;
-    }
-    const normalizedChapterId = chapterId.trim();
-    if (!normalizedChapterId) {
-      throw new BadRequestException('chapterId cannot be empty');
-    }
-    const chapter = await this.prisma.chapter.findFirst({ where: { id: normalizedChapterId, projectId, deletedAt: null }, select: { id: true } });
-    if (!chapter) {
-      throw new BadRequestException('chapterId must belong to the project');
-    }
+    await ensureRelation(this.prisma.chapter, projectId, chapterId, 'chapterId');
   }
 
   private validateCreateCharacter(dto: CreateCharacterDto) {
@@ -360,33 +246,8 @@ export class CharactersService {
     assertNonNegativeInteger(dto.importance, 'importance');
   }
 
-  private validateStateBody(dto: CreateCharacterStateDto | UpdateCharacterStateDto, requireBody: boolean) {
-    validateWrite(dto, writeSchemas.characterState);
-    if (requireBody) {
-      assertNonEmptyBody(dto);
-    }
-    assertNonNegativeInteger(dto?.orderIndex, 'orderIndex');
-  }
-
-  private validateCreateIdentity(dto: CreateCharacterIdentityDto) {
-    validateWrite(dto, writeSchemas.characterIdentity);
-    if (!dto || typeof dto.title !== 'string' || dto.title.trim().length === 0) {
-      throw new BadRequestException('title is required');
-    }
-    assertNonNegativeInteger(dto.importance, 'importance');
-  }
-
-  private validateUpdateIdentity(dto: UpdateCharacterIdentityDto) {
-    validateWrite(dto, writeSchemas.characterIdentity);
-    assertNonEmptyBody(dto);
-    if (dto.title !== undefined && (typeof dto.title !== 'string' || dto.title.trim().length === 0)) {
-      throw new BadRequestException('title cannot be empty');
-    }
-    assertNonNegativeInteger(dto.importance, 'importance');
-  }
-
   private normalizeCharacterData(data: CharacterData) {
-    const normalized = normalizeOptionalStrings(data, ['name', 'kind', 'role', 'roleType', 'lifeStatus', 'personality', 'motivation', 'background', 'appearance', 'voiceStyle', 'arc', 'sourceType', 'sourceId']);
+    const normalized = normalizeStrings(data, ['name', 'kind', 'role', 'roleType', 'lifeStatus', 'personality', 'motivation', 'background', 'appearance', 'voiceStyle', 'arc', 'sourceType', 'sourceId']);
     return { ...normalized, ...(data.aliases ? { aliases: [...new Set(data.aliases.map((alias) => alias.trim()).filter(Boolean))] } : {}) };
   }
 
@@ -395,10 +256,12 @@ export class CharactersService {
   }
 
   private normalizeStateData(data: StateData) {
-    return normalizeOptionalStrings(data, ['stage', 'location', 'physicalState', 'emotionalState', 'goal', 'statusNote', 'sourceType', 'sourceId']);
+    return normalizeStrings(data, [
+      'stage', 'location', 'physicalState', 'emotionalState', 'goal', 'statusNote', 'sourceType', 'sourceId',
+    ]);
   }
 
   private normalizeIdentityData(data: IdentityData) {
-    return normalizeOptionalStrings(data, ['title', 'description', 'type', 'startsAt', 'endsAt', 'sourceType', 'sourceId']);
+    return normalizeStrings(data, ['title', 'description', 'type', 'startsAt', 'endsAt', 'sourceType', 'sourceId']);
   }
 }

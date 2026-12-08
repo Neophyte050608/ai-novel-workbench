@@ -1,12 +1,5 @@
+import { CreateLocationDto, CreateLocationFactionDto, CreateLocationRuleDto, CreateLocationStateDto, UpdateLocationDto, UpdateLocationFactionDto, UpdateLocationRuleDto, UpdateLocationStateDto } from './locations.dto';
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
-import { CreateLocationDto } from './dto/create-location.dto';
-import { CreateLocationFactionDto } from './dto/create-location-faction.dto';
-import { CreateLocationRuleDto } from './dto/create-location-rule.dto';
-import { CreateLocationStateDto } from './dto/create-location-state.dto';
-import { UpdateLocationDto } from './dto/update-location.dto';
-import { UpdateLocationFactionDto } from './dto/update-location-faction.dto';
-import { UpdateLocationRuleDto } from './dto/update-location-rule.dto';
-import { UpdateLocationStateDto } from './dto/update-location-state.dto';
 import { LocationsService } from './locations.service';
 
 @Controller('projects/:projectId/locations')

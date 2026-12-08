@@ -131,3 +131,24 @@ run().catch((error) => {
   console.error(error);
   process.exit(1);
 });
+
+
+import { test } from 'node:test';
+import type { PrismaService } from '../../infrastructure/prisma/prisma.service';
+
+test('WorldRule shared CRUD preserves lifecycle, JSON and parent ownership', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new WorldRulesService(prisma as unknown as PrismaService);
+  const first = await service.createWorldRule('project-1', { title: ' first ' });
+  const second = await service.createWorldRule('project-1', { title: 'second' });
+  assert.equal(first.canonStatus, 'draft');
+  assert.equal(first.title, 'first');
+  await service.confirmWorldRule('project-1', first.id);
+  assert.equal((await service.getWorldRule('project-1', first.id)).canonStatus, 'confirmed');
+  await service.archiveWorldRule('project-1', first.id);
+  assert.equal((await service.getWorldRule('project-1', first.id)).canonStatus, 'archived');
+  await assert.rejects(() => service.getWorldRule('project-1', 'missing'), { message: 'WorldRule missing not found in project project-1' });
+  await service.deleteWorldRule('project-1', first.id);
+  await assert.rejects(() => service.getWorldRule('project-1', first.id), NotFoundException);
+  assert.equal((await service.getWorldRule('project-1', second.id)).id, second.id);
+});

@@ -177,3 +177,197 @@ test('faction stage enrichment never replaces writable base goals, resources or 
   assert.equal(input.orderIndex, 2);
   assert.equal('latestState' in input, false);
 });
+
+
+test('all entity API exports preserve REST methods, payloads and full responses', async () => {
+  const api = await import('../src/features/entities/api');
+  const originalFetch = globalThis.fetch;
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  const response = { id: 'persisted', nested: { unchanged: [null, 3] }, updatedAt: '2026-01-02' };
+  globalThis.fetch = async (url, init) => { calls.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined }); return new Response(JSON.stringify(response), { status: 200 }); };
+  try {
+    const input = { name: ' reviewed ', notes: null };
+    const cases: [string, string, string, unknown[]][] = [
+      ['listCharacters', '/api/projects/project/characters', 'GET', ['project']],
+      ['createCharacter', '/api/projects/project/characters', 'POST', ['project', input]],
+      ['updateCharacter', '/api/projects/project/characters/id', 'PATCH', ['project', 'id', input]],
+      ['deleteCharacter', '/api/projects/project/characters/id', 'DELETE', ['project', 'id']],
+      ['getCharacterProfile', '/api/projects/project/characters/id/profile', 'GET', ['project', 'id']],
+      ['listCharacterStates', '/api/projects/project/characters/id/states', 'GET', ['project', 'id']],
+      ['createCharacterState', '/api/projects/project/characters/id/states', 'POST', ['project', 'id', input]],
+      ['updateCharacterState', '/api/projects/project/characters/id/states/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteCharacterState', '/api/projects/project/characters/id/states/id', 'DELETE', ['project', 'id', 'id']],
+      ['listCharacterIdentities', '/api/projects/project/characters/id/identities', 'GET', ['project', 'id']],
+      ['createCharacterIdentity', '/api/projects/project/characters/id/identities', 'POST', ['project', 'id', input]],
+      ['updateCharacterIdentity', '/api/projects/project/characters/id/identities/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteCharacterIdentity', '/api/projects/project/characters/id/identities/id', 'DELETE', ['project', 'id', 'id']],
+      ['listLocations', '/api/projects/project/locations', 'GET', ['project']],
+      ['createLocation', '/api/projects/project/locations', 'POST', ['project', input]],
+      ['updateLocation', '/api/projects/project/locations/id', 'PATCH', ['project', 'id', input]],
+      ['deleteLocation', '/api/projects/project/locations/id', 'DELETE', ['project', 'id']],
+      ['confirmLocation', '/api/projects/project/locations/id/confirm', 'POST', ['project', 'id']],
+      ['archiveLocation', '/api/projects/project/locations/id/archive', 'POST', ['project', 'id']],
+      ['getLocationProfile', '/api/projects/project/locations/id/profile', 'GET', ['project', 'id']],
+      ['listLocationStates', '/api/projects/project/locations/id/states', 'GET', ['project', 'id']],
+      ['createLocationState', '/api/projects/project/locations/id/states', 'POST', ['project', 'id', input]],
+      ['updateLocationState', '/api/projects/project/locations/id/states/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteLocationState', '/api/projects/project/locations/id/states/id', 'DELETE', ['project', 'id', 'id']],
+      ['listLocationRules', '/api/projects/project/locations/id/rules', 'GET', ['project', 'id']],
+      ['createLocationRule', '/api/projects/project/locations/id/rules', 'POST', ['project', 'id', input]],
+      ['updateLocationRule', '/api/projects/project/locations/id/rules/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteLocationRule', '/api/projects/project/locations/id/rules/id', 'DELETE', ['project', 'id', 'id']],
+      ['listLocationFactions', '/api/projects/project/locations/id/factions', 'GET', ['project', 'id']],
+      ['createLocationFaction', '/api/projects/project/locations/id/factions', 'POST', ['project', 'id', input]],
+      ['updateLocationFaction', '/api/projects/project/locations/id/factions/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteLocationFaction', '/api/projects/project/locations/id/factions/id', 'DELETE', ['project', 'id', 'id']],
+      ['listFactions', '/api/projects/project/factions', 'GET', ['project']],
+      ['createFaction', '/api/projects/project/factions', 'POST', ['project', input]],
+      ['updateFaction', '/api/projects/project/factions/id', 'PATCH', ['project', 'id', input]],
+      ['deleteFaction', '/api/projects/project/factions/id', 'DELETE', ['project', 'id']],
+      ['confirmFaction', '/api/projects/project/factions/id/confirm', 'POST', ['project', 'id']],
+      ['archiveFaction', '/api/projects/project/factions/id/archive', 'POST', ['project', 'id']],
+      ['getFactionProfile', '/api/projects/project/factions/id/profile', 'GET', ['project', 'id']],
+      ['listFactionStates', '/api/projects/project/factions/id/states', 'GET', ['project', 'id']],
+      ['createFactionState', '/api/projects/project/factions/id/states', 'POST', ['project', 'id', input]],
+      ['updateFactionState', '/api/projects/project/factions/id/states/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteFactionState', '/api/projects/project/factions/id/states/id', 'DELETE', ['project', 'id', 'id']],
+      ['listFactionMemberships', '/api/projects/project/factions/id/memberships', 'GET', ['project', 'id']],
+      ['createFactionMembership', '/api/projects/project/factions/id/memberships', 'POST', ['project', 'id', input]],
+      ['updateFactionMembership', '/api/projects/project/factions/id/memberships/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteFactionMembership', '/api/projects/project/factions/id/memberships/id', 'DELETE', ['project', 'id', 'id']],
+      ['listFactionRelations', '/api/projects/project/factions/id/relations', 'GET', ['project', 'id']],
+      ['createFactionRelation', '/api/projects/project/factions/id/relations', 'POST', ['project', 'id', input]],
+      ['updateFactionRelation', '/api/projects/project/factions/id/relations/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteFactionRelation', '/api/projects/project/factions/id/relations/id', 'DELETE', ['project', 'id', 'id']],
+      ['listFactionRules', '/api/projects/project/factions/id/rules', 'GET', ['project', 'id']],
+      ['createFactionRule', '/api/projects/project/factions/id/rules', 'POST', ['project', 'id', input]],
+      ['updateFactionRule', '/api/projects/project/factions/id/rules/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteFactionRule', '/api/projects/project/factions/id/rules/id', 'DELETE', ['project', 'id', 'id']],
+      ['listSpecies', '/api/projects/project/species', 'GET', ['project']],
+      ['createSpecies', '/api/projects/project/species', 'POST', ['project', input]],
+      ['updateSpecies', '/api/projects/project/species/id', 'PATCH', ['project', 'id', input]],
+      ['deleteSpecies', '/api/projects/project/species/id', 'DELETE', ['project', 'id']],
+      ['confirmSpecies', '/api/projects/project/species/id/confirm', 'POST', ['project', 'id']],
+      ['archiveSpecies', '/api/projects/project/species/id/archive', 'POST', ['project', 'id']],
+      ['getSpeciesProfile', '/api/projects/project/species/id/profile', 'GET', ['project', 'id']],
+      ['listSpeciesTraits', '/api/projects/project/species/id/traits', 'GET', ['project', 'id']],
+      ['createSpeciesTrait', '/api/projects/project/species/id/traits', 'POST', ['project', 'id', input]],
+      ['updateSpeciesTrait', '/api/projects/project/species/id/traits/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteSpeciesTrait', '/api/projects/project/species/id/traits/id', 'DELETE', ['project', 'id', 'id']],
+      ['listSpeciesAbilities', '/api/projects/project/species/id/abilities', 'GET', ['project', 'id']],
+      ['createSpeciesAbility', '/api/projects/project/species/id/abilities', 'POST', ['project', 'id', input]],
+      ['updateSpeciesAbility', '/api/projects/project/species/id/abilities/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteSpeciesAbility', '/api/projects/project/species/id/abilities/id', 'DELETE', ['project', 'id', 'id']],
+      ['listSpeciesRules', '/api/projects/project/species/id/rules', 'GET', ['project', 'id']],
+      ['createSpeciesRule', '/api/projects/project/species/id/rules', 'POST', ['project', 'id', input]],
+      ['updateSpeciesRule', '/api/projects/project/species/id/rules/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteSpeciesRule', '/api/projects/project/species/id/rules/id', 'DELETE', ['project', 'id', 'id']],
+      ['listStoryItems', '/api/projects/project/story-items', 'GET', ['project']],
+      ['createStoryItem', '/api/projects/project/story-items', 'POST', ['project', input]],
+      ['updateStoryItem', '/api/projects/project/story-items/id', 'PATCH', ['project', 'id', input]],
+      ['deleteStoryItem', '/api/projects/project/story-items/id', 'DELETE', ['project', 'id']],
+      ['confirmStoryItem', '/api/projects/project/story-items/id/confirm', 'POST', ['project', 'id']],
+      ['archiveStoryItem', '/api/projects/project/story-items/id/archive', 'POST', ['project', 'id']],
+      ['getStoryItemProfile', '/api/projects/project/story-items/id/profile', 'GET', ['project', 'id']],
+      ['listStoryItemStates', '/api/projects/project/story-items/id/states', 'GET', ['project', 'id']],
+      ['createStoryItemState', '/api/projects/project/story-items/id/states', 'POST', ['project', 'id', input]],
+      ['updateStoryItemState', '/api/projects/project/story-items/id/states/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteStoryItemState', '/api/projects/project/story-items/id/states/id', 'DELETE', ['project', 'id', 'id']],
+      ['listStoryItemRules', '/api/projects/project/story-items/id/rules', 'GET', ['project', 'id']],
+      ['createStoryItemRule', '/api/projects/project/story-items/id/rules', 'POST', ['project', 'id', input]],
+      ['updateStoryItemRule', '/api/projects/project/story-items/id/rules/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteStoryItemRule', '/api/projects/project/story-items/id/rules/id', 'DELETE', ['project', 'id', 'id']],
+      ['listAbilities', '/api/projects/project/abilities', 'GET', ['project']],
+      ['createAbility', '/api/projects/project/abilities', 'POST', ['project', input]],
+      ['updateAbility', '/api/projects/project/abilities/id', 'PATCH', ['project', 'id', input]],
+      ['deleteAbility', '/api/projects/project/abilities/id', 'DELETE', ['project', 'id']],
+      ['confirmAbility', '/api/projects/project/abilities/id/confirm', 'POST', ['project', 'id']],
+      ['archiveAbility', '/api/projects/project/abilities/id/archive', 'POST', ['project', 'id']],
+      ['getAbilityProfile', '/api/projects/project/abilities/id/profile', 'GET', ['project', 'id']],
+      ['listAbilityRules', '/api/projects/project/abilities/id/rules', 'GET', ['project', 'id']],
+      ['createAbilityRule', '/api/projects/project/abilities/id/rules', 'POST', ['project', 'id', input]],
+      ['updateAbilityRule', '/api/projects/project/abilities/id/rules/id', 'PATCH', ['project', 'id', 'id', input]],
+      ['deleteAbilityRule', '/api/projects/project/abilities/id/rules/id', 'DELETE', ['project', 'id', 'id']],
+      ['createRelationship', '/api/projects/project/relationships', 'POST', ['project', input]],
+      ['getRelationship', '/api/projects/project/relationships/id', 'GET', ['project', 'id']],
+      ['updateRelationship', '/api/projects/project/relationships/id', 'PATCH', ['project', 'id', input]],
+      ['deleteRelationship', '/api/projects/project/relationships/id', 'DELETE', ['project', 'id']],
+      ['confirmRelationship', '/api/projects/project/relationships/id/confirm', 'POST', ['project', 'id']],
+      ['archiveRelationship', '/api/projects/project/relationships/id/archive', 'POST', ['project', 'id']],
+      ['listWorldItems', '/api/projects/project/world-items', 'GET', ['project']],
+      ['createWorldItem', '/api/projects/project/world-items', 'POST', ['project', input]],
+      ['updateWorldItem', '/api/projects/project/world-items/id', 'PATCH', ['project', 'id', input]],
+      ['deleteWorldItem', '/api/projects/project/world-items/id', 'DELETE', ['project', 'id']],
+      ['confirmWorldItem', '/api/projects/project/world-items/id/confirm', 'POST', ['project', 'id']],
+      ['archiveWorldItem', '/api/projects/project/world-items/id/archive', 'POST', ['project', 'id']],
+      ['listWorldRules', '/api/projects/project/world-rules', 'GET', ['project']],
+      ['createWorldRule', '/api/projects/project/world-rules', 'POST', ['project', input]],
+      ['updateWorldRule', '/api/projects/project/world-rules/id', 'PATCH', ['project', 'id', input]],
+      ['deleteWorldRule', '/api/projects/project/world-rules/id', 'DELETE', ['project', 'id']],
+      ['confirmWorldRule', '/api/projects/project/world-rules/id/confirm', 'POST', ['project', 'id']],
+      ['archiveWorldRule', '/api/projects/project/world-rules/id/archive', 'POST', ['project', 'id']],
+      ['getWorldRuleProfile', '/api/projects/project/world-rules/id/profile', 'GET', ['project', 'id']],
+    ];
+    for (const [name, url, method, args] of cases) {
+      const invoke = api[name as keyof typeof api] as (...values: unknown[]) => Promise<unknown>;
+      assert.deepEqual(await invoke(...args), response, name);
+      assert.deepEqual(calls.at(-1), { url, method, body: args.includes(input) ? input : method === 'POST' ? {} : undefined }, name);
+    }
+    await api.listRelationships('project', { keyword: ' 雾港 ', page: 2 });
+    assert.equal(calls.at(-1)?.url, '/api/projects/project/relationships?keyword=+%E9%9B%BE%E6%B8%AF+&page=2');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('entity effects keep pagination, partial clears, unchanged parents and API errors', async () => {
+  const effects = await import('../src/features/entities/entityRecordEffects');
+  const originalFetch = globalThis.fetch;
+  const calls: { url: string; body: Record<string, unknown> | undefined }[] = [];
+  const row = { ...character, id: 'persisted', parentId: 'parent', name: '地点' };
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const response = init?.method ? row : { items: [row, { ...row, id: 'local-hidden' }], total: 2 };
+    return new Response(JSON.stringify(response), { status: 200 });
+  };
+  try {
+    assert.deepEqual((await effects.loadEntityRecords('p1', 'factions')).map(item => item.id), ['persisted']);
+    const selected = locationToRecord(row);
+    await effects.saveEntityRecord('p1', 'locations', selected, { name: '地点', parentId: 'parent' });
+    assert.equal('parentId' in (calls.at(-1)?.body ?? {}), false);
+    await effects.saveLocationFields('p1', 'locations', selected, { summary: '' });
+    assert.deepEqual(calls.at(-1)?.body, { summary: null });
+    await effects.saveEntityFields('p1', 'factions', factionToRecord(row), { goal: ' ' });
+    assert.deepEqual(calls.at(-1)?.body, { goal: null });
+    const requests = calls.length;
+    assert.equal(await effects.loadEntityProfileRecord('p1', 'locations', 'persisted'), undefined);
+    assert.equal(await effects.loadEntityProfileRecord('p1', 'factions', 'local-new'), undefined);
+    assert.equal(calls.length, requests);
+    globalThis.fetch = async () => new Response(JSON.stringify({ success: false, error: { message: '字段不可写' } }), { status: 400 });
+    await assert.rejects(effects.saveLocationFields('p1', 'locations', selected, { summary: 'value' }), { message: '字段不可写' });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('sub-resource effects preserve physical delete endpoints and local response fallback', async () => {
+  const effects = await import('../src/features/entities/subResourceEffects');
+  const originalFetch = globalThis.fetch;
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const row = { id: 'local-server', lifecycleStatus: 'active' };
+    return new Response(JSON.stringify(init?.method ? row : [row, { ...row, id: 'persisted' }]), { status: 200 });
+  };
+  try {
+    const rows = await effects.listSubResources('p1', 'parent', stateConfig);
+    assert.deepEqual(rows.map(row => row.id), ['persisted']);
+    const saved = await effects.saveSubResource('p1', 'parent', stateConfig, undefined, { lifecycleStatus: 'active' });
+    assert.equal(saved.title, stateConfig.title);
+    assert.deepEqual(saved.fields, { id: 'local-server', lifecycleStatus: 'active' });
+    await effects.saveSubResource('p1', 'parent', stateConfig, { id: 'persisted', title: 'old', fields: {} }, { lifecycleStatus: 'active', stateNote: '' });
+    assert.deepEqual(calls.at(-1), { url: '/api/projects/p1/locations/parent/states/persisted', method: 'PATCH', body: { lifecycleStatus: 'active', stateNote: null, isCurrent: null, importance: null } });
+    await effects.deleteSubResource('p1', 'parent', stateConfig, 'persisted');
+    assert.equal(calls.at(-1)?.method, 'DELETE');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

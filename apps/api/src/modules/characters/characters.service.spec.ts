@@ -168,3 +168,52 @@ run().catch((error) => {
   console.error(error);
   process.exit(1);
 });
+
+
+import { test } from 'node:test';
+import type { PrismaService } from '../../infrastructure/prisma/prisma.service';
+
+test('Character shared CRUD preserves lifecycle, JSON and parent ownership', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new CharactersService(prisma as unknown as PrismaService);
+  const first = await service.createCharacter('project-1', { name: ' first ' });
+  const second = await service.createCharacter('project-1', { name: 'second' });
+  assert.equal(first.canonStatus, 'draft');
+  assert.equal(first.name, 'first');
+  await service.confirmCharacter('project-1', first.id);
+  assert.equal((await service.getCharacter('project-1', first.id)).canonStatus, 'confirmed');
+  await service.archiveCharacter('project-1', first.id);
+  assert.equal((await service.getCharacter('project-1', first.id)).canonStatus, 'archived');
+  await assert.rejects(() => service.getCharacter('project-1', 'missing'), { message: 'Character missing not found in project project-1' });
+  await service.deleteCharacter('project-1', first.id);
+  await assert.rejects(() => service.getCharacter('project-1', first.id), NotFoundException);
+  assert.equal((await service.getCharacter('project-1', second.id)).id, second.id);
+  const state = await service.createState('project-1', second.id, { stage: ' earlier ', orderIndex: 1 });
+  const third = await service.createCharacter('project-1', { name: 'third' });
+  await assert.rejects(() => service.updateState('project-1', third.id, state.id, { stage: 'wrong parent' }), NotFoundException);
+  assert.equal((await service.getState('project-1', second.id, state.id)).stage, 'earlier');
+  await service.updateState('project-1', second.id, state.id, { stage: 'later' });
+  await service.deleteState('project-1', second.id, state.id);
+  assert.deepEqual(await service.listStates('project-1', second.id), []);
+  const identity = await service.createIdentity('project-1', second.id, { title: ' hidden ', isPublic: false });
+  assert.equal(identity.canonStatus, 'draft');
+  await service.deleteIdentity('project-1', second.id, identity.id);
+  assert.deepEqual(await service.listIdentities('project-1', second.id), []);
+});
+
+test('Character story draft application keeps formal provenance and stale-write rejection', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new CharactersService(prisma as unknown as PrismaService);
+  const client = { ...prisma, $queryRaw: async () => [] } as unknown as import('@prisma/client').Prisma.TransactionClient;
+  const row = await service.createFromStoryDraft(client, 'project-1', 'draft-1', { name: ' reviewed ', background: ' approved ' }, 1);
+  assert.equal(row.name, 'reviewed');
+  assert.equal(row.canonStatus, 'confirmed');
+  assert.equal(row.sourceType, 'generated_draft');
+  assert.equal(row.sourceId, 'draft-1');
+  const metadata = { mode: 'complete', schemaVersion: 2, fieldKeys: ['background'], baselineUpdatedAt: row.updatedAt.toISOString() };
+  const updated = await service.completeFromStoryDraft(client, 'project-1', row.id, { background: 'new' }, metadata);
+  assert.equal(updated.background, 'new');
+  await assert.rejects(() => service.completeFromStoryDraft(client, 'project-1', row.id, { background: 'stale' },
+    { ...metadata, baselineUpdatedAt: '2000-01-01T00:00:00.000Z' }), { message: '资料已修改，请重新生成补全建议' });
+  assert.equal((await service.getCharacter('project-1', row.id)).background, 'new');
+});
