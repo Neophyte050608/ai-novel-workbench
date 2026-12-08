@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { notifyBookSpiritStreamState } from '../../shared/book-spirit/bookSpiritBus';
 import { cancelGeneration, subscribeGeneration, type GenerationProgress } from './streaming';
 
 export function useGenerationStream({ storageKey, projectId, onComplete, onProgress }: {
@@ -107,6 +108,14 @@ export function useGenerationStream({ storageKey, projectId, onComplete, onProgr
   }
 
   const active = starting || settling || Boolean(taskId && (!progress || ['pending', 'running', 'saving'].includes(progress.status)));
+
+  useEffect(() => {
+    notifyBookSpiritStreamState(storageKey, active);
+    return () => {
+      notifyBookSpiritStreamState(storageKey, false);
+    };
+  }, [active, storageKey]);
+
   function dismiss() {
     if (active) return;
     setTaskId(undefined);

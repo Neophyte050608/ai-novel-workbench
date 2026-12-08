@@ -26,6 +26,7 @@ export function WorkbenchShell<Key extends string>({
   groups,
   onSelect,
   onBack,
+  topbarExtra,
   companion,
   children,
 }: {
@@ -35,6 +36,7 @@ export function WorkbenchShell<Key extends string>({
   groups: WorkbenchNavGroup<Key>[];
   onSelect: (key: Key) => void;
   onBack: () => void;
+  topbarExtra?: ReactNode;
   companion?: ReactNode;
   children: ReactNode;
 }) {
@@ -47,6 +49,7 @@ export function WorkbenchShell<Key extends string>({
           <span className="spirit-workbench-title">{title}</span>
           {subtitle ? <Text type="tertiary" size="small">{subtitle}</Text> : null}
         </div>
+        {topbarExtra ? <div className="spirit-workbench-topbar__extra">{topbarExtra}</div> : null}
       </header>
       <div className="spirit-workbench-body">
         <aside className="spirit-workbench-rail" aria-label="小说工作台导航">

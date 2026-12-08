@@ -1,17 +1,32 @@
+import { useEffect, useRef } from 'react';
 import { Button, Input, InputNumber, Select, Space, TagInput, TextArea } from '@douyinfe/semi-ui';
 import { missingStoryFields, storyCharacterFields, storyLocationFields, characterRoleOptions } from '@ai-novel/shared-types';
 import { BookSpiritAvatar } from '../../shared/ui/book-spirit';
 import { useStoryEntityCompletion } from './useStoryEntityCompletion';
 import type { EntityRecord } from './model';
 
-export function StoryEntityCompletionPanel({ projectId, entity: character, kind, disabled, onApplied }: {
-  projectId: string; entity: EntityRecord; kind: 'characters' | 'locations'; disabled: boolean; onApplied: () => Promise<void>;
+export function StoryEntityCompletionPanel({ projectId, entity: character, kind, disabled, onApplied, completionTrigger = 0 }: {
+  projectId: string; entity: EntityRecord; kind: 'characters' | 'locations'; disabled: boolean; onApplied: () => Promise<void>; completionTrigger?: number;
 }) {
   const label = kind === 'characters' ? '人物' : '地点';
   const state = useStoryEntityCompletion({ projectId, entity: character, kind, onApplied });
   const missing = missingStoryFields(character.fields, kind === 'characters' ? storyCharacterFields : storyLocationFields);
-  if (!missing.length && !state.draft && !state.visible) return null;
+  const lastTrigger = useRef(completionTrigger);
   const blocked = disabled || Boolean(state.busy) || character.fields.canonStatus === 'archived';
+
+  useEffect(() => {
+    if (completionTrigger <= lastTrigger.current) return;
+    lastTrigger.current = completionTrigger;
+    if (state.draft && !state.visible && !disabled) {
+      state.open();
+      return;
+    }
+    if (!blocked && missing.length > 0 && !state.visible) {
+      void state.generate();
+    }
+  }, [blocked, completionTrigger, disabled, missing.length, state]);
+
+  if (!missing.length && !state.draft && !state.visible) return null;
   return <section className="spirit-character-completion" aria-label={`${label}缺失字段补全`}>
     <header><div><strong>书灵 · 补全{label}档案</strong><p>{missing.length ? `尚有 ${missing.length} 项资料待补全` : `当前${label}资料已齐备`}，补全建议只作用于缺失字段。</p></div>
       {state.draft && !state.visible ? <Button size="small" disabled={disabled} onClick={state.open}>查看待审补全</Button> : <Button className="spirit-ai-button" size="small" disabled={blocked || !missing.length} onClick={() => void state.generate()}>请书灵补全缺失字段</Button>}

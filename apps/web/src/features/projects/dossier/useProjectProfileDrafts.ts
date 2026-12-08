@@ -12,6 +12,11 @@ import {
   type ProjectProfileDraftFieldKey,
 } from '../projectProfileDraftReview';
 import { useUnsavedChangesGuard } from '../../../shared/hooks/useUnsavedChangesGuard';
+import {
+  notifyBookSpiritDraftsChanged,
+  notifyBookSpiritHappy,
+  notifyBookSpiritStreamState,
+} from '../../../shared/book-spirit/bookSpiritBus';
 import type { Project } from '../types';
 import { profileEditableFields, readProfileReviewMetadata, type ProfileIntent } from '../profile-ai/profileAiModel';
 
@@ -120,6 +125,12 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
     });
   }, [notify, refreshAiDrafts, visible]);
 
+  useEffect(() => {
+    const streamId = `project-profile:${projectId}`;
+    notifyBookSpiritStreamState(streamId, aiGenerating);
+    return () => notifyBookSpiritStreamState(streamId, false);
+  }, [aiGenerating, projectId]);
+
   useLayoutEffect(() => {
     if (activeDraft && activeDraft.projectId !== projectId) return;
     const source = editorSource.current;
@@ -191,6 +202,7 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
       }
       if (!isCurrent()) return;
       await refreshAiDrafts(!alreadyDirty && revision === editRevision.current ? draft.id : previousDraftId);
+      notifyBookSpiritDraftsChanged(projectId);
       if (isCurrent()) notify('success', { title: readProfileReviewMetadata(draft).question ? '书灵需要你补充信息' : '修改建议已生成' });
     });
   }
@@ -217,6 +229,7 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
       setAiDrafts((current) => current.filter((draft) => draft.id !== activeDraft.id));
       setActiveDraftId(nextId);
       await refreshAiDrafts(nextId);
+      notifyBookSpiritDraftsChanged(projectId);
       if (isCurrent()) notify('success', { title: 'AI 草稿已丢弃' });
     });
   }
@@ -248,6 +261,7 @@ export function useProjectProfileDrafts({ project, visible, draftApi, onProjectA
       }, 1500);
       reviewGuard.resetDirty('profile-draft');
       await refreshAiDrafts();
+      notifyBookSpiritHappy(projectId);
       if (!isCurrent()) return;
       notify('success', { title: 'AI 建议已应用到项目' });
       onClose();

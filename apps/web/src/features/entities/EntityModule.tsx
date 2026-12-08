@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import './entityPaper.css';
 import { Button, Form, Input, Notification, Popconfirm, Select, Skeleton, Space, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit, IconPlus, IconSearch } from '@douyinfe/semi-icons';
+import { missingStoryFields, storyCharacterFields, storyLocationFields } from '@ai-novel/shared-types';
+import { publishBookSpiritContext, subscribeBookSpiritCommand } from '../../shared/book-spirit/bookSpiritBus';
 import { t } from '../../shared/i18n';
 import { statusLabel } from '../../shared/i18n/status';
 import { BookSpiritInlineEmpty, SheenCard, SpiritSealTag, EmptyFieldsFold, ImportanceTicks, ReadingField } from '../../shared/ui/book-spirit';
@@ -46,6 +48,8 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
   const usesEntityTree = isLocation || config.kind === 'factions';
   const [rosterSort, setRosterSort] = useState<RosterSort>('importance');
   const [rosterView, setRosterView] = useState<'list' | 'grid'>('list');
+  const [completionTrigger, setCompletionTrigger] = useState(0);
+  const [pendingCompleteTargetId, setPendingCompleteTargetId] = useState<string>();
   const state = useEntityModule({ projectId, kind: config.kind, ...entityDependencies, onRecordsChanged });
   const {
     list: { records, loading, loadError, visibleRecords, query, filter },
@@ -53,6 +57,61 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
     editor: { editing, saving, setFormApi, markDirty },
     actions: { setQuery, setFilter, setDetailTab, selectRecord: handleSelectRecord, openCreate: handleAdd, openEdit, cancelEdit: handleCancelEdit, save: handleSave, remove: handleDelete, retry },
   } = state;
+
+  const canAiComplete = useMemo(() => {
+    if (!selected || (!isCharacter && !isLocation)) return false;
+    if (selected.fields.canonStatus === 'archived') return false;
+    const missing = missingStoryFields(selected.fields, isCharacter ? storyCharacterFields : storyLocationFields);
+    return missing.length > 0;
+  }, [isCharacter, isLocation, selected]);
+
+  const entitySection = isCharacter
+    ? 'characters'
+    : isLocation
+      ? 'locations'
+      : isFaction
+        ? 'factions'
+        : config.kind === 'species' || config.kind === 'rules' || config.kind === 'worldItems'
+          ? config.kind
+          : 'assets';
+  const aiCompletionKind = isCharacter ? 'characters' : isLocation ? 'locations' : undefined;
+
+  useEffect(() => {
+    publishBookSpiritContext(projectId, {
+      section: entitySection,
+      entityId: selected?.id,
+      entityName: selected?.name,
+      canAiComplete,
+    });
+  }, [canAiComplete, entitySection, projectId, selected]);
+
+  useEffect(() => {
+    if (!aiCompletionKind) return;
+    return subscribeBookSpiritCommand(projectId, aiCompletionKind, (command) => {
+      if (command.action !== 'entity-complete' || command.section !== aiCompletionKind) return;
+      setDetailTab('overview');
+      if (command.targetId && command.targetId !== selected?.id) {
+        setPendingCompleteTargetId(command.targetId);
+        if (records.some((record) => record.id === command.targetId)) {
+          handleSelectRecord(command.targetId);
+        }
+        return;
+      }
+      setCompletionTrigger((value) => value + 1);
+    });
+  }, [aiCompletionKind, handleSelectRecord, projectId, records, selected?.id, setDetailTab]);
+
+  useEffect(() => {
+    if (!pendingCompleteTargetId) return;
+    if (selected?.id === pendingCompleteTargetId) {
+      setPendingCompleteTargetId(undefined);
+      setCompletionTrigger((value) => value + 1);
+      return;
+    }
+    if (records.some((record) => record.id === pendingCompleteTargetId)) {
+      handleSelectRecord(pendingCompleteTargetId);
+    }
+  }, [handleSelectRecord, pendingCompleteTargetId, records, selected?.id]);
   const characterCreating = isCharacter && editing && state.editor.creating;
   const characterInline = isCharacter && editing && !characterCreating;
   const locationCreating = isLocation && editing && state.editor.creating;
@@ -135,13 +194,13 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
             {state.editor.confirming && <section className="spirit-character-exit-guard" aria-label={`未保存${isLocation ? '地点' : '人物'}修改`}><strong>有未保存改动</strong><Button size="small" onClick={state.actions.stayEditing}>继续执笔</Button><Button size="small" type="danger" onClick={state.actions.discardEditing}>放弃并退出</Button></section>}
             {state.editor.error && <p role="alert">{state.editor.error}</p>}
           </>}
-          {characterInline && !state.editor.fieldKey ? <CharacterFieldEditor editor={state.editor} /> : locationInline && !state.editor.fieldKey ? <LocationFieldEditor editor={state.editor} groups={formGroups} /> : factionInline && !state.editor.fieldKey ? <FactionFieldEditor editor={state.editor} groups={formGroups} /> : editing && !isCharacter && !isLocation && !isFaction ? <Form key={selected.id} initValues={selected.fields} getFormApi={setFormApi} labelPosition="top" onValueChange={markDirty}><GroupedForm groups={formGroups} nameLabel={config.nameLabel} namePlaceholder={config.namePlaceholder} /></Form> : isLocation ? <LocationDossier projectId={projectId} location={selected} node={selectedNode} activeTab={activeTab} onTab={setDetailTab} onSelect={handleSelectRecord} relations={relations} editor={locationInline ? state.editor : undefined} formGroups={formGroups} onEdit={state.actions.openField} onApplied={retry} /> : <>
+          {characterInline && !state.editor.fieldKey ? <CharacterFieldEditor editor={state.editor} /> : locationInline && !state.editor.fieldKey ? <LocationFieldEditor editor={state.editor} groups={formGroups} /> : factionInline && !state.editor.fieldKey ? <FactionFieldEditor editor={state.editor} groups={formGroups} /> : editing && !isCharacter && !isLocation && !isFaction ? <Form key={selected.id} initValues={selected.fields} getFormApi={setFormApi} labelPosition="top" onValueChange={markDirty}><GroupedForm groups={formGroups} nameLabel={config.nameLabel} namePlaceholder={config.namePlaceholder} /></Form> : isLocation ? <LocationDossier projectId={projectId} location={selected} node={selectedNode} activeTab={activeTab} onTab={setDetailTab} onSelect={handleSelectRecord} relations={relations} editor={locationInline ? state.editor : undefined} formGroups={formGroups} onEdit={state.actions.openField} onApplied={retry} completionTrigger={completionTrigger} /> : <>
             <div className="spirit-character-tabs">
               <Button size="small" className={activeTab === 'overview' ? 'is-active' : undefined} theme="borderless" onClick={() => setDetailTab('overview')}>概览</Button>
               {isCharacter ? <><Button size="small" className={activeTab === 'identities' ? 'is-active' : undefined} theme="light" onClick={() => setDetailTab('identities')}>身份</Button><Button size="small" className={activeTab === 'states' ? 'is-active' : undefined} theme="light" onClick={() => setDetailTab('states')}>阶段状态</Button></> : null}
               <Button size="small" className={activeTab === 'relations' ? 'is-active' : undefined} theme="borderless" onClick={() => setDetailTab('relations')}>关系记录</Button>
             </div>
-            {activeTab === 'overview' ? <>{isCharacter ? <><CharacterOverview selected={selected} editor={characterInline ? state.editor : undefined} onEdit={state.actions.openField} />{!characterCreating && <CharacterCompletionPanel projectId={projectId} character={selected} disabled={editing} onApplied={retry} />}</> : isFaction ? <><FactionDossier selected={selected} groups={formGroups} editor={factionInline ? state.editor : undefined} onEdit={state.actions.openField} /><EntityOverview selected={selected} node={selectedNode} groups={[]} onSelect={handleSelectRecord} /></> : <EntityOverview selected={selected} node={selectedNode} groups={overviewGroups} onSelect={handleSelectRecord} />}<SubResourceSections projectId={projectId} parentId={selected.id} configs={isCharacter ? overviewSubResources.filter(resource => resource.kind !== 'characterIdentities' && resource.kind !== 'characterStates') : overviewSubResources} onChanged={isFaction ? state.actions.profileChanged : undefined} /></> : activeTab === 'identities' || activeTab === 'states' ? <SubResourceSections key={`${selected.id}:${activeTab}`} projectId={projectId} parentId={selected.id} configs={overviewSubResources.filter(resource => resource.kind === (activeTab === 'identities' ? 'characterIdentities' : 'characterStates'))} /> : relations}
+            {activeTab === 'overview' ? <>{isCharacter ? <><CharacterOverview selected={selected} editor={characterInline ? state.editor : undefined} onEdit={state.actions.openField} />{!characterCreating && <CharacterCompletionPanel projectId={projectId} character={selected} disabled={editing} onApplied={retry} completionTrigger={completionTrigger} />}</> : isFaction ? <><FactionDossier selected={selected} groups={formGroups} editor={factionInline ? state.editor : undefined} onEdit={state.actions.openField} /><EntityOverview selected={selected} node={selectedNode} groups={[]} onSelect={handleSelectRecord} /></> : <EntityOverview selected={selected} node={selectedNode} groups={overviewGroups} onSelect={handleSelectRecord} />}<SubResourceSections projectId={projectId} parentId={selected.id} configs={isCharacter ? overviewSubResources.filter(resource => resource.kind !== 'characterIdentities' && resource.kind !== 'characterStates') : overviewSubResources} onChanged={isFaction ? state.actions.profileChanged : undefined} /></> : activeTab === 'identities' || activeTab === 'states' ? <SubResourceSections key={`${selected.id}:${activeTab}`} projectId={projectId} parentId={selected.id} configs={overviewSubResources.filter(resource => resource.kind === (activeTab === 'identities' ? 'characterIdentities' : 'characterStates'))} /> : relations}
           </>}
         </>}
       </SheenCard>

@@ -4,6 +4,10 @@ import type { GeneratedDraft } from '../ai-drafts/types';
 import { listCharacters, listLocations } from '../entities/api';
 import type { Character, Location } from '../entities/types';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
+import {
+  notifyBookSpiritDraftsChanged,
+  notifyBookSpiritHappy,
+} from '../../shared/book-spirit/bookSpiritBus';
 import { useGenerationStream } from '../ai-drafts/useGenerationStream';
 import type { GenerateStoryEntitiesInput } from '../ai-drafts/types';
 import type { StoryCastMember } from '@ai-novel/shared-types';
@@ -253,6 +257,7 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
       setActiveRoundId(generated[0]?.sourceTaskId ?? generated[0]?.id);
       setContext(undefined);
       setNotice(`已生成 ${generated.filter((draft) => draft.targetType !== 'story_relationship').length} 项建议`);
+      notifyBookSpiritDraftsChanged(projectId);
       await onChanged?.();
     });
   }
@@ -292,7 +297,10 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
           await onChanged?.();
         }
       }
-      if (current(owner)) setNotice(`已采用 ${completed} 项`);
+      if (current(owner)) {
+        setNotice(`已采用 ${completed} 项`);
+        if (completed > 0) notifyBookSpiritHappy(projectId);
+      }
     });
   }
 
@@ -311,6 +319,7 @@ export function useStoryPreparation({ projectId, initialKind = 'characters', qui
       } finally {
         if (current(owner)) {
           await refresh(owner); await onChanged?.();
+          notifyBookSpiritDraftsChanged(projectId);
         }
       }
     });

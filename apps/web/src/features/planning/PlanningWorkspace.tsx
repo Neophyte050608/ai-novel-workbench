@@ -11,6 +11,12 @@ import type { ChapterPlan, ChapterPlanInput, Volume, VolumeInput } from './types
 import { PlanEditorForm } from './PlanEditorForm';
 import { planFormValues } from './planningEditorModel';
 import { ReadingField } from '../../shared/ui/book-spirit';
+import {
+  notifyBookSpiritDraftsChanged,
+  notifyBookSpiritHappy,
+  publishBookSpiritContext,
+  subscribeBookSpiritCommand,
+} from '../../shared/book-spirit/bookSpiritBus';
 import { listAiDrafts } from '../ai-drafts/api';
 import type { GeneratedDraft } from '../ai-drafts/types';
 import { PlanningAiDialog } from './PlanningAiDialog';
@@ -43,6 +49,29 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
     void refreshPendingDrafts();
   }, [refreshPendingDrafts]);
 
+  useEffect(() => {
+    publishBookSpiritContext(projectId, {
+      section: 'planning',
+      volumeId: selectedVolume?.id,
+      volumeTitle: selectedVolume?.title,
+      planId: selectedPlan?.id,
+      planTitle: selectedPlan?.title || (selectedPlan ? `计划 #${selectedPlan.orderIndex}` : undefined),
+      planArchived: selectedPlan?.canonStatus === 'archived',
+    });
+  }, [projectId, selectedPlan, selectedVolume]);
+
+  useEffect(() => subscribeBookSpiritCommand(projectId, 'planning', (command) => {
+    if (command.section !== 'planning' || command.action !== 'planning-ai') return;
+    if (command.volumeId || command.planId) {
+      changeDetail({
+        ...(command.volumeId ? { volumeId: command.volumeId } : {}),
+        ...(command.planId ? { planId: command.planId } : {}),
+      });
+    }
+    if (!unsavedGuard.confirmAllDiscard()) return;
+    setAiMode(command.mode);
+  }), [changeDetail, projectId, unsavedGuard]);
+
   const pendingVolumesDraft = useMemo(
     () => findPendingPlanningDraft(pendingDrafts, 'volumes', projectId),
     [pendingDrafts, projectId],
@@ -63,6 +92,7 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
 
   async function handleAiApplied(mode: PlanningAiMode, appliedDraft: GeneratedDraft) {
     await refreshPendingDrafts();
+    notifyBookSpiritHappy(projectId);
     if (mode === 'volumes') {
       await refreshVolumes();
       if (appliedDraft.appliedTargetId) {
@@ -232,7 +262,10 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
       existingPlanCount={plans.length}
       pendingDraft={aiMode === 'volumes' ? pendingVolumesDraft : aiMode === 'chapter_plans' ? pendingChapterPlansDraft : pendingSinglePlanDraft}
       onClose={() => setAiMode(undefined)}
-      onDraftsChanged={refreshPendingDrafts}
+      onDraftsChanged={async () => {
+        await refreshPendingDrafts();
+        notifyBookSpiritDraftsChanged(projectId);
+      }}
       onApplied={handleAiApplied}
     />}
   </div>;

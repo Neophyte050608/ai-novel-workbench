@@ -2,6 +2,11 @@ import type { GeneratedDraft, GenerateStoryEntitiesInput } from '../ai-drafts/ty
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { storyCharacterFields, storyLocationFields, storyFieldIssues } from '@ai-novel/shared-types';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
+import {
+  notifyBookSpiritDraftsChanged,
+  notifyBookSpiritHappy,
+  notifyBookSpiritStreamState,
+} from '../../shared/book-spirit/bookSpiritBus';
 import * as drafts from '../ai-drafts/api';
 import { isPersistedEntityId, type EntityRecord } from './model';
 export type CharacterCompletionApi = {
@@ -46,6 +51,12 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
       if (saved) { setDraft(saved); setValues(record(saved.payload)); }
     }).catch(() => { /* The author can still request a new completion when history cannot load. */ });
   }, [api, projectId, character.id, targetType]);
+  useEffect(() => {
+    const streamId = `entity-complete:${projectId}:${kind}:${character.id}`;
+    notifyBookSpiritStreamState(streamId, busy === 'generate');
+    return () => notifyBookSpiritStreamState(streamId, false);
+  }, [busy, character.id, kind, projectId]);
+
   const fieldKeys = Array.isArray(record(draft?.generationMetadata).fieldKeys)
     ? (record(draft?.generationMetadata).fieldKeys as unknown[]).filter((key): key is string => typeof key === 'string') : [];
   const fields = schemaFields.filter((field) => fieldKeys.includes(field.key));
@@ -80,6 +91,7 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
       if (!next) throw new Error(`本次未返回当前${label}的补全建议`);
       session.current!.adopted = false;
       setDraft(next); setValues(record(next.payload)); resetDirty('character-completion');
+      notifyBookSpiritDraftsChanged(projectId);
     });
   }
   function edit(key: string, value: unknown) {
@@ -105,6 +117,7 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
       if (!isCurrent()) return;
       session.current!.adopted = true;
       resetDirty('character-completion'); setDraft(undefined);
+      notifyBookSpiritHappy(projectId);
       try { await onApplied(); }
       catch { if (isCurrent()) setError(`补全已采用，但资料刷新失败，请重新打开${label}档案。`); return; }
       if (isCurrent()) { setVisible(false); setValues({}); }
@@ -115,6 +128,7 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
     await run('discard', async (isCurrent) => {
       await api.discard(projectId, draft.id);
       if (isCurrent()) { setDraft(undefined); setValues({}); setVisible(false); resetDirty('character-completion'); }
+      notifyBookSpiritDraftsChanged(projectId);
     });
   }
   function close() {

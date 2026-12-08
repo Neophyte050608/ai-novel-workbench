@@ -5,6 +5,7 @@ import { IconDelete, IconEdit } from '@douyinfe/semi-icons';
 import { t } from '../../../shared/i18n';
 import { statusLabel } from '../../../shared/i18n/status';
 import { BookSpiritEmptyState, ReadingField, SheenCard, SpiritSealTag, SpiritStamp } from '../../../shared/ui/book-spirit';
+import { publishBookSpiritContext, subscribeBookSpiritCommand } from '../../../shared/book-spirit/bookSpiritBus';
 import { ModuleShell } from '../../../shared/ui/workbench/ModuleShell';
 import * as defaultDraftApi from '../../ai-drafts/api';
 import { ProjectProfileAiWorkspace } from '../ProjectProfileAiWorkspace';
@@ -40,6 +41,17 @@ export function ProjectDossier({ project, onSave, onProjectApplied, onDelete, on
 
   const filledDossierItems = getFilledProjectDossierItems(project);
   const unfilledDossierItems = getUnfilledProjectDossierItems(project);
+
+  useEffect(() => {
+    publishBookSpiritContext(project.id, { section: 'info' });
+  }, [project.id]);
+
+  useEffect(() => subscribeBookSpiritCommand(project.id, 'info', (command) => {
+    if (command.section !== 'info' || command.action !== 'dossier-ai') return;
+    if (command.intent) changeIntent(command.intent);
+    if (command.draftId) setActiveDraftId(command.draftId);
+    setAiWorkspaceVisible(true);
+  }), [changeIntent, project.id, setActiveDraftId]);
 
   return <ModuleShell title="小说卷宗" description="在纸面上直接改字，或进入整页执笔态整理卷宗。" action={<Space wrap>
     <Button className="spirit-ai-button" disabled={Boolean(editor.mode) || Boolean(suggestion.key)} onClick={() => setAiWorkspaceVisible(true)}>请书灵补全卷宗</Button>

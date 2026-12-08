@@ -31,6 +31,12 @@ import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuar
 import { readInitialNovelLocation } from '../../shared/navigation/workspaceLocation';
 import { statusOptions } from '../../shared/i18n/status';
 import { SpiritPrimaryButton, replayPageTurn } from '../../shared/ui/book-spirit';
+import {
+  notifyBookSpiritDraftsChanged,
+  notifyBookSpiritHappy,
+  publishBookSpiritContext,
+  subscribeBookSpiritCommand,
+} from '../../shared/book-spirit/bookSpiritBus';
 
 import type { GeneratedDraft } from '../ai-drafts/types';
 import { createScene, deleteScene, updateScene } from '../scenes/api';
@@ -209,6 +215,82 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   );
 
   useEffect(() => {
+    publishBookSpiritContext(projectId, {
+      section: 'chapters',
+      chapterId: selectedChapter?.id,
+      chapterTitle: selectedChapter?.title,
+      chapterOrderIndex: selectedChapter?.orderIndex,
+      hasChapterBody: Boolean(currentVersion),
+      sceneCount: chapterScenes.length,
+      sceneId: selectedScene?.id,
+      sceneTitle: selectedScene?.title ?? undefined,
+      sceneOrderIndex: selectedScene?.orderIndex,
+      hasScenePlan: Boolean(selectedSceneProfile?.currentPlan ?? scenePlans.length > 0),
+      hasSceneBody: Boolean(selectedSceneProfile?.currentVersion ?? sceneVersions.length > 0),
+      hasSceneSummary: sceneSummaries.length > 0,
+      hasSceneHandoff: sceneHandoffs.length > 0,
+    });
+  }, [
+    chapterScenes.length,
+    currentVersion,
+    projectId,
+    sceneHandoffs.length,
+    scenePlans.length,
+    sceneSummaries.length,
+    sceneVersions.length,
+    selectedChapter,
+    selectedScene,
+    selectedSceneProfile,
+  ]);
+
+  const bookSpiritHandlerRef = useRef<(command: import('../../shared/book-spirit/bookSpiritBus').BookSpiritCommand) => void>();
+  bookSpiritHandlerRef.current = (command) => {
+    if (command.section !== 'chapters' || command.action !== 'chapter-ai') return;
+    if (command.chapterId && command.chapterId !== selectedChapterId) {
+      if (command.sceneId) selectChapterScene(command.chapterId, command.sceneId);
+      else selectChapter(command.chapterId);
+    } else if (command.sceneId && command.sceneId !== selectedSceneId) {
+      selectScene(command.sceneId);
+    }
+    if (command.mode === 'chapter_scenes') {
+      setActiveTab('flow');
+      setSceneAiMode('chapter_scenes');
+      return;
+    }
+    if (command.mode === 'scene_plan') {
+      setActiveTab('flow');
+      setSceneTab('plan');
+      setSceneAiMode('scene_plan');
+      return;
+    }
+    if (command.mode === 'scene_version') {
+      setActiveTab('flow');
+      setSceneTab('version');
+      setSceneBodyRecapDialog({ mode: 'scene_version' });
+      return;
+    }
+    if (command.mode === 'scene_recap') {
+      setActiveTab('flow');
+      setSceneTab(command.recapScope === 'handoff' ? 'handoff' : 'summary');
+      setSceneBodyRecapDialog({ mode: 'scene_recap', scope: command.recapScope ?? 'both' });
+      return;
+    }
+    if (command.mode === 'chapter_version') {
+      setActiveTab('body');
+      setChapterAiMode('chapter_version');
+      return;
+    }
+    if (command.mode === 'chapter_summary') {
+      setActiveTab('summaries');
+      setChapterAiMode('chapter_summary');
+    }
+  };
+
+  useEffect(() => subscribeBookSpiritCommand(projectId, 'chapters', (command) => {
+    bookSpiritHandlerRef.current?.(command);
+  }), [projectId]);
+
+  useEffect(() => {
     if (!mainPanelRef.current || !selectedChapterId || turnedChapter.current === selectedChapterId) return;
     turnedChapter.current = selectedChapterId;
     return replayPageTurn(mainPanelRef.current);
@@ -345,6 +427,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
       refreshAllChapterProgress(),
       refreshAiDrafts(),
     ]);
+    notifyBookSpiritHappy(projectId);
     if (
       preferredSceneId &&
       (
@@ -439,6 +522,11 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     setSceneTab(item.sceneTab);
   }
 
+
+  async function syncDraftsChanged() {
+    await refreshAiDrafts();
+    notifyBookSpiritDraftsChanged(projectId);
+  }
 
   return <div className="chapter-workspace spirit-chapter-workspace">
     <section className="spirit-module-head spirit-chapter-hero">
@@ -614,7 +702,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
         characterOptions={characterOptions}
         locationOptions={locationOptions}
         onClose={() => setSceneAiMode(undefined)}
-        onDraftsChanged={refreshAiDrafts}
+        onDraftsChanged={syncDraftsChanged}
         onApplied={refreshAfterDraftApply}
       />
     ) : null}
@@ -633,7 +721,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
         pendingHandoffDraft={pendingSceneHandoffDraft}
         onClose={() => setSceneBodyRecapDialog(undefined)}
         onSwitchRequest={(next) => setSceneBodyRecapDialog(next)}
-        onDraftsChanged={refreshAiDrafts}
+        onDraftsChanged={syncDraftsChanged}
         onApplied={refreshAfterDraftApply}
       />
     ) : null}
@@ -651,7 +739,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
         pendingSummaryDraft={pendingChapterSummaryDraft}
         onClose={() => setChapterAiMode(undefined)}
         onSwitchMode={(next) => setChapterAiMode(next)}
-        onDraftsChanged={refreshAiDrafts}
+        onDraftsChanged={syncDraftsChanged}
         onApplied={refreshAfterDraftApply}
       />
     ) : null}

@@ -1,0 +1,86 @@
+/* bookSpiritLive2D: scoped stage styles for the desk Live2D Book Spirit. */
+
+.spirit-live2d-stage {
+  position: relative;
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+  user-select: none;
+}
+
+.spirit-live2d-stage__aura {
+  position: absolute;
+  inset: 22% 16% 6%;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--spirit-lilac-soft) 0%, transparent 72%);
+  opacity: 0.45;
+  transition: opacity var(--spirit-motion-base) var(--spirit-motion-ease), transform var(--spirit-motion-base) var(--spirit-motion-ease);
+}
+
+.spirit-live2d-stage.is-writing .spirit-live2d-stage__aura {
+  opacity: 0.95;
+  background: radial-gradient(circle, var(--spirit-lilac-glow) 0%, var(--spirit-lilac-soft) 45%, transparent 74%);
+  animation: spirit-live2d-pulse 2.4s ease-in-out infinite;
+}
+
+.spirit-live2d-stage.is-draft .spirit-live2d-stage__aura {
+  opacity: 0.72;
+}
+
+.spirit-live2d-stage.is-happy .spirit-live2d-stage__aura {
+  opacity: 0.9;
+  background: radial-gradient(circle, var(--spirit-gold-soft) 0%, var(--spirit-lilac-soft) 52%, transparent 74%);
+}
+
+.spirit-live2d-stage__canvas {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+.spirit-live2d-stage.is-ready .spirit-live2d-stage__canvas {
+  opacity: 1;
+}
+
+.spirit-live2d-stage__fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(0 8px 18px rgba(43, 42, 48, 0.14));
+  animation: spirit-live2d-breathe 4.6s ease-in-out infinite;
+}
+
+@keyframes spirit-live2d-pulse {
+  0%, 100% {
+    transform: scale(0.96);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes spirit-live2d-breathe {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spirit-live2d-stage__aura,
+  .spirit-live2d-stage__fallback {
+    animation: none;
+  }
+}

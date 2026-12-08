@@ -18,6 +18,15 @@
   box-shadow: var(--spirit-shadow-sm);
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.spirit-workbench-topbar__extra {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
 .spirit-workbench-breadcrumb {
@@ -329,12 +338,27 @@
 }
 
 .spirit-workbench-shell .spirit-workbench-companion {
+  width: 100%;
   border: 0;
   border-top: 1px solid var(--spirit-border);
   border-radius: 0;
   background: transparent;
   margin-top: 12px;
   padding: 12px 8px 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--spirit-ink-2);
+  font-size: 12px;
+  transition: color var(--spirit-motion-fast) var(--spirit-motion-ease), background var(--spirit-motion-fast) var(--spirit-motion-ease);
+}
+
+.spirit-workbench-shell .spirit-workbench-companion:hover {
+  color: var(--spirit-lilac-text);
+  background: var(--spirit-lilac-soft);
+  border-radius: 6px;
 }
 
 .spirit-module-head__actions {

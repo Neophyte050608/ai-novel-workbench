@@ -48,7 +48,7 @@ const resources = (subResourceConfigs.locations ?? []).flatMap((config) => (
     : []
 ));
 
-export function LocationDossier({ projectId, location, node, activeTab, onTab, onSelect, relations, editor, formGroups, onEdit, onApplied }: {
+export function LocationDossier({ projectId, location, node, activeTab, onTab, onSelect, relations, editor, formGroups, onEdit, onApplied, completionTrigger }: {
   projectId: string;
   location: EntityRecord;
   node?: EntityTreeNode;
@@ -60,6 +60,7 @@ export function LocationDossier({ projectId, location, node, activeTab, onTab, o
   formGroups?: DetailGroup[];
   onEdit?: (key: string) => void;
   onApplied?: () => Promise<void>;
+  completionTrigger?: number;
 }) {
   const queryClient = useQueryClient();
   const resourceQueries = useQueries({
@@ -72,7 +73,7 @@ export function LocationDossier({ projectId, location, node, activeTab, onTab, o
   return <Tabs className="spirit-location-tabs" activeKey={activeTab} onChange={(key) => onTab(key as DetailTab)} keepDOM={false} tabPaneMotion={false}>
     <Tabs.TabPane itemKey="overview" tab="概览">
       <LocationOverview key={location.id} location={location} node={node} onSelect={onSelect} editor={editor} formGroups={formGroups} onEdit={onEdit} />
-      {onApplied && isPersistedEntityId(location.id) && <StoryEntityCompletionPanel projectId={projectId} entity={location} kind="locations" disabled={Boolean(editor?.editing)} onApplied={onApplied} />}
+      {onApplied && isPersistedEntityId(location.id) && <StoryEntityCompletionPanel projectId={projectId} entity={location} kind="locations" disabled={Boolean(editor?.editing)} onApplied={onApplied} completionTrigger={completionTrigger} />}
     </Tabs.TabPane>
     {resources.map(({ config, tab, label }, index) => {
       const snapshot = {

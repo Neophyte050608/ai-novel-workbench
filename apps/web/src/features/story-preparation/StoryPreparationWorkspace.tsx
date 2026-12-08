@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Checkbox, Popconfirm, Select, Space, Spin, Typography } from '@douyinfe/semi-ui';
+import { publishBookSpiritContext, subscribeBookSpiritCommand } from '../../shared/book-spirit/bookSpiritBus';
 import { ModuleShell } from '../../shared/ui/workbench/ModuleShell';
 import { AiInstructionInput } from '../../shared/ui/workbench/AiInstructionInput';
 import type { Project } from '../projects/types';
@@ -31,6 +32,17 @@ export function StoryPreparationWorkspace({ project, onOpenDossier, fromAiCreate
   const state = useStoryPreparation({ ...options, projectId: project.id });
   const [feedback, setFeedback] = useState('');
   const [feedbackDraftId, setFeedbackDraftId] = useState<string>();
+
+  useEffect(() => {
+    publishBookSpiritContext(project.id, { section: 'preparation' });
+  }, [project.id]);
+
+  useEffect(() => subscribeBookSpiritCommand(project.id, 'preparation', (command) => {
+    if (command.section !== 'preparation' || command.action !== 'story-entities') return;
+    if (command.kind !== state.kind) {
+      state.changeKind(command.kind);
+    }
+  }), [project.id, state]);
   const confirmedCharacters = state.characters.filter((item) => item.canonStatus === 'confirmed');
   const confirmedLocations = state.locations.filter((item) => item.canonStatus === 'confirmed');
   const existingCount = state.kind === 'characters' ? confirmedCharacters.length : confirmedLocations.length;
