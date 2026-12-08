@@ -11,6 +11,8 @@ import { PrismaClient } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { PlanningService } from '../planning/planning.service';
 import { ChaptersService } from '../chapters/chapters.service';
+import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
+import { ProjectsService } from '../projects/projects.service';
 
 type AnyRecord = Record<string, any>;
 
@@ -117,9 +119,10 @@ function createPrismaStub() {
   };
 
   const makeModel = (rows: AnyRecord[], prefix: string) => ({
-    findFirst: async ({ where, orderBy }: AnyRecord = {}) => {
+    findFirst: async ({ where, orderBy, include }: AnyRecord = {}) => {
       calls[`${prefix}.findFirst`] = (calls[`${prefix}.findFirst`] ?? 0) + 1;
-      return orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null;
+      const row = orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null;
+      return row && include?.generatedDrafts ? { ...row, generatedDrafts: orderRows(generatedDrafts.filter((draft) => matches(draft, include.generatedDrafts.where)), include.generatedDrafts.orderBy) } : row;
     },
     findMany: async ({ where, orderBy, take }: AnyRecord = {}) => {
       calls[`${prefix}.findMany`] = (calls[`${prefix}.findMany`] ?? 0) + 1;
@@ -522,6 +525,7 @@ if (process.env.T03_TEST_DATABASE_URL) test('isolated PostgreSQL counts complete
     console.log('T03 aggregate semantics: current/confirmed/draft, nested JSON, soft-delete, paired pointers and transaction one-SQL verified');
     queries.splice(0);
     await prisma.scene.findMany({
+      relationLoadStrategy: 'query',
       where: { projectId: project.id, chapterId: chapter.id, deletedAt: null },
       include: {
         plans: { where: { deletedAt: null, canonStatus: { not: 'archived' } }, orderBy: { createdAt: 'desc' } },
@@ -593,8 +597,72 @@ if (process.env.T03_TEST_DATABASE_URL) test('isolated PostgreSQL counts complete
     queries.splice(0);
     await new ContextBuilderService(prisma as any).preview(project.id, { purpose: 'generate_chapter', chapterId: chapter.id, selectedDraftIds: [draft.id] });
     await finishQueryEvents();
-    assert.equal(queries.length, 13);
+    assert.equal(queries.length, 12);
     console.log('T03 PostgreSQL explicit selected draft cold SQL', queries.length);
+    assert.equal(queries.filter((query) => query.includes('LATERAL') && query.includes('GeneratedDraft')).length, 1);
+    const draftsService = new AiDraftsService(prisma as any);
+    const projectsService = new ProjectsService(prisma as any);
+    const chapterService = new ChaptersService(prisma as any);
+    await prisma.generatedDraft.create({ data: { projectId: project.id, targetType: 'chapter_version', targetId: 'other', draftType: 'write', sourceTaskId: sourceTask.id, status: 'applied', payload: {} } });
+    await prisma.generatedDraft.create({ data: { projectId: project.id, targetType: 'chapter_version', targetId: chapter.id, draftType: 'write', sourceTaskId: sourceTask.id, deletedAt: new Date(), payload: {} } });
+    const otherDraft = await prisma.generatedDraft.create({ data: { projectId: project.id, targetType: 'chapter_version', targetId: 'other', draftType: 'write', sourceTaskId: sourceTask.id, payload: { nested: ['中文', { value: true }] }, updatedAt: new Date('2030-01-01') } });
+    for (const [ids, target] of [[[draft.id, otherDraft.id], undefined], [[], chapter.id], [[otherDraft.id], chapter.id]] as Array<[string[], string | undefined]>) {
+      const selection = draftsService.contextSelection(project.id, ids, target);
+      queries.splice(0);
+      const joined = await projectsService.getActiveProjectForContext(project.id, selection);
+      await finishQueryEvents();
+      assert.equal(queries.length, 1);
+      assert.deepEqual(joined!.generatedDrafts, await draftsService.listForContext(project.id, ids, target));
+      assert.ok(joined!.generatedDrafts.every((item) => item.createdAt instanceof Date && item.updatedAt instanceof Date));
+    }
+    await prisma.$transaction(async (tx) => {
+      const scoped = chapterService.withClient(tx);
+      const verified = await scoped.verifyProjectForChapterContext(project.id, tx, draftsService.contextSelection(project.id, [draft.id]));
+      assert.ok(verified && 'generatedDrafts' in verified);
+      assert.equal(await scoped.findChapterContextProfile(project.id, chapter.id, 3, { ...verified }), null);
+      assert.equal(await chapterService.findChapterContextProfile(project.id, chapter.id, 3, verified), null);
+      assert.equal(await scoped.findChapterContextProfile('wrong', chapter.id, 3, verified), null);
+      assert.ok(await scoped.findChapterContextProfile(project.id, chapter.id, 3, verified));
+      assert.equal(await scoped.findChapterContextProfile(project.id, chapter.id, 3, verified), null);
+    });
+    const selectedBuilder = new ContextBuilderService(prisma as any);
+    const selectedGeneration = new SceneWritingGenerationService(selectedBuilder, {} as any, {
+      async start(input: AnyRecord) { await selectedBuilder.saveSnapshot(input.context); return { taskId: 'selected', created: true }; },
+    } as any);
+    const selectedDto = { ...dto, selectedDraftIds: [draft.id] };
+    await selectedGeneration.previewChapterVersion(project.id, selectedDto);
+    queries.splice(0);
+    await selectedGeneration.generateChapterVersion(project.id, selectedDto, true);
+    await finishQueryEvents();
+    assert.equal(queries.length, 5);
+    const saved = await prisma.contextSnapshot.findFirstOrThrow({ where: { projectId: project.id }, orderBy: { createdAt: 'desc' } });
+    assert.equal('generatedDrafts' in (saved.payload as AnyRecord).project, false);
+    const selected = await selectedBuilder.preview(project.id, { purpose: 'generate_chapter', chapterId: chapter.id, selectedDraftIds: [draft.id] });
+    assert.equal(selected.payload.selectedDrafts.length, 1);
+    await prisma.generatedDraft.update({ where: { id: draft.id }, data: { status: 'applied' } });
+    const revoked = await selectedBuilder.preview(project.id, { purpose: 'generate_chapter', chapterId: chapter.id, selectedDraftIds: [draft.id] });
+    assert.equal(revoked.payload.selectedDrafts.length, 0);
+    await prisma.generatedDraft.update({ where: { id: draft.id }, data: { status: 'pending' } });
+    await selectedBuilder.preview(project.id, { purpose: 'generate_chapter', chapterId: chapter.id, selectedDraftIds: [draft.id] });
+    await prisma.generatedDraft.update({ where: { id: draft.id }, data: { deletedAt: new Date() } });
+    assert.equal((await selectedBuilder.preview(project.id, { purpose: 'generate_chapter', chapterId: chapter.id, selectedDraftIds: [draft.id] })).payload.selectedDrafts.length, 0);
+    const wrongProject = await projectsService.getActiveProjectForContext('missing-project', draftsService.contextSelection(project.id, [otherDraft.id]));
+    assert.equal(wrongProject, null);
+    const foreignProject = await prisma.project.create({ data: { title: 'foreign draft scope' } });
+    try {
+      const foreignDraft = await prisma.generatedDraft.create({ data: { projectId: foreignProject.id, targetType: 'chapter_version', targetId: chapter.id, draftType: 'write', sourceTaskId: sourceTask.id, payload: {} } });
+      const filtered = await projectsService.getActiveProjectForContext(project.id, draftsService.contextSelection(project.id, [foreignDraft.id]));
+      assert.deepEqual(filtered!.generatedDrafts, []);
+    } finally {
+      await prisma.project.delete({ where: { id: foreignProject.id } });
+    }
+    const targetDraft = await prisma.generatedDraft.create({ data: { projectId: project.id, targetType: 'chapter_version', targetId: chapter.id, draftType: 'write', sourceTaskId: sourceTask.id, payload: {} } });
+    queries.splice(0);
+    const included = await new ContextBuilderService(prisma as any).preview(project.id, { purpose: 'summarize_chapter', chapterId: chapter.id, selectedDraftIds: [otherDraft.id], includeDrafts: true });
+    await finishQueryEvents();
+    assert.equal(queries.length, 12);
+    assert.deepEqual(included.payload.selectedDrafts.map((item: AnyRecord) => item.id), [otherDraft.id, targetDraft.id]);
+    console.log('T03 join scope/selection/date/OR/revocation verified; explicit hot SQL=5; snapshot relation fields=0');
     await prisma.chapter.update({ where: { id: chapter.id }, data: { volumeId: null, currentVersionId: null } });
     for (const purpose of ['generate_chapter', 'summarize_chapter'] as const) {
       queries.splice(0);
@@ -603,6 +671,8 @@ if (process.env.T03_TEST_DATABASE_URL) test('isolated PostgreSQL counts complete
       assert.equal(queries.length, 12);
       console.log('T03 PostgreSQL minimum', purpose, queries.length);
     }
+    await prisma.project.update({ where: { id: project.id }, data: { deletedAt: new Date() } });
+    await assert.rejects(() => selectedBuilder.preview(project.id, { purpose: 'generate_chapter', chapterId: chapter.id, selectedDraftIds: [otherDraft.id] }), NotFoundException);
   } finally {
     await prisma.project.delete({ where: { id: project.id } });
     await prisma.$disconnect();

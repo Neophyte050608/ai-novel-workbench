@@ -102,8 +102,8 @@ export class ChaptersService {
     return scoped;
   }
 
-  async verifyProjectForChapterContext(projectId: string, client: Prisma.TransactionClient = this.prisma) {
-    const project = await this.projects.getActiveProject(projectId, client);
+  async verifyProjectForChapterContext(projectId: string, client: Prisma.TransactionClient = this.prisma, selection?: Prisma.Project$generatedDraftsArgs) {
+    const project = selection ? await this.projects.getActiveProjectForContext(projectId, selection, client) : await this.projects.getActiveProject(projectId, client);
     if (project) this.verifiedContextProjects.set(project, { id: projectId, client });
     return project;
   }

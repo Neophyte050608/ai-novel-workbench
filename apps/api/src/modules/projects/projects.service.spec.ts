@@ -4,6 +4,16 @@ import { test } from 'node:test';
 
 type AnyRecord = Record<string, any>;
 
+test('getActiveProjectForContext uses bound client with active project and explicit relation join', async () => {
+  const calls: unknown[] = [];
+  const result = { id: 'project', deletedAt: null, generatedDrafts: [] };
+  const client = { project: { async findFirst(query: unknown) { calls.push(query); return result; } } };
+  const service = new ProjectsService({} as any);
+  const selection = { where: { status: 'pending' as const }, orderBy: { updatedAt: 'desc' as const } };
+  assert.equal(await service.getActiveProjectForContext('project', selection, client as any), result);
+  assert.deepEqual(calls, [{ where: { id: 'project', deletedAt: null }, relationLoadStrategy: 'join', include: { generatedDrafts: selection } }]);
+});
+
 function createPrismaStub() {
   const projects = [{ id: 'project-1', title: '雾港第十三响', status: 'active', deletedAt: null }];
   const genres: AnyRecord[] = [];

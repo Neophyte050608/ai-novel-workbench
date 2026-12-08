@@ -6,6 +6,21 @@ import { storyCharacterFields } from '@ai-novel/shared-types';
 
 type AnyRecord = Record<string, any>;
 
+test('contextSelection retains pending scope, OR selection and original ordering', async () => {
+  const calls: unknown[] = [];
+  const service = new AiDraftsService({ generatedDraft: { async findMany(query: unknown) { calls.push(query); return []; } } } as any);
+  for (const [ids, targetId] of [[['d1'], undefined], [[], 'chapter'], [['d1'], 'chapter']] as Array<[string[], string | undefined]>) {
+    await service.listForContext('project', ids, targetId);
+    assert.deepEqual(calls.at(-1), service.contextSelection('project', ids, targetId));
+  }
+  assert.deepEqual(service.contextSelection('project', ['d1'], 'chapter'), {
+    where: { projectId: 'project', status: 'pending', deletedAt: null, OR: [{ id: { in: ['d1'] } }, { targetId: 'chapter' }] },
+    orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+  });
+  await service.listForContext('project', []);
+  assert.equal(calls.length, 3);
+});
+
 function createPrismaStub() {
   const now = new Date('2026-11-27T00:00:00.000Z');
   const projects: AnyRecord[] = [{ id: 'project-1', title: '旧标题', status: 'planning', logline: null, deletedAt: null }, { id: 'project-2', title: '旁支', status: 'planning', deletedAt: null }];

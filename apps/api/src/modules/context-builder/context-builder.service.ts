@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, GeneratedDraft } from '@prisma/client';
 import { BuildContextDto, contextPurposes, ContextPurpose } from './dto/build-context.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { ProjectsService } from '../projects/projects.service';
@@ -125,10 +125,7 @@ function pickTextVersion(version: AnyRecord | null, parentKey: 'chapterId' | 'sc
   if (!version) return null;
   const content = typeof version.content === 'string' ? version.content : '';
   return compactRecord({
-    id: version.id,
-    [parentKey]: version[parentKey],
-    source: version.source,
-    changeSummary: version.changeSummary,
+    ...pickFields(version, ['id', parentKey, 'source', 'changeSummary']),
     content,
     wordCount: useStoredCount && typeof version.wordCount === 'number' ? version.wordCount : content.replace(/\s+/g, '').length,
   });
@@ -216,6 +213,7 @@ function pickTag(projectTag: AnyRecord) {
 
 @Injectable()
 export class ContextBuilderService {
+  private readonly previewDrafts = new WeakMap<object, GeneratedDraft[]>();
   private readonly chapterProfiles = new WeakMap<object, NonNullable<Awaited<ReturnType<ChaptersService['findChapterContextProfile']>>>>();
   private readonly previewCache = new Map<string, { built: BuiltContext; expiresAt: number }>();
   private readonly purposeBuilders: Partial<Record<ContextPurpose, (project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>) => Promise<BuiltContext>>> = {
@@ -257,18 +255,24 @@ export class ContextBuilderService {
     const key = JSON.stringify([projectId, normalized]);
     const cached = this.previewCache.get(key);
     this.previewCache.delete(key);
-    const project = await this.ensureProject(projectId);
-    this.chapterProfiles.delete(project);
-    if (cached && cached.expiresAt > Date.now() && await this.canReusePreview(project, normalized, cached.built)) {
-      this.chapterProfiles.delete(project);
-      return cached.built;
+    const selection = ['generate_chapter', 'summarize_chapter'].includes(normalized.purpose) && (normalized.selectedDraftIds.length || normalized.includeDrafts)
+      ? this.drafts.contextSelection(trimId(projectId) ?? projectId, normalized.selectedDraftIds, normalized.includeDrafts ? normalized.chapterId : undefined) : undefined;
+    const project = await this.ensureProject(projectId, this.prisma, selection);
+    if ('generatedDrafts' in project) {
+      this.previewDrafts.set(project, project.generatedDrafts as GeneratedDraft[]);
+      delete project.generatedDrafts;
     }
-    const built = await buildContext(project, normalized);
-    for (const [entryKey, entry] of this.previewCache) if (entry.expiresAt <= Date.now()) this.previewCache.delete(entryKey);
-    this.previewCache.set(key, { built: structuredClone(built), expiresAt: Date.now() + 10_000 });
-    if (this.previewCache.size > 50) this.previewCache.delete(this.previewCache.keys().next().value!);
-    this.chapterProfiles.delete(project);
-    return built;
+    try {
+      if (cached && cached.expiresAt > Date.now() && await this.canReusePreview(project, normalized, cached.built)) return cached.built;
+      const built = await buildContext(project, normalized);
+      for (const [entryKey, entry] of this.previewCache) if (entry.expiresAt <= Date.now()) this.previewCache.delete(entryKey);
+      this.previewCache.set(key, { built: structuredClone(built), expiresAt: Date.now() + 10_000 });
+      if (this.previewCache.size > 50) this.previewCache.delete(this.previewCache.keys().next().value!);
+      return built;
+    } finally {
+      this.previewDrafts.delete(project);
+      this.chapterProfiles.delete(project);
+    }
   }
 
   private async canReusePreview(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>, built: BuiltContext) {
@@ -317,7 +321,7 @@ export class ContextBuilderService {
       if (JSON.stringify(characters.map(pickStoryCharacter)) !== JSON.stringify((built.payload.selectedCharacters ?? []).map(pickStoryCharacter))
         || JSON.stringify(locations.map(pickStoryLocation)) !== JSON.stringify((built.payload.selectedLocations ?? []).map(pickStoryLocation))) return false;
     }
-    const drafts = await this.findSelectedDrafts(project.id, dto, built.targetId);
+    const drafts = await this.findSelectedDrafts(project, dto, built.targetId);
     return JSON.stringify(drafts.map(pickDraft)) === JSON.stringify((built.payload.selectedDrafts ?? []).map(pickDraft));
   }
 
@@ -497,7 +501,7 @@ export class ContextBuilderService {
 
     const [{ genres, tags }, selectedDrafts, characters, locations, relationships, factions, worldRules] = await Promise.all([
       this.projects.getContextTaxonomy(project.id),
-      this.findSelectedDrafts(project.id, dto, project.id),
+      this.findSelectedDrafts(project, dto, project.id),
       this.characters.listForContext(project.id, topAssetLimit),
       this.locations.listForContext(project.id, topAssetLimit),
       this.relationships.listConfirmedForContext(project.id, topAssetLimit),
@@ -554,7 +558,7 @@ export class ContextBuilderService {
 
     const [{ genres, tags }, selectedDrafts] = await Promise.all([
       this.projects.getContextTaxonomy(project.id),
-      this.findSelectedDrafts(project.id, dto, project.id),
+      this.findSelectedDrafts(project, dto, project.id),
     ]);
 
     this.addTaxonomyRefs(refs, { genres, tags });
@@ -582,7 +586,7 @@ export class ContextBuilderService {
       this.planning.listChapterPlansForContext(project.id, { limit: 40 }),
       this.chapters.listRecentConfirmedSummaries(project.id, dto.previousChapterCount),
       this.findTopAssets(project.id),
-      this.findSelectedDrafts(project.id, dto, project.id),
+      this.findSelectedDrafts(project, dto, project.id),
     ]);
 
     this.addTaxonomyRefs(refs, { genres, tags });
@@ -641,7 +645,7 @@ export class ContextBuilderService {
       this.findTopAssets(project.id),
       this.characters.listNameDirectoryForContext(project.id),
       this.locations.listNameDirectoryForContext(project.id),
-      this.findSelectedDrafts(project.id, dto, targetId),
+      this.findSelectedDrafts(project, dto, targetId),
     ]);
 
     if (targetPlan) volume = allVolumes.find((item) => item.id === targetPlan.volumeId) ?? null;
@@ -706,7 +710,7 @@ export class ContextBuilderService {
       this.planning.findChapterPlanningProfile(project.id, chapter.id, chapter.volumeId),
       this.scenes.listChapterSceneProfilesForContext(project.id, chapter.id, !splitting && dto.purpose !== 'summarize_chapter'),
       this.findTopAssets(project.id),
-      this.findSelectedDrafts(project.id, dto, chapter.id),
+      this.findSelectedDrafts(project, dto, chapter.id),
       splitting ? this.projects.getContextTaxonomy(project.id) : null,
       splitting ? this.characters.listNameDirectoryForContext(project.id) : [],
       splitting ? this.locations.listNameDirectoryForContext(project.id) : [],
@@ -807,7 +811,7 @@ export class ContextBuilderService {
       summarizing ? null : this.findTopAssets(project.id),
       scene.povCharacterId ? this.characters.findConfirmedForContext(project.id, scene.povCharacterId) : null,
       scene.primaryLocationId ? this.locations.findConfirmedForContext(project.id, scene.primaryLocationId) : null,
-      this.findSelectedDrafts(project.id, dto, scene.id),
+      this.findSelectedDrafts(project, dto, scene.id),
       summarizing ? this.scenes.findNextSceneInChapter(project.id, scene) : null,
     ]);
 
@@ -890,10 +894,10 @@ export class ContextBuilderService {
     };
   }
 
-  private async ensureProject(projectId: string, client: Prisma.TransactionClient = this.prisma) {
+  private async ensureProject(projectId: string, client: Prisma.TransactionClient = this.prisma, selection?: Prisma.Project$generatedDraftsArgs) {
     const id = trimId(projectId);
     if (!id) throw new BadRequestException('projectId is required');
-    const project = await this.chapters.verifyProjectForChapterContext(id, client);
+    const project = await this.chapters.verifyProjectForChapterContext(id, client, selection);
     if (!project) throw new NotFoundException(`Project ${projectId} not found`);
     return project;
   }
@@ -926,8 +930,8 @@ export class ContextBuilderService {
     return { characters, locations, factions, species, worldRules, worldItems, storyItems, abilities };
   }
 
-  private findSelectedDrafts(projectId: string, dto: ReturnType<ContextBuilderService['normalizeDto']>, targetId: string) {
-    return this.drafts.listForContext(projectId, dto.selectedDraftIds, dto.includeDrafts ? targetId : undefined);
+  private findSelectedDrafts(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>, targetId: string) {
+    return this.previewDrafts.get(project) ?? this.drafts.listForContext(project.id, dto.selectedDraftIds, dto.includeDrafts ? targetId : undefined);
   }
 
   private pickAssets(assets: Awaited<ReturnType<ContextBuilderService['findTopAssets']>>) {

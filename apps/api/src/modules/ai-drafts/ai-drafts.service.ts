@@ -103,15 +103,19 @@ export class AiDraftsService {
 
   listForContext(projectId: string, selectedIds: string[], targetId?: string) {
     if (!selectedIds.length && !targetId) return [];
-    return this.prisma.generatedDraft.findMany({
+    return this.prisma.generatedDraft.findMany(this.contextSelection(projectId, selectedIds, targetId));
+  }
+
+  contextSelection(projectId: string, selectedIds: string[], targetId?: string) {
+    return {
       where: {
-        projectId, status: 'pending', deletedAt: null,
+        projectId, status: 'pending' as const, deletedAt: null,
         ...(selectedIds.length && targetId
           ? { OR: [{ id: { in: selectedIds } }, { targetId }] }
           : targetId ? { targetId } : { id: { in: selectedIds } }),
       },
-      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
-    });
+      orderBy: [{ updatedAt: 'desc' as const }, { createdAt: 'desc' as const }],
+    };
   }
 
   async getHistoricalDraft(projectId: string, id: string) {

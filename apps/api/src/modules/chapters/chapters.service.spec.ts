@@ -282,6 +282,25 @@ test('chapter context refuses forged scopes and requires a fresh permission resu
   assert.equal(aggregateReads, 1);
 });
 
+test('joined project selection preserves original scope identity and client binding', async () => {
+  const project = { id: 'p', deletedAt: null, generatedDrafts: [] };
+  const calls: unknown[] = [];
+  const client = { async $queryRaw() { calls.push('sql'); return []; } };
+  const projects = { async getActiveProjectForContext(id: string, selection: unknown, tx: unknown) { calls.push({ id, selection, tx }); return project; } };
+  const service = new ChaptersService(client as any, undefined, projects as any);
+  const selection = { where: { status: 'pending' as const } };
+  const verified = await service.verifyProjectForChapterContext('p', client as any, selection);
+  assert.equal(verified, project);
+  assert.deepEqual(calls, [{ id: 'p', selection, tx: client }]);
+  assert.equal(await service.findChapterContextProfile('p', 'c', 0, { ...project }), null);
+  assert.equal(await service.withClient({}).findChapterContextProfile('p', 'c', 0, project), null);
+  assert.equal(calls.length, 1);
+  assert.equal(await service.findChapterContextProfile('p', 'c', 0, project), null);
+  assert.equal(calls.length, 2);
+  assert.equal(await service.findChapterContextProfile('p', 'c', 0, project), null);
+  assert.equal(calls.length, 2);
+});
+
 if (process.env.T01_DATABASE_URL) test('isolated PostgreSQL verifies six SQL queries and detailed scene progress equivalence', async () => {
   const url = new URL(process.env.T01_DATABASE_URL!);
   assert.equal(url.hostname, '127.0.0.1');

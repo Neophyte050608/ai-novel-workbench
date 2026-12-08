@@ -44,6 +44,12 @@ export class ProjectsService {
     return client.project.findFirst({ where: { id: projectId, deletedAt: null } });
   }
 
+  getActiveProjectForContext(projectId: string, selection: Prisma.Project$generatedDraftsArgs, client: Prisma.TransactionClient = this.prisma) {
+    return client.project.findFirst({
+      where: { id: projectId, deletedAt: null }, relationLoadStrategy: 'join', include: { generatedDrafts: selection },
+    });
+  }
+
   async getContextTaxonomy(projectId: string): Promise<{ genres: Prisma.ProjectGenreGetPayload<{ include: { genre: true } }>[]; tags: Prisma.ProjectTagGetPayload<{ include: { tag: true } }>[] }> {
     const cached = this.taxonomyCache.get(projectId);
     if (cached && cached.expiresAt > Date.now()) return structuredClone(cached.value);
