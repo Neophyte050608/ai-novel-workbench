@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NotFoundException } from '@nestjs/common';
-import { ensureActiveProject, ensureRelation, getActive, listScoped, normalizeStrings, validateEntityWrite, writeScoped } from './entity-crud.helpers';
+import { ensureParent, editedFieldStatus, createChild, updateChild, normalizeEntityData, ensureActiveProject, ensureRelation, getActive, listScoped, normalizeStrings, validateEntityWrite, writeScoped } from './entity-crud.helpers';
 
 test('getActive checks the parent before reading and preserves the scoped query and full row', async () => {
   const calls: string[] = [];
@@ -82,6 +82,58 @@ test('relation checks trim IDs, filter deleted foreign rows and do not query cle
     assert.deepEqual(args, { where: { id: 'p', deletedAt: null }, select: { id: true } });
     return null;
   } }, 'p'), { message: 'Project p not found' });
+});
+
+test('child writes validate before sequential ownership checks and keep State/Rule model differences', async () => {
+  const events: string[] = [];
+  const checks = [
+    async () => { events.push('parent'); },
+    async () => { events.push('relation'); },
+  ];
+  const state = await createChild({ async create({ data }) {
+    events.push('write');
+    return data;
+  } }, { chapterId: ' chapter ', stage: ' earlier ', orderIndex: 0 }, { projectId: 'p', characterId: 'c' }, 'characterState', checks);
+  assert.deepEqual(state, { chapterId: ' chapter ', stage: 'earlier', orderIndex: 0, projectId: 'p', characterId: 'c' });
+  assert.deepEqual(events, ['parent', 'relation', 'write']);
+  const rule = await updateChild({ async update(args) {
+    events.push('update');
+    assert.deepEqual(args.where, { id: 'r' });
+    return args.data;
+  } }, 'r', { notes: null, isPrimary: false, worldRuleId: ' rule ' }, 'rule', checks);
+  assert.deepEqual(rule, { notes: null, isPrimary: false, worldRuleId: 'rule' });
+  await assert.rejects(createChild({ async create() {
+    events.push('unexpected');
+    return {};
+  } }, { worldRuleId: ' ', orderIndex: -1 }, { projectId: 'p', locationId: 'l' }, 'rule', checks),
+  { message: 'worldRuleId is required' });
+  assert.deepEqual(events, ['parent', 'relation', 'write', 'parent', 'relation', 'update']);
+  assert.deepEqual(normalizeEntityData({ name: ' one ', aliases: [' keep '], summary: null }, 'ability'),
+    { name: 'one', aliases: [' keep '], summary: null });
+});
+
+test('parent checks retain self, ownership and ancestor-cycle errors and fieldStatus clears only edited text', async () => {
+  const queries: unknown[] = [];
+  const delegate = {
+    async findFirst(args: { where: { id: string; projectId: string; deletedAt: null }; select: { id: true; parentId?: true } }) {
+      queries.push(args);
+      return args.where.id === 'missing' ? null : { id: args.where.id, parentId: 'self' };
+    },
+  };
+  await ensureParent(delegate, 'p', null, 'location', 'self');
+  await assert.rejects(ensureParent(delegate, 'p', ' ', 'location', 'self'), { message: 'parentId cannot be empty' });
+  await assert.rejects(ensureParent(delegate, 'p', ' self ', 'location', 'self'), { message: 'parentId cannot be the location itself' });
+  await assert.rejects(ensureParent(delegate, 'p', 'missing', 'location', 'self'), { message: 'parentId must belong to the project' });
+  await assert.rejects(ensureParent(delegate, 'p', ' parent ', 'location', 'self'), { message: 'parentId would create an ancestor cycle' });
+  assert.deepEqual(queries, [
+    { where: { id: 'missing', projectId: 'p', deletedAt: null }, select: { id: true } },
+    { where: { id: 'parent', projectId: 'p', deletedAt: null }, select: { id: true } },
+    { where: { id: 'parent', projectId: 'p', deletedAt: null }, select: { id: true, parentId: true } },
+  ]);
+  const existing = { name: 'unknown', summary: 'unknown', appearance: 'unknown', importance: 'unknown' };
+  assert.deepEqual(editedFieldStatus(existing, { name: 'known', summary: ' ', appearance: null, importance: 2 }),
+    { summary: 'unknown', appearance: 'unknown', importance: 'unknown' });
+  assert.equal(existing.name, 'unknown');
 });
 
 if (process.env.T08_TEST_DATABASE_URL) test('isolated PostgreSQL preserves eight module CRUD, child models and draft transactions', async () => {

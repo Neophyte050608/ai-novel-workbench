@@ -1,17 +1,6 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../shared/api/client';
 import type { PaginatedResponse } from '../../shared/api/types';
-import type {
-  Ability, AbilityInput, AbilityProfile, AbilityRule, AbilityRuleInput, Character, CharacterIdentity,
-  CharacterIdentityInput, CharacterInput, CharacterState, CharacterStateInput, Faction, FactionInput,
-  FactionMembership, FactionMembershipInput, FactionProfile, FactionRelation, FactionRelationInput,
-  FactionRule, FactionRuleInput, FactionState, FactionStateInput, Location, LocationFaction,
-  LocationFactionInput, LocationInput, LocationProfile, LocationRule, LocationRuleInput, LocationState,
-  LocationStateInput, Relationship, RelationshipInput, RelationshipListQuery, Species, SpeciesAbility,
-  SpeciesAbilityInput, SpeciesInput, SpeciesProfile, SpeciesRule, SpeciesRuleInput, SpeciesTrait,
-  SpeciesTraitInput, StoryItem, StoryItemInput, StoryItemProfile, StoryItemRule, StoryItemRuleInput,
-  StoryItemState, StoryItemStateInput, WorldItem, WorldItemInput, WorldRule, WorldRuleInput,
-  WorldRuleProfile,
-} from './types';
+import type * as Entity from './types';
 
 function makeEntityApi<T, Input, Profile = unknown, List = T[], Update = Input>(segment: string) {
   const path = (projectId: string, id?: string) => `/projects/${projectId}/${segment}${id === undefined ? '' : `/${id}`}`;
@@ -41,142 +30,142 @@ export const {
   list: listCharacters, create: createCharacter,
   update: updateCharacter, remove: deleteCharacter,
   profile: getCharacterProfile,
-} = makeEntityApi<Character, CharacterInput, unknown, Character[]>('characters');
+} = makeEntityApi<Entity.Character, Entity.CharacterInput, unknown, Entity.Character[]>('characters');
 
 export const {
   list: listCharacterStates, create: createCharacterState,
   update: updateCharacterState, remove: deleteCharacterState,
-} = makeSubResourceApi<CharacterState, CharacterStateInput>('characters', 'states');
+} = makeSubResourceApi<Entity.CharacterState, Entity.CharacterStateInput>('characters', 'states');
 
 export const {
   list: listCharacterIdentities, create: createCharacterIdentity,
   update: updateCharacterIdentity, remove: deleteCharacterIdentity,
-} = makeSubResourceApi<CharacterIdentity, CharacterIdentityInput>('characters', 'identities');
+} = makeSubResourceApi<Entity.CharacterIdentity, Entity.CharacterIdentityInput>('characters', 'identities');
 
 export const {
   list: listLocations, create: createLocation,
   update: updateLocation, remove: deleteLocation,
   confirm: confirmLocation, archive: archiveLocation,
   profile: getLocationProfile,
-} = makeEntityApi<Location, LocationInput, LocationProfile, Location[]>('locations');
+} = makeEntityApi<Entity.Location, Entity.LocationInput, Entity.LocationProfile, Entity.Location[]>('locations');
 
 export const {
   list: listLocationStates, create: createLocationState,
   update: updateLocationState, remove: deleteLocationState,
-} = makeSubResourceApi<LocationState, LocationStateInput>('locations', 'states');
+} = makeSubResourceApi<Entity.LocationState, Entity.LocationStateInput>('locations', 'states');
 
 export const {
   list: listLocationRules, create: createLocationRule,
   update: updateLocationRule, remove: deleteLocationRule,
-} = makeSubResourceApi<LocationRule, LocationRuleInput>('locations', 'rules');
+} = makeSubResourceApi<Entity.LocationRule, Entity.LocationRuleInput>('locations', 'rules');
 
 export const {
   list: listLocationFactions, create: createLocationFaction,
   update: updateLocationFaction, remove: deleteLocationFaction,
-} = makeSubResourceApi<LocationFaction, LocationFactionInput>('locations', 'factions');
+} = makeSubResourceApi<Entity.LocationFaction, Entity.LocationFactionInput>('locations', 'factions');
 
 export const {
   list: listFactions, create: createFaction,
   update: updateFaction, remove: deleteFaction,
   confirm: confirmFaction, archive: archiveFaction,
   profile: getFactionProfile,
-} = makeEntityApi<Faction, FactionInput, FactionProfile, PaginatedResponse<Faction> | Faction[]>('factions');
+} = makeEntityApi<Entity.Faction, Entity.FactionInput, Entity.FactionProfile, PaginatedResponse<Entity.Faction> | Entity.Faction[]>('factions');
 
 export const {
   list: listFactionStates, create: createFactionState,
   update: updateFactionState, remove: deleteFactionState,
-} = makeSubResourceApi<FactionState, FactionStateInput>('factions', 'states');
+} = makeSubResourceApi<Entity.FactionState, Entity.FactionStateInput>('factions', 'states');
 
 export const {
   list: listFactionMemberships, create: createFactionMembership,
   update: updateFactionMembership, remove: deleteFactionMembership,
-} = makeSubResourceApi<FactionMembership, FactionMembershipInput>('factions', 'memberships');
+} = makeSubResourceApi<Entity.FactionMembership, Entity.FactionMembershipInput>('factions', 'memberships');
 
 export const {
   list: listFactionRelations, create: createFactionRelation,
   update: updateFactionRelation, remove: deleteFactionRelation,
-} = makeSubResourceApi<FactionRelation, FactionRelationInput>('factions', 'relations');
+} = makeSubResourceApi<Entity.FactionRelation, Entity.FactionRelationInput>('factions', 'relations');
 
 export const {
   list: listFactionRules, create: createFactionRule,
   update: updateFactionRule, remove: deleteFactionRule,
-} = makeSubResourceApi<FactionRule, FactionRuleInput>('factions', 'rules');
+} = makeSubResourceApi<Entity.FactionRule, Entity.FactionRuleInput>('factions', 'rules');
 
 export const {
   list: listSpecies, create: createSpecies,
   update: updateSpecies, remove: deleteSpecies,
   confirm: confirmSpecies, archive: archiveSpecies,
   profile: getSpeciesProfile,
-} = makeEntityApi<Species, SpeciesInput, SpeciesProfile, Species[]>('species');
+} = makeEntityApi<Entity.Species, Entity.SpeciesInput, Entity.SpeciesProfile, Entity.Species[]>('species');
 
 export const {
   list: listSpeciesTraits, create: createSpeciesTrait,
   update: updateSpeciesTrait, remove: deleteSpeciesTrait,
-} = makeSubResourceApi<SpeciesTrait, SpeciesTraitInput>('species', 'traits');
+} = makeSubResourceApi<Entity.SpeciesTrait, Entity.SpeciesTraitInput>('species', 'traits');
 
 export const {
   list: listSpeciesAbilities, create: createSpeciesAbility,
   update: updateSpeciesAbility, remove: deleteSpeciesAbility,
-} = makeSubResourceApi<SpeciesAbility, SpeciesAbilityInput>('species', 'abilities');
+} = makeSubResourceApi<Entity.SpeciesAbility, Entity.SpeciesAbilityInput>('species', 'abilities');
 
 export const {
   list: listSpeciesRules, create: createSpeciesRule,
   update: updateSpeciesRule, remove: deleteSpeciesRule,
-} = makeSubResourceApi<SpeciesRule, SpeciesRuleInput>('species', 'rules');
+} = makeSubResourceApi<Entity.SpeciesRule, Entity.SpeciesRuleInput>('species', 'rules');
 
 export const {
   list: listStoryItems, create: createStoryItem,
   update: updateStoryItem, remove: deleteStoryItem,
   confirm: confirmStoryItem, archive: archiveStoryItem,
   profile: getStoryItemProfile,
-} = makeEntityApi<StoryItem, StoryItemInput, StoryItemProfile, StoryItem[]>('story-items');
+} = makeEntityApi<Entity.StoryItem, Entity.StoryItemInput, Entity.StoryItemProfile, Entity.StoryItem[]>('story-items');
 
 export const {
   list: listStoryItemStates, create: createStoryItemState,
   update: updateStoryItemState, remove: deleteStoryItemState,
-} = makeSubResourceApi<StoryItemState, StoryItemStateInput>('story-items', 'states');
+} = makeSubResourceApi<Entity.StoryItemState, Entity.StoryItemStateInput>('story-items', 'states');
 
 export const {
   list: listStoryItemRules, create: createStoryItemRule,
   update: updateStoryItemRule, remove: deleteStoryItemRule,
-} = makeSubResourceApi<StoryItemRule, StoryItemRuleInput>('story-items', 'rules');
+} = makeSubResourceApi<Entity.StoryItemRule, Entity.StoryItemRuleInput>('story-items', 'rules');
 
 export const {
   list: listAbilities, create: createAbility,
   update: updateAbility, remove: deleteAbility,
   confirm: confirmAbility, archive: archiveAbility,
   profile: getAbilityProfile,
-} = makeEntityApi<Ability, AbilityInput, AbilityProfile, Ability[]>('abilities');
+} = makeEntityApi<Entity.Ability, Entity.AbilityInput, Entity.AbilityProfile, Entity.Ability[]>('abilities');
 
 export const {
   list: listAbilityRules, create: createAbilityRule,
   update: updateAbilityRule, remove: deleteAbilityRule,
-} = makeSubResourceApi<AbilityRule, AbilityRuleInput>('abilities', 'rules');
+} = makeSubResourceApi<Entity.AbilityRule, Entity.AbilityRuleInput>('abilities', 'rules');
 
 export const {
   create: createRelationship, get: getRelationship,
   update: updateRelationship, remove: deleteRelationship,
   confirm: confirmRelationship, archive: archiveRelationship,
-} = makeEntityApi<Relationship, RelationshipInput, Relationship, Relationship[], Partial<RelationshipInput>>('relationships');
+} = makeEntityApi<Entity.Relationship, Entity.RelationshipInput, Entity.Relationship, Entity.Relationship[], Partial<Entity.RelationshipInput>>('relationships');
 
 export const {
   list: listWorldItems, create: createWorldItem,
   update: updateWorldItem, remove: deleteWorldItem,
   confirm: confirmWorldItem, archive: archiveWorldItem,
-} = makeEntityApi<WorldItem, WorldItemInput, unknown, WorldItem[]>('world-items');
+} = makeEntityApi<Entity.WorldItem, Entity.WorldItemInput, unknown, Entity.WorldItem[]>('world-items');
 
 export const {
   list: listWorldRules, create: createWorldRule,
   update: updateWorldRule, remove: deleteWorldRule,
   confirm: confirmWorldRule, archive: archiveWorldRule,
   profile: getWorldRuleProfile,
-} = makeEntityApi<WorldRule, WorldRuleInput, WorldRuleProfile | WorldRule, WorldRule[]>('world-rules');
+} = makeEntityApi<Entity.WorldRule, Entity.WorldRuleInput, Entity.WorldRuleProfile | Entity.WorldRule, Entity.WorldRule[]>('world-rules');
 
-export function listRelationships(projectId: string, query: RelationshipListQuery = {}) {
+export function listRelationships(projectId: string, query: Entity.RelationshipListQuery = {}) {
   const params = new URLSearchParams();
   Object.entries(query).forEach(([key, value]) => {
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
   });
   const suffix = params.toString() ? `?${params.toString()}` : '';
-  return apiGet<PaginatedResponse<Relationship>>(`/projects/${projectId}/relationships${suffix}`);
+  return apiGet<PaginatedResponse<Entity.Relationship>>(`/projects/${projectId}/relationships${suffix}`);
 }

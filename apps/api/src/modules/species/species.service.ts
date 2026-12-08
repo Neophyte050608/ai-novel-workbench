@@ -1,9 +1,8 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, normalizeStrings, validateEntityWrite, ensureRelation } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateSpeciesDto, UpdateSpeciesDto, CreateSpeciesTraitDto, UpdateSpeciesTraitDto, CreateSpeciesAbilityDto, UpdateSpeciesAbilityDto, CreateSpeciesRuleDto, UpdateSpeciesRuleDto } from './species.dto';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
-import { assertNoAncestorCycle } from '../../common/validation/hierarchy';
 import { lockHierarchy } from '../../infrastructure/prisma/row-lock';
 
 const speciesOrderBy = [{ importance: 'desc' as const }, { orderIndex: 'asc' as const }, { updatedAt: 'desc' as const }];
@@ -11,10 +10,6 @@ const traitOrderBy = [{ importance: 'desc' as const }, { updatedAt: 'desc' as co
 const abilityOrderBy = [{ importance: 'desc' as const }, { updatedAt: 'desc' as const }];
 const ruleOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 
-type SpeciesData = Omit<UpdateSpeciesDto, never>;
-type TraitData = Omit<UpdateSpeciesTraitDto, never>;
-type AbilityData = Omit<UpdateSpeciesAbilityDto, never>;
-type RuleData = Omit<UpdateSpeciesRuleDto, never>;
 
 @Injectable()
 export class SpeciesService {
@@ -39,7 +34,7 @@ export class SpeciesService {
       await this.ensureParentSpeciesBoundary(projectId, dto.parentId);
     }, () => this.prisma.species.create({
       data: {
-        ...this.normalizeSpeciesData(dto),
+        ...normalizeEntityData(dto, 'species'),
         name: dto.name.trim(),
         aliases: this.normalizeAliases(dto.aliases),
         projectId,
@@ -66,7 +61,7 @@ export class SpeciesService {
     }, () => this.prisma.species.update({
       where: { id: speciesId },
       data: {
-        ...this.normalizeSpeciesData(dto),
+        ...normalizeEntityData(dto, 'species'),
         aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases),
       },
     }));
@@ -106,7 +101,7 @@ export class SpeciesService {
     validateEntityWrite(dto, 'speciesTrait', false, 'name', ['importance']);
     return writeScoped(() => this.getSpecies(projectId, speciesId), () => this.prisma.speciesTrait.create({
       data: {
-        ...this.normalizeTraitData(dto),
+        ...normalizeEntityData(dto, 'speciesTrait'),
         name: dto.name.trim(),
         projectId,
         speciesId,
@@ -117,7 +112,7 @@ export class SpeciesService {
 
   async updateTrait(projectId: string, speciesId: string, traitId: string, dto: UpdateSpeciesTraitDto) {
     validateEntityWrite(dto, 'speciesTrait', true, 'name', ['importance']);
-    return writeScoped(() => this.getTrait(projectId, speciesId, traitId), () => this.prisma.speciesTrait.update({ where: { id: traitId }, data: this.normalizeTraitData(dto) }));
+    return writeScoped(() => this.getTrait(projectId, speciesId, traitId), () => this.prisma.speciesTrait.update({ where: { id: traitId }, data: normalizeEntityData(dto, 'speciesTrait') }));
   }
 
   async deleteTrait(projectId: string, speciesId: string, traitId: string) {
@@ -136,7 +131,7 @@ export class SpeciesService {
     validateEntityWrite(dto, 'speciesAbility', false, 'name', ['importance']);
     return writeScoped(() => this.getSpecies(projectId, speciesId), () => this.prisma.speciesAbility.create({
       data: {
-        ...this.normalizeAbilityData(dto),
+        ...normalizeEntityData(dto, 'speciesAbility'),
         name: dto.name.trim(),
         aliases: this.normalizeAliases(dto.aliases),
         projectId,
@@ -151,7 +146,7 @@ export class SpeciesService {
     return writeScoped(() => this.getAbility(projectId, speciesId, abilityId), () => this.prisma.speciesAbility.update({
       where: { id: abilityId },
       data: {
-        ...this.normalizeAbilityData(dto),
+        ...normalizeEntityData(dto, 'speciesAbility'),
         aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases),
       },
     }));
@@ -170,26 +165,17 @@ export class SpeciesService {
   }
 
   async createRule(projectId: string, speciesId: string, dto: CreateSpeciesRuleDto) {
-    validateEntityWrite(dto, 'rule', false, 'worldRuleId', ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getSpecies(projectId, speciesId);
-      await this.ensureWorldRuleBoundary(projectId, dto.worldRuleId);
-    }, () => this.prisma.speciesRule.create({
-      data: {
-        ...this.normalizeRuleData(dto),
-        worldRuleId: dto.worldRuleId.trim(),
-        projectId,
-        speciesId,
-      },
-    }));
+    return createChild(this.prisma.speciesRule, dto, { projectId, speciesId }, 'rule', [
+      () => this.getSpecies(projectId, speciesId),
+      () => ensureRelation(this.prisma.worldRule, projectId, dto.worldRuleId, 'worldRuleId'),
+    ]);
   }
 
   async updateRule(projectId: string, speciesId: string, speciesRuleId: string, dto: UpdateSpeciesRuleDto) {
-    validateEntityWrite(dto, 'rule', true, 'worldRuleId', ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getRule(projectId, speciesId, speciesRuleId);
-      await this.ensureWorldRuleBoundary(projectId, dto.worldRuleId);
-    }, () => this.prisma.speciesRule.update({ where: { id: speciesRuleId }, data: this.normalizeRuleData(dto) }));
+    return updateChild(this.prisma.speciesRule, speciesRuleId, dto, 'rule', [
+      () => this.getRule(projectId, speciesId, speciesRuleId),
+      () => ensureRelation(this.prisma.worldRule, projectId, dto.worldRuleId, 'worldRuleId'),
+    ]);
   }
 
   async deleteRule(projectId: string, speciesId: string, speciesRuleId: string) {
@@ -201,46 +187,9 @@ export class SpeciesService {
   }
 
   private async ensureParentSpeciesBoundary(projectId: string, parentId?: string | null, selfId?: string) {
-    if (parentId === undefined || parentId === null) return;
-    const normalizedParentId = parentId.trim();
-    if (!normalizedParentId) {
-      throw new BadRequestException('parentId cannot be empty');
-    }
-    if (normalizedParentId === selfId) {
-      throw new BadRequestException('parentId cannot be the species itself');
-    }
-    const parent = await this.prisma.species.findFirst({ where: { id: normalizedParentId, projectId, deletedAt: null }, select: { id: true } });
-    if (!parent) {
-      throw new BadRequestException('parentId must belong to the project');
-    }
-    await assertNoAncestorCycle(this.prisma.species, projectId, normalizedParentId, selfId);
+    await ensureParent(this.prisma.species, projectId, parentId, 'species', selfId);
   }
 
-  private async ensureWorldRuleBoundary(projectId: string, worldRuleId?: string | null) {
-    await ensureRelation(this.prisma.worldRule, projectId, worldRuleId, 'worldRuleId');
-  }
-
-  private normalizeSpeciesData(data: SpeciesData) {
-    return normalizeStrings(data, [
-      'parentId', 'name', 'speciesType', 'narrativeRole', 'summary', 'description', 'appearance', 'lifespan',
-      'reproduction', 'socialStructure', 'rarity', 'status', 'visibility', 'sourceType', 'sourceId',
-    ]);
-  }
-
-  private normalizeTraitData(data: TraitData) {
-    return normalizeStrings(data, ['traitType', 'name', 'summary', 'description', 'sourceType', 'sourceId']);
-  }
-
-  private normalizeAbilityData(data: AbilityData) {
-    return normalizeStrings(data, [
-      'name', 'abilityType', 'summary', 'description', 'effect', 'cost', 'limitation', 'condition',
-      'inheritanceType', 'awakeningCondition', 'masteryNotes', 'visibility', 'sourceType', 'sourceId',
-    ]);
-  }
-
-  private normalizeRuleData(data: RuleData) {
-    return normalizeStrings(data, ['worldRuleId', 'relationType', 'enforcementLevel', 'notes']);
-  }
 
   private normalizeAliases(aliases: string[] | undefined) {
     return aliases?.map((alias) => alias.trim()).filter((alias) => alias.length > 0) ?? [];

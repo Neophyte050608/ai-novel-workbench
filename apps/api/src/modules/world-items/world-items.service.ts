@@ -1,4 +1,4 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, normalizeStrings, assertNonEmptyBody, assertNonNegativeInteger } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, ensureActiveProject, listScoped, writeScoped, assertNonEmptyBody, assertNonNegativeInteger, normalizeEntityData } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateWorldItemDto, UpdateWorldItemDto } from './world-items.dto';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { WorldItemType } from '@prisma/client';
@@ -16,7 +16,6 @@ const allowedGenericTypes = new Set<WorldItemType>([
   WorldItemType.custom,
 ]);
 
-type WorldItemData = Omit<UpdateWorldItemDto, never>;
 
 @Injectable()
 export class WorldItemsService {
@@ -38,7 +37,7 @@ export class WorldItemsService {
     this.validateCreateWorldItem(dto);
     return writeScoped(() => this.ensureProject(projectId), () => this.prisma.worldItem.create({
       data: {
-        ...this.normalizeWorldItemData(dto),
+        ...normalizeEntityData(dto, 'worldItem'),
         name: dto.name.trim(),
         type: this.normalizeType(dto.type),
         tags: this.normalizeTags(dto.tags),
@@ -53,7 +52,7 @@ export class WorldItemsService {
     return writeScoped(() => this.getWorldItem(projectId, worldItemId), () => this.prisma.worldItem.update({
       where: { id: worldItemId },
       data: {
-        ...this.normalizeWorldItemData(dto),
+        ...normalizeEntityData(dto, 'worldItem'),
         type: dto.type === undefined ? undefined : this.normalizeType(dto.type),
         tags: dto.tags === undefined ? undefined : this.normalizeTags(dto.tags),
       },
@@ -102,9 +101,7 @@ export class WorldItemsService {
     return (type?.trim() || WorldItemType.custom) as WorldItemType;
   }
 
-  private normalizeWorldItemData(data: WorldItemData) {
-    return normalizeStrings(data, ['name', 'summary', 'content', 'visibility', 'sourceType', 'sourceId']);
-  }
+
 
   private normalizeTags(tags: string[] | undefined) {
     return tags?.map((tag) => tag.trim()).filter((tag) => tag.length > 0) ?? [];

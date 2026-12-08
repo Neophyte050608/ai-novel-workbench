@@ -1,4 +1,4 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, normalizeStrings, validateEntityWrite, ensureRelation } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateAbilityDto, UpdateAbilityDto, CreateAbilityRuleDto, UpdateAbilityRuleDto } from './abilities.dto';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
@@ -6,8 +6,6 @@ import { confirmedAssets } from '../../common/queries/confirmed-assets';
 
 const abilityOrderBy = [{ importance: 'desc' as const }, { orderIndex: 'asc' as const }, { updatedAt: 'desc' as const }];
 const ruleOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
-type AbilityData = Omit<UpdateAbilityDto, never>;
-type RuleData = Omit<UpdateAbilityRuleDto, never>;
 
 @Injectable()
 export class AbilitiesService {
@@ -25,11 +23,11 @@ export class AbilitiesService {
   }
   async createAbility(projectId: string, dto: CreateAbilityDto) {
     validateEntityWrite(dto, 'ability', false, 'name', ['importance', 'orderIndex']);
-    return writeScoped(() => this.ensureProject(projectId), () => this.prisma.ability.create({ data: { ...this.normalizeAbilityData(dto), name: dto.name.trim(), aliases: this.normalizeAliases(dto.aliases), projectId, canonStatus: 'draft' } }));
+    return writeScoped(() => this.ensureProject(projectId), () => this.prisma.ability.create({ data: { ...normalizeEntityData(dto, 'ability'), name: dto.name.trim(), aliases: this.normalizeAliases(dto.aliases), projectId, canonStatus: 'draft' } }));
   }
   async updateAbility(projectId: string, abilityId: string, dto: UpdateAbilityDto) {
     validateEntityWrite(dto, 'ability', true, 'name', ['importance', 'orderIndex']);
-    return writeScoped(() => this.getAbility(projectId, abilityId), () => this.prisma.ability.update({ where: { id: abilityId }, data: { ...this.normalizeAbilityData(dto), aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases) } }));
+    return writeScoped(() => this.getAbility(projectId, abilityId), () => this.prisma.ability.update({ where: { id: abilityId }, data: { ...normalizeEntityData(dto, 'ability'), aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases) } }));
   }
   async deleteAbility(projectId: string, abilityId: string) {
     return writeScoped(() => this.getAbility(projectId, abilityId), () => this.prisma.ability.update({ where: { id: abilityId }, data: { deletedAt: new Date() } }));
@@ -53,18 +51,16 @@ export class AbilitiesService {
     return getActive(this.prisma.abilityRule, { id: abilityRuleId, projectId, abilityId }, `AbilityRule ${abilityRuleId} not found in ability ${abilityId}`, () => this.getAbility(projectId, abilityId));
   }
   async createRule(projectId: string, abilityId: string, dto: CreateAbilityRuleDto) {
-    validateEntityWrite(dto, 'rule', false, 'worldRuleId', ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getAbility(projectId, abilityId);
-      await this.ensureWorldRuleBoundary(projectId, dto.worldRuleId);
-    }, () => this.prisma.abilityRule.create({ data: { ...this.normalizeRuleData(dto), worldRuleId: dto.worldRuleId.trim(), projectId, abilityId } }));
+    return createChild(this.prisma.abilityRule, dto, { projectId, abilityId }, 'rule', [
+      () => this.getAbility(projectId, abilityId),
+      () => ensureRelation(this.prisma.worldRule, projectId, dto.worldRuleId, 'worldRuleId'),
+    ]);
   }
   async updateRule(projectId: string, abilityId: string, abilityRuleId: string, dto: UpdateAbilityRuleDto) {
-    validateEntityWrite(dto, 'rule', true, 'worldRuleId', ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getRule(projectId, abilityId, abilityRuleId);
-      await this.ensureWorldRuleBoundary(projectId, dto.worldRuleId);
-    }, () => this.prisma.abilityRule.update({ where: { id: abilityRuleId }, data: this.normalizeRuleData(dto) }));
+    return updateChild(this.prisma.abilityRule, abilityRuleId, dto, 'rule', [
+      () => this.getRule(projectId, abilityId, abilityRuleId),
+      () => ensureRelation(this.prisma.worldRule, projectId, dto.worldRuleId, 'worldRuleId'),
+    ]);
   }
   async deleteRule(projectId: string, abilityId: string, abilityRuleId: string) {
     return writeScoped(() => this.getRule(projectId, abilityId, abilityRuleId), () => this.prisma.abilityRule.delete({ where: { id: abilityRuleId } }));
@@ -73,18 +69,9 @@ export class AbilitiesService {
   private async ensureProject(projectId: string) {
     await ensureActiveProject(this.prisma.project, projectId);
   }
-  private async ensureWorldRuleBoundary(projectId: string, worldRuleId?: string | null) {
-    await ensureRelation(this.prisma.worldRule, projectId, worldRuleId, 'worldRuleId');
-  }
-  private normalizeAbilityData(data: AbilityData) {
-    return normalizeStrings(data, [
-      'name', 'abilityType', 'narrativeRole', 'summary', 'description', 'effect', 'cost', 'limitation', 'condition',
-      'source', 'progression', 'masteryNotes', 'countermeasure', 'visibility', 'sourceType', 'sourceId',
-    ]);
-  }
-  private normalizeRuleData(data: RuleData) {
-    return normalizeStrings(data, ['worldRuleId', 'relationType', 'enforcementLevel', 'notes']);
-  }
+
+
+
   private normalizeAliases(aliases: string[] | undefined) {
     return aliases?.map((alias) => alias.trim()).filter((alias) => alias.length > 0) ?? [];
   }

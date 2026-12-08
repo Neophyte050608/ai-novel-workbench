@@ -1,4 +1,4 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, normalizeStrings, validateEntityWrite, ensureRelation, assertNonEmptyBody, assertNonNegativeInteger } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, ensureActiveProject, listScoped, writeScoped, normalizeStrings, validateEntityWrite, ensureRelation, assertNonEmptyBody, assertNonNegativeInteger, normalizeEntityData, createChild, updateChild, editedFieldStatus } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateCharacterDto, UpdateCharacterDto, CreateCharacterStateDto, UpdateCharacterStateDto, CreateCharacterIdentityDto, UpdateCharacterIdentityDto } from './characters.dto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -14,8 +14,6 @@ const identityOrderBy = [{ importance: 'desc' as const }, { createdAt: 'asc' as 
 const latestStateOrderBy = [{ orderIndex: 'desc' as const }, { createdAt: 'desc' as const }];
 
 type CharacterData = Omit<UpdateCharacterDto, never>;
-type StateData = Omit<UpdateCharacterStateDto, never>;
-type IdentityData = Omit<UpdateCharacterIdentityDto, never>;
 
 @Injectable()
 export class CharactersService {
@@ -111,10 +109,7 @@ export class CharactersService {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Character" WHERE "id" = ${characterId} AND "projectId" = ${projectId} FOR UPDATE`;
       const existing = await new CharactersService(tx as unknown as PrismaService).getCharacter(projectId, characterId);
-      const fieldStatus = { ...(existing.fieldStatus as Record<string, unknown> ?? {}) };
-      for (const key of Object.keys(dto)) {
-        if (typeof (dto as Record<string, unknown>)[key] === 'string' && String((dto as Record<string, unknown>)[key]).trim()) delete fieldStatus[key];
-      }
+      const fieldStatus = editedFieldStatus(existing.fieldStatus, dto);
       return tx.character.update({
         where: { id: characterId },
         data: { ...this.normalizeCharacterData(dto), fieldStatus: dto.fieldStatus ?? fieldStatus as Prisma.InputJsonObject },
@@ -158,28 +153,17 @@ export class CharactersService {
   }
 
   async createState(projectId: string, characterId: string, dto: CreateCharacterStateDto) {
-    validateEntityWrite(dto, 'characterState', false, undefined, ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getCharacter(projectId, characterId);
-      await this.ensureChapterBoundary(projectId, dto.chapterId);
-    }, () => this.prisma.characterState.create({
-      data: {
-        ...this.normalizeStateData(dto),
-        projectId,
-        characterId,
-      },
-    }));
+    return createChild(this.prisma.characterState, dto, { projectId, characterId }, 'characterState', [
+      () => this.getCharacter(projectId, characterId),
+      () => ensureRelation(this.prisma.chapter, projectId, dto.chapterId, 'chapterId'),
+    ]);
   }
 
   async updateState(projectId: string, characterId: string, stateId: string, dto: UpdateCharacterStateDto) {
-    validateEntityWrite(dto, 'characterState', true, undefined, ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getState(projectId, characterId, stateId);
-      await this.ensureChapterBoundary(projectId, dto.chapterId ?? undefined);
-    }, () => this.prisma.characterState.update({
-      where: { id: stateId },
-      data: this.normalizeStateData(dto),
-    }));
+    return updateChild(this.prisma.characterState, stateId, dto, 'characterState', [
+      () => this.getState(projectId, characterId, stateId),
+      () => ensureRelation(this.prisma.chapter, projectId, dto.chapterId ?? undefined, 'chapterId'),
+    ]);
   }
 
   async deleteState(projectId: string, characterId: string, stateId: string) {
@@ -198,7 +182,7 @@ export class CharactersService {
     validateEntityWrite(dto, 'characterIdentity', false, 'title', ['importance']);
     return writeScoped(() => this.getCharacter(projectId, characterId), () => this.prisma.characterIdentity.create({
       data: {
-        ...this.normalizeIdentityData(dto),
+        ...normalizeEntityData(dto, 'characterIdentity'),
         title: dto.title.trim(),
         projectId,
         characterId,
@@ -211,7 +195,7 @@ export class CharactersService {
     validateEntityWrite(dto, 'characterIdentity', true, 'title', ['importance']);
     return writeScoped(() => this.getIdentity(projectId, characterId, identityId), () => this.prisma.characterIdentity.update({
       where: { id: identityId },
-      data: this.normalizeIdentityData(dto),
+      data: normalizeEntityData(dto, 'characterIdentity'),
     }));
   }
 
@@ -223,9 +207,7 @@ export class CharactersService {
     await ensureActiveProject(this.prisma.project, projectId);
   }
 
-  private async ensureChapterBoundary(projectId: string, chapterId?: string | null) {
-    await ensureRelation(this.prisma.chapter, projectId, chapterId, 'chapterId');
-  }
+
 
   private validateCreateCharacter(dto: CreateCharacterDto) {
     validateWrite(dto, writeSchemas.character);
@@ -255,13 +237,5 @@ export class CharactersService {
     if (role !== undefined && !characterRoleOptions.some((option) => option.value === role)) throw new BadRequestException('roleType must be a supported character role');
   }
 
-  private normalizeStateData(data: StateData) {
-    return normalizeStrings(data, [
-      'stage', 'location', 'physicalState', 'emotionalState', 'goal', 'statusNote', 'sourceType', 'sourceId',
-    ]);
-  }
 
-  private normalizeIdentityData(data: IdentityData) {
-    return normalizeStrings(data, ['title', 'description', 'type', 'startsAt', 'endsAt', 'sourceType', 'sourceId']);
-  }
 }

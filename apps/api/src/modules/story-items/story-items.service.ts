@@ -1,9 +1,8 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, normalizeStrings, validateEntityWrite, ensureRelation } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateStoryItemDto, UpdateStoryItemDto, CreateStoryItemStateDto, UpdateStoryItemStateDto, CreateStoryItemRuleDto, UpdateStoryItemRuleDto } from './story-items.dto';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
-import { assertNoAncestorCycle } from '../../common/validation/hierarchy';
 import { lockHierarchy } from '../../infrastructure/prisma/row-lock';
 
 const itemOrderBy = [{ importance: 'desc' as const }, { orderIndex: 'asc' as const }, { updatedAt: 'desc' as const }];
@@ -11,9 +10,6 @@ const stateOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as cons
 const latestStateOrderBy = [{ orderIndex: 'desc' as const }, { createdAt: 'desc' as const }];
 const ruleOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 
-type ItemData = Omit<UpdateStoryItemDto, never>;
-type StateData = Omit<UpdateStoryItemStateDto, never>;
-type RuleData = Omit<UpdateStoryItemRuleDto, never>;
 
 @Injectable()
 export class StoryItemsService {
@@ -34,7 +30,7 @@ export class StoryItemsService {
     return writeScoped(async () => {
       await this.ensureProject(projectId);
       await this.ensureParentBoundary(projectId, dto.parentId);
-    }, () => this.prisma.storyItem.create({ data: { ...this.normalizeItemData(dto), name: dto.name.trim(), aliases: this.normalizeAliases(dto.aliases), projectId, canonStatus: 'draft' } }));
+    }, () => this.prisma.storyItem.create({ data: { ...normalizeEntityData(dto, 'storyItem'), name: dto.name.trim(), aliases: this.normalizeAliases(dto.aliases), projectId, canonStatus: 'draft' } }));
   }
   async updateStoryItem(projectId: string, storyItemId: string, dto: UpdateStoryItemDto) {
     if (Object.prototype.hasOwnProperty.call(dto ?? {}, 'parentId')) {
@@ -50,7 +46,7 @@ export class StoryItemsService {
     return writeScoped(async () => {
       await this.getStoryItem(projectId, storyItemId);
       await this.ensureParentBoundary(projectId, dto.parentId ?? undefined, storyItemId);
-    }, () => this.prisma.storyItem.update({ where: { id: storyItemId }, data: { ...this.normalizeItemData(dto), aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases) } }));
+    }, () => this.prisma.storyItem.update({ where: { id: storyItemId }, data: { ...normalizeEntityData(dto, 'storyItem'), aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases) } }));
   }
   async deleteStoryItem(projectId: string, storyItemId: string) {
     return writeScoped(() => this.getStoryItem(projectId, storyItemId), () => this.prisma.storyItem.update({ where: { id: storyItemId }, data: { deletedAt: new Date() } }));
@@ -77,18 +73,16 @@ export class StoryItemsService {
     return getActive(this.prisma.storyItemState, { id: stateId, projectId, storyItemId }, `StoryItemState ${stateId} not found in story item ${storyItemId}`, () => this.getStoryItem(projectId, storyItemId));
   }
   async createState(projectId: string, storyItemId: string, dto: CreateStoryItemStateDto) {
-    validateEntityWrite(dto, 'storyItemState', false, undefined, ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getStoryItem(projectId, storyItemId);
-      await this.ensureChapterBoundary(projectId, dto.chapterId);
-    }, () => this.prisma.storyItemState.create({ data: { ...this.normalizeStateData(dto), projectId, storyItemId } }));
+    return createChild(this.prisma.storyItemState, dto, { projectId, storyItemId }, 'storyItemState', [
+      () => this.getStoryItem(projectId, storyItemId),
+      () => ensureRelation(this.prisma.chapter, projectId, dto.chapterId, 'chapterId'),
+    ]);
   }
   async updateState(projectId: string, storyItemId: string, stateId: string, dto: UpdateStoryItemStateDto) {
-    validateEntityWrite(dto, 'storyItemState', true, undefined, ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getState(projectId, storyItemId, stateId);
-      await this.ensureChapterBoundary(projectId, dto.chapterId ?? undefined);
-    }, () => this.prisma.storyItemState.update({ where: { id: stateId }, data: this.normalizeStateData(dto) }));
+    return updateChild(this.prisma.storyItemState, stateId, dto, 'storyItemState', [
+      () => this.getState(projectId, storyItemId, stateId),
+      () => ensureRelation(this.prisma.chapter, projectId, dto.chapterId ?? undefined, 'chapterId'),
+    ]);
   }
   async deleteState(projectId: string, storyItemId: string, stateId: string) {
     return writeScoped(() => this.getState(projectId, storyItemId, stateId), () => this.prisma.storyItemState.delete({ where: { id: stateId } }));
@@ -101,18 +95,16 @@ export class StoryItemsService {
     return getActive(this.prisma.storyItemRule, { id: storyItemRuleId, projectId, storyItemId }, `StoryItemRule ${storyItemRuleId} not found in story item ${storyItemId}`, () => this.getStoryItem(projectId, storyItemId));
   }
   async createRule(projectId: string, storyItemId: string, dto: CreateStoryItemRuleDto) {
-    validateEntityWrite(dto, 'rule', false, 'worldRuleId', ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getStoryItem(projectId, storyItemId);
-      await this.ensureWorldRuleBoundary(projectId, dto.worldRuleId);
-    }, () => this.prisma.storyItemRule.create({ data: { ...this.normalizeRuleData(dto), worldRuleId: dto.worldRuleId.trim(), projectId, storyItemId } }));
+    return createChild(this.prisma.storyItemRule, dto, { projectId, storyItemId }, 'rule', [
+      () => this.getStoryItem(projectId, storyItemId),
+      () => ensureRelation(this.prisma.worldRule, projectId, dto.worldRuleId, 'worldRuleId'),
+    ]);
   }
   async updateRule(projectId: string, storyItemId: string, storyItemRuleId: string, dto: UpdateStoryItemRuleDto) {
-    validateEntityWrite(dto, 'rule', true, 'worldRuleId', ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getRule(projectId, storyItemId, storyItemRuleId);
-      await this.ensureWorldRuleBoundary(projectId, dto.worldRuleId);
-    }, () => this.prisma.storyItemRule.update({ where: { id: storyItemRuleId }, data: this.normalizeRuleData(dto) }));
+    return updateChild(this.prisma.storyItemRule, storyItemRuleId, dto, 'rule', [
+      () => this.getRule(projectId, storyItemId, storyItemRuleId),
+      () => ensureRelation(this.prisma.worldRule, projectId, dto.worldRuleId, 'worldRuleId'),
+    ]);
   }
   async deleteRule(projectId: string, storyItemId: string, storyItemRuleId: string) {
     return writeScoped(() => this.getRule(projectId, storyItemId, storyItemRuleId), () => this.prisma.storyItemRule.delete({ where: { id: storyItemRuleId } }));
@@ -122,33 +114,13 @@ export class StoryItemsService {
     await ensureActiveProject(this.prisma.project, projectId);
   }
   private async ensureParentBoundary(projectId: string, parentId?: string | null, selfId?: string) {
-    if (parentId === undefined || parentId === null) return;
-    const id = parentId.trim(); if (!id) throw new BadRequestException('parentId cannot be empty'); if (id === selfId) throw new BadRequestException('parentId cannot be the story item itself');
-    const parent = await this.prisma.storyItem.findFirst({ where: { id, projectId, deletedAt: null }, select: { id: true } }); if (!parent) throw new BadRequestException('parentId must belong to the project');
-    await assertNoAncestorCycle(this.prisma.storyItem, projectId, id, selfId);
+    await ensureParent(this.prisma.storyItem, projectId, parentId, 'story item', selfId);
   }
-  private async ensureChapterBoundary(projectId: string, chapterId?: string | null) {
-    await ensureRelation(this.prisma.chapter, projectId, chapterId, 'chapterId');
-  }
-  private async ensureWorldRuleBoundary(projectId: string, worldRuleId?: string | null) {
-    await ensureRelation(this.prisma.worldRule, projectId, worldRuleId, 'worldRuleId');
-  }
-  private normalizeItemData(data: ItemData) {
-    return normalizeStrings(data, [
-      'parentId', 'name', 'itemType', 'narrativeRole', 'summary', 'description', 'origin', 'appearance', 'function',
-      'effect', 'cost', 'limitation', 'owner', 'location', 'lifecycleStatus', 'visibility', 'sourceType',
-      'sourceId',
-    ]);
-  }
-  private normalizeStateData(data: StateData) {
-    return normalizeStrings(data, [
-      'chapterId', 'stage', 'owner', 'location', 'lifecycleStatus', 'visibility', 'condition', 'powerState',
-      'eventSummary', 'stateNote', 'sourceType', 'sourceId',
-    ]);
-  }
-  private normalizeRuleData(data: RuleData) {
-    return normalizeStrings(data, ['worldRuleId', 'relationType', 'enforcementLevel', 'notes']);
-  }
+
+
+
+
+
   private normalizeAliases(aliases: string[] | undefined) {
     return aliases?.map((alias) => alias.trim()).filter((alias) => alias.length > 0) ?? [];
   }

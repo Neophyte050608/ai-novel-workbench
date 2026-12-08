@@ -3,162 +3,102 @@ import { statusLabel } from '../../shared/i18n/status';
 import { allowedWorldItemTypes, worldItemTypeOptions } from './config';
 import { rootLocationOption } from './locationFields';
 import { compactText, displayOptionLabel, isEmptyDisplayValue, type DetailField, type EntityRecord, type SubResourceConfig, type SubResourceRecord } from './model';
-import type {
-  Ability, AbilityInput, AbilityProfile, Character, CharacterInput,
-  Faction, FactionInput, FactionProfile, Location, LocationInput,
-  LocationProfile, Species, SpeciesInput, SpeciesProfile, StoryItem,
-  StoryItemInput, StoryItemProfile, WorldItem, WorldItemInput, WorldRule,
-  WorldRuleInput, WorldRuleProfile,
-} from './types';
+import type * as Entity from './types';
 
-function pickFields(row: object, keys: string): Record<string, unknown> {
+function recordView(
+  row: { id: string; importance: number; updatedAt: string; name?: string; title?: string },
+  keys: string, summary: EntityRecord['summary'], type: EntityRecord['type'],
+  status: string, extras: Record<string, unknown> = {},
+): EntityRecord {
   const values = row as Record<string, unknown>;
-  return Object.fromEntries(keys.split(' ').map(key => [key, values[key]]));
+  const fields = Object.fromEntries(keys.split(' ').map(key => [key, values[key]]));
+  return { id: row.id, name: row.name ?? row.title ?? '', importance: row.importance,
+    updatedAt: row.updatedAt, summary, type, status, fields: { ...fields, ...extras } };
 }
 
-function recordBase(row: { id: string; importance: number; updatedAt: string }) {
-  return { id: row.id, importance: row.importance, updatedAt: row.updatedAt };
+export function characterToRecord(character: Entity.Character): EntityRecord {
+  return recordView(character, 'name aliases roleType fieldStatus kind role lifeStatus canonStatus personality motivation background appearance voiceStyle arc importance currentState',
+    character.background || character.personality || character.role, character.kind, statusLabel(character.lifeStatus || character.canonStatus, ''), {
+    relationshipMap: compactText(character.relationshipMap),
+  });
 }
 
-export function characterToRecord(character: Character): EntityRecord {
-  return {
-    ...recordBase(character),
-    name: character.name,
-    summary: character.background || character.personality || character.role,
-    type: character.kind,
-    status: statusLabel(character.lifeStatus || character.canonStatus, ''),
-    fields: {
-      ...pickFields(character, 'name aliases roleType fieldStatus kind role lifeStatus canonStatus personality motivation background appearance voiceStyle arc importance currentState'),
-      relationshipMap: compactText(character.relationshipMap),
-    },
-  };
-}
-
-export function locationToRecord(location: Location, profile?: LocationProfile): EntityRecord {
+export function locationToRecord(location: Entity.Location, profile?: Entity.LocationProfile): EntityRecord {
   const latestState = profile?.latestState;
-  return {
-    ...recordBase(location),
-    name: location.name,
-    summary: location.summary || location.description || location.narrativeRole,
-    type: location.locationType,
-    status: statusLabel(location.lifecycleStatus || location.canonStatus, ''),
-    fields: {
-      ...pickFields(location, 'name fieldStatus aliases canonStatus parentId locationType narrativeRole summary description environment atmosphere terrain climate accessRule dangerLevel lifecycleStatus visibility importance'),
-      relatedFactions: compactRelationList(profile?.factions),
-      relatedRules: compactRelationList(profile?.rules),
-      relatedLocations: undefined,
-      relatedCharacters: undefined,
-      notes: latestState?.stateNote,
-    },
-  };
+  return recordView(location, 'name fieldStatus aliases canonStatus parentId locationType narrativeRole summary description environment atmosphere terrain climate accessRule dangerLevel lifecycleStatus visibility importance',
+    location.summary || location.description || location.narrativeRole, location.locationType, statusLabel(location.lifecycleStatus || location.canonStatus, ''), {
+    relatedFactions: compactRelationList(profile?.factions),
+    relatedRules: compactRelationList(profile?.rules),
+    relatedLocations: undefined,
+    relatedCharacters: undefined,
+    notes: latestState?.stateNote,
+  });
 }
 
-export function factionToRecord(faction: Faction, profile?: FactionProfile): EntityRecord {
+export function factionToRecord(faction: Entity.Faction, profile?: Entity.FactionProfile): EntityRecord {
   const latestState = profile?.latestState;
-  return {
-    ...recordBase(faction),
-    name: faction.name,
-    summary: faction.summary || faction.description || faction.goal,
-    type: faction.factionType,
-    status: statusLabel(String(latestState?.status ?? faction.status ?? faction.canonStatus), ''),
-    fields: {
-      ...pickFields(faction, 'name canonStatus parentId factionType narrativeRole summary status description ideology goal structure resources aliases orderIndex visibility importance'),
-      latestState,
-      members: compactRelationList(profile?.memberships),
-      locations: compactRelationList(profile?.locations),
-      relatedFactions: compactRelationList(profile?.relations),
-      relatedRules: compactRelationList(profile?.rules),
-      notes: latestState?.stateNote,
-    },
-  };
+  return recordView(faction, 'name canonStatus parentId factionType narrativeRole summary status description ideology goal structure resources aliases orderIndex visibility importance',
+    faction.summary || faction.description || faction.goal, faction.factionType, statusLabel(String(latestState?.status ?? faction.status ?? faction.canonStatus), ''), {
+    latestState,
+    members: compactRelationList(profile?.memberships),
+    locations: compactRelationList(profile?.locations),
+    relatedFactions: compactRelationList(profile?.relations),
+    relatedRules: compactRelationList(profile?.rules),
+    notes: latestState?.stateNote,
+  });
 }
 
-export function speciesToRecord(species: Species, profile?: SpeciesProfile): EntityRecord {
-  return {
-    ...recordBase(species),
-    name: species.name,
-    summary: species.summary || species.description || species.narrativeRole,
-    type: species.speciesType,
-    status: statusLabel(species.status || species.rarity || species.canonStatus, ''),
-    fields: {
-      ...pickFields(species, 'canonStatus name speciesType narrativeRole summary rarity status description appearance lifespan reproduction socialStructure visibility importance'),
-      traits: compactRelationList(profile?.traits),
-      abilities: compactRelationList(profile?.abilities),
-      relatedRules: compactRelationList(profile?.rules),
-      notes: undefined,
-      relatedSpecies: undefined,
-      relatedFactions: undefined,
-      relatedLocations: undefined,
-    },
-  };
+export function speciesToRecord(species: Entity.Species, profile?: Entity.SpeciesProfile): EntityRecord {
+  return recordView(species, 'canonStatus name speciesType narrativeRole summary rarity status description appearance lifespan reproduction socialStructure visibility importance',
+    species.summary || species.description || species.narrativeRole, species.speciesType, statusLabel(species.status || species.rarity || species.canonStatus, ''), {
+    traits: compactRelationList(profile?.traits),
+    abilities: compactRelationList(profile?.abilities),
+    relatedRules: compactRelationList(profile?.rules),
+    notes: undefined,
+    relatedSpecies: undefined,
+    relatedFactions: undefined,
+    relatedLocations: undefined,
+  });
 }
 
-export function storyItemToRecord(storyItem: StoryItem, profile?: StoryItemProfile): EntityRecord {
+export function storyItemToRecord(storyItem: Entity.StoryItem, profile?: Entity.StoryItemProfile): EntityRecord {
   const latestState = profile?.latestState;
-  return {
-    ...recordBase(storyItem),
-    name: storyItem.name,
-    summary: storyItem.summary || storyItem.description || storyItem.narrativeRole,
-    type: storyItem.itemType,
-    status: statusLabel(String(latestState?.lifecycleStatus ?? storyItem.lifecycleStatus ?? storyItem.canonStatus), ''),
-    fields: {
-      ...pickFields(storyItem, 'name canonStatus itemType narrativeRole summary description origin appearance function effect cost limitation importance'),
-      owner: latestState?.owner ?? storyItem.owner,
-      location: latestState?.location ?? storyItem.location,
-      lifecycleStatus: latestState?.lifecycleStatus ?? storyItem.lifecycleStatus,
-      visibility: latestState?.visibility ?? storyItem.visibility,
-      relatedRules: compactRelationList(profile?.rules),
-      notes: latestState?.stateNote,
-    },
-  };
+  return recordView(storyItem, 'name canonStatus itemType narrativeRole summary description origin appearance function effect cost limitation importance',
+    storyItem.summary || storyItem.description || storyItem.narrativeRole, storyItem.itemType, statusLabel(String(latestState?.lifecycleStatus ?? storyItem.lifecycleStatus ?? storyItem.canonStatus), ''), {
+    owner: latestState?.owner ?? storyItem.owner,
+    location: latestState?.location ?? storyItem.location,
+    lifecycleStatus: latestState?.lifecycleStatus ?? storyItem.lifecycleStatus,
+    visibility: latestState?.visibility ?? storyItem.visibility,
+    relatedRules: compactRelationList(profile?.rules),
+    notes: latestState?.stateNote,
+  });
 }
 
-export function abilityToRecord(ability: Ability, profile?: AbilityProfile): EntityRecord {
-  return {
-    ...recordBase(ability),
-    name: ability.name,
-    summary: ability.summary || ability.description || ability.effect,
-    type: ability.abilityType,
-    status: statusLabel(ability.visibility || ability.canonStatus, ''),
-    fields: {
-      ...pickFields(ability, 'name canonStatus abilityType narrativeRole summary description condition effect cost limitation source progression masteryNotes countermeasure visibility importance'),
-      relatedRules: compactRelationList(profile?.rules),
-      notes: undefined,
-    },
-  };
+export function abilityToRecord(ability: Entity.Ability, profile?: Entity.AbilityProfile): EntityRecord {
+  return recordView(ability, 'name canonStatus abilityType narrativeRole summary description condition effect cost limitation source progression masteryNotes countermeasure visibility importance',
+    ability.summary || ability.description || ability.effect, ability.abilityType, statusLabel(ability.visibility || ability.canonStatus, ''), {
+    relatedRules: compactRelationList(profile?.rules),
+    notes: undefined,
+  });
 }
 
-export function worldRuleToRecord(rule: WorldRule, profile?: WorldRuleProfile): EntityRecord {
+export function worldRuleToRecord(rule: Entity.WorldRule, profile?: Entity.WorldRuleProfile): EntityRecord {
   const profileRule = profile?.worldRule ?? profile?.rule ?? rule;
-  return {
-    ...recordBase(profileRule),
-    name: profileRule.title,
-    summary: profileRule.summary || profileRule.content || profileRule.ruleType,
-    type: profileRule.ruleType,
-    status: statusLabel(profileRule.status || profileRule.canonStatus, ''),
-    fields: {
-      ...pickFields(profileRule, 'title canonStatus ruleType category priority status summary importance condition effect cost exception violationConsequence visibility content'),
-      relatedLocations: compactRelationList(profile?.locations),
-      relatedFactions: compactRelationList(profile?.factions),
-      relatedSpecies: compactRelationList(profile?.species),
-      notes: undefined,
-    },
-  };
+  return recordView(profileRule, 'title canonStatus ruleType category priority status summary importance condition effect cost exception violationConsequence visibility content',
+    profileRule.summary || profileRule.content || profileRule.ruleType, profileRule.ruleType, statusLabel(profileRule.status || profileRule.canonStatus, ''), {
+    relatedLocations: compactRelationList(profile?.locations),
+    relatedFactions: compactRelationList(profile?.factions),
+    relatedSpecies: compactRelationList(profile?.species),
+    notes: undefined,
+  });
 }
 
-export function worldItemToRecord(worldItem: WorldItem): EntityRecord {
-  return {
-    ...recordBase(worldItem),
-    name: worldItem.name,
-    summary: worldItem.summary || worldItem.content || worldItem.type,
-    type: displayOptionLabel(worldItemTypeOptions, worldItem.type),
-    status: statusLabel(worldItem.visibility || worldItem.canonStatus, ''),
-    fields: {
-      ...pickFields(worldItem, 'name canonStatus type summary content visibility importance'),
-      tags: worldItem.tags?.join('、'),
-      notes: undefined,
-    },
-  };
+export function worldItemToRecord(worldItem: Entity.WorldItem): EntityRecord {
+  return recordView(worldItem, 'name canonStatus type summary content visibility importance',
+    worldItem.summary || worldItem.content || worldItem.type, displayOptionLabel(worldItemTypeOptions, worldItem.type), statusLabel(worldItem.visibility || worldItem.canonStatus, ''), {
+    tags: worldItem.tags?.join('、'),
+    notes: undefined,
+  });
 }
 
 function compactRelationList(items?: Record<string, unknown>[]) {
@@ -166,7 +106,7 @@ function compactRelationList(items?: Record<string, unknown>[]) {
   return items.map((item) => item.name ?? item.title ?? item.roleTitle ?? item.relationType ?? item.worldRuleId ?? item.factionId ?? item.locationId ?? item.id).filter(Boolean).join('、');
 }
 
-export function normalizeWorldRuleProfile(profile: WorldRuleProfile | WorldRule): { rule?: WorldRule; profile?: WorldRuleProfile } {
+export function normalizeWorldRuleProfile(profile: Entity.WorldRuleProfile | Entity.WorldRule): { rule?: Entity.WorldRule; profile?: Entity.WorldRuleProfile } {
   if ('title' in profile) return { rule: profile };
   const rule = profile.worldRule ?? profile.rule;
   return { rule, profile };
@@ -178,7 +118,7 @@ function normalizeCommonEntityInput(values: Record<string, unknown>, keys: strin
   return input;
 }
 
-export function recordToCharacterInput(values: Record<string, unknown>): CharacterInput {
+export function recordToCharacterInput(values: Record<string, unknown>): Entity.CharacterInput {
   return {
     ...normalizeCommonEntityInput(values, 'roleType kind role lifeStatus personality motivation background appearance voiceStyle arc'),
     name: typeof values.name === 'string' ? values.name.trim() : undefined,
@@ -186,7 +126,7 @@ export function recordToCharacterInput(values: Record<string, unknown>): Charact
   };
 }
 
-export function recordToLocationInput(values: Record<string, unknown>): LocationInput {
+export function recordToLocationInput(values: Record<string, unknown>): Entity.LocationInput {
   const parentId = asOptionalString(values.parentId);
   return {
     ...normalizeCommonEntityInput(values, 'name locationType narrativeRole summary description environment atmosphere terrain climate accessRule dangerLevel lifecycleStatus visibility'),
@@ -195,7 +135,7 @@ export function recordToLocationInput(values: Record<string, unknown>): Location
   };
 }
 
-export function recordToFactionInput(values: Record<string, unknown>): FactionInput {
+export function recordToFactionInput(values: Record<string, unknown>): Entity.FactionInput {
   return {
     ...normalizeCommonEntityInput(values, 'name factionType narrativeRole summary description ideology goal structure resources status visibility'),
     parentId: values.parentId === '__top_faction__' ? null : asOptionalString(values.parentId),
@@ -204,19 +144,19 @@ export function recordToFactionInput(values: Record<string, unknown>): FactionIn
   };
 }
 
-export function recordToSpeciesInput(values: Record<string, unknown>): SpeciesInput {
+export function recordToSpeciesInput(values: Record<string, unknown>): Entity.SpeciesInput {
   return normalizeCommonEntityInput(values, 'name speciesType narrativeRole summary description appearance lifespan reproduction socialStructure rarity status visibility');
 }
 
-export function recordToStoryItemInput(values: Record<string, unknown>): StoryItemInput {
+export function recordToStoryItemInput(values: Record<string, unknown>): Entity.StoryItemInput {
   return normalizeCommonEntityInput(values, 'name itemType narrativeRole summary description origin appearance function effect cost limitation owner location lifecycleStatus visibility');
 }
 
-export function recordToAbilityInput(values: Record<string, unknown>): AbilityInput {
+export function recordToAbilityInput(values: Record<string, unknown>): Entity.AbilityInput {
   return normalizeCommonEntityInput(values, 'name abilityType narrativeRole summary description condition effect cost limitation source progression masteryNotes countermeasure visibility');
 }
 
-export function recordToWorldItemInput(values: Record<string, unknown>, existingType?: unknown): WorldItemInput {
+export function recordToWorldItemInput(values: Record<string, unknown>, existingType?: unknown): Entity.WorldItemInput {
   const type = asOptionalString(values.type);
   const currentType = asOptionalString(existingType);
   const safeType = type && allowedWorldItemTypes.has(type) ? type : (type === currentType ? undefined : 'custom');
@@ -227,7 +167,7 @@ export function recordToWorldItemInput(values: Record<string, unknown>, existing
   };
 }
 
-export function recordToWorldRuleInput(values: Record<string, unknown>): WorldRuleInput {
+export function recordToWorldRuleInput(values: Record<string, unknown>): Entity.WorldRuleInput {
   return normalizeCommonEntityInput(values, 'title ruleType category priority status summary content condition effect cost exception violationConsequence visibility');
 }
 

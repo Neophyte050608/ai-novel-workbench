@@ -1,9 +1,8 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, normalizeStrings, validateEntityWrite, ensureRelation } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateFactionDto, UpdateFactionDto, ListFactionsQueryDto, CreateFactionStateDto, UpdateFactionStateDto, CreateFactionMembershipDto, UpdateFactionMembershipDto, CreateFactionRelationDto, UpdateFactionRelationDto, CreateFactionRuleDto, UpdateFactionRuleDto } from './factions.dto';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
-import { assertNoAncestorCycle } from '../../common/validation/hierarchy';
 import { lockHierarchy } from '../../infrastructure/prisma/row-lock';
 
 const factionOrderBy = [{ importance: 'desc' as const }, { orderIndex: 'asc' as const }, { updatedAt: 'desc' as const }];
@@ -18,11 +17,6 @@ const DEFAULT_PAGE = 1;
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
 
-type FactionData = Omit<UpdateFactionDto, never>;
-type StateData = Omit<UpdateFactionStateDto, never>;
-type MembershipData = Omit<UpdateFactionMembershipDto, never>;
-type RelationData = Omit<UpdateFactionRelationDto, never>;
-type RuleData = Omit<UpdateFactionRuleDto, never>;
 
 function parsePositiveInteger(value: string | undefined, fallback: number, field: string) {
   if (value === undefined || value === '') return fallback;
@@ -68,7 +62,7 @@ export class FactionsService {
       await this.ensureParentFactionBoundary(projectId, dto.parentId);
     }, () => this.prisma.faction.create({
       data: {
-        ...this.normalizeFactionData(dto),
+        ...normalizeEntityData(dto, 'faction'),
         name: dto.name.trim(),
         aliases: this.normalizeAliases(dto.aliases),
         projectId,
@@ -95,7 +89,7 @@ export class FactionsService {
     }, () => this.prisma.faction.update({
       where: { id: factionId },
       data: {
-        ...this.normalizeFactionData(dto),
+        ...normalizeEntityData(dto, 'faction'),
         aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases),
       },
     }));
@@ -137,25 +131,17 @@ export class FactionsService {
   }
 
   async createState(projectId: string, factionId: string, dto: CreateFactionStateDto) {
-    validateEntityWrite(dto, 'factionState', false, undefined, ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getFaction(projectId, factionId);
-      await this.ensureChapterBoundary(projectId, dto.chapterId);
-    }, () => this.prisma.factionState.create({
-      data: {
-        ...this.normalizeStateData(dto),
-        projectId,
-        factionId,
-      },
-    }));
+    return createChild(this.prisma.factionState, dto, { projectId, factionId }, 'factionState', [
+      () => this.getFaction(projectId, factionId),
+      () => ensureRelation(this.prisma.chapter, projectId, dto.chapterId, 'chapterId'),
+    ]);
   }
 
   async updateState(projectId: string, factionId: string, stateId: string, dto: UpdateFactionStateDto) {
-    validateEntityWrite(dto, 'factionState', true, undefined, ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getState(projectId, factionId, stateId);
-      await this.ensureChapterBoundary(projectId, dto.chapterId ?? undefined);
-    }, () => this.prisma.factionState.update({ where: { id: stateId }, data: this.normalizeStateData(dto) }));
+    return updateChild(this.prisma.factionState, stateId, dto, 'factionState', [
+      () => this.getState(projectId, factionId, stateId),
+      () => ensureRelation(this.prisma.chapter, projectId, dto.chapterId ?? undefined, 'chapterId'),
+    ]);
   }
 
   async deleteState(projectId: string, factionId: string, stateId: string) {
@@ -174,10 +160,10 @@ export class FactionsService {
     validateEntityWrite(dto, 'factionMembership', false, 'characterId', []);
     return writeScoped(async () => {
       await this.getFaction(projectId, factionId);
-      await this.ensureCharacterBoundary(projectId, dto.characterId);
+      await ensureRelation(this.prisma.character, projectId, dto.characterId, 'characterId');
     }, () => this.prisma.factionMembership.create({
       data: {
-        ...this.normalizeMembershipData(dto),
+        ...normalizeEntityData(dto, 'factionMembership'),
         characterId: dto.characterId.trim(),
         projectId,
         factionId,
@@ -192,8 +178,8 @@ export class FactionsService {
     validateEntityWrite(dto, 'factionMembership', true, 'characterId', []);
     return writeScoped(async () => {
       await this.getMembership(projectId, factionId, membershipId);
-      await this.ensureCharacterBoundary(projectId, dto.characterId);
-    }, () => this.prisma.factionMembership.update({ where: { id: membershipId }, data: this.normalizeMembershipData(dto) }));
+      await ensureRelation(this.prisma.character, projectId, dto.characterId, 'characterId');
+    }, () => this.prisma.factionMembership.update({ where: { id: membershipId }, data: normalizeEntityData(dto, 'factionMembership') }));
   }
 
   async deleteMembership(projectId: string, factionId: string, membershipId: string) {
@@ -214,10 +200,10 @@ export class FactionsService {
     if (dto.targetFactionId.trim() === factionId) {
       throw new BadRequestException('targetFactionId cannot be the source faction itself');
     }
-    await this.ensureFactionBoundary(projectId, dto.targetFactionId, 'targetFactionId');
+    await ensureRelation(this.prisma.faction, projectId, dto.targetFactionId, 'targetFactionId');
     return this.prisma.factionRelation.create({
       data: {
-        ...this.normalizeRelationData(dto),
+        ...normalizeEntityData(dto, 'factionRelation'),
         targetFactionId: dto.targetFactionId.trim(),
         sourceFactionId: factionId,
         projectId,
@@ -233,8 +219,8 @@ export class FactionsService {
     if (dto.targetFactionId !== undefined && dto.targetFactionId.trim() === factionId) {
       throw new BadRequestException('targetFactionId cannot be the source faction itself');
     }
-    await this.ensureFactionBoundary(projectId, dto.targetFactionId, 'targetFactionId');
-    return this.prisma.factionRelation.update({ where: { id: relationId }, data: this.normalizeRelationData(dto) });
+    await ensureRelation(this.prisma.faction, projectId, dto.targetFactionId, 'targetFactionId');
+    return this.prisma.factionRelation.update({ where: { id: relationId }, data: normalizeEntityData(dto, 'factionRelation') });
   }
 
   async deleteRelation(projectId: string, factionId: string, relationId: string) {
@@ -250,26 +236,17 @@ export class FactionsService {
   }
 
   async createRule(projectId: string, factionId: string, dto: CreateFactionRuleDto) {
-    validateEntityWrite(dto, 'rule', false, 'worldRuleId', ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getFaction(projectId, factionId);
-      await this.ensureWorldRuleBoundary(projectId, dto.worldRuleId);
-    }, () => this.prisma.factionRule.create({
-      data: {
-        ...this.normalizeRuleData(dto),
-        worldRuleId: dto.worldRuleId.trim(),
-        projectId,
-        factionId,
-      },
-    }));
+    return createChild(this.prisma.factionRule, dto, { projectId, factionId }, 'rule', [
+      () => this.getFaction(projectId, factionId),
+      () => ensureRelation(this.prisma.worldRule, projectId, dto.worldRuleId, 'worldRuleId'),
+    ]);
   }
 
   async updateRule(projectId: string, factionId: string, factionRuleId: string, dto: UpdateFactionRuleDto) {
-    validateEntityWrite(dto, 'rule', true, 'worldRuleId', ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getRule(projectId, factionId, factionRuleId);
-      await this.ensureWorldRuleBoundary(projectId, dto.worldRuleId);
-    }, () => this.prisma.factionRule.update({ where: { id: factionRuleId }, data: this.normalizeRuleData(dto) }));
+    return updateChild(this.prisma.factionRule, factionRuleId, dto, 'rule', [
+      () => this.getRule(projectId, factionId, factionRuleId),
+      () => ensureRelation(this.prisma.worldRule, projectId, dto.worldRuleId, 'worldRuleId'),
+    ]);
   }
 
   async deleteRule(projectId: string, factionId: string, factionRuleId: string) {
@@ -311,68 +288,9 @@ export class FactionsService {
   }
 
   private async ensureParentFactionBoundary(projectId: string, parentId?: string | null, selfId?: string) {
-    if (parentId === undefined || parentId === null) return;
-    const normalizedParentId = parentId.trim();
-    if (!normalizedParentId) {
-      throw new BadRequestException('parentId cannot be empty');
-    }
-    if (normalizedParentId === selfId) {
-      throw new BadRequestException('parentId cannot be the faction itself');
-    }
-    const parent = await this.prisma.faction.findFirst({ where: { id: normalizedParentId, projectId, deletedAt: null }, select: { id: true } });
-    if (!parent) {
-      throw new BadRequestException('parentId must belong to the project');
-    }
-    await assertNoAncestorCycle(this.prisma.faction, projectId, normalizedParentId, selfId);
+    await ensureParent(this.prisma.faction, projectId, parentId, 'faction', selfId);
   }
 
-  private async ensureFactionBoundary(projectId: string, factionId?: string | null, field = 'factionId') {
-    await ensureRelation(this.prisma.faction, projectId, factionId, field);
-  }
-
-  private async ensureCharacterBoundary(projectId: string, characterId?: string | null) {
-    await ensureRelation(this.prisma.character, projectId, characterId, 'characterId');
-  }
-
-  private async ensureWorldRuleBoundary(projectId: string, worldRuleId?: string | null) {
-    await ensureRelation(this.prisma.worldRule, projectId, worldRuleId, 'worldRuleId');
-  }
-
-  private async ensureChapterBoundary(projectId: string, chapterId?: string | null) {
-    await ensureRelation(this.prisma.chapter, projectId, chapterId, 'chapterId');
-  }
-
-  private normalizeFactionData(data: FactionData) {
-    return normalizeStrings(data, [
-      'parentId', 'name', 'factionType', 'narrativeRole', 'summary', 'description', 'ideology', 'goal', 'structure',
-      'resources', 'status', 'visibility', 'sourceType', 'sourceId',
-    ]);
-  }
-
-  private normalizeStateData(data: StateData) {
-    return normalizeStrings(data, [
-      'chapterId', 'stage', 'status', 'powerLevel', 'influenceLevel', 'resourceState', 'internalState',
-      'publicReputation', 'goal', 'conflictSummary', 'eventSummary', 'stateNote', 'sourceType', 'sourceId',
-    ]);
-  }
-
-  private normalizeMembershipData(data: MembershipData) {
-    return normalizeStrings(data, [
-      'characterId', 'membershipType', 'roleTitle', 'rank', 'department', 'startsAt', 'endsAt', 'notes',
-      'sourceType', 'sourceId',
-    ]);
-  }
-
-  private normalizeRelationData(data: RelationData) {
-    return normalizeStrings(data, [
-      'targetFactionId', 'relationType', 'direction', 'strength', 'startsAt', 'endsAt', 'description', 'sourceType',
-      'sourceId',
-    ]);
-  }
-
-  private normalizeRuleData(data: RuleData) {
-    return normalizeStrings(data, ['worldRuleId', 'relationType', 'enforcementLevel', 'notes']);
-  }
 
   private normalizeAliases(aliases: string[] | undefined) {
     return aliases?.map((alias) => alias.trim()).filter((alias) => alias.length > 0) ?? [];

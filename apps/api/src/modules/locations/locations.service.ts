@@ -1,10 +1,9 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, normalizeStrings, validateEntityWrite, ensureRelation } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent, editedFieldStatus } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateLocationDto, UpdateLocationDto, CreateLocationStateDto, UpdateLocationStateDto, CreateLocationRuleDto, UpdateLocationRuleDto, CreateLocationFactionDto, UpdateLocationFactionDto } from './locations.dto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
-import { assertNoAncestorCycle } from '../../common/validation/hierarchy';
 import { lockHierarchy } from '../../infrastructure/prisma/row-lock';
 import { storyLocationFields } from '@ai-novel/shared-types';
 import { assertAvailableStoryIdentity, storyCompletionData, storyDossierData } from '../../common/validation/story-dossier';
@@ -15,10 +14,6 @@ const latestStateOrderBy = [{ orderIndex: 'desc' as const }, { createdAt: 'desc'
 const ruleOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 const factionOrderBy = [{ createdAt: 'asc' as const }];
 
-type LocationData = Omit<UpdateLocationDto, never>;
-type StateData = Omit<UpdateLocationStateDto, never>;
-type RuleData = Omit<UpdateLocationRuleDto, never>;
-type FactionData = Omit<UpdateLocationFactionDto, never>;
 
 @Injectable()
 export class LocationsService {
@@ -92,7 +87,7 @@ export class LocationsService {
       await this.ensureParentLocationBoundary(projectId, dto.parentId);
     }, () => this.prisma.location.create({
       data: {
-        ...this.normalizeLocationData(dto),
+        ...normalizeEntityData(dto, 'location'),
         name: dto.name.trim(),
         aliases: this.normalizeAliases(dto.aliases),
         projectId,
@@ -113,15 +108,12 @@ export class LocationsService {
     validateEntityWrite(dto, 'location', true, 'name', ['importance', 'orderIndex']);
     const existing = await this.getLocation(projectId, locationId);
     await this.ensureParentLocationBoundary(projectId, dto.parentId ?? undefined, locationId);
-    const fieldStatus = { ...(existing.fieldStatus as Record<string, unknown> ?? {}) };
-    for (const key of Object.keys(dto)) {
-      if (typeof (dto as Record<string, unknown>)[key] === 'string' && String((dto as Record<string, unknown>)[key]).trim()) delete fieldStatus[key];
-    }
+    const fieldStatus = editedFieldStatus(existing.fieldStatus, dto);
 
     return this.prisma.location.update({
       where: { id: locationId },
       data: {
-        ...this.normalizeLocationData(dto),
+        ...normalizeEntityData(dto, 'location'),
         fieldStatus: dto.fieldStatus ?? fieldStatus as Prisma.InputJsonObject,
         aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases),
       },
@@ -159,25 +151,17 @@ export class LocationsService {
   }
 
   async createState(projectId: string, locationId: string, dto: CreateLocationStateDto) {
-    validateEntityWrite(dto, 'locationState', false, undefined, ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getLocation(projectId, locationId);
-      await this.ensureChapterBoundary(projectId, dto.chapterId);
-    }, () => this.prisma.locationState.create({
-      data: {
-        ...this.normalizeStateData(dto),
-        projectId,
-        locationId,
-      },
-    }));
+    return createChild(this.prisma.locationState, dto, { projectId, locationId }, 'locationState', [
+      () => this.getLocation(projectId, locationId),
+      () => ensureRelation(this.prisma.chapter, projectId, dto.chapterId, 'chapterId'),
+    ]);
   }
 
   async updateState(projectId: string, locationId: string, stateId: string, dto: UpdateLocationStateDto) {
-    validateEntityWrite(dto, 'locationState', true, undefined, ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getState(projectId, locationId, stateId);
-      await this.ensureChapterBoundary(projectId, dto.chapterId ?? undefined);
-    }, () => this.prisma.locationState.update({ where: { id: stateId }, data: this.normalizeStateData(dto) }));
+    return updateChild(this.prisma.locationState, stateId, dto, 'locationState', [
+      () => this.getState(projectId, locationId, stateId),
+      () => ensureRelation(this.prisma.chapter, projectId, dto.chapterId ?? undefined, 'chapterId'),
+    ]);
   }
 
   async deleteState(projectId: string, locationId: string, stateId: string) {
@@ -193,26 +177,17 @@ export class LocationsService {
   }
 
   async createRule(projectId: string, locationId: string, dto: CreateLocationRuleDto) {
-    validateEntityWrite(dto, 'rule', false, 'worldRuleId', ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getLocation(projectId, locationId);
-      await this.ensureWorldRuleBoundary(projectId, dto.worldRuleId);
-    }, () => this.prisma.locationRule.create({
-      data: {
-        ...this.normalizeRuleData(dto),
-        worldRuleId: dto.worldRuleId.trim(),
-        projectId,
-        locationId,
-      },
-    }));
+    return createChild(this.prisma.locationRule, dto, { projectId, locationId }, 'rule', [
+      () => this.getLocation(projectId, locationId),
+      () => ensureRelation(this.prisma.worldRule, projectId, dto.worldRuleId, 'worldRuleId'),
+    ]);
   }
 
   async updateRule(projectId: string, locationId: string, locationRuleId: string, dto: UpdateLocationRuleDto) {
-    validateEntityWrite(dto, 'rule', true, 'worldRuleId', ['orderIndex']);
-    return writeScoped(async () => {
-      await this.getRule(projectId, locationId, locationRuleId);
-      await this.ensureWorldRuleBoundary(projectId, dto.worldRuleId);
-    }, () => this.prisma.locationRule.update({ where: { id: locationRuleId }, data: this.normalizeRuleData(dto) }));
+    return updateChild(this.prisma.locationRule, locationRuleId, dto, 'rule', [
+      () => this.getRule(projectId, locationId, locationRuleId),
+      () => ensureRelation(this.prisma.worldRule, projectId, dto.worldRuleId, 'worldRuleId'),
+    ]);
   }
 
   async deleteRule(projectId: string, locationId: string, locationRuleId: string) {
@@ -232,10 +207,10 @@ export class LocationsService {
     validateEntityWrite(dto, 'locationFaction', false, 'factionId', []);
     return writeScoped(async () => {
       await this.getLocation(projectId, locationId);
-      await this.ensureFactionBoundary(projectId, dto.factionId);
+      await ensureRelation(this.prisma.faction, projectId, dto.factionId, 'factionId');
     }, () => this.prisma.locationFaction.create({
       data: {
-        ...this.normalizeFactionData(dto),
+        ...normalizeEntityData(dto, 'locationFaction'),
         factionId: dto.factionId.trim(),
         projectId,
         locationId,
@@ -249,8 +224,8 @@ export class LocationsService {
     validateEntityWrite(dto, 'locationFaction', true, 'factionId', []);
     return writeScoped(async () => {
       await this.getFaction(projectId, locationId, locationFactionId);
-      await this.ensureFactionBoundary(projectId, dto.factionId);
-    }, () => this.prisma.locationFaction.update({ where: { id: locationFactionId }, data: this.normalizeFactionData(dto) }));
+      await ensureRelation(this.prisma.faction, projectId, dto.factionId, 'factionId');
+    }, () => this.prisma.locationFaction.update({ where: { id: locationFactionId }, data: normalizeEntityData(dto, 'locationFaction') }));
   }
 
   async deleteFaction(projectId: string, locationId: string, locationFactionId: string) {
@@ -262,56 +237,9 @@ export class LocationsService {
   }
 
   private async ensureParentLocationBoundary(projectId: string, parentId?: string | null, selfId?: string) {
-    if (parentId === undefined || parentId === null) return;
-    const normalizedParentId = parentId.trim();
-    if (!normalizedParentId) {
-      throw new BadRequestException('parentId cannot be empty');
-    }
-    if (normalizedParentId === selfId) {
-      throw new BadRequestException('parentId cannot be the location itself');
-    }
-    const parent = await this.prisma.location.findFirst({ where: { id: normalizedParentId, projectId, deletedAt: null }, select: { id: true } });
-    if (!parent) {
-      throw new BadRequestException('parentId must belong to the project');
-    }
-    await assertNoAncestorCycle(this.prisma.location, projectId, normalizedParentId, selfId);
+    await ensureParent(this.prisma.location, projectId, parentId, 'location', selfId);
   }
 
-  private async ensureChapterBoundary(projectId: string, chapterId?: string | null) {
-    await ensureRelation(this.prisma.chapter, projectId, chapterId, 'chapterId');
-  }
-
-  private async ensureWorldRuleBoundary(projectId: string, worldRuleId?: string | null) {
-    await ensureRelation(this.prisma.worldRule, projectId, worldRuleId, 'worldRuleId');
-  }
-
-  private async ensureFactionBoundary(projectId: string, factionId?: string | null) {
-    await ensureRelation(this.prisma.faction, projectId, factionId, 'factionId');
-  }
-
-  private normalizeLocationData(data: LocationData) {
-    return normalizeStrings(data, [
-      'parentId', 'name', 'locationType', 'narrativeRole', 'summary', 'description', 'environment', 'atmosphere',
-      'terrain', 'climate', 'accessRule', 'dangerLevel', 'lifecycleStatus', 'visibility', 'sourceType', 'sourceId',
-    ]);
-  }
-
-  private normalizeStateData(data: StateData) {
-    return normalizeStrings(data, [
-      'chapterId', 'stage', 'lifecycleStatus', 'dangerLevel', 'accessRule', 'visibility', 'environmentChanges',
-      'controlSummary', 'eventSummary', 'stateNote', 'sourceType', 'sourceId',
-    ]);
-  }
-
-  private normalizeRuleData(data: RuleData) {
-    return normalizeStrings(data, ['worldRuleId', 'relationType', 'enforcementLevel', 'notes']);
-  }
-
-  private normalizeFactionData(data: FactionData) {
-    return normalizeStrings(data, [
-      'factionId', 'relationType', 'influenceLevel', 'startsAt', 'endsAt', 'notes', 'sourceType', 'sourceId',
-    ]);
-  }
 
   private normalizeAliases(aliases: string[] | undefined) {
     return aliases?.map((alias) => alias.trim()).filter((alias) => alias.length > 0) ?? [];

@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { validateWrite, writeSchemas } from '../validation/write-input';
+import { assertNoAncestorCycle } from '../validation/hierarchy';
 
 /** Services supply the exact model fields and the project or parent check. */
 export async function getActive<Where, Row>(
@@ -111,4 +112,60 @@ export function assertNonEmptyBody(dto: object | undefined) {
 
 export function assertNonNegativeInteger(value: number | undefined, field: string) {
   if (value !== undefined && (!Number.isInteger(value) || value < 0)) throw new BadRequestException(`${field} must be a non-negative integer`);
+}
+
+/** Writable text fields share trimming; CharacterState chapterId intentionally does not. */
+export function normalizeEntityData<T extends object>(dto: T, schema: keyof typeof writeSchemas): T {
+  const fields = Object.entries(writeSchemas[schema])
+    .filter(([key, kind]) => (kind === 'string' || kind === 'nonNullString')
+      && !(schema === 'characterState' && key === 'chapterId') && !(schema === 'worldItem' && key === 'type'))
+    .map(([key]) => key);
+  return normalizeStrings(dto as T & Record<string, unknown>, fields);
+}
+
+export async function createChild<Data extends object, Scope extends object, Row>(
+  delegate: { create(args: { data: Data & Scope }): PromiseLike<Row> },
+  dto: Data,
+  scope: Scope,
+  schema: 'rule' | 'characterState' | 'locationState' | 'factionState' | 'storyItemState',
+  checks: (() => Promise<unknown>)[],
+): Promise<Row> {
+  validateEntityWrite(dto, schema, false, schema === 'rule' ? 'worldRuleId' : undefined, ['orderIndex']);
+  for (const check of checks) await check();
+  return delegate.create({ data: { ...normalizeEntityData(dto, schema), ...scope } });
+}
+
+export async function updateChild<Data extends object, Row>(
+  delegate: { update(args: { where: { id: string }; data: Data }): PromiseLike<Row> },
+  id: string,
+  dto: Data,
+  schema: 'rule' | 'characterState' | 'locationState' | 'factionState' | 'storyItemState',
+  checks: (() => Promise<unknown>)[],
+): Promise<Row> {
+  validateEntityWrite(dto, schema, true, schema === 'rule' ? 'worldRuleId' : undefined, ['orderIndex']);
+  for (const check of checks) await check();
+  return delegate.update({ where: { id }, data: normalizeEntityData(dto, schema) });
+}
+
+export async function ensureParent(
+  delegate: Parameters<typeof assertNoAncestorCycle>[0],
+  projectId: string,
+  parentId: string | null | undefined,
+  label: string,
+  selfId?: string,
+) {
+  if (parentId === undefined || parentId === null) return;
+  const id = parentId.trim();
+  if (!id) throw new BadRequestException('parentId cannot be empty');
+  if (id === selfId) throw new BadRequestException(`parentId cannot be the ${label} itself`);
+  await ensureRelation(delegate, projectId, id, 'parentId');
+  await assertNoAncestorCycle(delegate, projectId, id, selfId);
+}
+
+export function editedFieldStatus(existing: unknown, dto: object) {
+  const status = { ...(existing as Record<string, unknown> ?? {}) };
+  for (const [key, value] of Object.entries(dto)) {
+    if (typeof value === 'string' && value.trim()) delete status[key];
+  }
+  return status;
 }
