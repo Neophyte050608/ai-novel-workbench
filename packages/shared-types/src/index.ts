@@ -1,18 +1,3 @@
-export type GenerationSseEvent =
-  | { type: 'started'; taskId: string }
-  | { type: 'context_ready'; contextSnapshotId: string }
-  | { type: 'delta'; content: string }
-  | { type: 'message'; message: string }
-  | { type: 'done'; resultId: string }
-  | { type: 'error'; code: string; message: string };
-
-export interface ProjectSummary {
-  id: string;
-  title: string;
-  genre?: string | null;
-  summary?: string | null;
-  writingStyle?: string | null;
-}
 // Explicit exports keep runtime names discoverable for ESM consumers of the
 // CommonJS build (Node's named-export detection cannot follow export-star).
 export {
@@ -25,6 +10,53 @@ export {
   isCharacterRelationshipType,
   characterRelationshipCategory,
 } from './story-preparation';
+export { GENERATION_TASK_TYPES } from './generation';
+export type {
+  CanonStatus, JsonValue, JsonObject, RecordDates, SourceRecord, SubResourceBase,
+  EntityBaseRecord, EntityBase, EntityStateRecord, EntityRuleLinkRecord, EntityInput,
+  OptionalText, ProjectSummary,
+} from './common';
+export type {
+  GenerationTaskType, GenerationProgressStatus, GenerationProgress, GenerationSseEvent,
+  SceneRecapScope, SceneVersionAiMode, ChapterVersionAiMode, ChapterVersionGenerationMode,
+  GenerationInput, SourceGenerationInput, GenerationContextPreview,
+} from './generation';
+export type {
+  VolumeLite, Volume, VolumeInput, ChapterPlan, ChapterPlanInput, Chapter, ChapterInput,
+  ChapterProgressSceneItem, ChapterProgressItem, ChapterVersion, ChapterVersionInput,
+  ChapterSummary, ChapterSummaryInput, ChapterProfile, AssembleChapterInput,
+  Scene, SceneInput, ScenePlan, ScenePlanInput, SceneVersion, SceneVersionInput,
+  SceneSummary, SceneSummaryInput, SceneHandoff, SceneHandoffInput,
+  SceneReadinessItem, SceneReadiness, SceneProfile,
+} from './writing';
+export type {
+  DraftStatus, GeneratedDraftStatus, GeneratedDraft, AiDraftListQuery,
+  CreateAiDraftInput, UpdateAiDraftInput, ApplyAiDraftInput, RegenerateAiDraftInput,
+  GeneratedProjectProfileCandidate, CreateProjectProfileDraftInput, ReviseProjectProfileInput,
+  GenerateStoryEntitiesInput, GenerateChapterScenesInput, GenerateScenePlanInput,
+  GenerateSceneVersionInput, GenerateSceneRecapInput, GenerateChapterVersionInput,
+  GenerateChapterSummaryInput, GenerateVolumesInput, GenerateChapterPlansInput,
+  GenerateChapterPlanInput, VolumeDraftItem, VolumesDraftPayload, ChapterPlanDraftItem,
+  ChapterPlansDraftPayload, ChapterPlanDraftPayload, ChapterSceneDraftItem,
+  ChapterScenesDraftPayload, ScenePlanDraftPayload, SceneVersionDraftPayload,
+  ChapterVersionDraftPayload, ChapterSummaryDraftPayload, SceneSummaryDraftPayload,
+  SceneHandoffDraftPayload,
+} from './drafts';
+export type {
+  Character, CharacterInput, Location, LocationInput, Faction, FactionInput,
+  Species, SpeciesInput, StoryItem, StoryItemInput, Ability, AbilityInput,
+  WorldRule, WorldRuleInput, WorldItem, WorldItemInput, Relationship,
+  RelationshipEntityType, RelationshipInput, RelationshipListQuery,
+  LocationProfile, FactionProfile, SpeciesProfile, StoryItemProfile, AbilityProfile,
+  WorldRuleProfile, CharacterState, CharacterStateInput, CharacterIdentity,
+  CharacterIdentityInput, LocationState, LocationStateInput, LocationRule,
+  LocationRuleInput, LocationFaction, LocationFactionInput, FactionState,
+  FactionStateInput, FactionMembership, FactionMembershipInput, FactionRelation,
+  FactionRelationInput, FactionRule, FactionRuleInput, SpeciesTrait, SpeciesTraitInput,
+  SpeciesAbility, SpeciesAbilityInput, SpeciesRule, SpeciesRuleInput,
+  StoryItemState, StoryItemStateInput, StoryItemRule, StoryItemRuleInput,
+  AbilityRule, AbilityRuleInput,
+} from './entities';
 export type {
   CharacterRole,
   CharacterRelationshipType,
