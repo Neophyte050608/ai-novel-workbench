@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { ChapterStatus, ChapterVersionSource } from '@prisma/client';
-import type { Prisma } from '@prisma/client';
+import { ChapterStatus, ChapterVersionSource, Prisma } from '@prisma/client';
+import type { Chapter, ChapterSummary, ChapterVersion } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AssembleChapterFromScenesDto } from './dto/assemble-chapter-from-scenes.dto';
 import { CreateChapterDto } from './dto/create-chapter.dto';
@@ -23,6 +23,23 @@ const chapterVersionSources = new Set<string>(Object.values(ChapterVersionSource
 type ChapterData = CreateChapterDto | UpdateChapterDto;
 type ChapterVersionData = CreateChapterVersionDto | UpdateChapterVersionDto;
 type ChapterSummaryData = CreateChapterSummaryDto | UpdateChapterSummaryDto;
+type ContextDates<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] extends Date | null ? string | null : T[K] };
+type ChapterContextRow = {
+  chapter: ContextDates<Chapter>;
+  currentVersion: ContextDates<ChapterVersion> | null;
+  currentChapterSummary: ContextDates<ChapterSummary> | null;
+  previousChapterSummaries: ContextDates<ChapterSummary>[];
+};
+
+function restoreContextDates<T extends { createdAt: Date; updatedAt: Date }>(row: ContextDates<T>): T {
+  const date = (value: unknown) => {
+    const text = String(value);
+    return new Date(/[zZ]|[+-]\d{2}:\d{2}$/.test(text) ? text : `${text}Z`);
+  };
+  const restored = { ...row, createdAt: date(row.createdAt), updatedAt: date(row.updatedAt) };
+  if ('deletedAt' in row) Object.assign(restored, { deletedAt: row.deletedAt ? date(row.deletedAt) : null });
+  return restored as T;
+}
 
 type ChapterBoundary = { id: string; projectId: string; currentVersionId: string | null; deletedAt: Date | null };
 
@@ -70,6 +87,8 @@ function pickAllowedFields<T extends Record<string, unknown>>(data: T, fields: s
 
 @Injectable()
 export class ChaptersService {
+  private verifiedContextProjects = new WeakMap<object, { id: string; client: unknown }>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly scenes: ScenesService = new ScenesService(prisma),
@@ -78,7 +97,65 @@ export class ChaptersService {
   ) {}
 
   withClient(client: unknown) {
-    return new ChaptersService(client as PrismaService, this.scenes.withClient(client), this.projects, this.planning);
+    const scoped = new ChaptersService(client as PrismaService, this.scenes.withClient(client), this.projects, this.planning);
+    scoped.verifiedContextProjects = this.verifiedContextProjects;
+    return scoped;
+  }
+
+  async verifyProjectForChapterContext(projectId: string, client: Prisma.TransactionClient = this.prisma) {
+    const project = await this.projects.getActiveProject(projectId, client);
+    if (project) this.verifiedContextProjects.set(project, { id: projectId, client });
+    return project;
+  }
+
+  async findChapterContextProfile(
+    projectId: string,
+    chapterId: string,
+    previousChapterCount: number,
+    verifiedProject: { id: string; deletedAt: Date | null },
+  ): Promise<{ chapter: Chapter; currentVersion: ChapterVersion | null; currentChapterSummary: ChapterSummary | null; previousChapterSummaries: ChapterSummary[] } | null> {
+    const scope = verifiedProject && this.verifiedContextProjects.get(verifiedProject);
+    if (!scope || scope.id !== projectId || scope.client !== this.prisma || verifiedProject.id !== projectId || verifiedProject.deletedAt !== null) return null;
+    assertNonNegativeInteger(previousChapterCount, 'previousChapterCount');
+    if (previousChapterCount == null) throw new BadRequestException('previousChapterCount is required');
+    // A scope is the actual result of one permission read, usable once.
+    this.verifiedContextProjects.delete(verifiedProject);
+    const rows = await this.prisma.$queryRaw<ChapterContextRow[]>(Prisma.sql`
+      SELECT to_jsonb(c) AS chapter,
+        (SELECT to_jsonb(v) FROM "ChapterVersion" v
+          WHERE v.id = c."currentVersionId" AND v."chapterId" = c.id) AS "currentVersion",
+        (SELECT to_jsonb(s) FROM "ChapterSummary" s
+          WHERE s."projectId" = ${projectId} AND s."chapterId" = c.id
+            AND s."canonStatus" = 'confirmed' AND s."deletedAt" IS NULL
+          ORDER BY s."createdAt" DESC LIMIT 1) AS "currentChapterSummary",
+        COALESCE((
+          SELECT jsonb_agg(previous."confirmedSummary" ORDER BY previous."orderIndex", previous."createdAt", previous.id)
+          FROM (
+            SELECT p.*, (
+              SELECT to_jsonb(s) FROM "ChapterSummary" s
+              WHERE s."projectId" = ${projectId} AND s."chapterId" = p.id
+                AND s."canonStatus" = 'confirmed' AND s."deletedAt" IS NULL
+              ORDER BY s."createdAt" DESC LIMIT 1
+            ) AS "confirmedSummary"
+            FROM (
+              SELECT p.* FROM "Chapter" p
+              WHERE p."projectId" = ${projectId} AND p."deletedAt" IS NULL AND p.status <> 'archived'
+                AND (p."orderIndex", p."createdAt", p.id) < (c."orderIndex", c."createdAt", c.id)
+              ORDER BY p."orderIndex" DESC, p."createdAt" DESC, p.id DESC
+              LIMIT ${Math.min(previousChapterCount, 3)}
+            ) p
+          ) previous WHERE previous."confirmedSummary" IS NOT NULL
+        ), '[]'::jsonb) AS "previousChapterSummaries"
+      FROM "Chapter" c
+      WHERE c.id = ${chapterId} AND c."projectId" = ${projectId} AND c."deletedAt" IS NULL
+    `);
+    const row = rows[0];
+    return row ? {
+      chapter: restoreContextDates<Chapter>(row.chapter),
+      currentVersion: row.currentVersion ? restoreContextDates<ChapterVersion>(row.currentVersion) : null,
+      currentChapterSummary: row.currentChapterSummary ? restoreContextDates<ChapterSummary>(row.currentChapterSummary) : null,
+      previousChapterSummaries: row.previousChapterSummaries.map(summary => restoreContextDates<ChapterSummary>(summary)),
+    } : null;
   }
 
   async listChapters(projectId: string) {

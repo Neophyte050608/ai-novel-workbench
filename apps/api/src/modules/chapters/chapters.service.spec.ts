@@ -264,6 +264,24 @@ test('20 chapters x 5 scenes include permission, aggregate and version reads in 
   assert.ok(calls.length <= 6, `all Prisma reads including permission: ${calls.length} > 6`);
 });
 
+test('chapter context refuses forged scopes and requires a fresh permission result on the same client', async () => {
+  const { prisma, calls } = createPrismaStub();
+  const service = chapterServiceWithSceneStub(prisma);
+  let aggregateReads = 0;
+  prisma.$queryRaw = async () => { aggregateReads++; return []; };
+  assert.equal(await service.findChapterContextProfile('project-1', 'chapter-1', 3, { id: 'project-1', deletedAt: null }), null);
+  assert.equal(aggregateReads, 0);
+  const scope = await service.verifyProjectForChapterContext('project-1');
+  assert.ok(scope);
+  assert.deepEqual(calls, ['project.findFirst']);
+  await assert.rejects(() => service.findChapterContextProfile('project-1', 'chapter-1', -1, scope), BadRequestException);
+  assert.equal(aggregateReads, 0);
+  assert.equal(await service.findChapterContextProfile('project-1', 'missing', 3, scope), null);
+  assert.equal(aggregateReads, 1);
+  assert.equal(await service.findChapterContextProfile('project-1', 'chapter-1', 3, scope), null);
+  assert.equal(aggregateReads, 1);
+});
+
 if (process.env.T01_DATABASE_URL) test('isolated PostgreSQL verifies six SQL queries and detailed scene progress equivalence', async () => {
   const url = new URL(process.env.T01_DATABASE_URL!);
   assert.equal(url.hostname, '127.0.0.1');
@@ -277,6 +295,10 @@ if (process.env.T01_DATABASE_URL) test('isolated PostgreSQL verifies six SQL que
   try {
     await client.project.deleteMany({ where: { id: projectId } });
     await client.project.create({ data: { id: projectId, title: 'T01 isolated validation' } });
+    const verified = await service.verifyProjectForChapterContext(projectId);
+    assert.ok(verified);
+    assert.equal(await service.findChapterContextProfile(projectId, 'missing', 3, { ...verified }), null);
+    assert.equal(await service.findChapterContextProfile('wrong', 'missing', 3, verified), null);
     for (let i = 0; i < 20; i++) {
       const chapterId = `db-c${i}`;
       await client.chapter.create({ data: { id: chapterId, projectId, title: chapterId, orderIndex: i } });
@@ -289,6 +311,17 @@ if (process.env.T01_DATABASE_URL) test('isolated PostgreSQL verifies six SQL que
       await client.chapterSummary.create({ data: { projectId, chapterId, summary: 'confirmed chapter', canonStatus: 'confirmed' } });
     }
     queries.splice(0);
+    const context = await service.findChapterContextProfile(projectId, 'db-c4', 3, verified);
+    assert.ok(context);
+    assert.equal(queries.length, 1);
+    assert.deepEqual(context.previousChapterSummaries.map(summary => summary.chapterId), ['db-c1', 'db-c2', 'db-c3']);
+    assert.equal(context.currentVersion, null);
+    assert.equal(context.currentChapterSummary?.chapterId, 'db-c4');
+    assert.ok(context.chapter.createdAt instanceof Date);
+    assert.ok(context.currentChapterSummary?.updatedAt instanceof Date);
+    queries.splice(0);
+    assert.equal(await service.findChapterContextProfile(projectId, 'db-c4', 3, verified), null);
+    assert.equal(queries.length, 0);
     const result = await service.listChaptersProgress(projectId);
     assert.equal(result.items.length, 20);
     assert.ok(result.items.every(item => item.sceneCount === 5 && item.currentVersionCount === 5 && item.hasConfirmedSummary));
@@ -360,6 +393,60 @@ if (process.env.T01_DATABASE_URL) test('isolated PostgreSQL verifies six SQL que
     } finally {
       await app.close();
     }
+    const tiedDate = new Date('2030-01-01T00:00:00.000Z');
+    for (const [id, status, deletedAt] of [
+      ['ctx-a', 'draft', null], ['ctx-b', 'draft', null], ['ctx-z', 'draft', null],
+      ['ctx-x-archived', 'archived', null], ['ctx-y-deleted', 'draft', new Date()],
+    ] as const) await client.chapter.create({ data: {
+      id, projectId, title: id, orderIndex: 50, createdAt: tiedDate, status, deletedAt,
+    } });
+    const confirmed = await client.chapterSummary.create({ data: {
+      projectId, chapterId: 'ctx-a', summary: 'a confirmed', canonStatus: 'confirmed',
+      keyEvents: [{ createdAt: 'JSON date stays a string', nested: ['fact'] }], sourceType: 'test', sourceId: 'evidence',
+    } });
+    await client.chapterSummary.create({ data: { projectId, chapterId: 'ctx-a', summary: 'draft', canonStatus: 'draft' } });
+    await client.chapterSummary.create({ data: { projectId, chapterId: 'ctx-a', summary: 'deleted', canonStatus: 'confirmed', deletedAt: new Date() } });
+    await client.chapter.update({ where: { id: 'ctx-z' }, data: { currentVersionId: assembled.id } });
+    async function readContext(chapterId: string, count = 3) {
+      queries.splice(0);
+      const scope = await service.verifyProjectForChapterContext(projectId);
+      assert.ok(scope);
+      assert.equal(queries.length, 1, 'scope comes from one real permission query');
+      const read = await service.findChapterContextProfile(projectId, chapterId, count, scope);
+      assert.equal(queries.length, 2, 'permission plus exactly one aggregate SQL');
+      return read;
+    }
+    const tied = await readContext('ctx-z');
+    assert.ok(tied);
+    assert.deepEqual(tied.previousChapterSummaries.map(summary => summary.chapterId), ['db-c19', 'ctx-a']);
+    assert.equal(tied.currentVersion, null, 'wrong chapter pointer is rejected');
+    assert.deepEqual(tied.previousChapterSummaries[1], confirmed, 'JSON, provenance and Date fields remain intact');
+    const activated = await readContext('db-c1');
+    assert.deepEqual(activated?.currentVersion, assembled);
+    assert.equal(activated?.currentChapterSummary?.summary, 'confirmed chapter', 'latest draft does not replace confirmed');
+    assert.equal(await readContext('ctx-y-deleted'), null);
+    assert.equal(await readContext('missing'), null);
+    assert.equal(await readContext("ctx-z' OR 1=1 --"), null, 'external IDs remain bound parameters');
+    assert.deepEqual((await readContext('ctx-z', 0))?.previousChapterSummaries, []);
+    await client.$transaction(async tx => {
+      const scoped = service.withClient(tx);
+      const scope = await service.verifyProjectForChapterContext(projectId, tx);
+      assert.ok(scope);
+      queries.splice(0);
+      assert.equal(await service.findChapterContextProfile(projectId, 'ctx-z', 3, scope), null, 'scope is bound to its transaction client');
+      const read = await scoped.findChapterContextProfile(projectId, 'ctx-z', 3, scope);
+      assert.equal(queries.length, 1, 'aggregate stays in the supplied transaction without nesting');
+      assert.deepEqual(read?.previousChapterSummaries.map(summary => summary.chapterId), ['db-c19', 'ctx-a']);
+    });
+    const changedScope = await service.verifyProjectForChapterContext(projectId);
+    assert.ok(changedScope);
+    changedScope.deletedAt = new Date();
+    queries.splice(0);
+    assert.equal(await service.findChapterContextProfile(projectId, 'ctx-z', 3, changedScope), null);
+    assert.equal(queries.length, 0);
+    await client.project.update({ where: { id: projectId }, data: { deletedAt: new Date() } });
+    assert.equal(await service.verifyProjectForChapterContext(projectId), null);
+    console.log('T01 chapter context: permission=1, aggregate=1 SQL; forged/consumed/client/deleted scopes rejected; tie order/JSON/Date/transaction verified');
   } finally {
     await client.project.deleteMany({ where: { id: projectId } });
     await client.$disconnect();
