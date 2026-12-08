@@ -336,6 +336,7 @@ async function testHandoffLifecycleActions() {
 }
 
 async function run() {
+  await testAggregatedProfilesUseTransactionAndBoundParameters();
   await testChapterBatchReadsRespectClientAndFilters();
   await testBatchContextReadsMatchSingleReads();
   await testChildReadsRejectSoftDeletedParentScene();
@@ -351,6 +352,22 @@ async function run() {
   await testSummaryLifecycleActions();
   await testHandoffLifecycleActions();
   console.log('scenes service behavior tests passed');
+}
+
+async function testAggregatedProfilesUseTransactionAndBoundParameters() {
+  const queries: Array<{ sql: string; values: unknown[] }> = [];
+  const tx = { async $queryRaw(query: { sql: string; values: unknown[] }) { queries.push(query); return []; } };
+  const service = new ScenesService({} as any).withClient(tx);
+  const profiles = await service.listChapterSceneProfilesForContext("p' OR true --", 'chapter', true);
+  assert.equal(queries.length, 1);
+  assert.equal(profiles.scenes.length, 0);
+  assert.equal(queries[0].sql.includes("p' OR true --"), false);
+  assert.ok(queries[0].values.includes("p' OR true --"));
+  assert.ok(queries[0].sql.includes('v."sceneId" = s.id'));
+  assert.ok(queries[0].sql.includes('p.id = s."currentPlanId"'));
+  await service.listChapterSceneProfilesForContext('p', 'chapter', false);
+  assert.equal(queries.length, 2);
+  assert.equal(queries[1].sql.includes('"SceneVersion"'), false);
 }
 
 async function testChapterBatchReadsRespectClientAndFilters() {

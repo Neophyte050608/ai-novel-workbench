@@ -8,6 +8,9 @@ import { CharactersService } from '../characters/characters.service';
 import { LocationsService } from '../locations/locations.service';
 import { RelationshipsService } from '../relationships/relationships.service';
 import { PrismaClient } from '@prisma/client';
+import { createHash } from 'node:crypto';
+import { PlanningService } from '../planning/planning.service';
+import { ChaptersService } from '../chapters/chapters.service';
 
 type AnyRecord = Record<string, any>;
 
@@ -131,6 +134,40 @@ function createPrismaStub() {
   });
 
   const prisma = {
+    async $queryRaw(query: { sql: string; values: unknown[] }) {
+      if (query.sql.includes('to_jsonb(c) AS chapter')) {
+        calls['chapter.aggregate'] = (calls['chapter.aggregate'] ?? 0) + 1;
+        const chapterId = query.values[query.values.length - 2], projectId = query.values[query.values.length - 1];
+        const chapter = chapters.find((row) => row.id === chapterId && row.projectId === projectId && !row.deletedAt);
+        if (!chapter) return [];
+        const latest = (id: unknown) => orderRows(chapterSummaries.filter((row) => row.chapterId === id && row.projectId === projectId && row.canonStatus === 'confirmed' && !row.deletedAt), { createdAt: 'desc' })[0] ?? null;
+        return [{
+          chapter, currentVersion: chapterVersions.find((row) => row.chapterId === chapterId && row.id === chapter.currentVersionId) ?? null,
+          currentChapterSummary: latest(chapterId),
+          previousChapterSummaries: orderRows(chapters.filter((row) => row.projectId === projectId && !row.deletedAt && row.status !== 'archived' && row.orderIndex < chapter.orderIndex), { orderIndex: 'desc' }).slice(0, query.values[3] as number).reverse().map((row) => latest(row.id)).filter(Boolean),
+        }];
+      }
+      if (query.sql.includes('FROM "Volume"')) {
+        calls['planning.aggregate'] = (calls['planning.aggregate'] ?? 0) + 1;
+        const [volumeId, projectId, , chapterId] = query.values;
+        return [{
+          volume: volumes.find((row) => row.id === volumeId && row.projectId === projectId && !row.deletedAt) ?? null,
+          chapterPlan: orderRows(chapterPlans.filter((row) => row.projectId === projectId && row.chapterId === chapterId && !row.deletedAt && row.status !== 'archived'), { createdAt: 'desc' }).find((row) => row.canonStatus === 'confirmed')
+            ?? chapterPlans.find((row) => row.projectId === projectId && row.chapterId === chapterId && row.canonStatus === 'draft' && !row.deletedAt) ?? null,
+        }];
+      }
+      calls['scenes.aggregate'] = (calls['scenes.aggregate'] ?? 0) + 1;
+      const projectId = query.values[0], chapterId = query.values[1];
+      const latest = (rows: AnyRecord[], sceneId: string) => orderRows(rows.filter((row) => row.projectId === projectId && row.chapterId === chapterId && row.sceneId === sceneId && !row.deletedAt && row.canonStatus === 'confirmed'), { createdAt: 'desc' })[0] ?? null;
+      return orderRows(scenes.filter((row) => row.projectId === projectId && row.chapterId === chapterId && !row.deletedAt && row.canonStatus !== 'archived'), [{ orderIndex: 'asc' }, { createdAt: 'asc' }]).map((scene) => ({
+        scene: { ...scene },
+        plan: scenePlans.find((row) => row.projectId === projectId && row.chapterId === chapterId && row.sceneId === scene.id && row.id === scene.currentPlanId && !row.deletedAt && row.canonStatus !== 'archived')
+          ?? latest(scenePlans, scene.id)
+          ?? scenePlans.find((row) => row.projectId === projectId && row.chapterId === chapterId && row.sceneId === scene.id && row.canonStatus === 'draft' && !row.deletedAt) ?? null,
+        version: query.sql.includes('FROM "SceneVersion"') ? sceneVersions.find((row) => row.projectId === projectId && row.chapterId === chapterId && row.sceneId === scene.id && row.id === scene.currentVersionId && !row.deletedAt) ?? null : null,
+        summary: latest(sceneSummaries, scene.id), handoff: latest(sceneHandoffs, scene.id),
+      }));
+    },
     project: makeModel(projects, 'project'),
     volume: makeModel(volumes, 'volume'),
     chapter: makeModel(chapters, 'chapter'),
@@ -159,8 +196,55 @@ function createPrismaStub() {
     relationship: makeModel([], 'relationship'),
   };
 
-  return { data: { contextSnapshots, scenes, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, projects, chapters, generatedDrafts }, prisma, calls };
+  return { data: { contextSnapshots, scenes, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, projects, chapters, generatedDrafts, chapterPlans }, prisma, calls };
 }
+
+test('all planning, story and writing paths preserve complete ordered outputs', async () => {
+  const cases = [
+    { purpose: 'generate_project_profile', userInput: '故事', userGuidance: '指导' },
+    { purpose: 'generate_volume' },
+    { purpose: 'generate_chapter_plan' },
+    { purpose: 'generate_chapter_plan', volumeId: 'volume-1' },
+    { purpose: 'generate_chapter_plan', planId: 'chapter-plan-confirmed' },
+    { purpose: 'generate_chapter_plan', planId: 'chapter-plan-draft' },
+    { purpose: 'generate_chapter', chapterId: 'chapter-1' },
+    { purpose: 'summarize_chapter', chapterId: 'chapter-1' },
+    { purpose: 'generate_chapter_scenes', chapterId: 'chapter-1' },
+    { purpose: 'generate_scene_plan', sceneId: 'scene-2' },
+    { purpose: 'generate_scene', sceneId: 'scene-2' },
+    { purpose: 'summarize_scene', sceneId: 'scene-2' },
+    { purpose: 'generate_characters', selectedCharacterIds: ['character-draft'], count: 2 },
+    { purpose: 'generate_locations', selectedLocationIds: ['location-1'], count: 1 },
+  ] as const;
+  const expected = [
+    '43ae3d78b6a1b0e4506be0650f0358067c70af0a76dd5a0696c91bdd9b19b72e',
+    'faf3c8a52081dbd21a1c9334744a49e399efca829ec98b47b11b9d4648f361b4',
+    'e5b287ed9d60f6a3c6aa825dd868190b69507efb4381e2da3bec4ecbe711fdad',
+    '46c67f5ccbdc6d33598dae43197b67d5f1c05d96a7542d9cd71175b07d863b7c',
+    '25bfc88b66ec5b279765f04e7b243280e3810ad52329971406cad435c9ca5899',
+    'f71771149066048cd0595ae51b5f39c4b0db7b5522177950559449a16e3388f8',
+    '6d862c49acd4cbff5d0e57e9517c845bc5fa828ac68591759d3a061e065d0bdf',
+    'ca2b62d5bc52bd196664e1889e7892e2896b1b4f26960556f85fb1c0534e779c',
+    'b1543270f209d41fcc99d0d56f07e829cd6056a9a9bd616d8645ad63cf2c001d',
+    '6a48640730ff6eea3f0af6ac2369382a2e3218c14f5231bf9e125bc43c67a34e',
+    '6f287667804ea2b48351cb696c9b7cac0a3df0a48f5c51bae38ee64049d27f8f',
+    '6f3240cda710a14eb97d87ff22c554e2ca2a6821e52d45f1846bd1d1a9f42904',
+    'e528708a3e39d633d4284ce88c78d3acfa04b512e748ca0cadd86c3281748108',
+    '8d0479606682b5f43f575a6f7f6c6fbe14448d036b46c44bed0ff430b5d3964e',
+  ];
+  const fingerprints = [];
+  for (const dto of cases) {
+    const { prisma, data } = createPrismaStub();
+    data.chapterPlans[0].volumeId = null;
+    data.chapterPlans[1].volumeId = 'volume-1';
+    data.sceneVersions.push({ id: 'v2', projectId: 'project-1', chapterId: 'chapter-1', sceneId: 'scene-2', content: ' 已激活正文 ', wordCount: 6, source: 'user', deletedAt: null });
+    data.scenes[1].currentVersionId = 'v2';
+    const builder = new ContextBuilderService(prisma as any);
+    const result = await builder.preview('project-1', { ...dto, selectedDraftIds: ['draft-1'], userGuidance: '指导' } as any);
+    fingerprints.push(createHash('sha256').update(JSON.stringify(result)).digest('hex'));
+  }
+  assert.deepEqual(fingerprints, expected);
+});
 
 test('ten scenes use only batch assembly and preserve ordered source references', async () => {
   for (const purpose of ['generate_chapter', 'summarize_chapter', 'generate_chapter_scenes'] as const) {
@@ -191,11 +275,9 @@ test('ten scenes use only batch assembly and preserve ordered source references'
       const refs = built.sourceRefs.filter((ref) => [ `s${index}`, `p${index}`, `v${index}`, `sum${index}`, `h${index}` ].includes(ref.id));
       assert.deepEqual(refs.map((ref) => ref.id), purpose === 'generate_chapter' ? [`s${index}`, `p${index}`, `v${index}`, `sum${index}`, `h${index}`] : [`s${index}`, `p${index}`, `sum${index}`, `h${index}`]);
     }
-    assert.equal(calls['scene-plan.findMany'], 1);
-    assert.equal(calls['scene-version.findMany'] ?? 0, purpose === 'generate_chapter' ? 1 : 0);
-    assert.equal(calls['scene-summary.findMany'], 1);
-    assert.equal(calls['scene-handoff.findMany'], 1);
-    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter' ? 21 : purpose === 'summarize_chapter' ? 20 : 23);
+    assert.equal(calls['scenes.aggregate'], 1);
+    for (const table of ['scene-plan', 'scene-version', 'scene-summary', 'scene-handoff']) assert.equal(calls[`${table}.findMany`] ?? 0, 0);
+    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter_scenes' ? 16 : 12);
     console.log('T03 full Prisma reads', purpose, calls, 'total', Object.values(calls).reduce((sum, count) => sum + count, 0));
   }
 });
@@ -208,15 +290,40 @@ test('real generation consumes preview context once and snapshot reuse does not 
   const generation = new SceneWritingGenerationService(builder, {} as any, execution as any);
   const dto = { chapterId: 'chapter-1', previousChapterCount: 0, mode: 'draft' as const };
   await generation.previewChapterVersion('project-1', dto);
-  const assemblyReads = calls['scene-plan.findMany'];
+  const assemblyReads = calls['character.findMany'];
   await generation.generateChapterVersion('project-1', dto, true);
   assert.equal(starts, 1);
   assert.equal(data.contextSnapshots.length, 1);
-  assert.equal(calls['scene-plan.findMany'], assemblyReads);
+  assert.equal(calls['character.findMany'], assemblyReads);
   await builder.preview('project-1', { purpose: 'generate_chapter', chapterId: 'chapter-1', previousChapterCount: 0 });
-  assert.equal(calls['scene-plan.findMany'], assemblyReads + 1);
+  assert.equal(calls['character.findMany'], assemblyReads + 1);
   await builder.createSnapshot('project-1', { purpose: 'generate_chapter', chapterId: 'chapter-1', previousChapterCount: 0 });
-  assert.equal(calls['scene-plan.findMany'], assemblyReads + 1);
+  assert.equal(calls['character.findMany'], assemblyReads + 1);
+});
+
+test('chapter generation rejects cached deleted, archived, moved or repointed scene sources', async () => {
+  for (const change of ['delete', 'archive', 'move', 'version', 'plan'] as const) {
+    const { prisma, data } = createPrismaStub();
+    data.scenes[0].currentVersionId = 'v1';
+    data.sceneVersions.push({ id: 'v1', projectId: 'project-1', chapterId: 'chapter-1', sceneId: 'scene-1', content: 'revoked body', deletedAt: null });
+    const builder = new ContextBuilderService(prisma as any);
+    const captured: AnyRecord[] = [];
+    const execution = { async start(input: AnyRecord) { captured.push(input.context); await builder.saveSnapshot(input.context); return { taskId: 'test', created: true }; } };
+    const generation = new SceneWritingGenerationService(builder, {} as any, execution as any);
+    const dto = { chapterId: 'chapter-1', mode: 'draft' as const, previousChapterCount: 0 };
+    await generation.previewChapterVersion('project-1', dto);
+    const scene = data.scenes[0];
+    if (change === 'delete') scene.deletedAt = new Date();
+    if (change === 'archive') scene.canonStatus = 'archived';
+    if (change === 'move') scene.chapterId = 'other-chapter';
+    if (change === 'version') scene.currentVersionId = null;
+    if (change === 'plan') scene.currentPlanId = null;
+    await generation.generateChapterVersion('project-1', dto, true);
+    const cold = await new ContextBuilderService(prisma as any).preview('project-1', { purpose: 'generate_chapter', chapterId: 'chapter-1', previousChapterCount: 0 });
+    assert.deepEqual(captured[0].payload.scenes, cold.payload.scenes, change);
+    assert.deepEqual(captured[0].sourceRefs, cold.sourceRefs, change);
+    assert.deepEqual(data.contextSnapshots[0].payload.scenes, cold.payload.scenes, change);
+  }
 });
 
 test('preview cache isolates parameters, scope, expiry, errors and revoked boundaries', async (t) => {
@@ -228,20 +335,20 @@ test('preview cache isolates parameters, scope, expiry, errors and revoked bound
   first.payload.project.title = 'caller mutation';
   const second = await builder.preview('project-1', dto);
   assert.equal(second.payload.project.title, '星海遗民');
-  assert.equal(calls['scene-plan.findMany'], 1);
+  assert.equal(calls['character.findMany'], 1);
   await builder.preview('project-1', dto);
   await builder.preview('project-1', { ...dto, userGuidance: 'different' });
-  assert.equal(calls['scene-plan.findMany'], 3);
+  assert.equal(calls['character.findMany'], 3);
   await assert.rejects(() => builder.preview('project-2', dto), NotFoundException);
   await assert.rejects(() => builder.preview('project-1', { ...dto, previousChapterCount: -1 }), BadRequestException);
   t.mock.method(Date, 'now', () => 11000);
   await builder.preview('project-1', dto);
-  assert.equal(calls['scene-plan.findMany'], 4);
+  assert.equal(calls['character.findMany'], 4);
   data.chapters[1].status = 'archived';
   await assert.rejects(() => builder.preview('project-1', dto), NotFoundException);
   data.chapters[1].status = 'draft';
   await builder.preview('project-1', dto);
-  assert.equal(calls['scene-plan.findMany'], 5);
+  assert.equal(calls['character.findMany'], 5);
   data.projects[0].deletedAt = new Date();
   await assert.rejects(() => builder.preview('project-1', dto), NotFoundException);
 });
@@ -252,12 +359,12 @@ test('preview cache retains only fifty entries and detects changed selected sour
   const dto = { purpose: 'generate_chapter' as const, chapterId: 'chapter-1', previousChapterCount: 0 };
   for (let index = 0; index < 51; index++) await builder.preview('project-1', { ...dto, userGuidance: String(index) });
   await builder.preview('project-1', { ...dto, userGuidance: '0' });
-  assert.equal(calls['scene-plan.findMany'], 52);
+  assert.equal(calls['character.findMany'], 52);
   await builder.preview('project-1', { ...dto, selectedDraftIds: ['draft-1'] });
   data.generatedDrafts.find((draft) => draft.id === 'draft-1')!.status = 'applied';
   const fresh = await builder.preview('project-1', { ...dto, selectedDraftIds: ['draft-1'] });
   assert.equal(fresh.payload.selectedDrafts.length, 0);
-  assert.equal(calls['scene-plan.findMany'], 54);
+  assert.equal(calls['character.findMany'], 54);
 });
 
 test('token estimates match JSON with numbers, unicode and escaping', async () => {
@@ -314,7 +421,7 @@ test('minimum chapter reads still include all eight domains and boundaries', asy
     data.scenes[0].currentVersionId = 'v1';
     data.sceneVersions.push({ id: 'v1', sceneId: 'scene-1', projectId: 'project-1', chapterId: 'chapter-1', deletedAt: null, content: '正文' });
     await new ContextBuilderService(prisma as any).preview('project-1', { purpose, chapterId: 'chapter-1', previousChapterCount: 0 });
-    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter' ? 18 : 17);
+    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), 12);
     console.log('T03 minimum Prisma reads', purpose, calls);
   }
 });
@@ -333,7 +440,18 @@ test('scene recap preserves only last handoff, version provenance and recap fiel
 if (process.env.T03_TEST_DATABASE_URL) test('isolated PostgreSQL counts complete contexts and real preview to generation', async () => {
   const prisma = new PrismaClient({ datasourceUrl: process.env.T03_TEST_DATABASE_URL, log: [{ emit: 'event', level: 'query' }] });
   const queries: string[] = [];
-  prisma.$on('query', (event) => { queries.push(event.query); });
+  let countBoundary: (() => void) | undefined;
+  prisma.$on('query', (event) => {
+    if (event.query.includes('t03-count-boundary')) countBoundary?.();
+    else queries.push(event.query);
+  });
+  const finishQueryEvents = async () => {
+    const delivered = new Promise<void>((resolve) => { countBoundary = resolve; });
+    // This instrument-only sentinel is excluded above; all business SQL remains counted.
+    await prisma.$queryRaw`SELECT 't03-count-boundary'`;
+    await delivered;
+    countBoundary = undefined;
+  };
   const project = await prisma.project.create({ data: { title: 'T03 integration' } });
   try {
     const volume = await prisma.volume.create({ data: { projectId: project.id, title: '卷' } });
@@ -352,6 +470,68 @@ if (process.env.T03_TEST_DATABASE_URL) test('isolated PostgreSQL counts complete
       await prisma.sceneHandoff.create({ data: { projectId: project.id, chapterId: chapter.id, sceneId: scene.id, canonStatus: 'confirmed' } });
     }
     const builder = new ContextBuilderService(prisma as any);
+    const planning = new PlanningService(prisma as any);
+    queries.splice(0);
+    const planningProfile = await planning.findChapterPlanningProfile(project.id, chapter.id, volume.id);
+    assert.equal(queries.length, 1);
+    assert.deepEqual(planningProfile.volume, await planning.findActiveVolume(project.id, volume.id));
+    assert.deepEqual(planningProfile.chapterPlan, await planning.findChapterPlanForContext(project.id, chapter.id));
+    const scenesService = new ScenesService(prisma as any);
+    queries.splice(0);
+    const profiles = await scenesService.listChapterSceneProfilesForContext(project.id, chapter.id, true);
+    assert.equal(queries.length, 1);
+    assert.equal(profiles.scenes.length, 10);
+    assert.deepEqual(profiles.scenes, await scenesService.listChapterScenes(project.id, chapter.id));
+    for (const scene of profiles.scenes) {
+      assert.deepEqual(profiles.plans.get(scene.id), await scenesService.findPlanForContext(project.id, scene));
+      assert.deepEqual(profiles.versions.get(scene.id), await scenesService.findCurrentVersionForContext(project.id, scene));
+      assert.deepEqual(profiles.summaries.find((row) => row.sceneId === scene.id), await scenesService.findConfirmedSummary(project.id, chapter.id, scene.id));
+      assert.deepEqual(profiles.handoffs.find((row) => row.sceneId === scene.id), await scenesService.findConfirmedHandoff(project.id, chapter.id, scene.id));
+    }
+    const firstScene = profiles.scenes[0];
+    const confirmedPlan = await prisma.scenePlan.create({ data: { projectId: project.id, chapterId: chapter.id, sceneId: firstScene.id, canonStatus: 'confirmed', constraints: { nested: [true, '中文'] } } });
+    const newestDraft = await prisma.scenePlan.create({ data: { projectId: project.id, chapterId: chapter.id, sceneId: firstScene.id, canonStatus: 'draft' } });
+    await prisma.sceneSummary.create({ data: { projectId: project.id, chapterId: chapter.id, sceneId: firstScene.id, summary: '最新', canonStatus: 'confirmed', newFacts: [{ nested: 'value' }] } });
+    await prisma.sceneSummary.create({ data: { projectId: project.id, chapterId: chapter.id, sceneId: firstScene.id, summary: '已删', canonStatus: 'confirmed', deletedAt: new Date() } });
+    for (const currentPlanId of [firstScene.currentPlanId, null, newestDraft.id]) {
+      await prisma.scene.update({ where: { id: firstScene.id }, data: { currentPlanId } });
+      const scene = await prisma.scene.findUniqueOrThrow({ where: { id: firstScene.id } });
+      const aggregated = await scenesService.listChapterSceneProfilesForContext(project.id, chapter.id, true);
+      assert.deepEqual(aggregated.plans.get(scene.id), await scenesService.findPlanForContext(project.id, scene));
+      assert.deepEqual(aggregated.summaries.find((row) => row.sceneId === scene.id), await scenesService.findConfirmedSummary(project.id, chapter.id, scene.id));
+      if (!currentPlanId) assert.equal(aggregated.plans.get(scene.id)?.id, confirmedPlan.id);
+    }
+    await prisma.scene.update({ where: { id: firstScene.id }, data: { currentPlanId: firstScene.currentPlanId, currentVersionId: profiles.scenes[1].currentVersionId } });
+    assert.equal((await scenesService.listChapterSceneProfilesForContext(project.id, chapter.id, true)).versions.has(firstScene.id), false);
+    await prisma.scene.update({ where: { id: firstScene.id }, data: { currentVersionId: firstScene.currentVersionId } });
+    await prisma.$transaction(async (tx) => {
+      queries.splice(0);
+      await planning.withClient(tx).findChapterPlanningProfile(project.id, chapter.id, volume.id);
+      assert.equal(queries.length, 1);
+      queries.splice(0);
+      await scenesService.withClient(tx).listChapterSceneProfilesForContext(project.id, chapter.id, false);
+      assert.equal(queries.length, 1);
+      assert.equal(queries[0].includes('"SceneVersion"'), false);
+    });
+    const chapterPlan = await prisma.chapterPlan.findFirstOrThrow({ where: { chapterId: chapter.id } });
+    const draftPlan = await prisma.chapterPlan.create({ data: { projectId: project.id, chapterId: chapter.id, canonStatus: 'draft', title: 'fallback' } });
+    assert.equal((await planning.findChapterPlanningProfile(project.id, chapter.id, volume.id)).chapterPlan?.id, chapterPlan.id);
+    await prisma.chapterPlan.update({ where: { id: chapterPlan.id }, data: { status: 'archived' } });
+    assert.equal((await planning.findChapterPlanningProfile(project.id, chapter.id, volume.id)).chapterPlan?.id, draftPlan.id);
+    await prisma.chapterPlan.update({ where: { id: chapterPlan.id }, data: { status: 'planned' } });
+    console.log('T03 aggregate semantics: current/confirmed/draft, nested JSON, soft-delete, paired pointers and transaction one-SQL verified');
+    queries.splice(0);
+    await prisma.scene.findMany({
+      where: { projectId: project.id, chapterId: chapter.id, deletedAt: null },
+      include: {
+        plans: { where: { deletedAt: null, canonStatus: { not: 'archived' } }, orderBy: { createdAt: 'desc' } },
+        versions: { where: { deletedAt: null } },
+        summaries: { where: { deletedAt: null, canonStatus: 'confirmed' }, orderBy: { createdAt: 'desc' } },
+        handoffs: { where: { deletedAt: null, canonStatus: 'confirmed' }, orderBy: { createdAt: 'desc' } },
+      },
+    });
+    assert.equal(queries.length, 5);
+    console.log('T03 ordinary scene relation include SQL', queries.length);
     await prisma.$transaction(async (tx) => {
       const scenes = new ScenesService(prisma as any).withClient(tx);
       for (const read of [
@@ -373,14 +553,23 @@ if (process.env.T03_TEST_DATABASE_URL) test('isolated PostgreSQL counts complete
       assert.equal(queries.length, 0);
     });
     console.log('T03 PostgreSQL T01 handoff: six methods each one SQL in transaction; empty collections zero');
+    queries.splice(0);
+    const progress = await new ChaptersService(prisma as any).listChaptersProgress(project.id);
+    await finishQueryEvents();
+    assert.equal(queries.length, 6);
+    assert.equal(progress.items.find((item) => item.chapterId === chapter.id)?.sceneCount, 10);
+    console.log('T03 integrated T01 chapter progress SQL', queries.length);
     for (const purpose of ['generate_chapter', 'summarize_chapter'] as const) {
       queries.splice(0);
       const result = await builder.preview(project.id, { purpose, chapterId: chapter.id });
+      await finishQueryEvents();
       assert.equal(result.payload.scenes.length, 10);
       const sceneReads = queries.filter((query) => /FROM "public"\."Scene(?:Plan|Version|Summary|Handoff)"/.test(query)).length;
-      assert.equal(sceneReads, purpose === 'generate_chapter' ? 4 : 3);
-      assert.equal(queries.length, purpose === 'generate_chapter' ? 25 : 24);
-      console.log('T03 PostgreSQL complete count', purpose, queries.length, 'scene children', sceneReads);
+      assert.equal(sceneReads, 0);
+      assert.equal(queries.filter((query) => query.includes('to_jsonb(s) AS scene')).length, 1);
+      console.log('T03 cold query tables', purpose, queries.map((query) => query.match(/FROM\s+"(?:public"\.")?(\w+)"/)?.[1] ?? 'aggregate'));
+      assert.equal(queries.length, 12);
+      console.log('T03 PostgreSQL complete count', purpose, queries.length, 'scene profile SQL=1, individual scene children', sceneReads);
     }
     const generationBuilder = new ContextBuilderService(prisma as any);
     const execution = { async start(input: AnyRecord) { await generationBuilder.saveSnapshot(input.context); return { taskId: 'test', created: true }; } };
@@ -388,19 +577,81 @@ if (process.env.T03_TEST_DATABASE_URL) test('isolated PostgreSQL counts complete
     const dto = { chapterId: chapter.id, mode: 'draft' as const, previousChapterCount: 3 };
     queries.splice(0);
     await generation.previewChapterVersion(project.id, dto);
-    assert.equal(queries.length, 25);
+    await finishQueryEvents();
+    assert.equal(queries.length, 12);
     queries.splice(0);
     await generation.generateChapterVersion(project.id, dto, true);
+    await finishQueryEvents();
     assert.equal(queries.filter((query) => /FROM "public"\."Scene(?:Plan|Version|Summary|Handoff)"/.test(query)).length, 0);
     assert.equal(queries.filter((query) => /INSERT INTO "public"\."ContextSnapshot"/.test(query)).length, 1);
-    console.log('T03 PostgreSQL generation after preview', queries.length, 'SQL, scene rebuild=0, snapshot insert=1');
+    assert.equal(queries.length, 5);
+    assert.equal(queries.filter((query) => query.includes('to_jsonb(s) AS scene')).length, 1);
+    assert.equal(queries.filter((query) => /FROM "public"\."(?:Character|Location|Faction|Species|WorldRule|WorldItem|StoryItem|Ability)"/.test(query)).length, 0);
+    console.log('T03 PostgreSQL generation after preview', queries.length, 'SQL, scene validation=1, full context rebuild=0, asset reads=0, snapshot insert=1');
+    const sourceTask = await prisma.generationTask.create({ data: { projectId: project.id, type: 'generateChapter' } });
+    const draft = await prisma.generatedDraft.create({ data: { projectId: project.id, targetType: 'chapter_version', targetId: chapter.id, draftType: 'write', sourceTaskId: sourceTask.id, payload: { content: 'selected' } } });
+    queries.splice(0);
+    await new ContextBuilderService(prisma as any).preview(project.id, { purpose: 'generate_chapter', chapterId: chapter.id, selectedDraftIds: [draft.id] });
+    await finishQueryEvents();
+    assert.equal(queries.length, 13);
+    console.log('T03 PostgreSQL explicit selected draft cold SQL', queries.length);
     await prisma.chapter.update({ where: { id: chapter.id }, data: { volumeId: null, currentVersionId: null } });
     for (const purpose of ['generate_chapter', 'summarize_chapter'] as const) {
       queries.splice(0);
       await new ContextBuilderService(prisma as any).preview(project.id, { purpose, chapterId: chapter.id, previousChapterCount: 0 });
-      assert.equal(queries.length, purpose === 'generate_chapter' ? 18 : 17);
+      await finishQueryEvents();
+      assert.equal(queries.length, 12);
       console.log('T03 PostgreSQL minimum', purpose, queries.length);
     }
+  } finally {
+    await prisma.project.delete({ where: { id: project.id } });
+    await prisma.$disconnect();
+  }
+});
+
+if (process.env.T03_TEST_DATABASE_URL) test('PostgreSQL generation cannot save revoked scene sources from preview cache', async () => {
+  const prisma = new PrismaClient({ datasourceUrl: process.env.T03_TEST_DATABASE_URL });
+  const project = await prisma.project.create({ data: { title: 'C1 revocation' } });
+  try {
+    const chapter = await prisma.chapter.create({ data: { projectId: project.id, title: '目标' } });
+    const destination = await prisma.chapter.create({ data: { projectId: project.id, title: '移动目标' } });
+    const service = new ScenesService(prisma as any);
+    for (const change of ['delete', 'archive', 'move', 'version', 'plan', 'deleted_version', 'summary', 'handoff'] as const) {
+      const scene = await service.createScene(project.id, chapter.id, { title: change });
+      const version = await service.createVersion(project.id, scene.id, { content: 'revoked scene body' });
+      const plan = await service.createPlan(project.id, scene.id, { title: 'current draft' });
+      await service.activateVersion(project.id, scene.id, version.id);
+      await service.activatePlan(project.id, scene.id, plan.id);
+      const summary = await prisma.sceneSummary.create({ data: { projectId: project.id, chapterId: chapter.id, sceneId: scene.id, summary: '已确认', canonStatus: 'confirmed' } });
+      const handoff = await prisma.sceneHandoff.create({ data: { projectId: project.id, chapterId: chapter.id, sceneId: scene.id, canonStatus: 'confirmed' } });
+      const builder = new ContextBuilderService(prisma as any);
+      let context: AnyRecord | undefined;
+      const execution = { async start(input: AnyRecord) { context = input.context; await builder.saveSnapshot(input.context); return { taskId: 'test', created: true }; } };
+      const generation = new SceneWritingGenerationService(builder, {} as any, execution as any);
+      const dto = { chapterId: chapter.id, mode: 'draft' as const, previousChapterCount: 0 };
+      await generation.previewChapterVersion(project.id, dto);
+      if (change === 'delete') await service.deleteScene(project.id, scene.id);
+      if (change === 'archive') await service.archiveScene(project.id, scene.id);
+      if (change === 'move') await prisma.scene.update({ where: { id: scene.id }, data: { chapterId: destination.id } });
+      if (change === 'deleted_version') await prisma.sceneVersion.update({ where: { id: version.id }, data: { deletedAt: new Date() } });
+      if (change === 'summary') await prisma.sceneSummary.update({ where: { id: summary.id }, data: { deletedAt: new Date() } });
+      if (change === 'handoff') await prisma.sceneHandoff.update({ where: { id: handoff.id }, data: { canonStatus: 'archived' } });
+      if (change === 'version') {
+        const replacement = await service.createVersion(project.id, scene.id, { content: 'replacement' });
+        await service.activateVersion(project.id, scene.id, replacement.id);
+      }
+      if (change === 'plan') {
+        const replacement = await service.createPlan(project.id, scene.id, { title: 'replacement' });
+        await service.activatePlan(project.id, scene.id, replacement.id);
+      }
+      await generation.generateChapterVersion(project.id, dto, true);
+      const cold = await new ContextBuilderService(prisma as any).preview(project.id, { purpose: 'generate_chapter', chapterId: chapter.id, previousChapterCount: 0 });
+      assert.deepEqual(context!.payload.scenes, cold.payload.scenes, change);
+      assert.deepEqual(context!.sourceRefs, cold.sourceRefs, change);
+      const snapshot = await prisma.contextSnapshot.findFirstOrThrow({ where: { projectId: project.id }, orderBy: { createdAt: 'desc' } });
+      assert.deepEqual((snapshot.payload as AnyRecord).scenes, cold.payload.scenes, change);
+    }
+    console.log('T03 C1 PostgreSQL delete/archive/move/version/plan revocation: generation and snapshots equal cold context');
   } finally {
     await prisma.project.delete({ where: { id: project.id } });
     await prisma.$disconnect();

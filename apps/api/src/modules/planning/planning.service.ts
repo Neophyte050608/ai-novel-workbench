@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { CanonStatus, ChapterStatus } from '@prisma/client';
-import type { Prisma } from '@prisma/client';
+import { CanonStatus, ChapterStatus, Prisma, type Volume, type ChapterPlan } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateChapterPlanDto } from './dto/create-chapter-plan.dto';
 import { CreateVolumeDto } from './dto/create-volume.dto';
@@ -82,6 +81,26 @@ export class PlanningService {
 
   findActiveChapterPlan(projectId: string, planId: string, client: Prisma.TransactionClient = this.prisma) {
     return client.chapterPlan.findFirst({ where: { id: planId, projectId, deletedAt: null } });
+  }
+
+  async findChapterPlanningProfile(projectId: string, chapterId: string, volumeId: string | null) {
+    const [row] = await this.prisma.$queryRaw<Array<{ volume: Volume | null; chapterPlan: ChapterPlan | null }>>(Prisma.sql`
+      SELECT
+        (SELECT to_jsonb(v) FROM "Volume" v WHERE v.id = ${volumeId} AND v."projectId" = ${projectId} AND v."deletedAt" IS NULL) AS volume,
+        (SELECT to_jsonb(p) FROM "ChapterPlan" p
+         WHERE p."projectId" = ${projectId} AND p."chapterId" = ${chapterId} AND p."deletedAt" IS NULL
+           AND p.status <> 'archived' AND p."canonStatus" IN ('confirmed', 'draft')
+         ORDER BY CASE WHEN p."canonStatus" = 'confirmed' THEN 0 ELSE 1 END, p."createdAt" DESC LIMIT 1) AS "chapterPlan"
+    `);
+    for (const record of [row.volume, row.chapterPlan]) {
+      if (record) {
+        for (const key of ['createdAt', 'updatedAt', 'deletedAt'] as const) {
+          const value = record[key];
+          if (value) record[key] = new Date(typeof value === 'string' ? `${value}Z` : value);
+        }
+      }
+    }
+    return row;
   }
 
   listVolumesForContext(projectId: string) {

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, type Scene, type ScenePlan, type SceneVersion, type SceneSummary, type SceneHandoff } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateSceneDto } from './dto/create-scene.dto';
 import { UpdateSceneDto } from './dto/update-scene.dto';
@@ -107,6 +108,50 @@ export class ScenesService {
 
   listChapterScenes(projectId: string, chapterId: string) {
     return this.prisma.scene.findMany({ where: { projectId, chapterId, deletedAt: null }, orderBy: sceneOrderBy });
+  }
+
+  async listChapterSceneProfilesForContext(projectId: string, chapterId: string, includeVersion: boolean) {
+    const version = includeVersion ? Prisma.sql`
+      (SELECT to_jsonb(v) FROM "SceneVersion" v WHERE v.id = s."currentVersionId" AND v."sceneId" = s.id
+       AND v."projectId" = ${projectId} AND v."chapterId" = ${chapterId} AND v."deletedAt" IS NULL)
+    ` : Prisma.sql`NULL::jsonb`;
+    const rows = await this.prisma.$queryRaw<Array<{ scene: Scene; plan: ScenePlan | null; version: SceneVersion | null; summary: SceneSummary | null; handoff: SceneHandoff | null }>>(Prisma.sql`
+      SELECT to_jsonb(s) AS scene,
+        (SELECT to_jsonb(p) FROM "ScenePlan" p WHERE p."sceneId" = s.id
+         AND p."projectId" = ${projectId} AND p."chapterId" = ${chapterId} AND p."deletedAt" IS NULL AND p."canonStatus" <> 'archived'
+         ORDER BY CASE WHEN p.id = s."currentPlanId" THEN 0 WHEN p."canonStatus" = 'confirmed' THEN 1 ELSE 2 END, p."createdAt" DESC LIMIT 1) AS plan,
+        ${version} AS version,
+        (SELECT to_jsonb(m) FROM "SceneSummary" m WHERE m."sceneId" = s.id
+         AND m."projectId" = ${projectId} AND m."chapterId" = ${chapterId} AND m."deletedAt" IS NULL AND m."canonStatus" = 'confirmed'
+         ORDER BY m."createdAt" DESC LIMIT 1) AS summary,
+        (SELECT to_jsonb(h) FROM "SceneHandoff" h WHERE h."sceneId" = s.id
+         AND h."projectId" = ${projectId} AND h."chapterId" = ${chapterId} AND h."deletedAt" IS NULL AND h."canonStatus" = 'confirmed'
+         ORDER BY h."createdAt" DESC LIMIT 1) AS handoff
+      FROM "Scene" s WHERE s."projectId" = ${projectId} AND s."chapterId" = ${chapterId} AND s."deletedAt" IS NULL AND s."canonStatus" <> 'archived'
+      ORDER BY s."orderIndex" ASC, s."createdAt" ASC
+    `);
+    const plans = new Map<string, ScenePlan>(), versions = new Map<string, NonNullable<Awaited<ReturnType<ScenesService['findCurrentVersionForContext']>>>>();
+    const summaries: SceneSummary[] = [], handoffs: SceneHandoff[] = [];
+    for (const row of rows) {
+      for (const record of [row.scene, row.plan, row.version, row.summary, row.handoff]) {
+        if (record) {
+          for (const key of ['createdAt', 'updatedAt', 'deletedAt'] as const) {
+            const value = record[key];
+            if (value) record[key] = new Date(typeof value === 'string' ? `${value}Z` : value);
+          }
+        }
+      }
+      if (row.plan) plans.set(row.scene.id, row.plan);
+      if (row.version) {
+        const { id, content, wordCount, source, changeSummary, createdAt, updatedAt } = row.version;
+        versions.set(row.scene.id, { id, content, wordCount, source, changeSummary, createdAt, updatedAt });
+      }
+      if (row.summary) summaries.push(row.summary);
+      if (row.handoff) handoffs.push(row.handoff);
+    }
+    summaries.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    handoffs.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return { scenes: rows.map((row) => row.scene), plans, versions, summaries, handoffs };
   }
 
   listProjectScenesForProgress(projectId: string) {
