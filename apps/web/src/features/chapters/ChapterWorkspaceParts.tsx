@@ -76,14 +76,14 @@ export function ChapterMetadataDialog({ modal, onClose, saving, onSave, setFormA
       <Form.Input field="title" label={isChapter ? '章节标题' : '场景标题'} rules={isChapter ? [{ required: true, message: '请填写章节标题' }] : undefined} />
       {isChapter && <Form.Input field="plannedTitle" label="计划标题" />}
       <Form.TextArea field="goal" label={isChapter ? '章节目标' : '场景目标'} autosize={{ minRows: 3, maxRows: 8 }} />
-      <div className="spirit-form-grid">
+      <div className="spirit-form-grid paper-form-grid">
         <Form.InputNumber field="orderIndex" label="排序" style={{ width: '100%' }} />
         <Form.Select field="status" label="状态" style={{ width: '100%' }}>{options.map(option =>
           <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>
       </div>
       {!isChapter && <>
         <Form.Input field="storyTimeLabel" label="故事时间" />
-        <div className="spirit-form-grid">
+        <div className="spirit-form-grid paper-form-grid">
           <Form.Select field="povCharacterId" label="POV 人物" showClear style={{ width: '100%' }}>{characters.map(option =>
             <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>
           <Form.Select field="primaryLocationId" label="主要地点" showClear style={{ width: '100%' }}>{locations.map(option =>

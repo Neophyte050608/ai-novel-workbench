@@ -1,6 +1,5 @@
 import { Modal } from '@douyinfe/semi-ui';
 import type { ComponentProps, ReactNode } from 'react';
-import './editorDialog.css';
 
 type EditorDialogProps = {
   title: ReactNode;
@@ -27,5 +26,3 @@ export function EditorDialog({ size = 'standard', footer = null, ...props }: Edi
   };
   return <Modal {...modalProps} />;
 }
-import '../semi/semiTheme.css';
-import './formLayout.css';

@@ -63,3 +63,26 @@
 @media (prefers-reduced-motion: reduce) {
   .spirit-tracing-sheet *, .spirit-tracing-sheet .semi-modal-content { animation: none; transition: none; }
 }
+
+/* AI workflow slots: shared portal geometry; domain content stays in features. */
+.spirit-tracing-sheet .paper-toolbar--ribbon { display: flex; align-items: center; gap: 8px; }
+.spirit-tracing-sheet .paper-toolbar--ribbon > .generation-sources { flex: none; max-width: 210px; }
+.spirit-tracing-sheet .paper-toolbar--ribbon > .semi-button { flex: none; }
+.spirit-tracing-sheet .paper-form-grid--ai-body { gap: 10px; }
+.spirit-tracing-sheet .paper-card--ai-banner { border: 0; border-bottom: 1px solid var(--spirit-border); border-radius: 0; background: transparent; padding: 4px 0 8px; }
+.spirit-tracing-sheet .paper-card--ai-banner > .book-spirit-avatar { display: none; }
+.spirit-tracing-sheet .paper-list--ai-modes,
+.spirit-tracing-sheet .paper-list--ai-modes.is-four { display: flex; flex-wrap: wrap; gap: 6px; }
+.spirit-tracing-sheet .paper-list-item--ai-mode { padding: 6px 10px; flex: 1; min-width: 100px; }
+.spirit-tracing-sheet .paper-list-item__hint { display: none; }
+.spirit-tracing-sheet .paper-form-row--count { padding: 4px 0; }
+.spirit-tracing-sheet .paper-toolbar--review { justify-content: flex-start; gap: 8px; }
+.spirit-tracing-sheet .paper-form-row--prose { min-height: 40vh; font: 15px/2 var(--spirit-font-serif); }
+.spirit-tracing-sheet .paper-form-row--feedback .profile-ai-input textarea { min-height: 52px; height: 52px; }
+.spirit-tracing-sheet .paper-card--next-step { background: transparent; border-style: dashed; }
+@media (max-width: 600px) {
+  .spirit-tracing-sheet .paper-toolbar--ribbon { flex-wrap: wrap; }
+  .spirit-tracing-sheet .paper-toolbar--ribbon > .profile-ai-input { flex-basis: 100%; }
+  .spirit-tracing-sheet .paper-form-grid--ai-fields { grid-template-columns: minmax(0, 1fr); }
+  .spirit-tracing-sheet .paper-form-row--ai-field.is-full { grid-column: auto; }
+}

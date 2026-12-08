@@ -1,6 +1,5 @@
 import { useId } from 'react';
 import type { GenerationSource } from './generationDisplay';
-import './streamingPreview.css';
 
 export function GenerationSources({ sources, title = '本次参考资料', description }: {
   sources: GenerationSource[]; title?: string; description?: string;

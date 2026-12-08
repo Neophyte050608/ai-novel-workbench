@@ -3,7 +3,6 @@ import { Button } from '@douyinfe/semi-ui';
 import { GenerationStatus, type GenerationStatusProps } from './GenerationStatus';
 import { GenerationSources } from './GenerationSources';
 import type { GenerationSource } from './generationDisplay';
-import './streamingPreview.css';
 
 export type PreviewField = { label: string; value: string };
 export function StreamingPreview({ groups, sources, sourceDescription, ...statusProps }: GenerationStatusProps & {

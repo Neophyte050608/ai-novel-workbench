@@ -226,3 +226,96 @@
 .ai-draft-entry.spirit-light-card {
   display: block;
 }
+
+/* Six paper structures; feature rules retain spacing, type, states and breakpoints. */
+.paper-split {
+  display: grid;
+  align-items: start;
+}
+
+.paper-card {
+  border: 1px solid var(--spirit-border);
+  border-radius: var(--spirit-radius-paper);
+  background: var(--spirit-paper);
+  box-shadow: var(--spirit-shadow-sm);
+}
+
+.paper-header,
+.paper-toolbar {
+  display: flex;
+  justify-content: space-between;
+}
+
+.paper-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.paper-list {
+  display: grid;
+}
+
+.paper-list-item {
+  text-align: left;
+  cursor: pointer;
+}
+
+.paper-empty {
+  text-align: center;
+}
+
+.paper-section-title {
+  font-family: var(--spirit-font-serif);
+}
+
+/* formLayout: scoped styles and responsive variants. */
+
+.spirit-form-groups {
+  display: grid;
+  gap: var(--spirit-section-gap);
+  width: 100%;
+}
+
+.spirit-form-group {
+  min-width: 0;
+  width: 100%;
+}
+
+.spirit-form-group>.semi-typography {
+  margin: 0 0 var(--spirit-space-3);
+}
+
+.paper-form-grid,
+.spirit-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  column-gap: var(--spirit-space-4);
+  row-gap: 0;
+}
+
+.paper-form-row,
+.spirit-form-grid>.semi-form-field {
+  min-width: 0;
+  padding-block: var(--spirit-space-2);
+}
+
+.spirit-form-grid .semi-form-field-label {
+  margin-bottom: var(--spirit-space-2);
+}
+
+@media (max-width:600px) {
+  .paper-form-grid,
+  .spirit-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+/* Metadata rows keep their labels readable on narrow editor surfaces. */
+.semi-form .spirit-form-grid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 600px) {
+  .semi-form .spirit-form-grid--three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

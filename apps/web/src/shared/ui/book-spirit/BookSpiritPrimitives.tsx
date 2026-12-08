@@ -1,5 +1,4 @@
 import type { CSSProperties, ReactNode } from 'react';
-import './bookSpiritPrimitives.css';
 import './bookSpiritMotion.css';
 import { Button, Typography } from '@douyinfe/semi-ui';
 import { t } from '../../i18n';

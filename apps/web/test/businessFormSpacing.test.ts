@@ -27,7 +27,7 @@ for (const [path, source] of sources) {
 test('two-column business forms use the shared responsive grid', () => {
   for (const path of paths.slice(0, 3)) {
     const source = sources.get(path)!;
-    assert.match(source, /className="spirit-form-grid"/, path);
+    assert.match(source, /className="spirit-form-grid(?: [^"]*)?"/, path);
     assert.doesNotMatch(source, /gridTemplateColumns: '(?:1fr 1fr|repeat\(2, minmax\(0, 1fr\)\))'/, path);
   }
   const planEditor = readFileSync(new URL('../src/features/planning/PlanEditorForm.tsx', import.meta.url), 'utf8');

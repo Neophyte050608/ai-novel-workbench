@@ -25,10 +25,6 @@
 
 .spirit-library-welcome {
   min-height: 330px;
-  border: 1px solid var(--spirit-border);
-  border-radius: var(--spirit-radius-paper);
-  background: var(--spirit-paper);
-  box-shadow: var(--spirit-shadow-sm);
 }
 
 .spirit-library-welcome > div:first-child {
@@ -288,75 +284,6 @@
   -webkit-mask-image: linear-gradient(to right, transparent 0%, black 28%);
 }
 
-.spirit-shelf-orbit {
-  position: absolute;
-  inset: 34px 34px auto auto;
-  width: 210px;
-  height: 210px;
-  border: 1px solid var(--spirit-gold-border);
-  border-radius: 50%;
-  z-index: 2;
-  animation: spirit-orbit-slow 11s linear infinite;
-}
-
-.spirit-shelf-orbit::before {
-  content: '';
-  position: absolute;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--spirit-gold-bright);
-  box-shadow: 0 0 18px var(--spirit-gold-soft);
-}
-
-.spirit-shelf-orbit::after {
-  content: '';
-  position: absolute;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  box-shadow: 0 0 18px var(--spirit-gold-soft);
-}
-
-.spirit-shelf-orbit span {
-  content: '';
-  position: absolute;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--spirit-gold-bright);
-  box-shadow: 0 0 18px var(--spirit-gold-soft);
-}
-
-.spirit-shelf-orbit::before {
-  left: 18px;
-  top: 36px;
-}
-
-.spirit-shelf-orbit::after {
-  right: 26px;
-  bottom: 32px;
-  background: var(--spirit-cinnabar);
-}
-
-.spirit-shelf-orbit span:nth-child(1) {
-  left: 50%;
-  top: -5px;
-}
-
-.spirit-shelf-orbit span:nth-child(2) {
-  left: -4px;
-  top: 58%;
-  background: var(--spirit-jade);
-}
-
-.spirit-shelf-orbit span:nth-child(3) {
-  right: 14px;
-  top: 28px;
-  width: 6px;
-  height: 6px;
-}
-
 .spirit-shelf-bento {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -407,14 +334,6 @@
 @media (max-width:600px) {
   .book-spirit-app .spirit-shelf-hero__actions {
     flex-wrap: wrap;
-  }
-}
-
-@media (prefers-reduced-motion:reduce) {
-  .spirit-shelf-orbit {
-    animation: none !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
   }
 }
 
@@ -563,7 +482,6 @@
 .book-spirit-app .spirit-library .spirit-project-pill.is-active {
   outline: 2px solid var(--spirit-gold);
   outline-offset: 4px;
-  transform: translateY(-6px);
 }
 
 .spirit-library .spirit-project-pill__cover {

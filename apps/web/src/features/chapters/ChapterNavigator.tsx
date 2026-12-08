@@ -72,7 +72,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
           const selected = scene.chapterId === selectedChapterId && scene.id === selectedSceneId;
           const subline = scene.goal || scene.storyTimeLabel || '未填写场景目标';
           return <button type="button" key={scene.id} className={`spirit-scene-index-row ${selected ? 'is-active' : ''}`} onClick={() => onSelectChapterScene?.(scene.chapterId, scene.id)}>
-            <span className="spirit-scene-index-row__head">
+            <span className="spirit-scene-index-row__head paper-header">
               <span className="spirit-scene-index-row__title" title={scene.title || `场景 #${scene.orderIndex}`}>#{scene.orderIndex} {scene.title || '未命名场景'}</span>
               <span className="spirit-scene-index-row__status">{sceneIndexStatusLabel(scene.status)}</span>
             </span>
@@ -94,7 +94,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
           <LegendDot state="none" label="未知/无" />
         </div>
       </div>
-      <div className="spirit-chapter-groups">
+      <div className="spirit-chapter-groups paper-list">
         {visibleGroups.length === 0 ? <Text type="tertiary">没有符合条件的章节。</Text> : visibleGroups.map((group) => {
           const key = group.volumeId ?? 'unassigned';
           const isCollapsed = searching ? false : collapsed[key] ?? key !== selectedVolumeKey;
@@ -105,12 +105,12 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
               <span className="spirit-chapter-group__bar"><span style={{ width: `${group.chapters.length ? Math.round((group.withCurrent / group.chapters.length) * 100) : 0}%` }} /></span>
               {isCollapsed ? <IconChevronRight /> : <IconChevronDown />}
             </button>
-            {!isCollapsed ? <div className="spirit-chapter-group__rows">
+            {!isCollapsed ? <div className="spirit-chapter-group__rows paper-list">
               {group.visibleChapters.map((chapter) => {
                 const chapterProgress = progress[chapter.id];
                 const selected = chapter.id === selectedChapterId;
                 const blocked = Boolean(chapterProgress?.hardBlockers.length);
-                return <button type="button" key={chapter.id} ref={(el) => { rowRefs.current[chapter.id] = el; }} className={`spirit-chapter-row ${selected ? 'is-active' : ''} ${blocked ? 'is-blocked' : ''} ${chapter.id === numericMatch ? 'is-query-hit' : ''}`} onClick={() => onSelectChapter(chapter.id)}>
+                return <button type="button" key={chapter.id} ref={(el) => { rowRefs.current[chapter.id] = el; }} className={`spirit-chapter-row ${selected ? 'is-active' : ''} ${blocked ? 'is-blocked' : ''} ${chapter.id === numericMatch ? 'is-query-hit' : ''} paper-list-item`} onClick={() => onSelectChapter(chapter.id)}>
                   <span className="spirit-chapter-row__no">{chapter.orderIndex}</span>
                   <span className="spirit-chapter-row__body">
                     <span className="spirit-chapter-row__title" title={chapter.title}>{chapter.title}</span>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import './planningTracingSheet.css';
+import './planningPaper.css';
 import { Button, Checkbox, Input, InputNumber, Notification, Popconfirm, Space, TextArea, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconPlus } from '@douyinfe/semi-icons';
 import { AiWorkflowSheet } from '../../shared/ui/workbench/AiWorkflowSheet';
@@ -162,7 +163,7 @@ function PlanningAiDialogBody({
         {stream.active ? '停止生成' : showReviewView ? '按批注重拟' : isVolumes ? '开始排卷' : isChapterPlans ? '开始拆章' : '开始补写章纲'}
       </Button>
     </div>}
-    footerActions={showReviewView ? <div className="spirit-planning-ai-footer">
+    footerActions={showReviewView ? <div className="spirit-planning-ai-footer paper-header">
       <Space><Popconfirm title="确认放弃这份待审草案？" content="放弃后不会修改现有分卷或章节计划。" onConfirm={handleDiscard}>
         <Button type="danger" theme="borderless" loading={busyAction === 'discard'} disabled={Boolean(busyAction)}>放弃草案</Button>
       </Popconfirm><Button theme="borderless" disabled={Boolean(busyAction)} onClick={() => setFreshMode(true)}>重新生成</Button></Space>
@@ -190,7 +191,7 @@ function PlanningAiDialogBody({
         sources={sources} sourceDescription="系统仅自动带入小说设定、已确认实体、前序卷章与当前规划目标。" />
         : showReviewView ? <div className="spirit-planning-ai-review">
           {!isSinglePlan ? <>
-            <div className="spirit-planning-ai-review__head"><Checkbox checked={allSelected} indeterminate={selectedIndexes.length > 0 && !allSelected}
+            <div className="spirit-planning-ai-review__head paper-header"><Checkbox checked={allSelected} indeterminate={selectedIndexes.length > 0 && !allSelected}
               onChange={(event) => setSelectedIndexes(event.target.checked ? Array.from({ length: batchItemsCount }, (_, index) => index) : [])}>
               全选（已选 {selectedIndexes.length} / {batchItemsCount} {isVolumes ? '卷' : '章'}）
             </Checkbox><Button size="small" icon={<IconPlus />} theme="light" onClick={() => {
@@ -198,8 +199,8 @@ function PlanningAiDialogBody({
               else setPlanItems([...planItems, createEmptyChapterPlanDraftItem()]);
               setSelectedIndexes([...selectedIndexes, batchItemsCount]); setDirty(true);
             }}>{isVolumes ? '手动加一卷' : '手动加一章'}</Button></div>
-            <div className="spirit-planning-ai-cards">{(isVolumes ? volumeItems : planItems).map((item, index) => <article key={index} className={`spirit-planning-ai-card ${selectedIndexes.includes(index) ? 'is-selected' : ''}`}>
-              <div className="spirit-planning-ai-card__head"><Checkbox checked={selectedIndexes.includes(index)}
+            <div className="spirit-planning-ai-cards paper-list">{(isVolumes ? volumeItems : planItems).map((item, index) => <article key={index} className={`spirit-planning-ai-card ${selectedIndexes.includes(index) ? 'is-selected' : ''}`}>
+              <div className="spirit-planning-ai-card__head paper-header"><Checkbox checked={selectedIndexes.includes(index)}
                 onChange={(event) => setSelectedIndexes(event.target.checked ? [...new Set([...selectedIndexes, index])].sort((a, b) => a - b) : selectedIndexes.filter((idx) => idx !== index))}>
                 第 {index + 1} {isVolumes ? '卷' : '章计划'}
               </Checkbox><Button size="small" theme="borderless" type="danger" icon={<IconDelete />} aria-label={`移除第 ${index + 1} ${isVolumes ? '卷' : '章计划'}`}
@@ -222,7 +223,7 @@ function PlanningAiDialogBody({
           {!isSinglePlan && <div className="spirit-planning-ai-count-row"><label htmlFor="planning-ai-count"><Text strong>{isVolumes ? '期望规划卷数' : '期望拆解章数'}</Text>
             <Text type="tertiary" size="small" style={{ display: 'block' }}>{isVolumes ? '建议 2–4 卷起势，单次支持 1–6 卷。' : '建议按阶段每次拆解 3–8 章，单次支持 1–12 章。'}</Text></label>
             <InputNumber id="planning-ai-count" min={1} max={isVolumes ? 6 : 12} value={count} onChange={(value) => setCount(typeof value === 'number' ? value : isVolumes ? 3 : 5)} style={{ width: 110 }} /></div>}
-          <div className="spirit-planning-ai-compose__actions">{activeDraft ? <Button theme="borderless" onClick={() => setFreshMode(false)}>返回已有待审草案</Button> : <span />}<Text type="tertiary">在上方递笺，结果先存为待审灵稿。</Text></div>
+          <div className="spirit-planning-ai-compose__actions paper-header">{activeDraft ? <Button theme="borderless" onClick={() => setFreshMode(false)}>返回已有待审草案</Button> : <span />}<Text type="tertiary">在上方递笺，结果先存为待审灵稿。</Text></div>
         </div>}
     </div>
   </AiWorkflowSheet>;

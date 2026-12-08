@@ -88,7 +88,7 @@ function ProjectDossierFields() {
   return <div className="spirit-form-groups">
     {projectInfoGroups.map((group) => <section key={group.title} className="spirit-form-group">
       <Title heading={5}>{group.title}</Title>
-      <div className="spirit-form-grid">
+      <div className="spirit-form-grid paper-form-grid">
         {group.fields.map(({ key, label, long, options }) => {
           const fieldStyle = { gridColumn: long ? '1 / -1' : undefined, minWidth: 0 };
           if (long) return <div key={key} id={`dossier-field-${key}`} style={fieldStyle}><Form.TextArea field={key} label={label} aria-label={label} autosize={{ minRows: 3, maxRows: 8 }} style={{ width: '100%' }} /></div>;
@@ -178,13 +178,13 @@ function ProjectDossierReadOnly({
           <strong>有未保存改动</strong><span>放弃后恢复原文，是否退出当前执笔？</span>
           <Button size="small" onClick={editor.stay}>继续执笔</Button><Button size="small" type="danger" onClick={editor.discard}>放弃并退出</Button>
         </section>}
-        {fullEditing ? <div className="spirit-dossier__group-card spirit-dossier__edit-sheet">
+        {fullEditing ? <div className="spirit-dossier__group-card spirit-dossier__edit-sheet paper-card">
           {editor.error && <p role="alert" className="spirit-dossier-error">{editor.error}</p>}
           <Form key={project.id} initValues={editor.formInitialValues} labelPosition="top" onValueChange={(values) => editor.updateValues({ ...editor.values, ...Object.fromEntries(projectInfoGroups.flatMap((group) => group.fields.filter((field) => field.key in values).map((field) => [field.key, values[field.key]]))) })}><ProjectDossierFields /></Form>
           <DossierTaxonomyEditor project={project} genreIds={editor.values.genreIds as string[]} tagIds={editor.values.tagIds as string[]} onChange={editor.update} />
         </div> : <>
         <div id="dossier-banner">
-          <SheenCard className="spirit-dossier__banner">
+          <SheenCard className="spirit-dossier__banner paper-card">
             <div className="spirit-dossier__banner-top">
               <SpiritStamp>{statusLabel(project.status, project.status)}</SpiritStamp>
               <div className="spirit-dossier__completeness" aria-label={`完整度 ${completeness.filled}/20`}>
@@ -221,16 +221,16 @@ function ProjectDossierReadOnly({
         {isEmpty ? (
           <BookSpiritEmptyState compact title="卷宗尚未落笔" description="先补一条故事简介或从顶部请书灵生成基础草案。" />
         ) : (
-          <div className="spirit-dossier__groups">
+          <div className="spirit-dossier__groups paper-list">
             {projectInfoGroups.map((group) => {
               const tocGroup = tocGroups.find((candidate) => candidate.title === group.title);
               return (
-                <section key={group.title} className="spirit-dossier__group-card">
-                  <header className="spirit-dossier__group-head">
+                <section key={group.title} className="spirit-dossier__group-card paper-card">
+                  <header className="spirit-dossier__group-head paper-header">
                     <h3>{group.title}</h3>
                     <span>已填 {tocGroup?.filledCount ?? 0}/{tocGroup?.total ?? group.fields.length}</span>
                   </header>
-                  <div className="spirit-dossier__field-list">
+                  <div className="spirit-dossier__field-list paper-list">
                     {group.fields.filter((field) => !bannerKeys.has(field.key)).map((field) => {
                       const item = filledItems.find((candidate) => candidate.key === field.key) ?? unfilledItems.find((candidate) => candidate.key === field.key) ?? { key: field.key, label: field.label, value: project[field.key], long: field.long };
                       return <div key={field.key} className="spirit-dossier-field" {...fieldDrop(field.key, field.label, !item.value)}>

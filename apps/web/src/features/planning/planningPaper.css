@@ -5,10 +5,8 @@
 }
 
 .planning-workspace__grid {
-  display: grid;
   grid-template-columns: minmax(210px, 0.72fr) minmax(260px, 1fr) minmax(320px, 1.28fr);
   gap: 16px;
-  align-items: start;
 }
 
 .planning-workspace__card {
@@ -94,20 +92,14 @@
 }
 
 .spirit-planning-layout {
-  display: grid;
   grid-template-columns: minmax(190px,240px) minmax(250px,320px) minmax(0,1fr);
   gap: 20px;
-  align-items: start;
 }
 
 .spirit-planning-paper {
   min-width: 0;
   min-height: 600px;
   padding: 14px 12px;
-  border: 1px solid var(--spirit-border);
-  border-radius: var(--spirit-radius-paper);
-  background: var(--spirit-paper);
-  box-shadow: var(--spirit-shadow-sm);
 }
 
 .spirit-planning-volume-paper,
@@ -123,8 +115,6 @@
 }
 
 .spirit-planning-paper__head {
-  display: flex;
-  justify-content: space-between;
   align-items: center;
   gap: 12px;
   margin-bottom: 14px;
@@ -295,7 +285,6 @@
   align-items: center;
   gap: 8px;
   padding: 40px 16px;
-  text-align: center;
   font-size: 13px;
   line-height: 1.8;
 }
@@ -433,24 +422,6 @@
   gap: 6px;
 }
 
-.spirit-planning-ai-trigger.semi-button {
-  color: var(--spirit-lilac);
-  border: 1px solid var(--spirit-lilac-border);
-  background: var(--spirit-lilac-soft);
-}
-
-.spirit-planning-ai-trigger.semi-button:hover:not(:disabled) {
-  color: var(--spirit-lilac);
-  border-color: var(--spirit-lilac);
-  background: var(--spirit-lilac-soft);
-}
-
-.spirit-planning-ai-trigger.is-pending.semi-button {
-  font-weight: 600;
-  border-color: var(--spirit-lilac);
-  box-shadow: 0 0 0 1px var(--spirit-lilac-border);
-}
-
 .spirit-planning-ai-body {
   display: grid;
   gap: 16px;
@@ -490,9 +461,7 @@
 }
 
 .spirit-planning-ai-compose__actions {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
 }
 
@@ -502,15 +471,12 @@
 }
 
 .spirit-planning-ai-review__head {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
 }
 
 .spirit-planning-ai-cards {
-  display: grid;
   gap: 12px;
 }
 
@@ -529,9 +495,7 @@
 }
 
 .spirit-planning-ai-card__head {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
@@ -574,9 +538,7 @@
 }
 
 .spirit-planning-ai-footer {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
   width: 100%;

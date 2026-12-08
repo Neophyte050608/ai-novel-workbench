@@ -14,7 +14,7 @@ export function PlanEditorForm({ initialValues, field, volumes, setFormApi, onDi
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => { if (field) host.current?.querySelector<HTMLElement>('textarea,input')?.focus({ preventScroll: true }); }, [field]);
   return <div ref={host}><Form disabled={disabled} initValues={initialValues} getFormApi={setFormApi} labelPosition="top" onValueChange={onDirty}>
-    {!field && <div className="spirit-form-grid">
+    {!field && <div className="spirit-form-grid paper-form-grid">
       <Form.Input field="title" label="计划标题" />
       <Form.Select field="volumeId" label="所属分卷" showClear placeholder="未分卷" style={{ width: '100%' }}>
         {volumes.map((volume) => <Select.Option key={volume.id} value={volume.id}>{volume.title}</Select.Option>)}
@@ -24,7 +24,7 @@ export function PlanEditorForm({ initialValues, field, volumes, setFormApi, onDi
     </div>}
     {(!field || field === 'goal') && <Form.TextArea field="goal" label="章节目标" aria-label="章节目标" autosize={{ minRows: 3, maxRows: 6 }} />}
     {(!field || field === 'outline') && <Form.TextArea field="outline" label="章节大纲" aria-label="章节大纲" autosize={{ minRows: 4, maxRows: 10 }} />}
-    {!field ? <div className="spirit-form-grid spirit-form-grid--three">
+    {!field ? <div className="spirit-form-grid spirit-form-grid--three paper-form-grid">
       <Form.Input field="pov" label="POV / 视角" />
       <Form.InputNumber field="orderIndex" label="排序" min={0} style={{ width: '100%' }} />
       <Form.Select field="status" label="状态" style={{ width: '100%' }}>{statuses.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>

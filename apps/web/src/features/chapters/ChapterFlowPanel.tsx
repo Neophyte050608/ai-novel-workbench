@@ -77,7 +77,7 @@ export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes
     </section>}
     sceneResourcePanel={<section className="scene-detail-card spirit-scene-paper-detail" aria-label="当前场景详情">
       {!selectedScene ? (allScenes.length > 0 ? <EmptyState title="未选择场景" description="从场景列表选择场景。" /> : null) : <div>
-        <div className="spirit-scene-paper-detail__head">
+        <div className="spirit-scene-paper-detail__head paper-header">
           <div className="spirit-scene-paper-detail__title">
             <Title heading={5} className="spirit-serif-heading" style={{ margin: 0 }}>#{selectedScene.orderIndex} {selectedScene.title || '未命名场景'}</Title>
             {selectedScene.goal && selectedScene.goal !== selectedSceneProfile?.currentPlan?.goal ? <Paragraph className="spirit-scene-goal" style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{selectedScene.goal}</Paragraph> : null}
@@ -154,7 +154,7 @@ function ScenePlanPanel({ plans, currentPlanId, hasPendingDraft, onAiGenerate, o
           <dt>{label}</dt><dd>{plan[key]?.trim() || '未填写'}</dd>
         </div>)}
       </dl>
-      <div className="spirit-scene-plan-footer">
+      <div className="spirit-scene-plan-footer paper-header">
         <Text type="tertiary" size="small">{planLabel(plan)} · 当前计划</Text>
         <Space wrap>
           <Button size="small" onClick={() => onEdit(plan)}>编辑</Button>

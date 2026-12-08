@@ -1,5 +1,4 @@
 import { Form, Select, Space, Tag, Typography } from '@douyinfe/semi-ui';
-import '../../shared/ui/workbench/formLayout.css';
 import { t } from '../../shared/i18n';
 import { statusColor } from '../../shared/ui/statusColor';
 import { EmptyFieldsFold, ReadingField } from '../../shared/ui/book-spirit';
@@ -39,7 +38,7 @@ function DetailCard({ field, value }: { field: DetailField; value: unknown }) {
 }
 
 export function GroupedForm({ groups, nameLabel, namePlaceholder, longFields }: { groups: DetailGroup[]; nameLabel?: string; namePlaceholder?: string; longFields?: Set<string> }) {
-  return <div className="spirit-form-groups" style={{ width: '100%' }}>{groups.map((group) => <section key={group.title} className="spirit-form-group" style={{ width: '100%' }}><Title heading={5}>{group.title}</Title><div className="spirit-form-grid">{group.fields.map((field) => {
+  return <div className="spirit-form-groups" style={{ width: '100%' }}>{groups.map((group) => <section key={group.title} className="spirit-form-group" style={{ width: '100%' }}><Title heading={5}>{group.title}</Title><div className="spirit-form-grid paper-form-grid">{group.fields.map((field) => {
     const isLong = field.long || longFields?.has(field.key);
     const label = field.key === 'name' && nameLabel ? nameLabel : field.label;
     const placeholder = field.key === 'name' ? namePlaceholder : undefined;

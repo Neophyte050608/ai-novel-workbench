@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkImportBoundary, checkGlobalStyles, importTargets } from '../scripts/architectureRules.mjs';
+import { checkImportBoundary, checkGlobalStyles, importTargets, publicTargets } from '../scripts/architectureRules.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 
@@ -88,4 +89,67 @@ it('enforces CSS imports and all global spirit token definitions', () => {
   }
   assert.match(checkGlobalStyles('app/new.css', ':root { --spirit-paper: red; }')!, /designTokens/);
   assert.match(checkGlobalStyles('app/new.css', '.spirit-relation-board { display: grid; }')!, /feature/);
+});
+
+it('rejects feature imports of global shared styles, including dynamic imports and CSS url imports', () => {
+  for (const target of [
+    'shared/ui/workbench/workbenchShell.css',
+    'shared/ui/semi/semiTheme.css',
+    'shared/ui/paper/paperPrimitives.css',
+  ]) {
+    assert.match(checkImportBoundary('features/planning/Example.tsx', target)!, /global shared stylesheet/);
+  }
+  assert.equal(checkImportBoundary('main.tsx', 'shared/ui/paper/paperPrimitives.css'), undefined);
+  assert.equal(checkImportBoundary('features/planning/Example.tsx', 'features/planning/planningPaper.css'), undefined);
+});
+
+it('checks real file budgets and rejects stale public entry targets in an isolated source tree', () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), 't10-architecture-'));
+  const src = path.join(fixture, 'apps/web/src');
+  const script = path.join(root, 'apps/web/scripts/check-architecture.mjs');
+  function run() {
+    return execFileSync('node', [script], { cwd: fixture, encoding: 'utf8', stdio: 'pipe' });
+  }
+  try {
+    mkdirSync(path.join(src, 'features/planning'), { recursive: true });
+    assert.throws(run, /public entry does not exist/);
+    for (const [edge, entries] of Object.entries(publicTargets) as [string, string[]][]) {
+      for (const entry of entries) {
+        const file = path.join(src, 'features', edge.split(':')[1], `${entry}.ts`);
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, 'export {};\n');
+      }
+    }
+    writeFileSync(path.join(src, 'features/planning/Example.tsx'), '\n'.repeat(549));
+    writeFileSync(path.join(src, 'features/planning/example.css'), '\n'.repeat(749));
+    assert.match(run(), /Architecture checks passed/);
+    writeFileSync(path.join(src, 'features/planning/Example.tsx'), '\n'.repeat(550));
+    assert.throws(run, /550.*shared components/);
+    writeFileSync(path.join(src, 'features/planning/Example.tsx'), 'export {};');
+    writeFileSync(path.join(src, 'features/planning/example.css'), '\n'.repeat(750));
+    assert.throws(run, /750.*paperPrimitives/);
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+it('loads each global shared stylesheet once and migrates the existing paper and form styles', () => {
+  const src = path.join(root, 'apps/web/src');
+  function files(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+      const file = path.join(dir, entry.name);
+      return entry.isDirectory() ? files(file) : /\.(tsx?|css)$/.test(file) ? [file] : [];
+    });
+  }
+  const imports = files(src).flatMap(file => importTargets(readFileSync(file, 'utf8'), path.relative(src, file), src));
+  for (const name of ['semiTheme', 'workbenchShell', 'paperPrimitives', 'bookSpiritMotion', 'bookSpiritPrimitives', 'editorDialog', 'streamingPreview']) {
+    assert.equal(imports.filter(({ target }) => target.endsWith(`/${name}.css`)).length, 1, name);
+  }
+  assert.equal(existsSync(path.join(src, 'shared/ui/book-spirit/paperPrimitives.css')), false);
+  assert.equal(existsSync(path.join(src, 'shared/ui/workbench/formLayout.css')), false);
+  const paper = readFileSync(path.join(src, 'shared/ui/paper/paperPrimitives.css'), 'utf8');
+  assert.ok(paper.split(/\r?\n/).length <= 350);
+  for (const rule of ['spirit-canon', 'spirit-reading', 'spirit-version-source', 'spirit-form-grid', 'paper-split', 'paper-card', 'paper-header', 'paper-list', 'paper-empty', 'paper-form-grid']) {
+    assert.match(paper, new RegExp(`\\.${rule}(?:[^\\w-]|$)`), rule);
+  }
 });

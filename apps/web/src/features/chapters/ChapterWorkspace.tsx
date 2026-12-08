@@ -1,5 +1,4 @@
 import './chapterWorkspace.css';
-import '../../shared/ui/workbench/workbenchShell.css';
 import { ChapterHeader, ChapterNavigator, type ChapterNavigatorMode } from './ChapterNavigator';
 import { ChapterBodyEditorPane, type ChapterBodyEditorHandle } from './ChapterBodyEditorPane';
 import { WritingFlowPanel } from './ChapterFlowPanel';
@@ -236,12 +235,12 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     {Object.keys(sceneLoadErrors).length > 0 ? <div role="alert"><Text type="danger">场景进度加载失败，未能确认的资料保持未知，不代表缺少正文。</Text><Button onClick={() => selectedChapterId && refreshSelectedChapterScenes(selectedChapterId)}>重试场景进度</Button></div> : null}
     {sceneDetailError ? <div role="alert"><Text type="danger">场景详情加载失败：{sceneDetailError}</Text><Button onClick={() => selectedSceneId && refreshSelectedSceneDetail(selectedSceneId)}>重试场景详情</Button></div> : null}
 
-    <div className="spirit-chapter-layout">
-      <aside className="spirit-chapter-nav-card chapter-workspace__chapters">
+    <div className="spirit-chapter-layout paper-split">
+      <aside className="spirit-chapter-nav-card chapter-workspace__chapters paper-card">
         <ChapterNavigator chapters={chapters} volumes={volumes} progress={chapterProgress} selectedChapterId={selectedChapterId} selectedSceneId={selectedSceneId} loading={loading} onSelectChapter={selectChapter} onCreateChapter={createChapterEntry} navigatorMode={navigatorMode} onNavigatorModeChange={setNavigatorMode} sceneIndex={sceneIndex} onSelectChapterScene={selectChapterScene} />
       </aside>
 
-      <main className="spirit-chapter-main-card chapter-workspace__main">
+      <main className="spirit-chapter-main-card chapter-workspace__main paper-card">
         {!selectedChapter ? <EmptyState title="未选择章节" description="从左侧章节导航选择章节，或新增章节。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</Button>} /> : profileLoading && !profile ? <Skeleton placeholder={<Skeleton.Paragraph rows={10} />} loading /> : <div ref={mainPanelRef} className="spirit-page-turn">
           <ChapterHeader chapter={selectedChapter} hasVersion={Boolean(currentVersion)} progress={currentProgress}
             onEdit={() => setEditingChapter({ mode: 'edit', chapter: selectedChapter })}

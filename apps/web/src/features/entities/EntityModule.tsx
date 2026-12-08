@@ -155,7 +155,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
     {!isLocation ? <><ReadonlyRelationSummary groups={selectedRelationSummaryGroups} values={selected.fields} /><SubResourceSections projectId={projectId} parentId={selected.id} configs={relationSubResources} onChanged={isFaction ? state.actions.profileChanged : undefined} /></> : null}
   </> : null;
   return <div className={isCharacter ? "spirit-character-directory" : "spirit-world-directory"} data-entity-kind={config.kind}><ModuleShell kicker="世界脉络" title={isCharacter ? "人物名录" : isFaction ? "势力关系" : config.title} description={config.description} action={<Space wrap>{isCharacter && onOpenRelationships ? <Button onClick={onOpenRelationships}>全书关系脉络</Button> : null}{(isCharacter || isLocation) && (canAiComplete || onAiCompose) && <Button className="spirit-ai-button" disabled={Boolean(editing)} onClick={canAiComplete ? () => { setDetailTab('overview'); setCompletionTrigger((value) => value + 1); } : onAiCompose}>请书灵{canAiComplete ? '补全当前' : '构思'}{isCharacter ? '人物' : '地点'}</Button>}<Button theme="solid" type="primary" icon={isLocation ? undefined : <IconPlus />} onClick={handleAdd}>{config.addLabel}</Button></Space>} note={moduleNote}>
-    {!isLocation ? <SheenCard className="spirit-entity-filter">
+    {!isLocation ? <SheenCard className="spirit-entity-filter paper-card">
       <Space wrap spacing={8} style={{ width: '100%', rowGap: 8 }}>
         <Input aria-label={`搜索${config.title}`} prefix={<IconSearch />} placeholder={t('modules.searchPlaceholder')} value={query} onChange={setQuery} style={{ width: 260 }} />
         <Select aria-label={t('modules.typeFilter')} placeholder={t('modules.typeFilter')} value={filter.type} onChange={(value) => setFilter((current) => ({ ...current, type: value as string }))} showClear style={{ width: 160 }}>{typeOptions.map((option) => <Select.Option key={option} value={option}>{option}</Select.Option>)}</Select>
@@ -171,8 +171,8 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
         {isCharacter && <Space><Button size="small" aria-pressed={rosterView === 'list'} onClick={() => setRosterView('list')}>名录</Button><Button size="small" aria-pressed={rosterView === 'grid'} onClick={() => setRosterView('grid')}>名帖</Button></Space>}
       </Space>
     </SheenCard> : null}
-    <div className="spirit-entity-layout">
-      <SheenCard className="spirit-entity-list">
+    <div className="spirit-entity-layout paper-split">
+      <SheenCard className="spirit-entity-list paper-card">
         {isLocation ? <LocationFilters query={query} filter={filter} onQuery={setQuery} onFilter={setFilter} /> : null}
         {errorEmpty ?? (usesEntityTree && (!loading || records.length > 0)
           ? <EntityTree records={records} fullTree={hierarchy} selectedPath={selectedPath} visibleRecords={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} config={config} onSelect={handleSelectRecord} empty={listEmpty} />
@@ -181,10 +181,10 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
       <div style={{ minWidth: 0 }} {...selected && aiCompletionKind && canAiComplete && !editing && activeTab === 'overview'
         ? spiritDropAttributes(projectId, 'entity', `请书灵补全「${selected.name}」`,
           { section: aiCompletionKind, action: 'entity-complete', targetId: selected.id }) : {}}>
-      <SheenCard className="spirit-entity-detail">
+      <SheenCard className="spirit-entity-detail paper-card">
         {!selected ? detailEmpty : <>
           {usesEntityTree ? <EntityBreadcrumb path={selectedPath} selected={selected} showRoot={isLocation} onSelect={handleSelectRecord} /> : null}
-          <div className="spirit-character-detail-head">
+          <div className="spirit-character-detail-head paper-header">
             <div className="spirit-character-detail-head__main"><span className="spirit-character-detail-head__seal" aria-hidden="true">{isLocation ? locationGlyph(selected.type) : isCharacter ? firstGrapheme(selected.name) : entityGlyph(config.kind)}</span><div><Title heading={4} style={{ margin: 0 }}>{selected.name}</Title><Text type="tertiary">{isLocation ? locationDetailMeta(selected.type, selected.fields.narrativeRole, selected.fields.aliases, config.metaFallback) : isCharacter ? characterDetailMeta(selected, config.metaFallback) : entityDetailMeta(selected, config.metaFallback)}</Text>{!isLocation && entityCanonStatus(selected) ? <div className="spirit-character-detail-head__canon"><EntityCanonMark status={entityCanonStatus(selected)!} withLabel /></div> : null}</div></div>
             {editing ? isCharacter || isLocation || isFaction ? null : <Space><Button onClick={handleCancelEdit}>{t('actions.cancel')}</Button><Button theme="solid" type="primary" loading={saving} onClick={handleSave}>{t('actions.save')}</Button></Space> : <Space>
               {isLocation && entityCanonStatus(selected) ? <EntityCanonMark status={entityCanonStatus(selected)!} withLabel /> : null}
@@ -264,7 +264,7 @@ function EntityOverview({ selected, node, groups, onSelect }: { selected: Entity
   return <>
     <GroupedDetails groups={groups} values={selected.fields} collapseEmpty />
     <StoryFieldStatusDetails value={selected.fields.fieldStatus} />
-    {node && node.children.length > 0 ? <section className="spirit-entity-children"><Title heading={5}>下属势力</Title><div className="spirit-entity-children__grid">{node.children.map(({ record: child, descendantCount }) => <button key={child.id} type="button" className="spirit-entity-child-card" onClick={() => onSelect(child.id)}><span className="spirit-entity-child-card__head"><span>{child.name}</span><span>{descendantCount}</span></span><span className="spirit-entity-child-card__meta"><span>{child.type || '—'}</span><span>下辖 {descendantCount}</span></span></button>)}</div></section> : null}
+    {node && node.children.length > 0 ? <section className="spirit-entity-children"><Title heading={5}>下属势力</Title><div className="spirit-entity-children__grid">{node.children.map(({ record: child, descendantCount }) => <button key={child.id} type="button" className="spirit-entity-child-card" onClick={() => onSelect(child.id)}><span className="spirit-entity-child-card__head paper-header"><span>{child.name}</span><span>{descendantCount}</span></span><span className="spirit-entity-child-card__meta"><span>{child.type || '—'}</span><span>下辖 {descendantCount}</span></span></button>)}</div></section> : null}
   </>;
 }
 

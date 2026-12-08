@@ -1,3 +1,14 @@
+
+
+.book-spirit-app .spirit-dossier__banner::before {
+  display: none;
+}
+
+.book-spirit-app .spirit-dossier__banner {
+  border-radius: 3px;
+  transform: none !important;
+}
+
 /* dossier: scoped styles and responsive variants. */
 
 .spirit-dossier {
@@ -22,15 +33,9 @@
   max-height: calc(100vh - 96px);
   overflow: auto;
   padding: 14px 12px;
-  border: 1px solid var(--spirit-border);
-  border-radius: var(--spirit-radius-paper);
-  background: var(--spirit-paper);
-  box-shadow: var(--spirit-shadow-sm);
 }
 
 .spirit-dossier-toc__head {
-  display: flex;
-  justify-content: space-between;
   align-items: baseline;
   gap: 8px;
   padding-bottom: 4px;
@@ -49,7 +54,6 @@
 }
 
 .spirit-dossier-toc__groups {
-  display: grid;
   gap: 10px;
 }
 
@@ -59,8 +63,6 @@
 }
 
 .spirit-dossier-toc__group-head {
-  display: flex;
-  justify-content: space-between;
   gap: 8px;
   color: var(--spirit-gold-text);
   font: 600 12px/1.4 var(--spirit-font-serif);
@@ -82,8 +84,6 @@
   border-radius: var(--spirit-radius-paper);
   color: var(--spirit-ink-2);
   background: transparent;
-  text-align: left;
-  cursor: pointer;
 }
 
 .spirit-dossier-toc__item:hover,
@@ -131,10 +131,6 @@
   display: grid;
   gap: 12px;
   padding: 24px 32px;
-  border: 1px solid var(--spirit-border);
-  border-radius: var(--spirit-radius-paper);
-  background: var(--spirit-paper);
-  box-shadow: var(--spirit-shadow-sm);
 }
 
 .spirit-dossier__banner-top {
@@ -227,7 +223,6 @@
 }
 
 .spirit-dossier__groups {
-  display: grid;
   gap: 20px;
 }
 
@@ -235,16 +230,10 @@
   display: grid;
   gap: 12px;
   padding: 18px 32px 8px;
-  border: 1px solid var(--spirit-border);
-  border-radius: var(--spirit-radius-paper);
-  background: var(--spirit-paper);
-  box-shadow: var(--spirit-shadow-sm);
 }
 
 .spirit-dossier__group-head {
-  display: flex;
   align-items: baseline;
-  justify-content: space-between;
   gap: 12px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--spirit-gold-soft);
@@ -262,7 +251,6 @@
 }
 
 .spirit-dossier__field-list {
-  display: grid;
   gap: 0;
 }
 
@@ -305,28 +293,6 @@
 .book-spirit-app :is(.spirit-workbench-content,.project-shelf-layout>main,.spirit-dossier,.spirit-scene-studio) {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.book-spirit-app :is(.spirit-dossier__card,.spirit-dossier__banner) {
-  border-radius: 3px;
-  transform: none !important;
-}
-
-.book-spirit-app :is(.spirit-dossier__card,.spirit-dossier__banner)::before {
-  display: none;
-}
-
-.book-spirit-app .spirit-dossier__card .semi-typography-paragraph {
-  line-height: 1.9;
-}
-
-@media (max-width:600px) {
-  .book-spirit-app .spirit-dossier__grid {
-    grid-template-columns: minmax(0,1fr);
-  }
-  .book-spirit-app .spirit-dossier__card {
-    grid-column: auto;
-  }
 }
 
 .spirit-dossier__reading {

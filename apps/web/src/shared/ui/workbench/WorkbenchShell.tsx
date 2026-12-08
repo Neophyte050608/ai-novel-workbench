@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react';
 import { Button, Typography } from '@douyinfe/semi-ui';
 import { IconArrowLeft } from '@douyinfe/semi-icons';
-import '../book-spirit/bookSpiritMotion.css';
-import './workbenchShell.css';
 
 const { Text } = Typography;
 

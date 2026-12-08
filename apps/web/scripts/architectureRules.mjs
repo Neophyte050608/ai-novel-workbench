@@ -1,7 +1,7 @@
 import { dirname, join, normalize, relative } from 'node:path';
 import ts from 'typescript';
 
-const publicTargets = {
+export const publicTargets = {
   'chapters:ai-drafts': ['api', 'types', 'useGenerationStream', 'useAiDraftWorkflow'],
   'chapters:entities': ['api', 'types'],
   'relationships:entities': ['api', 'types', 'relationships', 'relationshipQuery'],
@@ -47,6 +47,9 @@ export function checkImportBoundary(from, target, typeOnly = false) {
   }
   if (sourceLayer === 'features' && ['pages', 'app'].includes(targetLayer)) {
     return `feature must not import ${targetLayer}`;
+  }
+  if (sourceLayer === 'features' && /\/(?:workbenchShell|semiTheme|paperPrimitives)\.css$/.test(normalizedTarget)) {
+    return 'feature must not import a global shared stylesheet; use the main.tsx entry';
   }
   if (sourceLayer === 'pages' && targetLayer === 'app') return 'page must not import app layer';
   if (sourceLayer !== 'features' || targetLayer !== 'features' || sourceParts[1] === targetParts[1]) return;

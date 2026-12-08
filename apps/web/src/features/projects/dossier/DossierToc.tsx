@@ -25,15 +25,15 @@ export function DossierToc({ groups, onExpandAll, onCollapseLong, editing, obser
   }
 
   return (
-    <nav className="spirit-dossier-toc" aria-label="小说卷宗目录">
-      <div className="spirit-dossier-toc__head">
+    <nav className="spirit-dossier-toc paper-card" aria-label="小说卷宗目录">
+      <div className="spirit-dossier-toc__head paper-header">
         <span className="spirit-dossier-toc__kicker">卷宗目录</span>
         <span className="spirit-dossier-toc__count">{groups.reduce((sum, group) => sum + group.filledCount, 0)}/{groups.reduce((sum, group) => sum + group.total, 0)}</span>
       </div>
-      <div className="spirit-dossier-toc__groups">
+      <div className="spirit-dossier-toc__groups paper-list">
         {groups.map((group) => (
           <section key={group.title} className="spirit-dossier-toc__group">
-            <div className="spirit-dossier-toc__group-head">
+            <div className="spirit-dossier-toc__group-head paper-header">
               <span>{group.title}</span>
               <span>{group.filledCount}/{group.total}</span>
             </div>
@@ -42,7 +42,7 @@ export function DossierToc({ groups, onExpandAll, onCollapseLong, editing, obser
                 const itemId = editing || item.target === 'field' ? `dossier-field-${item.key}` : 'dossier-banner';
                 const active = activeId === itemId || (!activeId && item.key === 'title');
                 return (
-                  <button key={item.key} type="button" className={['spirit-dossier-toc__item', active ? 'is-active' : '', item.filled ? 'is-filled' : ''].filter(Boolean).join(' ')} aria-current={active ? 'location' : undefined} onClick={() => handleJump(item.key, item.target)}>
+                  <button key={item.key} type="button" className={['spirit-dossier-toc__item paper-list-item', active ? 'is-active' : '', item.filled ? 'is-filled' : ''].filter(Boolean).join(' ')} aria-current={active ? 'location' : undefined} onClick={() => handleJump(item.key, item.target)}>
                     <span className="spirit-dossier-toc__lamp" aria-hidden="true" />
                     <span className="spirit-dossier-toc__label">{item.label}</span>
                     <span className="spirit-dossier-toc__chars">{item.chars > 0 ? `${item.chars}字` : '—'}</span>

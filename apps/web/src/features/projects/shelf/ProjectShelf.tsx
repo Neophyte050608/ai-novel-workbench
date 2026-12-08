@@ -20,7 +20,7 @@ export function ProjectShelf({ projects, selectedProject = projects[0], loading,
 }) {
   return (
     <div className="spirit-library">
-      <section className="spirit-library-welcome">
+      <section className="spirit-library-welcome paper-card">
         <div><span className="spirit-library-eyebrow">书灵案头</span><h1>今夜，写哪一本？</h1><p>每一本书都在架上等你。把散落的灵感放到案头，继续写下自己的故事。</p><Button theme="solid" type="primary" icon={<IconPlus />} onClick={onCreate}>与书灵开一本新书</Button></div>
         <div className="spirit-library-welcome-art"><BookSpiritHeroArt variant="hero" /></div>
       </section>

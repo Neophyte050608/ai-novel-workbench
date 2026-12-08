@@ -129,9 +129,9 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenChapter 
     </section>
     <div className="spirit-module-note">先选择分卷，再整理章节计划。计划准备好后，可将它创建为正式章节。</div>
 
-    <div className="planning-workspace__grid spirit-planning-layout">
-      <aside className="planning-workspace__card spirit-planning-paper spirit-planning-volume-paper">
-        <div className="spirit-planning-paper__head spirit-planning-paper__head--stacked">
+    <div className="planning-workspace__grid spirit-planning-layout paper-split">
+      <aside className="planning-workspace__card spirit-planning-paper spirit-planning-volume-paper paper-card">
+        <div className="spirit-planning-paper__head spirit-planning-paper__head--stacked paper-header">
           <Title heading={5} style={{ margin: '0' }}>分卷 / 故事单元</Title>
           <Space wrap className="spirit-planning-paper__head-actions">
             <Button size="small" icon={<IconPlus />} theme="light" type="primary" onClick={() => state.openVolume({ mode: 'create' })}>新增</Button>
@@ -160,8 +160,8 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenChapter 
         </div>}
       </aside>
 
-      <section className="planning-workspace__card spirit-planning-paper spirit-planning-plan-list-paper">
-        <div className="spirit-planning-paper__head spirit-planning-paper__head--stacked">
+      <section className="planning-workspace__card spirit-planning-paper spirit-planning-plan-list-paper paper-card">
+        <div className="spirit-planning-paper__head spirit-planning-paper__head--stacked paper-header">
           <div>
             <Title heading={5} style={{ margin: '0' }}>章节计划</Title>
             <Text type="tertiary" size="small">{selectedVolume ? selectedVolume.title : '未分卷'} · {plans.length} 条</Text>
@@ -195,7 +195,7 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenChapter 
         </div>}
       </section>
 
-      <main className="planning-workspace__card spirit-planning-paper spirit-planning-detail-paper"
+      <main className="planning-workspace__card spirit-planning-paper spirit-planning-detail-paper paper-card"
         {...selectedPlan && !editingPlan && !editingVolume && !aiMode && selectedPlan.canonStatus !== 'archived'
           ? spiritDropAttributes(projectId, 'planning-plan', `请书灵补写「${selectedPlan.title || '当前章纲'}」`,
             { section: 'planning', action: 'planning-ai', mode: 'chapter_plan', planId: selectedPlan.id }) : {}}>
@@ -227,7 +227,7 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenChapter 
         <Form.Input field="title" label="分卷/故事单元名" rules={[{ required: true, message: '请填写名称' }]} />
         <Form.TextArea field="goal" label="目标" autosize={{ minRows: 3, maxRows: 6 }} />
         <Form.TextArea field="summary" label="简介" autosize={{ minRows: 3, maxRows: 6 }} />
-        <div className="spirit-form-grid">
+        <div className="spirit-form-grid paper-form-grid">
           <Form.InputNumber field="orderIndex" label="排序" style={{ width: '100%' }} />
           <Form.Input field="status" label="状态" />
         </div>
@@ -308,7 +308,7 @@ function InfoBlock({ label, value, onEdit }: { label: string; value: unknown; on
 }
 
 function EmptyState({ title, description, action }: { title: string; description: string; action?: React.ReactNode }) {
-  return <div className="spirit-planning-empty"><Text strong>{title}</Text><Text type="tertiary">{description}</Text>{action}</div>;
+  return <div className="spirit-planning-empty paper-empty"><Text strong>{title}</Text><Text type="tertiary">{description}</Text>{action}</div>;
 }
 
 function SheetFooter({ onCancel, onSave, saving }: { onCancel: () => void; onSave: () => void; saving: boolean }) {
@@ -391,5 +391,3 @@ function displayValue(value: unknown): string {
 function formatDate(value?: string) {
   return formatSharedDate(value, '');
 }
-import '../../shared/ui/workbench/workbenchShell.css';
-import '../../shared/ui/workbench/formLayout.css';

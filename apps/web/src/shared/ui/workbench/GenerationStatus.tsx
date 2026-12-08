@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@douyinfe/semi-ui';
 import { BookSpiritAvatar } from '../book-spirit/BookSpiritPrimitives';
 import { elapsedGenerationSeconds, formatGenerationElapsed, generationDisplay } from './generationDisplay';
-import './streamingPreview.css';
 
 const phases = [
   { key: 'preparing', label: '准备资料' },

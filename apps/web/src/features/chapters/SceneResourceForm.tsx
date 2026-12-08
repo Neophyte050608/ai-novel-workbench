@@ -28,7 +28,7 @@ export function SceneResourceForm({ editing, formApiSetter, currentVersionId, sc
       <Form.TextArea field="nextHook" label="下一场钩子" autosize={{ minRows: 3, maxRows: 8 }} textareaStyle={longTextareaStyle} />
     </> : null}
     {editing.kind === 'version' ? <>
-      <div className="spirit-form-grid spirit-form-grid--three">
+      <div className="spirit-form-grid spirit-form-grid--three paper-form-grid">
         <Form.Select field="source" label="来源" style={{ width: '100%' }}>{sceneSourceOptions.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>
         <Form.InputNumber field="wordCount" label="字数" style={{ width: '100%' }} />
         <Form.Select field="basedOnVersionId" label="基于正文版本" showClear style={{ width: '100%' }}>{sceneVersionOptions.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select>

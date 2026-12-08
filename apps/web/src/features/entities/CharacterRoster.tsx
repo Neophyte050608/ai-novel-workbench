@@ -69,7 +69,7 @@ export function CharacterRoster({ records, selectedId, query, hasActiveFilter, t
     onSelect(sortedRecords[nextIndex].id);
   }
 
-  const flatRows = <div className="spirit-character-roster__rows">{sortedRecords.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} refNode={setRowRef} />)}</div>;
+  const flatRows = <div className="spirit-character-roster__rows paper-list">{sortedRecords.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} refNode={setRowRef} />)}</div>;
 
   return <div className="spirit-character-roster" tabIndex={0} onKeyDown={handleKeyDown}>
     <div className="spirit-character-roster__summary">
@@ -77,7 +77,7 @@ export function CharacterRoster({ records, selectedId, query, hasActiveFilter, t
       {hasActiveFilter ? <><Text type="tertiary"> · {t('characterRoster.filtered', { count: records.length })}</Text><Button theme="borderless" size="small" onClick={onClear}>{t('actions.clear')}</Button></> : null}
     </div>
     <div className="spirit-character-roster__scroll">
-      {view === 'grid' ? <div className="spirit-character-cards">{sortedRecords.map((record) => <button key={record.id} type="button" className={`spirit-character-card ${record.id === selectedId ? 'is-selected' : ''}`} aria-pressed={record.id === selectedId} onClick={() => onSelect(record.id)}>
+      {view === 'grid' ? <div className="spirit-character-cards paper-list">{sortedRecords.map((record) => <button key={record.id} type="button" className={`spirit-character-card ${record.id === selectedId ? 'is-selected' : ''}`} aria-pressed={record.id === selectedId} onClick={() => onSelect(record.id)}>
         <span><ImportanceTicks value={record.importance} /><EntityCanonMark status={entityCanonStatus(record) ?? 'draft'} /></span>
         <strong>{highlightText(record.name, query)}</strong>
         <small>{[record.fields.role, record.type].filter(Boolean).join(' · ') || '未填写定位'}</small>
@@ -90,7 +90,7 @@ export function CharacterRoster({ records, selectedId, query, hasActiveFilter, t
             <span className="spirit-character-tier__meta">{t('characterRoster.tierMeta', { min: group.tier.min, max: group.tier.max, count: group.records.length })}</span>
             <span className="spirit-character-tier__chevron" aria-hidden="true">{isCollapsed ? <IconChevronRight /> : <IconChevronDown />}</span>
           </button>
-          {!isCollapsed ? <div className="spirit-character-roster__rows">{group.records.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} refNode={setRowRef} core={group.tier.key === 'core'} />)}</div> : null}
+          {!isCollapsed ? <div className="spirit-character-roster__rows paper-list">{group.records.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} refNode={setRowRef} core={group.tier.key === 'core'} />)}</div> : null}
         </section>;
       }) : flatRows}
     </div>
@@ -118,7 +118,7 @@ type GenericEntityRosterProps = {
 
 export function GenericEntityRoster({ records, selectedId, query, sort, onSelect }: GenericEntityRosterProps) {
   const sortedRecords = useMemo(() => sortRoster(records, sort), [records, sort]);
-  return <div className="spirit-character-roster__rows spirit-entity-roster__rows">{sortedRecords.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} glyph={firstGrapheme(record.name)} summaryMode="entity" />)}</div>;
+  return <div className="spirit-character-roster__rows spirit-entity-roster__rows paper-list">{sortedRecords.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} glyph={firstGrapheme(record.name)} summaryMode="entity" />)}</div>;
 }
 
 function CharacterRosterRow({ record, selected, query, onSelect, refNode, core = false, glyph, summaryMode = 'character' }: RosterRowProps) {
@@ -128,7 +128,7 @@ function CharacterRosterRow({ record, selected, query, onSelect, refNode, core =
   const archived = canonStatus === 'archived';
   const summaryPreview = trimGraphemes(String(record.summary ?? ''), 30);
   const meta = summaryMode === 'entity' ? [record.type, summaryPreview].filter(Boolean).join(' · ') || '—' : [record.fields.role, record.type].map((value) => typeof value === 'string' ? value : '').filter(Boolean).join(' · ') || '—';
-  return <button ref={(node) => refNode?.(record.id, node)} type="button" className={['spirit-character-row', selected ? 'is-selected' : '', core ? 'is-core' : '', archived ? 'is-archived' : ''].filter(Boolean).join(' ')} aria-pressed={selected} onClick={() => onSelect(record.id)}>
+  return <button ref={(node) => refNode?.(record.id, node)} type="button" className={['spirit-character-row paper-list-item', selected ? 'is-selected' : '', core ? 'is-core' : '', archived ? 'is-archived' : ''].filter(Boolean).join(' ')} aria-pressed={selected} onClick={() => onSelect(record.id)}>
     <span className="spirit-character-row__seal" aria-hidden="true">{glyph ?? firstGrapheme(record.name)}</span>
     <span className="spirit-character-row__body">
       <span className="spirit-character-row__name">{highlightText(record.name, query)}{lifeStatusLabel ? <Tag size="small" className="spirit-character-row__life">{lifeStatusLabel}</Tag> : null}</span>

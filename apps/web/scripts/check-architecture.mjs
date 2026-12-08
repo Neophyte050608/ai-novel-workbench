@@ -1,6 +1,6 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, normalize, relative } from 'node:path';
-import { checkImportBoundary, checkGlobalStyles, importTargets } from './architectureRules.mjs';
+import { checkImportBoundary, checkGlobalStyles, importTargets, publicTargets } from './architectureRules.mjs';
 
 const cwd = process.cwd().replaceAll('\\', '/');
 const root = cwd.endsWith('/apps/web') ? join(process.cwd(), '../..') : process.cwd();
@@ -34,6 +34,12 @@ for (const file of walk(srcRoot)) {
   const source = readFileSync(file, 'utf8');
   const layer = layerOf(file);
   const srcPath = relative(srcRoot, file);
+  if (layer === 'features') {
+    const limit = file.endsWith('.tsx') ? 550 : file.endsWith('.css') ? 750 : undefined;
+    if (limit && source.split(/\r?\n/).length > limit) {
+      report(file, `feature file exceeds ${limit} lines; reuse ${file.endsWith('.css') ? 'paperPrimitives.css' : 'shared components'}`);
+    }
+  }
   for (const { target, typeOnly } of importTargets(source, srcPath, srcRoot)) {
     const violation = checkImportBoundary(srcPath, target, typeOnly);
     if (violation) report(file, violation);
@@ -43,6 +49,15 @@ for (const file of walk(srcRoot)) {
   if (/SideSheet|Drawer/.test(source) && /features\//.test(rel)) report(file, 'feature code must not reintroduce SideSheet/Drawer');
   if (/(刷新资料|重新加载|刷新数据)/.test(source)) report(file, 'business UI must not add permanent manual refresh copy');
   if (layer === 'pages' && /shared\/api|api(Get|Post|Patch|Delete)/.test(source)) report(file, 'pages must not call shared/api directly');
+}
+
+for (const [edge, entries] of Object.entries(publicTargets)) {
+  for (const entry of entries) {
+    const target = join(srcRoot, 'features', edge.split(':')[1], entry);
+    if (!['.ts', '.tsx'].some(extension => existsSync(target + extension))) {
+      report(target, 'public entry does not exist');
+    }
+  }
 }
 
 if (errors.length) {

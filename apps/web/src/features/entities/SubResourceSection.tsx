@@ -166,7 +166,7 @@ function EntityStateTimeline({ items, config, lookupOptions, onEdit, onDelete }:
     {sorted.map((item, index) => <article key={item.id} className="spirit-character-state-node" data-current={index === 0}>
       <span className="spirit-character-state-node__line" aria-hidden="true" />
       <div className="spirit-character-state-node__card">
-        <div className="spirit-character-state-node__head">
+        <div className="spirit-character-state-node__head paper-header">
           <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
             <Text strong>{displayLookupValue(config.titleField, item.title, lookupOptions)}</Text>
             {index === 0 ? <Tag size="small" color={isLocation ? 'amber' : 'green'}>当前</Tag> : null}
@@ -208,7 +208,7 @@ function isEmptySubValue(value: unknown) {
 }
 
 function SubResourceForm({ config, lookupOptions }: { config: SubResourceConfig; lookupOptions: Record<string, SelectOption[]> }) {
-  return <div className="spirit-form-grid">
+  return <div className="spirit-form-grid paper-form-grid">
     {config.fields.map((field) => {
       const rules = config.requiredFields?.includes(field.key) ? [{ required: true, message: `请填写${field.label}` }] : undefined;
       if (config.booleanFields?.includes(field.key)) return <Form.Switch key={field.key} field={field.key} label={field.label} />;

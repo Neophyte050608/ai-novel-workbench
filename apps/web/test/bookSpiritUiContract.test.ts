@@ -76,7 +76,7 @@ test('entity archive, relation map, and assets keep their book-spirit surfaces',
   assert.match(workspace, /<EntityModule\b/);
   assert.match(workspace, /<AssetsModule\b/);
   for (const surface of ['filter', 'layout', 'list', 'detail']) {
-    assert.ok(entityModule.includes(`className="spirit-entity-${surface}"`));
+    assert.match(entityModule, new RegExp(`className="spirit-entity-${surface}(?: [^"]*)?"`));
   }
   assert.match(entityModule, /spirit-relationship-map-shell/);
   const entityStyles = readFileSync(new URL('../src/features/entities/entityPaper.css', import.meta.url), 'utf8');

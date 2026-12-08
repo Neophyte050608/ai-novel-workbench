@@ -3,8 +3,6 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { Button } from '@douyinfe/semi-ui';
 import { t } from '../../i18n';
-import './paperPrimitives.css';
-import './bookSpiritMotion.css';
 
 export type CanonStatusLike = 'draft' | 'confirmed' | 'archived' | string | null | undefined;
 

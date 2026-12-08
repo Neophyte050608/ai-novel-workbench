@@ -38,7 +38,7 @@ test('visual alignment covers portal theme and shared paper surfaces',()=>{
 });
 test('dossier has a single AI entry rather than repeated top and banner actions',()=>{
  const source=read('features/projects/dossier/ProjectDossier.tsx');
- const banner=source.split('<SheenCard className="spirit-dossier__banner">')[1].split('</SheenCard>')[0];
+ const banner=source.split(/<SheenCard className="spirit-dossier__banner(?: [^"]*)?">/)[1].split('</SheenCard>')[0];
  assert.doesNotMatch(banner,/<Button/);
 });
 test('AI review portal uses paper colors without requiring the App ancestor',()=>{
