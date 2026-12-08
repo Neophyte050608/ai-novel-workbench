@@ -15,6 +15,7 @@ function fixture() {
   const draftRows: any[] = [];
   const counts = { transactions: 0, progressReads: 0, progressWrites: 0, taskReads: 0, projectReads: 0 };
   let rejectCommit: string | undefined;
+  let beforeCommit: (() => void) | undefined;
   let activeProject = true;
   const prisma: any = {
     $queryRaw: async () => [],
@@ -23,6 +24,7 @@ function fixture() {
       const before = structuredClone({ tasks, events, attempts, draftRows });
       try {
         const result = await work(prisma);
+        beforeCommit?.();
         if (rejectCommit) {
           const message = rejectCommit;
           rejectCommit = undefined;
@@ -86,6 +88,7 @@ function fixture() {
   return {
     service: new GenerationProgressService(prisma, undefined, undefined, bus), bus, prisma, tasks, attempts, events, draftRows, counts,
     rejectNextCommit: (message = 'rollback') => { rejectCommit = message; },
+    beforeCommit: (callback: () => void) => { beforeCommit = callback; },
     disableProject: () => { activeProject = false; },
   };
 }
@@ -208,7 +211,7 @@ test('cancel publishes and completes within 50ms, persisting memory text and seq
   bus.onModuleDestroy();
 });
 
-test('cancellation merges a delta received during task persistence into the terminal and raw attempt', async () => {
+test('cancellation stops delta reception during task persistence and preserves the accepted text', async () => {
   const { service, bus, prisma, attempts } = fixture();
   const { taskId } = await service.create(null, 'generateProjectProfile', {});
   attempts.push({ taskId, status: 'running' });
@@ -219,7 +222,7 @@ test('cancellation merges a delta received during task persistence into the term
     return update(args);
   };
   const terminal = await service.cancel(null, taskId);
-  assert.equal(terminal.text, '提交时的最新全文');
+  assert.equal(terminal.text, '旧文本');
   assert.equal(attempts[0].rawOutputText, terminal.text);
   bus.onModuleDestroy();
 });
@@ -477,7 +480,311 @@ test('traced transaction rollbacks never broadcast uncommitted running or succes
   }
 });
 
+test('cancel stops two post-write pre-commit deltas and persists the exact published terminal', async () => {
+  const f = fixture();
+  const { taskId } = await f.service.create(null, 'generateProjectProfile', {});
+  f.attempts.push({ taskId, status: 'running' });
+  const observed = observe(await f.service.stream(null, taskId));
+  f.service.emitDelta(taskId, 'old');
+  f.beforeCommit(() => {
+    f.service.emitDelta(taskId, 'old+late1');
+    f.service.emitDelta(taskId, 'old+late1+late2');
+    assert.equal(observed.isCompleted(), false);
+  });
+  const terminal = await f.service.cancel(null, taskId);
+  assert.equal(observed.states.length, 3);
+  assert.deepEqual(observed.states.at(-1), terminal);
+  assert.deepEqual(f.events.get(`stream:${taskId}`).payload, terminal);
+  assert.equal(f.attempts[0].rawOutputText, terminal.text);
+  f.bus.onModuleDestroy();
+});
+
+test('cancel rollback after final writes resumes deltas without terminal or abort', async () => {
+  const f = fixture();
+  const { taskId } = await f.service.create(null, 'generateProjectProfile', {});
+  const controller = f.service.register(taskId);
+  const observed = observe(await f.service.stream(null, taskId));
+  f.service.emitDelta(taskId, 'old');
+  f.beforeCommit(() => {
+    f.service.emitDelta(taskId, 'ignored+late1');
+    f.service.emitDelta(taskId, 'ignored+late2');
+  });
+  f.rejectNextCommit();
+  await assert.rejects(f.service.cancel(null, taskId), /rollback/);
+  assert.equal(observed.states.length, 2);
+  assert.equal(controller.signal.aborted, false);
+  assert.equal(observed.isCompleted(), false);
+  f.service.emitDelta(taskId, 'after rollback');
+  assert.equal(observed.states.at(-1)!.text, 'after rollback');
+  f.bus.onModuleDestroy();
+});
+
+test('failed final writes stop pre-commit deltas and rollback restores acceptance', async (t) => {
+  for (const rollback of [false, true]) {
+    const f = executionFixture(t, { failure: true });
+    const { taskId } = await f.service.create(null, 'generateProjectProfile', {});
+    const observed = observe(await f.service.stream(null, taskId));
+    f.beforeCommit(() => {
+      if (f.events.get(`stream:${taskId}`).payload.status !== 'failed') return;
+      f.service.emitDelta(taskId, 'ignored+late1');
+      f.service.emitDelta(taskId, 'ignored+late2');
+      if (rollback) f.rejectNextCommit('failure rollback');
+      assert.equal(observed.isCompleted(), false);
+    });
+    await assert.rejects(f.execution.execute(f.input, taskId), /超时/);
+    assert.equal(observed.states.some((state) => state.text.includes('ignored')), false);
+    if (rollback) {
+      assert.equal(observed.isCompleted(), false);
+      f.service.emitDelta(taskId, 'resumed');
+      assert.equal(observed.states.at(-1)!.text, 'resumed');
+    } else {
+      assert.equal(observed.isCompleted(), true);
+      assert.deepEqual(f.events.get(`stream:${taskId}`).payload, observed.states.at(-1));
+      assert.equal(f.attempts[0].rawOutputText, observed.states.at(-1)!.text);
+    }
+  }
+});
+
+test('committed traced success uses returned drafts even if the post-commit draft reader fails once', async (t) => {
+  const f = executionFixture(t);
+  const { taskId } = await f.service.create(null, 'generateProjectProfile', {});
+  const observed = observe(await f.service.stream(null, taskId));
+  const findMany = f.prisma.generatedDraft.findMany;
+  let failedReads = 0;
+  f.prisma.generatedDraft.findMany = async (args: unknown) => {
+    if (f.tasks[0].status === 'succeeded' && failedReads++ === 0) throw new Error('transient draft query');
+    return findMany(args);
+  };
+  const result = await f.execution.execute(f.input, taskId);
+  assert.ok(!Array.isArray(result));
+  assert.equal(result.id, 'draft');
+  assert.equal(observed.isCompleted(), true);
+  assert.equal(f.tasks[0].status, 'succeeded');
+  assert.equal(f.attempts[0].status, 'succeeded');
+  assert.deepEqual(observed.states.at(-1)!.drafts, f.draftRows);
+  await assert.rejects(f.service.get(null, taskId), /transient draft query/);
+  assert.deepEqual((await f.service.get(null, taskId)).drafts, f.draftRows);
+  const reconnected = observe(await f.service.stream(null, taskId));
+  assert.equal(reconnected.isCompleted(), true);
+  assert.deepEqual(reconnected.states[0].drafts, f.draftRows);
+});
+
+test('get recovers a committed terminal after enrichment failure and completes the original saving stream', async () => {
+  const f = fixture();
+  const { taskId } = await f.service.create(null, 'generateProjectProfile', {});
+  await f.service.update(taskId, { status: 'saving', text: 'complete' });
+  const observed = observe(await f.service.stream(null, taskId));
+  const terminal = await f.prisma.$transaction(async (tx: any) =>
+    f.service.write(tx, { ...await f.service.read(taskId, tx), status: 'succeeded' }));
+  const findMany = f.prisma.generatedDraft.findMany;
+  f.prisma.generatedDraft.findMany = async () => { throw new Error('transient draft query'); };
+  await assert.rejects(f.service.publish(terminal, null), /transient draft query/);
+  assert.equal(observed.isCompleted(), false);
+  f.prisma.generatedDraft.findMany = findMany;
+  const recovered = await f.service.get(null, taskId);
+  assert.equal(recovered.status, 'succeeded');
+  assert.deepEqual(recovered.drafts, []);
+  assert.equal(observed.isCompleted(), true);
+  assert.deepEqual(observed.states.at(-1), recovered);
+  const reconnected = observe(await f.service.stream(null, taskId));
+  assert.equal(reconnected.isCompleted(), true);
+  f.bus.onModuleDestroy();
+});
+
 if (process.env.T02_TEST_DATABASE_URL) {
+  async function pgFixture(t: TestContext) {
+    const prisma = new PrismaClient({ datasources: { db: { url: process.env.T02_TEST_DATABASE_URL } } });
+    let failDraftRead = false;
+    let beforeCommit: ((tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => Promise<void>) | undefined;
+    const client = new Proxy(prisma, {
+      get(target, key) {
+        if (key === 'generatedDraft') return new Proxy(target.generatedDraft, {
+          get(delegate, method) {
+            if (method === 'findMany') return async (args: Parameters<typeof delegate.findMany>[0]) => {
+              if (failDraftRead) { failDraftRead = false; throw new Error('transient draft query'); }
+              return delegate.findMany(args);
+            };
+            return Reflect.get(delegate, method);
+          },
+        });
+        if (key === '$transaction') return (work: (tx: unknown) => Promise<unknown>) =>
+          target.$transaction(async (tx) => {
+            const result = await work(tx);
+            await beforeCommit?.(tx);
+            return result;
+          });
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const bus = new GenerationProgressBus<GenerationProgress>();
+    const service = new GenerationProgressService(client as never, undefined, undefined, bus);
+    const { taskId } = await service.create(null, 'generateProjectProfile', {});
+    t.after(async () => {
+      bus.onModuleDestroy();
+      await prisma.generatedDraft.deleteMany({ where: { sourceTaskId: taskId } });
+      await prisma.generationTask.delete({ where: { id: taskId } });
+      await prisma.$disconnect();
+    });
+    return {
+      prisma, client, bus, service, taskId,
+      beforeCommit: (callback: NonNullable<typeof beforeCommit>) => { beforeCommit = callback; },
+      failNextDraftRead: () => { failDraftRead = true; },
+    };
+  }
+
+  async function pgExecution(t: TestContext, failure = false) {
+    const f = await pgFixture(t);
+    const snapshotIds: string[] = [];
+    const templateIds: string[] = [];
+    t.after(async () => {
+      const cleanup = new PrismaClient({ datasources: { db: { url: process.env.T02_TEST_DATABASE_URL } } });
+      await cleanup.contextSnapshot.deleteMany({ where: { id: { in: snapshotIds } } });
+      await cleanup.promptTemplate.deleteMany({ where: { id: { in: templateIds } } });
+      await cleanup.$disconnect();
+    });
+    const context = {
+      saveNewProjectSnapshot: async (payload: object, tx: any) => {
+        const snapshot = await tx.contextSnapshot.create({ data: { purpose: 'generate_project_profile', payload } });
+        snapshotIds.push(snapshot.id);
+        return snapshot;
+      },
+    };
+    const prompts = {
+      getProfileVersion: async (_intent: string, system: string, user: string, tx: any) => {
+        const template = await tx.promptTemplate.create({ data: { name: f.taskId, domain: 'project', task: 'profile' } });
+        templateIds.push(template.id);
+        return tx.promptVersion.create({ data: { promptTemplateId: template.id, version: 'test', systemPrompt: system, userPrompt: user } });
+      },
+      withClient: (tx: any) => ({ recordRender: (data: object) => tx.promptRender.create({ data }) }),
+    };
+    const drafts = {
+      createProfileGenerationOutput: (tx: any, taskId: string, attemptId: string, projectId: null, output: object) =>
+        tx.generatedDraft.create({ data: {
+          ...output, projectId, sourceTaskId: taskId, sourceAttemptId: attemptId, targetType: 'project_profile', draftType: 'create', outputIndex: 0,
+        } }),
+    };
+    const provider = {
+      prepareTextGeneration: async () => ({
+        providerId: undefined, config: { model: 'mock' },
+        stream: async function* () {
+          yield { type: 'delta', text: '全文' };
+          if (failure) yield { type: 'error', error: { code: 'TIMEOUT', message: 'timeout' } };
+          else yield { type: 'done', finishReason: 'stop' };
+        },
+      }),
+    };
+    const execution = new TracedGenerationExecutionService(f.client as never, context as never, drafts as never, provider as never, prompts as never, undefined, f.service);
+    const input: Parameters<typeof execution.execute>[0] = {
+      context: null, payload: {}, taskType: 'generateProjectProfile', intent: 'create', temperature: 0.5, maxTokens: 100,
+      messages: [{ role: 'system', content: 'system' }, { role: 'user', content: 'user' }],
+      parse: (text) => ({ payload: { title: text }, textPreview: text }),
+    };
+    return { ...f, execution, input };
+  }
+
+  test('PostgreSQL cancel final-write window rejects two deltas and rollback restores reception', async (t) => {
+    for (const rollback of [false, true]) {
+      const f = await pgFixture(t);
+      const controller = f.service.register(f.taskId);
+      await f.prisma.generationTaskAttempt.create({ data: { taskId: f.taskId, attemptNo: 1, status: 'running' } });
+      const observed = observe(await f.service.stream(null, f.taskId));
+      f.service.emitDelta(f.taskId, 'old');
+      f.beforeCommit(async () => {
+        f.service.emitDelta(f.taskId, 'old+late1');
+        f.service.emitDelta(f.taskId, 'old+late1+late2');
+        assert.equal(observed.states.length, 2);
+        assert.equal(controller.signal.aborted, false);
+        if (rollback) throw new Error('PG cancellation rollback');
+      });
+      if (rollback) {
+        await assert.rejects(f.service.cancel(null, f.taskId), /PG cancellation rollback/);
+        assert.equal(controller.signal.aborted, false);
+        f.service.emitDelta(f.taskId, 'resumed');
+        assert.equal(observed.states.at(-1)!.text, 'resumed');
+      } else {
+        const terminal = await f.service.cancel(null, f.taskId);
+        assert.deepEqual(await f.service.read(f.taskId), terminal);
+        assert.deepEqual(f.bus.get(f.taskId), terminal);
+        assert.equal((await f.prisma.generationTaskAttempt.findFirstOrThrow({ where: { taskId: f.taskId } })).rawOutputText, terminal.text);
+        assert.equal(observed.isCompleted(), true);
+        t.diagnostic(JSON.stringify({ problem: 'B1 cancel', accepted: 'old', attemptedLateDeltas: 2, terminalText: terminal.text, dbSequence: terminal.sequence }));
+      }
+    }
+  });
+
+  test('PostgreSQL traced failure final-write window stops deltas and rollback resumes', async (t) => {
+    for (const rollback of [false, true]) {
+      const f = await pgExecution(t, true);
+      const observed = observe(await f.service.stream(null, f.taskId));
+      f.beforeCommit(async (tx) => {
+        const task = await tx.generationTask.findUniqueOrThrow({ where: { id: f.taskId } });
+        if (task.status !== 'failed') return;
+        f.service.emitDelta(f.taskId, 'late1');
+        f.service.emitDelta(f.taskId, 'late2');
+        assert.equal(observed.states.some((state) => state.text.startsWith('late')), false);
+        if (rollback) throw new Error('PG failure rollback');
+      });
+      await assert.rejects(f.execution.execute(f.input, f.taskId), /超时/);
+      if (rollback) {
+        assert.equal(observed.isCompleted(), false);
+        f.service.emitDelta(f.taskId, 'resumed');
+        assert.equal(observed.states.at(-1)!.text, 'resumed');
+      } else {
+        const persisted = await f.service.read(f.taskId);
+        assert.deepEqual(f.bus.get(f.taskId), persisted);
+        assert.equal(persisted.text, '全文');
+        assert.equal((await f.prisma.generationTaskAttempt.findFirstOrThrow({ where: { taskId: f.taskId } })).rawOutputText, persisted.text);
+        assert.equal(observed.isCompleted(), true);
+      }
+    }
+  });
+
+  test('PostgreSQL traced committed drafts survive one transient read failure and reconnect returns active ordered results', async (t) => {
+    const f = await pgExecution(t);
+    const observed = observe(await f.service.stream(null, f.taskId));
+    f.failNextDraftRead();
+    const result = await f.execution.execute(f.input, f.taskId);
+    assert.ok(!Array.isArray(result));
+    assert.equal(observed.isCompleted(), true);
+    assert.deepEqual(observed.states.at(-1)!.drafts, [result]);
+    assert.equal((await f.prisma.generationTask.findUniqueOrThrow({ where: { id: f.taskId } })).status, 'succeeded');
+    assert.equal((await f.prisma.generationTaskAttempt.findFirstOrThrow({ where: { taskId: f.taskId } })).status, 'succeeded');
+    await assert.rejects(f.service.get(null, f.taskId), /transient draft query/);
+    await f.prisma.generatedDraft.create({ data: {
+      projectId: null, targetType: 'project_profile', draftType: 'create', payload: {}, sourceTaskId: f.taskId, outputIndex: 1, deletedAt: new Date(),
+    } });
+    const later = await f.prisma.generatedDraft.create({ data: {
+      projectId: null, targetType: 'project_profile', draftType: 'create', payload: {}, sourceTaskId: f.taskId, outputIndex: 3,
+    } });
+    const middle = await f.prisma.generatedDraft.create({ data: {
+      projectId: null, targetType: 'project_profile', draftType: 'create', payload: {}, sourceTaskId: f.taskId, outputIndex: 2,
+    } });
+    const recovered = await f.service.get(null, f.taskId);
+    assert.deepEqual(recovered.drafts, [result, middle, later]);
+    const reconnected = observe(await f.service.stream(null, f.taskId));
+    assert.equal(reconnected.isCompleted(), true);
+    assert.deepEqual(reconnected.states[0].drafts, [result, middle, later]);
+    t.diagnostic(JSON.stringify({ problem: 'B2', taskStatus: recovered.status, activeCompleted: observed.isCompleted(), reconnectCompleted: reconnected.isCompleted(), returnedDrafts: recovered.drafts!.length }));
+  });
+
+  test('PostgreSQL get recovers failed post-commit enrichment without polling', async (t) => {
+    const f = await pgFixture(t);
+    await f.service.update(f.taskId, { status: 'saving', text: 'complete' });
+    const observed = observe(await f.service.stream(null, f.taskId));
+    const terminal = await f.prisma.$transaction(async (tx) => {
+      await tx.generationTask.update({ where: { id: f.taskId }, data: { status: 'succeeded' } });
+      return f.service.write(tx, { ...await f.service.read(f.taskId, tx), status: 'succeeded' });
+    });
+    f.failNextDraftRead();
+    await assert.rejects(f.service.publish(terminal, null), /transient draft query/);
+    const recovered = await f.service.get(null, f.taskId);
+    assert.equal(recovered.status, 'succeeded');
+    assert.equal(observed.isCompleted(), true);
+    assert.deepEqual(recovered.drafts, []);
+    assert.deepEqual(f.bus.get(f.taskId), recovered);
+  });
+
   test('isolated PostgreSQL 10-second window and rollback preserve the real persistence contract', { timeout: 20_000 }, async (t) => {
     const prisma = new PrismaClient({
       datasources: { db: { url: process.env.T02_TEST_DATABASE_URL } },
@@ -529,6 +836,7 @@ if (process.env.T02_TEST_DATABASE_URL) {
     const cancelStart = performance.now();
     await service.cancel(null, second.taskId);
     const cancelMs = performance.now() - cancelStart;
+    t.diagnostic(JSON.stringify({ cancelMs }));
     assert.ok(cancelMs < 50);
     assert.equal(canceled.isCompleted(), true);
     assert.equal((await prisma.generationTaskAttempt.findUniqueOrThrow({ where: { id: attempt.id } })).rawOutputText, '取消前全文');

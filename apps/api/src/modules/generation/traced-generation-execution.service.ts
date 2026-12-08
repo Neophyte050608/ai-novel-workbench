@@ -236,7 +236,12 @@ export class TracedGenerationExecutionService {
         }
         return draft;
       });
-      if (completedProgress) await this.progress.publish(completedProgress, projectId);
+      if (completedProgress) {
+        const drafts = (Array.isArray(savedDrafts) ? savedDrafts : [savedDrafts])
+          .filter((draft) => draft.deletedAt === null)
+          .sort((a, b) => (a.outputIndex ?? Infinity) - (b.outputIndex ?? Infinity));
+        await this.progress.publish({ ...completedProgress, drafts }, projectId);
+      }
       return savedDrafts;
     } catch (error) {
       const response = error instanceof HttpException ? error.getResponse() : undefined;
@@ -250,23 +255,25 @@ export class TracedGenerationExecutionService {
       const finishedAt = new Date();
       try {
         let failedProgress: GenerationProgress | undefined;
-        await this.prisma.$transaction(async (tx) => {
-          if (streamingTaskId) {
-            await this.progress.lock(tx, task.id);
-            const state = await this.progress.read(task.id, tx);
-            if (['succeeded', 'failed', 'canceled'].includes(state.status)) return;
-            rawOutputText = rawOutputText ?? state.text;
-            failedProgress = await this.progress.write(tx, { ...state, status: 'failed', text: rawOutputText, error: failure.message });
-            rawOutputText = failedProgress.text;
-          }
-          await tx.generationTask.update({ where: { id: task.id }, data: { status: 'failed', error: failure, finishedAt } });
-          if (attemptId) {
-            await tx.generationTaskAttempt.update({
-              where: { id: attemptId }, data: { status: 'failed', error: failure, rawOutputText, tokenUsage: usage, endedAt: finishedAt },
-            });
-          }
+        await this.progress.finalize(task.id, async () => {
+          await this.prisma.$transaction(async (tx) => {
+            if (streamingTaskId) {
+              await this.progress.lock(tx, task.id);
+              const state = await this.progress.read(task.id, tx);
+              if (['succeeded', 'failed', 'canceled'].includes(state.status)) return;
+              rawOutputText = rawOutputText ?? state.text;
+              failedProgress = await this.progress.write(tx, { ...state, status: 'failed', text: rawOutputText, error: failure.message });
+              rawOutputText = failedProgress.text;
+            }
+            await tx.generationTask.update({ where: { id: task.id }, data: { status: 'failed', error: failure, finishedAt } });
+            if (attemptId) {
+              await tx.generationTaskAttempt.update({
+                where: { id: attemptId }, data: { status: 'failed', error: failure, rawOutputText, tokenUsage: usage, endedAt: finishedAt },
+              });
+            }
+          });
+          if (failedProgress) await this.progress.publish(failedProgress, projectId);
         });
-        if (failedProgress) await this.progress.publish(failedProgress, projectId);
       } catch {
         this.logger.error(`Could not record the failure of project profile task ${task.id}`);
       }

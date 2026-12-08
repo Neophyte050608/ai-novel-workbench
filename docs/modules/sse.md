@@ -36,3 +36,15 @@ SSE 首帧先验证项目与任务归属，后续不轮询数据库。现有 `pr
 当前生成链路未使用 BullMQ/ioredis，已移除 API 依赖；Compose Redis 保留给现有开发脚本。
 未来多实例水平扩展时可将 `GenerationProgressBus` 替换为 Redis Pub/Sub，并配套跨实例取消与恢复，
 避免不同实例各持一份活跃快照。
+
+取消或失败持久化前建立任务局部的 delta 停收边界，直到事务提交并通知完成；
+该边界内的 delta 不接受、不推送。回滚时解除边界，保留原活跃快照并恢复接收，
+取消的 AbortController 仍在提交后触发。终态数据库与推送使用同一份全文和 sequence，
+attempt 保存同一份 rawOutput，避免最后写入到 COMMIT 之间的文本回退。
+
+正常 traced 成功通知直接使用已提交事务返回的完整草稿结果，过滤软删并按 outputIndex 排序，
+不依赖额外的提交后草稿查询。显式 progress 查询或重连遇到 saving 缓存时会读取持久化快照，
+若任务已经成功，则补齐当前 active drafts 并通知原活跃订阅；这是按请求恢复，没有后台轮询。
+
+错误路径保留现有 Nest SSE wire：Service 的任务缺失异常为 NotFound，
+`/progress` 返回 HTTP 404 JSON，`/events` 已建立 HTTP 200 SSE 后发送 `event: error`。
