@@ -6,7 +6,7 @@ import {
   scenePlanMessages, sceneRecapMessages, sceneVersionMessages,
 } from '../prompts/scene-writing.prompts';
 import { TracedGenerationExecutionService, type TracedExecution } from './traced-generation-execution.service';
-import { BaseGenerationInputDto } from './generation.types';
+import { BaseGenerationInputDto, SourceGenerationInputDto } from './generation.types';
 import {
   generationFingerprint, prepareGenerationExecution, resolveSourceDraftsBatch,
   runGenerationPipeline, trimGenerationText as trim, validateCommonGenerationInput,
@@ -17,24 +17,18 @@ import {
   type ChapterVersionGenerationMode, type SceneRecapScope,
 } from './scene-writing-output';
 
-export class GenerateChapterScenesDto extends BaseGenerationInputDto {
+export class GenerateChapterScenesDto extends SourceGenerationInputDto {
   chapterId!: string;
   count?: number;
-  sourceDraftId?: string;
-  previousChapterCount?: number;
 }
-export class GenerateScenePlanDto extends BaseGenerationInputDto {
+export class GenerateScenePlanDto extends SourceGenerationInputDto {
   chapterId?: string;
   sceneId!: string;
-  sourceDraftId?: string;
-  previousChapterCount?: number;
 }
 export type SceneVersionGenerationMode = 'draft' | 'polish' | 'rewrite';
-export class GenerateSceneVersionDto extends BaseGenerationInputDto {
+export class GenerateSceneVersionDto extends SourceGenerationInputDto {
   chapterId?: string;
   sceneId!: string;
-  sourceDraftId?: string;
-  previousChapterCount?: number;
   mode?: SceneVersionGenerationMode;
   targetWordCount?: number;
 }
@@ -45,17 +39,13 @@ export class GenerateSceneRecapDto extends BaseGenerationInputDto {
   sourceDraftId?: string;
   sourceDraftIds?: string[];
 }
-export class GenerateChapterVersionDto extends BaseGenerationInputDto {
+export class GenerateChapterVersionDto extends SourceGenerationInputDto {
   chapterId!: string;
   mode?: ChapterVersionGenerationMode;
   targetWordCount?: number;
-  sourceDraftId?: string;
-  previousChapterCount?: number;
 }
-export class GenerateChapterSummaryDto extends BaseGenerationInputDto {
+export class GenerateChapterSummaryDto extends SourceGenerationInputDto {
   chapterId!: string;
-  sourceDraftId?: string;
-  previousChapterCount?: number;
 }
 
 type WritingTask = 'chapterScenes' | 'scenePlan' | 'sceneVersion' | 'sceneRecap' | 'chapterVersion' | 'chapterSummary';

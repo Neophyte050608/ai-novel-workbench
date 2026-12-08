@@ -30,7 +30,7 @@ export type DraftOutputRecordInput = {
   targetId: string | null;
   draftType: string;
   payload: Prisma.InputJsonObject;
-  textPreview: string;
+  textPreview?: string;
   previousDraftId?: string | null;
   metadata?: Prisma.InputJsonObject;
 };
@@ -339,24 +339,20 @@ export class AiDraftsService {
         supersession = 'superseded';
       } else supersession = 'source_changed';
     }
-    const results = [];
-    for (const [outputIndex, output] of outputs.entries()) {
-      const source = { sourceTaskId: task.id, sourceAttemptId: attempt.id, outputIndex, targetType: sceneTaskTargets[type], targetId: task.sceneId };
-      await this.generationReferences.withClient(client).validateDraftSource(projectId, source, true);
-      if (!output.payload || typeof output.payload !== 'object' || Array.isArray(output.payload)) throw new BadRequestException('generated payload must be an object');
-      if (type === 'generateScene' && (typeof output.payload.content !== 'string' || !output.payload.content.trim())) throw new BadRequestException('scene body requires content');
-      results.push(await client.generatedDraft.create({ data: {
-        projectId: task.projectId, ...source, draftType: type, payload: output.payload, textPreview: output.textPreview,
-        previousDraftId: task.sourceDraftId, generationMetadata: { supersession }, status: 'pending',
-      } }));
-    }
-    return results;
+    return this.publishGenerationOutputs(client, { projectId, taskId: task.id, attemptId: attempt.id }, outputs.map((output) => ({
+      ...output, targetType: sceneTaskTargets[type], targetId: task.sceneId,
+      draftType: type, previousDraftId: task.sourceDraftId, metadata: { supersession },
+    })), (record) => {
+      if (!record.payload || typeof record.payload !== 'object' || Array.isArray(record.payload)) throw new BadRequestException('generated payload must be an object');
+      if (type === 'generateScene' && (typeof record.payload.content !== 'string' || !record.payload.content.trim())) throw new BadRequestException('scene body requires content');
+    });
   }
 
   async publishGenerationOutputs(
     client: Prisma.TransactionClient,
     meta: { projectId: string | null; taskId: string; attemptId: string },
     records: DraftOutputRecordInput[],
+    validateRecord?: (record: DraftOutputRecordInput) => void,
   ) {
     const results = [];
     for (const [outputIndex, record] of records.entries()) {
@@ -365,6 +361,7 @@ export class AiDraftsService {
         targetType: record.targetType, targetId: record.targetId,
       };
       await this.generationReferences.withClient(client).validateDraftSource(meta.projectId, source, true);
+      validateRecord?.(record);
       results.push(await client.generatedDraft.create({
         data: {
           projectId: meta.projectId, ...source, draftType: record.draftType,

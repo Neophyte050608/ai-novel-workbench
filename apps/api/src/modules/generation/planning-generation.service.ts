@@ -3,25 +3,21 @@ import { ContextBuilderService } from '../context-builder/context-builder.servic
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import { chapterPlanMessages, chapterPlansMessages, volumesMessages } from '../prompts/planning.prompts';
 import { TracedGenerationExecutionService, type TracedExecution } from './traced-generation-execution.service';
-import { BaseGenerationInputDto } from './generation.types';
+import { SourceGenerationInputDto } from './generation.types';
 import {
   generationFingerprint, prepareGenerationExecution, resolveSourceDraftsBatch,
   runGenerationPipeline, trimGenerationText as trim, validateCommonGenerationInput,
 } from './generation-pipeline.helper';
 import { parseChapterPlanOutput, parseChapterPlansOutput, parseVolumesOutput } from './planning-output';
 
-export class GenerateVolumesDto extends BaseGenerationInputDto {
+export class GenerateVolumesDto extends SourceGenerationInputDto {
   count?: number;
-  sourceDraftId?: string;
-  previousChapterCount?: number;
 }
 export class GenerateChapterPlansDto extends GenerateVolumesDto {
   volumeId?: string | null;
 }
-export class GenerateChapterPlanDto extends BaseGenerationInputDto {
+export class GenerateChapterPlanDto extends SourceGenerationInputDto {
   planId!: string;
-  sourceDraftId?: string;
-  previousChapterCount?: number;
 }
 type PlanningTask = 'volumes' | 'chapterPlans' | 'chapterPlan';
 type PlanningInput = GenerateVolumesDto & { volumeId?: string | null; planId?: string };

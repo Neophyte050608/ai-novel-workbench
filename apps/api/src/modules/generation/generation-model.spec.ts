@@ -10,6 +10,8 @@ import { GenerationTraceService } from './generation-trace.service';
 import { TracedGenerationExecutionService, type TracedExecution } from './traced-generation-execution.service';
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { HttpException } from '@nestjs/common';
+import { GenerationService } from './generation.service';
+import { GenerationReferencesService } from '../generation-references/generation-references.service';
 
 const schema = readFileSync(resolve(__dirname, '../../../prisma/schema.prisma'), 'utf8');
 test('scene generation stores indexed business references without new Prisma relations', () => {
@@ -100,6 +102,60 @@ if (process.env.T07_TEST_DATABASE_URL) {
     };
     const execution = new TracedGenerationExecutionService(client, contextBuilder, drafts, providers as never, prompts);
     const trace = new GenerationTraceService(client);
+    const legacy = new GenerationService(client, new GenerationReferencesService(client), drafts, prompts, contextBuilder, trace);
+    for (const scenario of ['success', 'source_changed', 'invalid_second_output']) {
+      await t.test(`legacy completion ${scenario}`, async () => {
+        const source = await prisma.generatedDraft.create({ data: {
+          projectId: project.id, targetType: 'scene_version', targetId: scene.id, draftType: 'generateScene', payload: { content: 'source' },
+        } });
+        const task = await legacy.createSceneTask(project.id, {
+          chapterId: chapter.id, sceneId: scene.id, type: 'generateScene', sourceDraftId: source.id,
+        });
+        const snapshot = await prisma.contextSnapshot.create({ data: {
+          projectId: project.id, purpose: 'generate_scene', targetType: 'scene', targetId: scene.id,
+          chapterId: chapter.id, sceneId: scene.id, builderVersion: 'context-builder-p1', sourceRefs: [], payload: {},
+        } });
+        const template = await prisma.promptTemplate.create({ data: { name: `T07 legacy ${task.id}`, domain: 'novel', task: 'generateScene' } });
+        const prompt = await prisma.promptVersion.create({ data: {
+          promptTemplateId: template.id, version: 'T07-legacy', systemPrompt: 'T07 isolated system', userPrompt: 'T07 isolated user',
+        } });
+        t.after(() => prisma.promptTemplate.delete({ where: { id: template.id } }));
+        await legacy.freezeInput(project.id, task.id, {
+          contextSnapshotId: snapshot.id, promptVersionId: prompt.id, providerId: provider.id,
+          renderedSystem: 'T07 isolated system', renderedUser: 'T07 isolated user', variables: {},
+          effectiveConfig: { model: 'mock', providerType: 'mock', baseUrl: null },
+        });
+        const attempt = await legacy.beginAttempt(project.id, task.id);
+        if (scenario === 'source_changed') {
+          await prisma.generatedDraft.update({ where: { id: source.id }, data: { updatedAt: new Date(source.updatedAt.getTime() + 1000) } });
+        }
+        const outputs = [{ payload: { content: 'body' } }];
+        if (scenario === 'invalid_second_output') outputs.push({ payload: { content: ' ' } });
+        const input = { requestHash: attempt.requestHash!, rawOutputText: 'body', outputs };
+        if (scenario === 'invalid_second_output') {
+          await assert.rejects(legacy.completeAttempt(project.id, task.id, attempt.id, input), /scene body requires content/);
+          assert.equal(await prisma.generatedDraft.count({ where: { sourceAttemptId: attempt.id } }), 0);
+          assert.equal((await prisma.generatedDraft.findUniqueOrThrow({ where: { id: source.id } })).status, 'pending');
+          assert.equal((await prisma.generationTaskAttempt.findUniqueOrThrow({ where: { id: attempt.id } })).status, 'running');
+          return;
+        }
+        const result = await legacy.completeAttempt(project.id, task.id, attempt.id, input);
+        assert.equal(result.status, 'succeeded');
+        assert.equal(result.drafts.length, 1);
+        const draft = result.drafts[0];
+        assert.deepEqual({
+          previous: draft.previousDraftId, index: draft.outputIndex, task: draft.sourceTaskId, attempt: draft.sourceAttemptId,
+          target: draft.targetType, targetId: draft.targetId, type: draft.draftType, preview: draft.textPreview, status: draft.status,
+        }, {
+          previous: source.id, index: 0, task: task.id, attempt: attempt.id, target: 'scene_version',
+          targetId: scene.id, type: 'generateScene', preview: null, status: 'pending',
+        });
+        assert.deepEqual(draft.generationMetadata, { supersession: scenario === 'source_changed' ? 'source_changed' : 'superseded' });
+        assert.equal((await prisma.generatedDraft.findUniqueOrThrow({ where: { id: source.id } })).status,
+          scenario === 'source_changed' ? 'pending' : 'superseded');
+        assert.deepEqual(await legacy.completeAttempt(project.id, task.id, attempt.id, input), result);
+      });
+    }
     const intents: Record<GenerationTaskType, TracedExecution['intent']> = {
       generateProjectProfile: 'create', generateStoryEntities: 'story_entities',
       generateVolumes: 'volumes', generateChapterPlans: 'chapter_plans', generateChapterPlan: 'chapter_plan',

@@ -30,6 +30,12 @@ export class BaseGenerationInputDto {
   requestKey?: string;
 }
 
+/** Shared only by planning and non-recap writing inputs; validation stays task-specific. */
+export class SourceGenerationInputDto extends BaseGenerationInputDto {
+  sourceDraftId?: string;
+  previousChapterCount?: number;
+}
+
 export type StoryEntityKind = 'characters' | 'locations';
 export class GenerateStoryEntitiesDto extends BaseGenerationInputDto {
   kind!: StoryEntityKind;
