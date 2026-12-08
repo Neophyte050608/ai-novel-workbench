@@ -193,6 +193,31 @@ test('unknown stored progress is checked before it is used as a shared snapshot'
   f.bus.onModuleDestroy();
 });
 
+test('undefined array entries reject before progress writes and never publish a terminal', async () => {
+  const f = fixture();
+  const { taskId } = await f.service.create(null, 'generateProjectProfile', {});
+  const observed = observe(await f.service.stream(null, taskId));
+  const before = structuredClone(f.events.get(`stream:${taskId}`).payload);
+  const writes = f.counts.progressWrites;
+  for (const input of [
+    { nested: [undefined] },
+    { nested: [{ deeper: [undefined] }] },
+    { nested: [[undefined]] },
+  ]) {
+    await assert.rejects(f.service.update(taskId, { status: 'succeeded', input }), /undefined.*within array/);
+    assert.deepEqual(f.events.get(`stream:${taskId}`).payload, before);
+    assert.equal(f.counts.progressWrites, writes);
+    assert.equal(observed.isCompleted(), false);
+    assert.equal(observed.states.length, 1);
+  }
+  const timestamp = new Date('2026-12-09T01:02:03.456Z');
+  await f.service.update(taskId, { input: { omit: undefined, nested: [NaN, { omit: undefined, timestamp }] } });
+  assert.deepEqual(f.events.get(`stream:${taskId}`).payload.input, {
+    nested: [null, { timestamp: timestamp.toISOString() }],
+  });
+  f.bus.onModuleDestroy();
+});
+
 test('50 full-text deltas make zero transactions or reads and success includes active ordered drafts', async (t) => {
   const { service, bus, counts, draftRows } = fixture();
   const { taskId } = await service.create(null, 'generateProjectProfile', {});
@@ -765,6 +790,31 @@ if (process.env.T02_TEST_DATABASE_URL) {
     assert.equal(expected.drafts[0].projectId, null);
     assert.equal(expected.drafts[0].outputIndex, null);
     assert.deepEqual(expected.drafts[0].payload, draft.payload);
+  });
+
+  test('PostgreSQL rejects recursive undefined array entries without event writes or false terminals', async (t) => {
+    const f = await pgFixture(t);
+    const observed = observe(await f.service.stream(null, f.taskId));
+    const before = await f.prisma.generationEvent.findUniqueOrThrow({ where: { id: `stream:${f.taskId}` } });
+    for (const input of [
+      { nested: [undefined] },
+      { nested: [{ deeper: [undefined] }] },
+      { nested: [[undefined]] },
+    ]) {
+      await assert.rejects(f.service.update(f.taskId, { status: 'succeeded', input }), (error: unknown) => {
+        assert.equal(error instanceof Error && error.name, 'PrismaClientValidationError');
+        assert.match(String(error), /undefined.*within array/);
+        return true;
+      });
+      assert.deepEqual(await f.prisma.generationEvent.findUniqueOrThrow({ where: { id: `stream:${f.taskId}` } }), before);
+      assert.equal(observed.isCompleted(), false);
+      assert.equal(observed.states.length, 1);
+    }
+    await f.service.update(f.taskId, { input: { omit: undefined, nested: [NaN, { omit: undefined }] } });
+    const after = await f.prisma.generationEvent.findUniqueOrThrow({ where: { id: `stream:${f.taskId}` } });
+    assert.deepEqual((after.payload as { input: unknown }).input, { nested: [null, {}] });
+    f.service.emitDelta(f.taskId, 'accepted after rejected update');
+    assert.equal(observed.states.at(-1)?.text, 'accepted after rejected update');
   });
 
   test('PostgreSQL cancel final-write window rejects two deltas and rollback restores reception', async (t) => {

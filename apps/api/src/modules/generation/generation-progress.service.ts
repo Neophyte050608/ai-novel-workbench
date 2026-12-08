@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException, OnModuleInit } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { GENERATION_TASK_TYPES, type GeneratedDraft, type GenerationProgress as SharedGenerationProgress, type JsonValue } from '@ai-novel/shared-types';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { lockGenerationRequest, lockProject } from '../../infrastructure/prisma/row-lock';
@@ -40,8 +40,24 @@ function isJson(value: unknown): value is JsonValue {
   return Array.isArray(value) ? value.every(isJson) : isRecord(value) && Object.values(value).every(isJson);
 }
 
+function rejectUndefinedArray(value: unknown, path = 'payload'): void {
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index++) {
+      const entryPath = `${path}[${index}]`;
+      if (value[index] === undefined) throw new Prisma.PrismaClientValidationError(
+        `Invalid value for argument \`${entryPath}\`: Can not use \`undefined\` value within array. Use \`null\` or filter out \`undefined\` values`,
+        { clientVersion: Prisma.prismaVersion.client },
+      );
+      rejectUndefinedArray(value[index], entryPath);
+    }
+  } else if (isRecord(value)) {
+    for (const [key, entry] of Object.entries(value)) rejectUndefinedArray(entry, `${path}.${key}`);
+  }
+}
+
 function progressJson(progress: GenerationProgress): Prisma.InputJsonObject {
   // Match the existing Prisma/Nest JSON boundary without mutating internal Date drafts.
+  rejectUndefinedArray(progress);
   const value: unknown = JSON.parse(JSON.stringify(progress));
   if (!isRecord(value) || !isJson(value)) throw new InternalServerErrorException('Invalid generation progress JSON');
   return value;
