@@ -10,7 +10,7 @@ import { BookSpiritAvatar, SpiritPrimaryButton, SpiritSealTag } from '../../shar
 import { previewSceneRecapContext, previewSceneVersionContext, startSceneRecapStream, startSceneVersionStream } from '../ai-drafts/api';
 import { useAiDraftWorkflow } from '../ai-drafts/useAiDraftWorkflow';
 import type { GeneratedDraft, SceneRecapScope, SceneVersionAiMode } from '../ai-drafts/types';
-import type { Scene, SceneVersion } from './sceneTypes';
+import type { Scene, SceneVersion } from '../scenes/types';
 import type { Chapter } from './types';
 import {
   buildSceneGenerationSources, countProseWords, hasMeaningfulHandoff, linesToStringList,
