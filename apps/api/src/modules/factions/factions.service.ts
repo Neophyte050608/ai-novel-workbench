@@ -1,4 +1,4 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, normalizeAliases, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent, createRecord, updateRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateFactionDto, UpdateFactionDto, ListFactionsQueryDto, CreateFactionStateDto, UpdateFactionStateDto, CreateFactionMembershipDto, UpdateFactionMembershipDto, CreateFactionRelationDto, UpdateFactionRelationDto, CreateFactionRuleDto, UpdateFactionRuleDto } from './factions.dto';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
@@ -57,17 +57,11 @@ export class FactionsService {
 
   async createFaction(projectId: string, dto: CreateFactionDto) {
     validateEntityWrite(dto, 'faction', false, 'name', ['importance', 'orderIndex']);
-    return writeScoped(async () => {
-      await this.ensureProject(projectId);
-      await this.ensureParentFactionBoundary(projectId, dto.parentId);
-    }, () => this.prisma.faction.create({
-      data: {
-        ...normalizeEntityData(dto, 'faction'),
-        name: dto.name.trim(),
-        aliases: this.normalizeAliases(dto.aliases),
-        projectId,
-        canonStatus: 'draft',
-      },
+    return createRecord(this.prisma.faction, dto, { projectId }, 'faction', [
+      () => this.ensureProject(projectId),
+      () => this.ensureParentFactionBoundary(projectId, dto.parentId),
+    ], () => ({
+      aliases: normalizeAliases(dto.aliases),
     }));
   }
 
@@ -83,15 +77,11 @@ export class FactionsService {
 
   private async updateFactionRecord(projectId: string, factionId: string, dto: UpdateFactionDto) {
     validateEntityWrite(dto, 'faction', true, 'name', ['importance', 'orderIndex']);
-    return writeScoped(async () => {
-      await this.getFaction(projectId, factionId);
-      await this.ensureParentFactionBoundary(projectId, dto.parentId ?? undefined, factionId);
-    }, () => this.prisma.faction.update({
-      where: { id: factionId },
-      data: {
-        ...normalizeEntityData(dto, 'faction'),
-        aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases),
-      },
+    return updateRecord(this.prisma.faction, factionId, dto, 'faction', [
+      () => this.getFaction(projectId, factionId),
+      () => this.ensureParentFactionBoundary(projectId, dto.parentId ?? undefined, factionId),
+    ], () => ({
+      aliases: dto.aliases === undefined ? undefined : normalizeAliases(dto.aliases),
     }));
   }
 
@@ -158,19 +148,13 @@ export class FactionsService {
 
   async createMembership(projectId: string, factionId: string, dto: CreateFactionMembershipDto) {
     validateEntityWrite(dto, 'factionMembership', false, 'characterId', []);
-    return writeScoped(async () => {
-      await this.getFaction(projectId, factionId);
-      await ensureRelation(this.prisma.character, projectId, dto.characterId, 'characterId');
-    }, () => this.prisma.factionMembership.create({
-      data: {
-        ...normalizeEntityData(dto, 'factionMembership'),
-        characterId: dto.characterId.trim(),
-        projectId,
-        factionId,
-        isCurrent: dto.isCurrent ?? true,
-        isPublic: dto.isPublic ?? true,
-        canonStatus: 'draft',
-      },
+    return createRecord(this.prisma.factionMembership, dto, { projectId, factionId }, 'factionMembership', [
+      () => this.getFaction(projectId, factionId),
+      () => ensureRelation(this.prisma.character, projectId, dto.characterId, 'characterId'),
+    ], () => ({
+      characterId: dto.characterId.trim(),
+      isCurrent: dto.isCurrent ?? true,
+      isPublic: dto.isPublic ?? true,
     }));
   }
 
@@ -292,7 +276,5 @@ export class FactionsService {
   }
 
 
-  private normalizeAliases(aliases: string[] | undefined) {
-    return aliases?.map((alias) => alias.trim()).filter((alias) => alias.length > 0) ?? [];
-  }
+
 }

@@ -1,4 +1,4 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, normalizeEntityData } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, normalizeEntityData, createRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateWorldRuleDto, UpdateWorldRuleDto } from './world-rules.dto';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
@@ -36,15 +36,12 @@ export class WorldRulesService {
 
   async createWorldRule(projectId: string, dto: CreateWorldRuleDto) {
     validateEntityWrite(dto, 'worldRule', false, 'title', ['importance']);
-    return writeScoped(() => this.ensureProject(projectId), () => this.prisma.worldRule.create({
-      data: {
-        ...normalizeEntityData(dto, 'worldRule'),
-        title: dto.title.trim(),
-        projectId,
-        canonStatus: 'draft',
-        status: dto.status?.trim() || 'active',
-        priority: dto.priority?.trim() || 'medium',
-      },
+    return createRecord(this.prisma.worldRule, dto, { projectId }, 'worldRule', [
+      () => this.ensureProject(projectId),
+    ], () => ({
+      title: dto.title.trim(),
+      status: dto.status?.trim() || 'active',
+      priority: dto.priority?.trim() || 'medium',
     }));
   }
 

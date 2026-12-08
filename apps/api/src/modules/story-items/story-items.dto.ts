@@ -1,8 +1,9 @@
+import { EntityImportanceDto, EntitySourceDto } from '../../common/entity-crud/entity-crud.helpers';
 
 
 export { EntityRuleLinkDto as CreateStoryItemRuleDto } from '../../common/entity-crud/entity-crud.helpers';
 
-export class CreateStoryItemStateDto {
+export class CreateStoryItemStateDto extends EntitySourceDto {
   chapterId?: string;
   stage?: string;
   orderIndex?: number;
@@ -14,11 +15,9 @@ export class CreateStoryItemStateDto {
   powerState?: string;
   eventSummary?: string;
   stateNote?: string;
-  sourceType?: string;
-  sourceId?: string;
 }
 
-export class CreateStoryItemDto {
+export class CreateStoryItemDto extends EntityImportanceDto {
   parentId?: string;
   name!: string;
   aliases?: string[];
@@ -36,10 +35,7 @@ export class CreateStoryItemDto {
   location?: string;
   lifecycleStatus?: string;
   visibility?: string;
-  importance?: number;
   orderIndex?: number;
-  sourceType?: string;
-  sourceId?: string;
 }
 
 export { UpdateEntityRuleLinkDto as UpdateStoryItemRuleDto } from '../../common/entity-crud/entity-crud.helpers';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NotFoundException } from '@nestjs/common';
-import { ensureParent, editedFieldStatus, createChild, updateChild, normalizeEntityData, ensureActiveProject, ensureRelation, getActive, listScoped, normalizeStrings, validateEntityWrite, writeScoped } from './entity-crud.helpers';
+import { createRecord, updateRecord, ensureParent, editedFieldStatus, createChild, updateChild, normalizeEntityData, ensureActiveProject, ensureRelation, getActive, listScoped, normalizeStrings, validateEntityWrite, writeScoped } from './entity-crud.helpers';
 
 test('getActive checks the parent before reading and preserves the scoped query and full row', async () => {
   const calls: string[] = [];
@@ -134,6 +134,52 @@ test('parent checks retain self, ownership and ancestor-cycle errors and fieldSt
   assert.deepEqual(editedFieldStatus(existing, { name: 'known', summary: ' ', appearance: null, importance: 2 }),
     { summary: 'unknown', appearance: 'unknown', importance: 'unknown' });
   assert.equal(existing.name, 'unknown');
+});
+
+test('record writes defer explicit domain data until ordered checks and keep full results', async () => {
+  const events: string[] = [];
+  const checks = [async () => { events.push('project'); }, async () => { events.push('parent'); }];
+  const result = { id: 'record', nested: { keep: [null, false] }, createdAt: new Date() };
+  const dto = { name: ' reviewed ', aliases: [' alias '], summary: null };
+  const created = await createRecord({ async create({ data }) {
+    events.push('create');
+    assert.deepEqual(data, { name: 'reviewed', aliases: ['alias'], summary: null, projectId: 'p', canonStatus: 'draft' });
+    return result;
+  } }, dto, { projectId: 'p' }, 'ability', checks, () => {
+    events.push('data');
+    return { aliases: ['alias'] };
+  });
+  assert.equal(created, result);
+  const updated = await updateRecord({ async update({ where, data }) {
+    assert.deepEqual(where, { id: 'record' });
+    assert.deepEqual(data, { name: 'reviewed', aliases: undefined, summary: null });
+    return result;
+  } }, 'record', dto, 'ability', checks, () => ({ aliases: undefined }));
+  assert.equal(updated, result);
+  await assert.rejects(createRecord({ async create() { events.push('unexpected'); return result; } },
+    dto, { projectId: 'p' }, 'ability', [async () => { throw new NotFoundException('parent'); }],
+    () => { events.push('unexpected data'); return {}; }), /parent/);
+  assert.deepEqual(events, ['project', 'parent', 'data', 'create', 'project', 'parent']);
+  assert.equal(dto.name, ' reviewed ');
+});
+
+test('shared DTO fields retain runtime classes and update nullable source differences', async () => {
+  const { CreateCharacterDto, UpdateCharacterIdentityDto } = await import('../../modules/characters/characters.dto');
+  const { CreateSpeciesTraitDto } = await import('../../modules/species/species.dto');
+  const { CreateWorldRuleDto } = await import('../../modules/world-rules/world-rules.dto');
+  const character = Object.assign(new CreateCharacterDto(), { name: 'one', importance: 3, sourceType: 'user', sourceId: 'note' });
+  assert.ok(character instanceof CreateCharacterDto);
+  assert.equal(character.sourceType, 'user');
+  assert.equal(character.importance, 3);
+  const trait = Object.assign(new CreateSpeciesTraitDto(), { name: 'trait', sourceType: 'user', importance: 2 });
+  assert.ok(trait instanceof CreateSpeciesTraitDto);
+  assert.equal(trait.importance, 2);
+  const rule = Object.assign(new CreateWorldRuleDto(), { title: 'rule', sourceId: 'note' });
+  assert.ok(rule instanceof CreateWorldRuleDto);
+  assert.equal(rule.sourceId, 'note');
+  const update = Object.assign(new UpdateCharacterIdentityDto(), { sourceType: null, sourceId: null });
+  validateEntityWrite(update, 'characterIdentity', true);
+  assert.equal(update.sourceType, null);
 });
 
 if (process.env.T08_TEST_DATABASE_URL) test('isolated PostgreSQL preserves eight module CRUD, child models and draft transactions', async () => {

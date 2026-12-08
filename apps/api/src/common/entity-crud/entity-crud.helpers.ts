@@ -169,3 +169,41 @@ export function editedFieldStatus(existing: unknown, dto: object) {
   }
   return status;
 }
+
+/** Validation stays in the domain; data is evaluated after all ownership checks. */
+export async function createRecord<Data extends object, Scope extends object, Extra extends object, Row>(
+  delegate: { create(args: { data: Data & Scope & Extra & { canonStatus: 'draft' } }): PromiseLike<Row> },
+  dto: Data,
+  scope: Scope,
+  schema: keyof typeof writeSchemas,
+  checks: (() => Promise<unknown>)[],
+  extra: () => Extra,
+): Promise<Row> {
+  for (const check of checks) await check();
+  return delegate.create({ data: { ...normalizeEntityData(dto, schema), ...extra(), ...scope, canonStatus: 'draft' } });
+}
+
+export async function updateRecord<Data extends object, Extra extends object, Row>(
+  delegate: { update(args: { where: { id: string }; data: Data & Extra }): PromiseLike<Row> },
+  id: string,
+  dto: Data,
+  schema: keyof typeof writeSchemas,
+  checks: (() => Promise<unknown>)[],
+  extra: () => Extra,
+): Promise<Row> {
+  for (const check of checks) await check();
+  return delegate.update({ where: { id }, data: { ...normalizeEntityData(dto, schema), ...extra() } });
+}
+
+export function normalizeAliases(aliases: string[] | undefined) {
+  return aliases?.map((alias) => alias.trim()).filter((alias) => alias.length > 0) ?? [];
+}
+
+export class EntitySourceDto {
+  sourceType?: string;
+  sourceId?: string;
+}
+
+export class EntityImportanceDto extends EntitySourceDto {
+  importance?: number;
+}

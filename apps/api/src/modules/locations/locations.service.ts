@@ -1,4 +1,4 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent, editedFieldStatus } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, normalizeAliases, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent, editedFieldStatus, createRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateLocationDto, UpdateLocationDto, CreateLocationStateDto, UpdateLocationStateDto, CreateLocationRuleDto, UpdateLocationRuleDto, CreateLocationFactionDto, UpdateLocationFactionDto } from './locations.dto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -82,17 +82,11 @@ export class LocationsService {
 
   async createLocation(projectId: string, dto: CreateLocationDto) {
     validateEntityWrite(dto, 'location', false, 'name', ['importance', 'orderIndex']);
-    return writeScoped(async () => {
-      await this.ensureProject(projectId);
-      await this.ensureParentLocationBoundary(projectId, dto.parentId);
-    }, () => this.prisma.location.create({
-      data: {
-        ...normalizeEntityData(dto, 'location'),
-        name: dto.name.trim(),
-        aliases: this.normalizeAliases(dto.aliases),
-        projectId,
-        canonStatus: 'draft',
-      },
+    return createRecord(this.prisma.location, dto, { projectId }, 'location', [
+      () => this.ensureProject(projectId),
+      () => this.ensureParentLocationBoundary(projectId, dto.parentId),
+    ], () => ({
+      aliases: normalizeAliases(dto.aliases),
     }));
   }
 
@@ -115,7 +109,7 @@ export class LocationsService {
       data: {
         ...normalizeEntityData(dto, 'location'),
         fieldStatus: dto.fieldStatus ?? fieldStatus as Prisma.InputJsonObject,
-        aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases),
+        aliases: dto.aliases === undefined ? undefined : normalizeAliases(dto.aliases),
       },
     });
   }
@@ -205,18 +199,12 @@ export class LocationsService {
 
   async createFaction(projectId: string, locationId: string, dto: CreateLocationFactionDto) {
     validateEntityWrite(dto, 'locationFaction', false, 'factionId', []);
-    return writeScoped(async () => {
-      await this.getLocation(projectId, locationId);
-      await ensureRelation(this.prisma.faction, projectId, dto.factionId, 'factionId');
-    }, () => this.prisma.locationFaction.create({
-      data: {
-        ...normalizeEntityData(dto, 'locationFaction'),
-        factionId: dto.factionId.trim(),
-        projectId,
-        locationId,
-        isCurrent: dto.isCurrent ?? true,
-        canonStatus: 'draft',
-      },
+    return createRecord(this.prisma.locationFaction, dto, { projectId, locationId }, 'locationFaction', [
+      () => this.getLocation(projectId, locationId),
+      () => ensureRelation(this.prisma.faction, projectId, dto.factionId, 'factionId'),
+    ], () => ({
+      factionId: dto.factionId.trim(),
+      isCurrent: dto.isCurrent ?? true,
     }));
   }
 
@@ -241,7 +229,5 @@ export class LocationsService {
   }
 
 
-  private normalizeAliases(aliases: string[] | undefined) {
-    return aliases?.map((alias) => alias.trim()).filter((alias) => alias.length > 0) ?? [];
-  }
+
 }

@@ -1,4 +1,4 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, normalizeStrings, validateEntityWrite, ensureRelation, assertNonEmptyBody, assertNonNegativeInteger, normalizeEntityData, createChild, updateChild, editedFieldStatus } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, ensureActiveProject, listScoped, writeScoped, normalizeStrings, validateEntityWrite, ensureRelation, assertNonEmptyBody, assertNonNegativeInteger, normalizeEntityData, createChild, updateChild, editedFieldStatus, createRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateCharacterDto, UpdateCharacterDto, CreateCharacterStateDto, UpdateCharacterStateDto, CreateCharacterIdentityDto, UpdateCharacterIdentityDto } from './characters.dto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -180,14 +180,10 @@ export class CharactersService {
 
   async createIdentity(projectId: string, characterId: string, dto: CreateCharacterIdentityDto) {
     validateEntityWrite(dto, 'characterIdentity', false, 'title', ['importance']);
-    return writeScoped(() => this.getCharacter(projectId, characterId), () => this.prisma.characterIdentity.create({
-      data: {
-        ...normalizeEntityData(dto, 'characterIdentity'),
-        title: dto.title.trim(),
-        projectId,
-        characterId,
-        canonStatus: 'draft',
-      },
+    return createRecord(this.prisma.characterIdentity, dto, { projectId, characterId }, 'characterIdentity', [
+      () => this.getCharacter(projectId, characterId),
+    ], () => ({
+      title: dto.title.trim(),
     }));
   }
 

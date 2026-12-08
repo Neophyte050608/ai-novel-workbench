@@ -1,4 +1,4 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, assertNonEmptyBody, assertNonNegativeInteger, normalizeEntityData } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, ensureActiveProject, listScoped, writeScoped, assertNonEmptyBody, assertNonNegativeInteger, createRecord, updateRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateWorldItemDto, UpdateWorldItemDto } from './world-items.dto';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { WorldItemType } from '@prisma/client';
@@ -35,27 +35,21 @@ export class WorldItemsService {
 
   async createWorldItem(projectId: string, dto: CreateWorldItemDto) {
     this.validateCreateWorldItem(dto);
-    return writeScoped(() => this.ensureProject(projectId), () => this.prisma.worldItem.create({
-      data: {
-        ...normalizeEntityData(dto, 'worldItem'),
-        name: dto.name.trim(),
-        type: this.normalizeType(dto.type),
-        tags: this.normalizeTags(dto.tags),
-        projectId,
-        canonStatus: 'draft',
-      },
+    return createRecord(this.prisma.worldItem, dto, { projectId }, 'worldItem', [
+      () => this.ensureProject(projectId),
+    ], () => ({
+      type: this.normalizeType(dto.type),
+      tags: this.normalizeTags(dto.tags),
     }));
   }
 
   async updateWorldItem(projectId: string, worldItemId: string, dto: UpdateWorldItemDto) {
     this.validateUpdateWorldItem(dto);
-    return writeScoped(() => this.getWorldItem(projectId, worldItemId), () => this.prisma.worldItem.update({
-      where: { id: worldItemId },
-      data: {
-        ...normalizeEntityData(dto, 'worldItem'),
-        type: dto.type === undefined ? undefined : this.normalizeType(dto.type),
-        tags: dto.tags === undefined ? undefined : this.normalizeTags(dto.tags),
-      },
+    return updateRecord(this.prisma.worldItem, worldItemId, dto, 'worldItem', [
+      () => this.getWorldItem(projectId, worldItemId),
+    ], () => ({
+      type: dto.type === undefined ? undefined : this.normalizeType(dto.type),
+      tags: dto.tags === undefined ? undefined : this.normalizeTags(dto.tags),
     }));
   }
 

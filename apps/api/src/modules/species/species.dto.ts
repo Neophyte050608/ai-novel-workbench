@@ -1,6 +1,7 @@
+import { EntityImportanceDto } from '../../common/entity-crud/entity-crud.helpers';
 
 
-export class CreateSpeciesAbilityDto {
+export class CreateSpeciesAbilityDto extends EntityImportanceDto {
   name!: string;
   aliases?: string[];
   abilityType?: string;
@@ -17,26 +18,20 @@ export class CreateSpeciesAbilityDto {
   isInheritable?: boolean;
   isUnique?: boolean;
   visibility?: string;
-  importance?: number;
-  sourceType?: string;
-  sourceId?: string;
 }
 
 export { EntityRuleLinkDto as CreateSpeciesRuleDto } from '../../common/entity-crud/entity-crud.helpers';
 
-export class CreateSpeciesTraitDto {
+export class CreateSpeciesTraitDto extends EntityImportanceDto {
   traitType?: string;
   name!: string;
   summary?: string;
   description?: string;
   isInheritable?: boolean;
   isCommon?: boolean;
-  importance?: number;
-  sourceType?: string;
-  sourceId?: string;
 }
 
-export class CreateSpeciesDto {
+export class CreateSpeciesDto extends EntityImportanceDto {
   parentId?: string;
   name!: string;
   aliases?: string[];
@@ -51,10 +46,7 @@ export class CreateSpeciesDto {
   rarity?: string;
   status?: string;
   visibility?: string;
-  importance?: number;
   orderIndex?: number;
-  sourceType?: string;
-  sourceId?: string;
 }
 
 export interface UpdateSpeciesAbilityDto extends Partial<CreateSpeciesAbilityDto> {

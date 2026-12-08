@@ -1,4 +1,4 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, normalizeAliases, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, createChild, updateChild, ensureParent, createRecord, updateRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateStoryItemDto, UpdateStoryItemDto, CreateStoryItemStateDto, UpdateStoryItemStateDto, CreateStoryItemRuleDto, UpdateStoryItemRuleDto } from './story-items.dto';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
@@ -27,10 +27,12 @@ export class StoryItemsService {
   }
   async createStoryItem(projectId: string, dto: CreateStoryItemDto) {
     validateEntityWrite(dto, 'storyItem', false, 'name', ['importance', 'orderIndex']);
-    return writeScoped(async () => {
-      await this.ensureProject(projectId);
-      await this.ensureParentBoundary(projectId, dto.parentId);
-    }, () => this.prisma.storyItem.create({ data: { ...normalizeEntityData(dto, 'storyItem'), name: dto.name.trim(), aliases: this.normalizeAliases(dto.aliases), projectId, canonStatus: 'draft' } }));
+    return createRecord(this.prisma.storyItem, dto, { projectId }, 'storyItem', [
+      () => this.ensureProject(projectId),
+      () => this.ensureParentBoundary(projectId, dto.parentId),
+    ], () => ({
+      aliases: normalizeAliases(dto.aliases),
+    }));
   }
   async updateStoryItem(projectId: string, storyItemId: string, dto: UpdateStoryItemDto) {
     if (Object.prototype.hasOwnProperty.call(dto ?? {}, 'parentId')) {
@@ -43,10 +45,12 @@ export class StoryItemsService {
   }
   private async updateStoryItemRecord(projectId: string, storyItemId: string, dto: UpdateStoryItemDto) {
     validateEntityWrite(dto, 'storyItem', true, 'name', ['importance', 'orderIndex']);
-    return writeScoped(async () => {
-      await this.getStoryItem(projectId, storyItemId);
-      await this.ensureParentBoundary(projectId, dto.parentId ?? undefined, storyItemId);
-    }, () => this.prisma.storyItem.update({ where: { id: storyItemId }, data: { ...normalizeEntityData(dto, 'storyItem'), aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases) } }));
+    return updateRecord(this.prisma.storyItem, storyItemId, dto, 'storyItem', [
+      () => this.getStoryItem(projectId, storyItemId),
+      () => this.ensureParentBoundary(projectId, dto.parentId ?? undefined, storyItemId),
+    ], () => ({
+      aliases: dto.aliases === undefined ? undefined : normalizeAliases(dto.aliases),
+    }));
   }
   async deleteStoryItem(projectId: string, storyItemId: string) {
     return writeScoped(() => this.getStoryItem(projectId, storyItemId), () => this.prisma.storyItem.update({ where: { id: storyItemId }, data: { deletedAt: new Date() } }));
@@ -121,7 +125,5 @@ export class StoryItemsService {
 
 
 
-  private normalizeAliases(aliases: string[] | undefined) {
-    return aliases?.map((alias) => alias.trim()).filter((alias) => alias.length > 0) ?? [];
-  }
+
 }

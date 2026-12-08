@@ -1,6 +1,7 @@
+import { EntityImportanceDto, EntitySourceDto } from '../../common/entity-crud/entity-crud.helpers';
 
 
-export class CreateLocationFactionDto {
+export class CreateLocationFactionDto extends EntitySourceDto {
   factionId!: string;
   relationType?: string;
   influenceLevel?: string;
@@ -8,13 +9,11 @@ export class CreateLocationFactionDto {
   startsAt?: string;
   endsAt?: string;
   notes?: string;
-  sourceType?: string;
-  sourceId?: string;
 }
 
 export { EntityRuleLinkDto as CreateLocationRuleDto } from '../../common/entity-crud/entity-crud.helpers';
 
-export class CreateLocationStateDto {
+export class CreateLocationStateDto extends EntitySourceDto {
   chapterId?: string;
   stage?: string;
   orderIndex?: number;
@@ -26,11 +25,9 @@ export class CreateLocationStateDto {
   controlSummary?: string;
   eventSummary?: string;
   stateNote?: string;
-  sourceType?: string;
-  sourceId?: string;
 }
 
-export class CreateLocationDto {
+export class CreateLocationDto extends EntityImportanceDto {
   fieldStatus?: import('@prisma/client').Prisma.InputJsonValue;
   parentId?: string;
   name!: string;
@@ -47,10 +44,7 @@ export class CreateLocationDto {
   dangerLevel?: string;
   lifecycleStatus?: string;
   visibility?: string;
-  importance?: number;
   orderIndex?: number;
-  sourceType?: string;
-  sourceId?: string;
 }
 
 export interface UpdateLocationFactionDto extends Partial<CreateLocationFactionDto> {

@@ -1,4 +1,4 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, normalizeAliases, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, createChild, updateChild, createRecord, updateRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateAbilityDto, UpdateAbilityDto, CreateAbilityRuleDto, UpdateAbilityRuleDto } from './abilities.dto';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
@@ -23,11 +23,19 @@ export class AbilitiesService {
   }
   async createAbility(projectId: string, dto: CreateAbilityDto) {
     validateEntityWrite(dto, 'ability', false, 'name', ['importance', 'orderIndex']);
-    return writeScoped(() => this.ensureProject(projectId), () => this.prisma.ability.create({ data: { ...normalizeEntityData(dto, 'ability'), name: dto.name.trim(), aliases: this.normalizeAliases(dto.aliases), projectId, canonStatus: 'draft' } }));
+    return createRecord(this.prisma.ability, dto, { projectId }, 'ability', [
+      () => this.ensureProject(projectId),
+    ], () => ({
+      aliases: normalizeAliases(dto.aliases),
+    }));
   }
   async updateAbility(projectId: string, abilityId: string, dto: UpdateAbilityDto) {
     validateEntityWrite(dto, 'ability', true, 'name', ['importance', 'orderIndex']);
-    return writeScoped(() => this.getAbility(projectId, abilityId), () => this.prisma.ability.update({ where: { id: abilityId }, data: { ...normalizeEntityData(dto, 'ability'), aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases) } }));
+    return updateRecord(this.prisma.ability, abilityId, dto, 'ability', [
+      () => this.getAbility(projectId, abilityId),
+    ], () => ({
+      aliases: dto.aliases === undefined ? undefined : normalizeAliases(dto.aliases),
+    }));
   }
   async deleteAbility(projectId: string, abilityId: string) {
     return writeScoped(() => this.getAbility(projectId, abilityId), () => this.prisma.ability.update({ where: { id: abilityId }, data: { deletedAt: new Date() } }));
@@ -72,7 +80,5 @@ export class AbilitiesService {
 
 
 
-  private normalizeAliases(aliases: string[] | undefined) {
-    return aliases?.map((alias) => alias.trim()).filter((alias) => alias.length > 0) ?? [];
-  }
+
 }

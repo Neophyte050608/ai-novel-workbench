@@ -1,18 +1,16 @@
+import { EntityImportanceDto, EntitySourceDto } from '../../common/entity-crud/entity-crud.helpers';
 import type { Prisma } from '@prisma/client';
 
-export class CreateCharacterIdentityDto {
+export class CreateCharacterIdentityDto extends EntityImportanceDto {
   title!: string;
   description?: string;
   type?: string;
   isPublic?: boolean;
   startsAt?: string;
   endsAt?: string;
-  importance?: number;
-  sourceType?: string;
-  sourceId?: string;
 }
 
-export class CreateCharacterStateDto {
+export class CreateCharacterStateDto extends EntitySourceDto {
   chapterId?: string;
   stage?: string;
   orderIndex?: number;
@@ -23,11 +21,9 @@ export class CreateCharacterStateDto {
   knownSecrets?: Prisma.InputJsonValue;
   relationshipChanges?: Prisma.InputJsonValue;
   statusNote?: string;
-  sourceType?: string;
-  sourceId?: string;
 }
 
-export class CreateCharacterDto {
+export class CreateCharacterDto extends EntityImportanceDto {
   name!: string;
   aliases?: string[];
   roleType?: string;
@@ -42,10 +38,7 @@ export class CreateCharacterDto {
   voiceStyle?: string;
   relationshipMap?: Prisma.InputJsonValue;
   arc?: string;
-  importance?: number;
   currentState?: Prisma.InputJsonValue;
-  sourceType?: string;
-  sourceId?: string;
 }
 
 export interface UpdateCharacterIdentityDto extends Omit<Partial<CreateCharacterIdentityDto>, 'description' | 'type' | 'startsAt' | 'endsAt' | 'sourceType' | 'sourceId'> {

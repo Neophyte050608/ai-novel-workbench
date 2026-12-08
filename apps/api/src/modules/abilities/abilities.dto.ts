@@ -1,8 +1,9 @@
+import { EntityImportanceDto } from '../../common/entity-crud/entity-crud.helpers';
 
 
 export { EntityRuleLinkDto as CreateAbilityRuleDto } from '../../common/entity-crud/entity-crud.helpers';
 
-export class CreateAbilityDto {
+export class CreateAbilityDto extends EntityImportanceDto {
   name!: string;
   aliases?: string[];
   abilityType?: string;
@@ -18,10 +19,7 @@ export class CreateAbilityDto {
   masteryNotes?: string;
   countermeasure?: string;
   visibility?: string;
-  importance?: number;
   orderIndex?: number;
-  sourceType?: string;
-  sourceId?: string;
 }
 
 export { UpdateEntityRuleLinkDto as UpdateAbilityRuleDto } from '../../common/entity-crud/entity-crud.helpers';

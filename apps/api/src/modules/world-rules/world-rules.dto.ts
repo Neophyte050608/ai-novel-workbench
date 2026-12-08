@@ -1,4 +1,5 @@
-export class CreateWorldRuleDto {
+import { EntityImportanceDto } from '../../common/entity-crud/entity-crud.helpers';
+export class CreateWorldRuleDto extends EntityImportanceDto {
   title!: string;
   summary?: string;
   content?: string;
@@ -14,9 +15,6 @@ export class CreateWorldRuleDto {
   isHardRule?: boolean;
   isRevealed?: boolean;
   visibility?: string;
-  importance?: number;
-  sourceType?: string;
-  sourceId?: string;
 }
 
 export interface UpdateWorldRuleDto extends Partial<CreateWorldRuleDto> {}

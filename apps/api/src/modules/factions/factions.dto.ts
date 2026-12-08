@@ -1,6 +1,7 @@
+import { EntityImportanceDto, EntitySourceDto } from '../../common/entity-crud/entity-crud.helpers';
 
 
-export class CreateFactionMembershipDto {
+export class CreateFactionMembershipDto extends EntitySourceDto {
   characterId!: string;
   membershipType?: string;
   roleTitle?: string;
@@ -11,11 +12,9 @@ export class CreateFactionMembershipDto {
   startsAt?: string;
   endsAt?: string;
   notes?: string;
-  sourceType?: string;
-  sourceId?: string;
 }
 
-export class CreateFactionRelationDto {
+export class CreateFactionRelationDto extends EntitySourceDto {
   targetFactionId!: string;
   relationType?: string;
   direction?: string;
@@ -24,13 +23,11 @@ export class CreateFactionRelationDto {
   startsAt?: string;
   endsAt?: string;
   description?: string;
-  sourceType?: string;
-  sourceId?: string;
 }
 
 export { EntityRuleLinkDto as CreateFactionRuleDto } from '../../common/entity-crud/entity-crud.helpers';
 
-export class CreateFactionStateDto {
+export class CreateFactionStateDto extends EntitySourceDto {
   chapterId?: string;
   stage?: string;
   orderIndex?: number;
@@ -44,11 +41,9 @@ export class CreateFactionStateDto {
   conflictSummary?: string;
   eventSummary?: string;
   stateNote?: string;
-  sourceType?: string;
-  sourceId?: string;
 }
 
-export class CreateFactionDto {
+export class CreateFactionDto extends EntityImportanceDto {
   parentId?: string;
   name!: string;
   aliases?: string[];
@@ -62,10 +57,7 @@ export class CreateFactionDto {
   resources?: string;
   status?: string;
   visibility?: string;
-  importance?: number;
   orderIndex?: number;
-  sourceType?: string;
-  sourceId?: string;
 }
 
 export class ListFactionsQueryDto {

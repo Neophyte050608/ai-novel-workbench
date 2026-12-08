@@ -1,4 +1,4 @@
-import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent } from '../../common/entity-crud/entity-crud.helpers';
+import { getActive, normalizeAliases, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent, createRecord, updateRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateSpeciesDto, UpdateSpeciesDto, CreateSpeciesTraitDto, UpdateSpeciesTraitDto, CreateSpeciesAbilityDto, UpdateSpeciesAbilityDto, CreateSpeciesRuleDto, UpdateSpeciesRuleDto } from './species.dto';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
@@ -29,17 +29,11 @@ export class SpeciesService {
 
   async createSpecies(projectId: string, dto: CreateSpeciesDto) {
     validateEntityWrite(dto, 'species', false, 'name', ['importance', 'orderIndex']);
-    return writeScoped(async () => {
-      await this.ensureProject(projectId);
-      await this.ensureParentSpeciesBoundary(projectId, dto.parentId);
-    }, () => this.prisma.species.create({
-      data: {
-        ...normalizeEntityData(dto, 'species'),
-        name: dto.name.trim(),
-        aliases: this.normalizeAliases(dto.aliases),
-        projectId,
-        canonStatus: 'draft',
-      },
+    return createRecord(this.prisma.species, dto, { projectId }, 'species', [
+      () => this.ensureProject(projectId),
+      () => this.ensureParentSpeciesBoundary(projectId, dto.parentId),
+    ], () => ({
+      aliases: normalizeAliases(dto.aliases),
     }));
   }
 
@@ -55,15 +49,11 @@ export class SpeciesService {
 
   private async updateSpeciesRecord(projectId: string, speciesId: string, dto: UpdateSpeciesDto) {
     validateEntityWrite(dto, 'species', true, 'name', ['importance', 'orderIndex']);
-    return writeScoped(async () => {
-      await this.getSpecies(projectId, speciesId);
-      await this.ensureParentSpeciesBoundary(projectId, dto.parentId ?? undefined, speciesId);
-    }, () => this.prisma.species.update({
-      where: { id: speciesId },
-      data: {
-        ...normalizeEntityData(dto, 'species'),
-        aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases),
-      },
+    return updateRecord(this.prisma.species, speciesId, dto, 'species', [
+      () => this.getSpecies(projectId, speciesId),
+      () => this.ensureParentSpeciesBoundary(projectId, dto.parentId ?? undefined, speciesId),
+    ], () => ({
+      aliases: dto.aliases === undefined ? undefined : normalizeAliases(dto.aliases),
     }));
   }
 
@@ -99,15 +89,9 @@ export class SpeciesService {
 
   async createTrait(projectId: string, speciesId: string, dto: CreateSpeciesTraitDto) {
     validateEntityWrite(dto, 'speciesTrait', false, 'name', ['importance']);
-    return writeScoped(() => this.getSpecies(projectId, speciesId), () => this.prisma.speciesTrait.create({
-      data: {
-        ...normalizeEntityData(dto, 'speciesTrait'),
-        name: dto.name.trim(),
-        projectId,
-        speciesId,
-        canonStatus: 'draft',
-      },
-    }));
+    return createRecord(this.prisma.speciesTrait, dto, { projectId, speciesId }, 'speciesTrait', [
+      () => this.getSpecies(projectId, speciesId),
+    ], () => ({}));
   }
 
   async updateTrait(projectId: string, speciesId: string, traitId: string, dto: UpdateSpeciesTraitDto) {
@@ -129,26 +113,19 @@ export class SpeciesService {
 
   async createAbility(projectId: string, speciesId: string, dto: CreateSpeciesAbilityDto) {
     validateEntityWrite(dto, 'speciesAbility', false, 'name', ['importance']);
-    return writeScoped(() => this.getSpecies(projectId, speciesId), () => this.prisma.speciesAbility.create({
-      data: {
-        ...normalizeEntityData(dto, 'speciesAbility'),
-        name: dto.name.trim(),
-        aliases: this.normalizeAliases(dto.aliases),
-        projectId,
-        speciesId,
-        canonStatus: 'draft',
-      },
+    return createRecord(this.prisma.speciesAbility, dto, { projectId, speciesId }, 'speciesAbility', [
+      () => this.getSpecies(projectId, speciesId),
+    ], () => ({
+      aliases: normalizeAliases(dto.aliases),
     }));
   }
 
   async updateAbility(projectId: string, speciesId: string, abilityId: string, dto: UpdateSpeciesAbilityDto) {
     validateEntityWrite(dto, 'speciesAbility', true, 'name', ['importance']);
-    return writeScoped(() => this.getAbility(projectId, speciesId, abilityId), () => this.prisma.speciesAbility.update({
-      where: { id: abilityId },
-      data: {
-        ...normalizeEntityData(dto, 'speciesAbility'),
-        aliases: dto.aliases === undefined ? undefined : this.normalizeAliases(dto.aliases),
-      },
+    return updateRecord(this.prisma.speciesAbility, abilityId, dto, 'speciesAbility', [
+      () => this.getAbility(projectId, speciesId, abilityId),
+    ], () => ({
+      aliases: dto.aliases === undefined ? undefined : normalizeAliases(dto.aliases),
     }));
   }
 
@@ -191,7 +168,5 @@ export class SpeciesService {
   }
 
 
-  private normalizeAliases(aliases: string[] | undefined) {
-    return aliases?.map((alias) => alias.trim()).filter((alias) => alias.length > 0) ?? [];
-  }
+
 }
