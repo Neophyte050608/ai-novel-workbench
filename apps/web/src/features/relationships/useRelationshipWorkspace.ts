@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../shared/query/keys';
 import { Form } from '@douyinfe/semi-ui';
 import { createRelationship, updateRelationship, confirmRelationship, archiveRelationship, deleteRelationship } from '../entities/api';
 import type { Character, Relationship, RelationshipInput } from '../entities/types';
@@ -8,10 +10,19 @@ import { relationshipEditorInput, relationshipInitialValues } from './relationsh
 
 type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
 type Editor = { key: number; mode: 'create' | 'edit'; item?: Relationship; initial: Record<string, unknown> };
+const emptyData = { characters: [] as Character[], relationships: [] as Relationship[] };
 export function useRelationshipWorkspace(projectId: string) {
-  const [data, setData] = useState<{ characters: Character[]; relationships: Relationship[] }>({ characters: [], relationships: [] });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const client = useQueryClient();
+  const key = queryKeys.relationships(projectId);
+  const query = useQuery({ queryKey: key, queryFn: async () => {
+    const result = await loadCharacterRelationshipData(projectId);
+    if (!result) throw new Error('关系资料未能完整加载');
+    return result;
+  } });
+  const data = query.data ?? emptyData;
+  const loading = query.isPending, error = query.error?.message ?? '';
+  const setData = (update: (current: { characters: Character[]; relationships: Relationship[] }) => typeof data) =>
+    client.setQueryData<typeof data>(key, current => update(current ?? { characters: [], relationships: [] }));
   const [editor, setEditor] = useState<Editor>();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ title: string; message: string }>();
@@ -20,36 +31,21 @@ export function useRelationshipWorkspace(projectId: string) {
   const latest = useRef(editor);
   latest.current = editor;
   const owner = useRef<object>();
-  const request = useRef(0);
   const sequence = useRef(0);
   const lock = useRef<object>();
   const actionLock = useRef(false);
   const guard = useUnsavedChangesGuard();
   const resetDirty = guard.resetDirty;
   useLayoutEffect(() => {
-    const requestCounter = request;
     owner.current = {};
-    setData({ characters: [], relationships: [] });
     setEditor(undefined); latest.current = undefined;
     setSaving(false); lock.current = undefined;
     setActionBusy(false); actionLock.current = false;
     resetDirty('relationship');
-    return () => { owner.current = undefined; requestCounter.current++; latest.current = undefined; lock.current = undefined; };
+    return () => { owner.current = undefined; latest.current = undefined; lock.current = undefined; };
   }, [projectId, resetDirty]);
-  useEffect(() => { void reload(); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
-
   async function reload() {
-    const scope = owner.current;
-    const id = ++request.current;
-    setLoading(true); setError('');
-    try {
-      const next = await loadCharacterRelationshipData(projectId, () => owner.current !== scope || request.current !== id);
-      if (next && scope === owner.current && request.current === id) setData(next);
-    } catch (cause) {
-      if (scope === owner.current && request.current === id) setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      if (scope === owner.current && request.current === id) setLoading(false);
-    }
+    await client.invalidateQueries({ queryKey: key, exact: true });
   }
   function openEditor(item?: Relationship, newStage = false) {
     if (!guard.confirmDiscard('relationship')) return false;
@@ -77,6 +73,7 @@ export function useRelationshipWorkspace(projectId: string) {
       if (scope !== owner.current) return;
       setData(current => ({ ...current, relationships: current.relationships.some(item => item.id === saved.id)
         ? current.relationships.map(item => item.id === saved.id ? saved : item) : [...current.relationships, saved] }));
+      void client.invalidateQueries({ queryKey: key, exact: true, refetchType: 'none' });
       if (!same()) return;
       const changed = JSON.stringify(formApi.getValues()) !== JSON.stringify(snapshot);
       setEditor(current => {
@@ -103,6 +100,7 @@ export function useRelationshipWorkspace(projectId: string) {
       if (latest.current === startingEditor) closeEditor();
       setData(current => ({ ...current, relationships: action === 'delete' ? current.relationships.filter(row => row.id !== item.id)
         : current.relationships.map(row => row.id === saved.id ? saved : row) }));
+      void reload();
       return true;
     } catch (cause) {
       if (scope === owner.current) setSaveError({ title: '关系操作失败', message: cause instanceof Error ? cause.message : String(cause) });

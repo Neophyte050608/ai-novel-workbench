@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
 import test, { afterEach, mock } from 'node:test';
 import React from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from './queryTestUtils';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // Node does not apply Vite's stylesheet handling or import.meta.env transform.
@@ -503,7 +503,7 @@ test('volume switch clears plan in its request and a rejected automatic fallback
     assert.equal(volumeRequest.planId, undefined);
     await act(async () => { next.resolve([plan('b')]); });
     assert.equal(screen.queryByRole('heading', { name: 'Plan b' }), null);
-    assert.equal(patches.filter((patch) => patch.planId === 'b').length, 1, 'no effect repeats rejected navigation');
+    await waitFor(() => assert.equal(patches.filter((patch) => patch.planId === 'b').length, 1, 'no effect repeats rejected navigation'));
   } finally {
     window.removeEventListener('ai-novel:workspace-detail-change', rejectFallback);
   }

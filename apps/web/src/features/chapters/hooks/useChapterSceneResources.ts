@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../../shared/query/keys';
 import { Notification } from '@douyinfe/semi-ui';
 import { getSceneProfile, listScenePlans, listSceneVersions, listSceneSummaries, listSceneHandoffs, activateScenePlan, activateSceneVersion, deleteScenePlan, deleteSceneVersion, deleteSceneSummary, deleteSceneHandoff, confirmSceneSummary, archiveSceneSummary, restoreSceneSummary, confirmSceneHandoff, archiveSceneHandoff, restoreSceneHandoff } from '../sceneApi';
 import type { Scene, SceneProfile, ScenePlan, SceneVersion, SceneSummary, SceneHandoff } from '../sceneTypes';
@@ -8,21 +10,35 @@ import type { useUnsavedChangesGuard } from '../../../shared/hooks/useUnsavedCha
 import type { SemiFormApi as FormApi } from '../../../shared/ui/forms/formTypes';
 const resourceTitle: Record<SceneResourceKind, string> = { plan: '场景计划', version: '场景正文版本', summary: '场景摘要', handoff: '场景交接' };
 function actionLabel(action: string) { return action === 'confirm' ? '确认' : action === 'archive' ? '归档' : '恢复为草稿'; }
-export function useChapterSceneResources({ projectId, selectedChapterId, selectedSceneId, selectedScene, sceneProfiles, chapterScope, selectedSceneRef, unsavedGuard, setSaving, onProfileLoaded, refreshAfterSceneChange }: {
+export function useChapterSceneResources({ projectId, selectedChapterId, selectedSceneId, selectedScene, sceneProfiles, chapterScope, selectedSceneRef, unsavedGuard, setSaving, onProfileLoaded, refreshAfterSceneChange, activeTab = 'plan', enabled = true }: {
  projectId: string; selectedChapterId?: string; selectedSceneId?: string; selectedScene?: Scene;
  sceneProfiles?: Record<string, SceneProfile | undefined>;
  chapterScope: React.MutableRefObject<{id?: string}>; selectedSceneRef: React.MutableRefObject<string | undefined>;
  unsavedGuard: ReturnType<typeof useUnsavedChangesGuard>; setSaving: (saving: boolean) => void;
  onProfileLoaded: (sceneId: string, profile: SceneProfile) => void; refreshAfterSceneChange: (id?: string) => Promise<void>;
+ activeTab?: SceneResourceKind; enabled?: boolean;
 }) {
- const sceneDetailRequest = useRef(0);
-  const [selectedSceneProfile, setSelectedSceneProfile] = useState<SceneProfile>();
-  const [sceneDetailError, setSceneDetailError] = useState<string>();
-  const [scenePlans, setScenePlans] = useState<ScenePlan[]>([]);
-  const [sceneVersions, setSceneVersions] = useState<SceneVersion[]>([]);
-  const [sceneSummaries, setSceneSummaries] = useState<SceneSummary[]>([]);
-  const [sceneHandoffs, setSceneHandoffs] = useState<SceneHandoff[]>([]);
+  const client = useQueryClient();
   const [editingSceneResource, setEditingSceneResource] = useState<EditingSceneResourceState>();
+  const id = selectedSceneId ?? '';
+  const visible = enabled && Boolean(selectedScene);
+  const profileQuery = useQuery({ queryKey: queryKeys.sceneProfile(projectId, id),
+    queryFn: () => getSceneProfile(projectId, id), enabled: visible,
+    initialData: () => sceneProfiles?.[id] });
+  const plansQuery = useQuery({ queryKey: queryKeys.sceneResources(projectId, id, 'plan'),
+    queryFn: () => listScenePlans(projectId, id), enabled: visible && activeTab === 'plan' });
+  const versionsQuery = useQuery({ queryKey: queryKeys.sceneResources(projectId, id, 'version'),
+    queryFn: () => listSceneVersions(projectId, id), enabled: visible && (activeTab === 'version' || Boolean(editingSceneResource)) });
+  const summariesQuery = useQuery({ queryKey: queryKeys.sceneResources(projectId, id, 'summary'),
+    queryFn: () => listSceneSummaries(projectId, id), enabled: visible && activeTab === 'summary' });
+  const handoffsQuery = useQuery({ queryKey: queryKeys.sceneResources(projectId, id, 'handoff'),
+    queryFn: () => listSceneHandoffs(projectId, id), enabled: visible && activeTab === 'handoff' });
+  const selectedSceneProfile = profileQuery.data;
+  const scenePlans = plansQuery.data ?? [];
+  const sceneVersions = versionsQuery.data ?? [];
+  const sceneSummaries = summariesQuery.data ?? [];
+  const sceneHandoffs = handoffsQuery.data ?? [];
+  const sceneDetailError = (profileQuery.error ?? ({ plan: plansQuery, version: versionsQuery, summary: summariesQuery, handoff: handoffsQuery }[activeTab]).error)?.message;
   const [resourceFormApi, setResourceFormApi] = useState<FormApi>();
   const [resourceSaveError, setResourceSaveError] = useState<{ title: string; message: string }>();
   const latestEditor = useRef(editingSceneResource);
@@ -31,56 +47,19 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
   const resetResourceDirty = unsavedGuard.resetDirty;
   useLayoutEffect(() => {
     resetResourceDirty('scene-resource');
-    const requestCounter = sceneDetailRequest;
     selectedSceneRef.current = selectedSceneId;
-    sceneDetailRequest.current++;
-    setSceneDetailError(undefined);
-    setSelectedSceneProfile(undefined);
-    setScenePlans([]);
-    setSceneVersions([]);
-    setSceneSummaries([]);
-    setSceneHandoffs([]);
     setEditingSceneResource(undefined);
     latestEditor.current = undefined;
     saveLock.current = undefined;
     setSaving(false);
     setResourceSaveError(undefined);
-    return () => { requestCounter.current++; latestEditor.current = undefined; saveLock.current = undefined; };
+    return () => { latestEditor.current = undefined; saveLock.current = undefined; };
   }, [projectId, selectedChapterId, selectedSceneId, selectedSceneRef, resetResourceDirty, setSaving]);
 
-
-  useEffect(() => {
-    if (selectedScene) void refreshSelectedSceneDetail(selectedScene.id, true);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedScene?.id]);
-
-  async function refreshSelectedSceneDetail(sceneId: string, reuseProfile = false) {
-    const scope = chapterScope.current;
-    if (!scope.id || scope.id !== selectedChapterId || sceneId !== selectedSceneRef.current) return;
-    const request = ++sceneDetailRequest.current;
-    const isCurrent = () => chapterScope.current === scope && sceneDetailRequest.current === request && selectedSceneRef.current === sceneId;
-    try {
-      const [sceneProfile, plans, versions, summaries, handoffs] = await Promise.all([
-        reuseProfile && sceneProfiles?.[sceneId] ? sceneProfiles[sceneId] : getSceneProfile(projectId, sceneId),
-        listScenePlans(projectId, sceneId),
-        listSceneVersions(projectId, sceneId),
-        listSceneSummaries(projectId, sceneId),
-        listSceneHandoffs(projectId, sceneId),
-      ]);
-      if (!isCurrent()) return;
-      setSelectedSceneProfile(sceneProfile);
-      setSceneDetailError(undefined);
-      setScenePlans(plans);
-      setSceneVersions(versions);
-      setSceneSummaries(summaries);
-      setSceneHandoffs(handoffs);
-      onProfileLoaded(sceneId, sceneProfile);
-    } catch (error) {
-      if (isCurrent()) {
-        setSceneDetailError(String((error as Error).message ?? error));
-        Notification.error({ title: '场景详情加载失败', content: String((error as Error).message ?? error) });
-      }
-    }
+  async function refreshSelectedSceneDetail(sceneId: string) {
+    await client.invalidateQueries({ queryKey: ['projects', projectId, 'scenes', sceneId] });
+    const next = client.getQueryData<SceneProfile>(queryKeys.sceneProfile(projectId, sceneId));
+    if (next && sceneId === selectedSceneRef.current) onProfileLoaded(sceneId, next);
   }
 
   async function saveSceneResource() {

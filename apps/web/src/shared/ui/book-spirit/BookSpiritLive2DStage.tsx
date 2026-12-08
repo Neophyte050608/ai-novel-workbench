@@ -87,20 +87,28 @@ export function BookSpiritLive2DStage({
     let app: import('pixi.js').Application | null = null;
     let model: Live2DModelInstance | null = null;
     let cleanupModelTuning: (() => void) | null = null;
+    let pointer = { x: 0, y: 0 };
+    let rect = hostRef.current?.getBoundingClientRect();
+    const measure = () => { rect = hostRef.current?.getBoundingClientRect(); };
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    if (hostRef.current) observer?.observe(hostRef.current);
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
+    // Dragging changes transforms without resizing the stage.
+    window.addEventListener('pointerdown', measure);
+    window.addEventListener('pointerup', measure);
 
     const handlePointerMove = (event: PointerEvent) => {
       if (!model || !hostRef.current || document.hidden) return;
+      pointer = { x: event.clientX, y: event.clientY };
       if (rafGaze) return;
-      const clientX = event.clientX;
-      const clientY = event.clientY;
       rafGaze = window.requestAnimationFrame(() => {
         rafGaze = 0;
-        if (!model || !hostRef.current) return;
-        const rect = hostRef.current.getBoundingClientRect();
+        if (!model || !rect) return;
         const centerX = rect.left + rect.width * 0.5;
         const centerY = rect.top + rect.height * 0.34;
-        const dx = Math.max(-1, Math.min(1, (clientX - centerX) / 560));
-        const dy = Math.max(-1, Math.min(1, (clientY - centerY) / 460));
+        const dx = Math.max(-1, Math.min(1, (pointer.x - centerX) / 560));
+        const dy = Math.max(-1, Math.min(1, (pointer.y - centerY) / 460));
         // Gentle distance-preserving gaze instead of model.focus() unit-circle snapping.
         if (model.internalModel?.focusController) {
           model.internalModel.focusController.focus(dx * 0.65, -dy * 0.55);
@@ -175,6 +183,11 @@ export function BookSpiritLive2DStage({
       disposed = true;
       if (rafGaze) window.cancelAnimationFrame(rafGaze);
       window.removeEventListener('pointermove', handlePointerMove);
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
+      window.removeEventListener('pointerdown', measure);
+      window.removeEventListener('pointerup', measure);
       document.removeEventListener('visibilitychange', handleVisibility);
       cleanupModelTuning?.();
       cleanupModelTuning = null;

@@ -1,6 +1,99 @@
 import type { BookSpiritCommand, BookSpiritContextSnapshot } from '../../../shared/book-spirit/bookSpiritBus';
 import type { WorkspaceSection } from '../../../shared/navigation/workspaceLocation';
 import type { GeneratedDraft } from '../../ai-drafts/types';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../../shared/query/keys';
+import { listAiDrafts } from '../../ai-drafts/api';
+import { getActiveBookSpiritStreamCount, getBookSpiritContext, subscribeBookSpiritActivity, subscribeBookSpiritContext } from '../../../shared/book-spirit/bookSpiritBus';
+import type { BookSpiritLive2DMood } from '../../../shared/ui/book-spirit/BookSpiritLive2DStage';
+
+export function useBookSpiritActivity({ projectId, activeSection, open, streaming, onPendingCountChange, onMoodChange }: {
+  projectId: string; activeSection: WorkspaceSection; open: boolean; streaming?: boolean;
+  onPendingCountChange?: (count: number) => void; onMoodChange?: (mood: BookSpiritLive2DMood) => void;
+}) {
+  const client = useQueryClient();
+  const query = useQuery({ queryKey: queryKeys.aiDrafts(projectId), queryFn: () => listAiDrafts(projectId, { status: 'pending' }) });
+  const pendingDrafts = useMemo(() => query.data ?? [], [query.data]);
+  const [whisper, setWhisper] = useState<{ text: string; draft?: PendingDraftSummary } | null>(null);
+  const [context, setContext] = useState<BookSpiritContextSnapshot | undefined>(() => getBookSpiritContext(projectId));
+  const [activeStreams, setActiveStreams] = useState(() => getActiveBookSpiritStreamCount());
+  const [happyToken, setHappyToken] = useState(0);
+  const [happyActive, setHappyActive] = useState(false);
+  const previous = useRef<GeneratedDraft[]>([]);
+  const announce = useRef(false);
+  const prevStreams = useRef(activeStreams);
+  const refresh = useCallback(async () => {
+    announce.current = true;
+    await client.invalidateQueries({ queryKey: queryKeys.aiDrafts(projectId), exact: true });
+  }, [client, projectId]);
+  useEffect(() => {
+    const items = query.data?.filter(draft => draft.projectId === projectId && draft.status === 'pending') ?? [];
+    const added = items.find(draft => !previous.current.some(item => item.id === draft.id));
+    previous.current = items;
+    onPendingCountChange?.(items.length);
+    setWhisper(current => current?.draft && !items.some(draft => draft.id === current.draft?.draft.id) ? null : current);
+    if (announce.current && added) {
+      const draft = describePendingDraft(added, projectId);
+      setWhisper({ text: `新灵稿待审 · ${draft.title}`, draft });
+    }
+    announce.current = false;
+  }, [onPendingCountChange, projectId, query.data]);
+  useEffect(() => {
+    previous.current = []; setWhisper(null); setHappyActive(false);
+    setContext(getBookSpiritContext(projectId));
+    return subscribeBookSpiritContext(projectId, setContext);
+  }, [projectId]);
+  useEffect(() => {
+    if (!whisper) return;
+    const timer = window.setTimeout(() => setWhisper(null), 6200);
+    return () => window.clearTimeout(timer);
+  }, [whisper]);
+  useEffect(() => {
+    // A healthy cached snapshot is shared with the currently visible workspace.
+    if (open) void client.invalidateQueries({ queryKey: queryKeys.aiDrafts(projectId), exact: true, refetchType: 'none' });
+  }, [activeSection, client, open, projectId]);
+  useEffect(() => {
+    let happyTimer: number | undefined;
+    const unsubscribe = subscribeBookSpiritActivity(event => {
+      if (event.type === 'streams-changed') {
+        setActiveStreams(event.activeCount);
+        if (prevStreams.current > 0 && event.activeCount === 0) void refresh();
+        prevStreams.current = event.activeCount;
+      } else if (event.projectId === projectId) {
+        if (event.type === 'drafts-changed') void refresh();
+        if (event.type === 'happy') {
+          setHappyToken(value => value + 1); setHappyActive(true);
+          setWhisper({ text: '已采纳 · 书灵继续候笔' });
+          if (happyTimer) window.clearTimeout(happyTimer);
+          happyTimer = window.setTimeout(() => setHappyActive(false), 2400);
+        }
+      }
+    });
+    return () => { unsubscribe(); if (happyTimer) window.clearTimeout(happyTimer); };
+  }, [projectId, refresh]);
+  const mood: BookSpiritLive2DMood = activeStreams > 0 || streaming ? 'writing' : happyActive ? 'happy' : pendingDrafts.length ? 'draft' : 'idle';
+  useEffect(() => { onMoodChange?.(mood); }, [mood, onMoodChange]);
+  return { context, activeStreams, pendingDrafts, whisper, setWhisper, happyToken, mood };
+}
+
+export function useBookSpiritOrbitSize(open: boolean, content: unknown) {
+  const ref = useRef<HTMLElement>(null);
+  const [size, setSize] = useState({ width: 316, height: 280 });
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!open || !element) return;
+    const measure = () => {
+      const height = element.scrollHeight;
+      if (height) setSize(current => current.height === height ? current : { ...current, height });
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(element);
+    return () => observer?.disconnect();
+  }, [open, content]);
+  return { ref, size };
+}
 
 export type BookSpiritDockSide = 'right' | 'left';
 

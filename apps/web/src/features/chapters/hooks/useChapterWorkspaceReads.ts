@@ -1,190 +1,229 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { Notification } from '@douyinfe/semi-ui';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { requestWorkspaceDetailChange } from '../../../shared/navigation/workspaceNavigationEvents';
+import { queryKeys } from '../../../shared/query/keys';
+import { mapConcurrent } from '../../../shared/async/mapConcurrent';
 import { itemsFromResponse } from '../../../shared/api/itemsFromResponse';
 import { listCharacters, listLocations } from '../../entities/api';
 import type { Character, Location } from '../../entities/types';
-import { listScenes } from '../sceneApi';
+import { getSceneProfile, listScenes } from '../sceneApi';
+import { createScene, deleteScene, updateScene } from '../sceneApi';
 import type { Scene, SceneProfile } from '../sceneTypes';
-import { getChapterProfile, getChaptersProgress, listChapters, listVolumes } from '../api';
-import type { Chapter, ChapterProfile, VolumeLite } from '../types';
-import { loadSceneProfiles } from '../sceneResourceOperations';
-import { buildSceneProgress, buildSceneProgressFromSummary, type SceneProgress } from '../writingModels';
+import { createChapter, deleteChapter, updateChapter, getChapterProfile, getChaptersProgress, listChapters, listVolumes } from '../api';
+import type { Chapter } from '../types';
+import { normalizeChapterInput, normalizeSceneInput, type DetailTab, type SceneDetailTab } from '../writingModels';
+import type { ChapterModal } from '../ChapterWorkspaceParts';
+import type { SemiFormApi } from '../../../shared/ui/forms/formTypes';
+import type { useUnsavedChangesGuard } from '../../../shared/hooks/useUnsavedChangesGuard';
+import { buildSceneProgress, buildSceneProgressFromSummary } from '../writingModels';
 
 type Options = {
-  projectId: string;
-  selectedChapterId?: string;
+  projectId: string; selectedChapterId?: string;
   chapterScope: MutableRefObject<{ id: string | undefined }>;
   selectedSceneRef: MutableRefObject<string | undefined>;
   setSelectedChapterId: Dispatch<SetStateAction<string | undefined>>;
   setSelectedSceneId: Dispatch<SetStateAction<string | undefined>>;
   hasDirtyBody: () => boolean;
 };
+type SceneRead = { scenes: Scene[]; profiles: Record<string, SceneProfile | undefined>; errors: Record<string, string> };
 
 export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapterScope, selectedSceneRef, setSelectedChapterId, setSelectedSceneId, hasDirtyBody }: Options) {
-  const [chapters, setChapters] = useState<Chapter[]>([]);
-  const [volumes, setVolumes] = useState<VolumeLite[]>([]);
-  const [loadedProfile, setProfile] = useState<ChapterProfile>();
-  const profile = loadedProfile?.chapter.id === selectedChapterId ? loadedProfile : undefined;
-  const [loading, setLoading] = useState(true);
-  const [profileLoading, setProfileLoading] = useState(false);
-  const [progressLoading, setProgressLoading] = useState(false);
-  const [chapterProgress, setChapterProgress] = useState<Record<string, SceneProgress>>({});
-  const [chapterScenes, setChapterScenes] = useState<Scene[]>([]);
-  const [loadedScenesChapterId, setLoadedScenesChapterId] = useState<string>();
-  const [sceneLoadErrors, setSceneLoadErrors] = useState<Record<string, string>>({});
-  const [sceneProfiles, setSceneProfiles] = useState<Record<string, SceneProfile | undefined>>({});
-  const knownSceneProfiles = useRef(sceneProfiles);
-  knownSceneProfiles.current = sceneProfiles;
-  const [characters, setCharacters] = useState<Character[]>([]);
-  const [locations, setLocations] = useState<Location[]>([]);
-  const chapterListRequest = useRef(0);
-  const profileRequest = useRef(0);
-  const chapterScenesRequest = useRef(0);
-  const allProgressRequest = useRef(0);
+  const client = useQueryClient();
   const dirtyBody = useRef(hasDirtyBody);
   dirtyBody.current = hasDirtyBody;
-  const projectLifetime = useMemo(() => ({ projectId }), [projectId]);
-  const mountedProject = useRef<typeof projectLifetime>();
-  useLayoutEffect(() => { mountedProject.current = projectLifetime; return () => { mountedProject.current = undefined; }; }, [projectLifetime]);
-  const refreshAllChapterProgress = useCallback(async () => {
-    const lifetime = mountedProject.current;
-    const request = ++allProgressRequest.current;
-    const cancelled = () => mountedProject.current !== lifetime || allProgressRequest.current !== request;
-    try {
-      const response = await getChaptersProgress(projectId);
-      const entries = response.items.map(item => [item.chapterId, buildSceneProgressFromSummary(item)] as const);
-      if (!cancelled()) {
-        setChapterProgress((current) => {
-          const selectedId = chapterScope.current.id;
-          return { ...Object.fromEntries(entries.filter(([id]) => id !== selectedId)), ...(selectedId && current[selectedId] ? { [selectedId]: current[selectedId] } : {}) };
-        });
-      }
-    } catch {
-      // 单章详情会展示具体错误；左侧进度失败时保持已有数据。
-    }
-  }, [chapterScope, projectId]);
-
+  const chaptersQuery = useQuery({ queryKey: queryKeys.chapters(projectId), queryFn: () => listChapters(projectId) });
+  const volumesQuery = useQuery({ queryKey: queryKeys.volumes(projectId), queryFn: () => listVolumes(projectId) });
+  const progressQuery = useQuery({ queryKey: queryKeys.chapterProgress(projectId), queryFn: () => getChaptersProgress(projectId) });
+  const profileQuery = useQuery({ queryKey: queryKeys.chapterProfile(projectId, selectedChapterId ?? ''),
+    queryFn: () => getChapterProfile(projectId, selectedChapterId!), enabled: Boolean(selectedChapterId) });
+  const scenesQuery = useQuery({
+    queryKey: queryKeys.chapterScenes(projectId, selectedChapterId ?? ''), enabled: Boolean(selectedChapterId),
+    queryFn: async () => {
+      const scenes = await listScenes(projectId, selectedChapterId!);
+      const profiles: Record<string, SceneProfile | undefined> = {};
+      const errors: Record<string, string> = {};
+      await mapConcurrent(scenes, 4, async scene => {
+        try { profiles[scene.id] = await client.fetchQuery({ queryKey: queryKeys.sceneProfile(projectId, scene.id), queryFn: () => getSceneProfile(projectId, scene.id) }); }
+        catch (error) { errors[scene.id] = String((error as Error).message ?? error); }
+      });
+      return { scenes, profiles, errors };
+    },
+  });
+  const charactersQuery = useQuery({ queryKey: queryKeys.entities(projectId, 'characters'), queryFn: () => listCharacters(projectId) });
+  const locationsQuery = useQuery({ queryKey: queryKeys.entities(projectId, 'locations'), queryFn: () => listLocations(projectId) });
+  const retainedChapter = useRef<Chapter>();
+  const chapters = useMemo(() => {
+    const items = chaptersQuery.data ?? [];
+    const retained = retainedChapter.current;
+    return dirtyBody.current() && retained && retained.id === selectedChapterId && !items.some(item => item.id === retained.id)
+      ? [...items, retained] : items;
+  }, [chaptersQuery.data, selectedChapterId]);
+  const selectedChapter = chapters.find(chapter => chapter.id === selectedChapterId);
+  if (selectedChapter) retainedChapter.current = selectedChapter;
+  const profile = profileQuery.data;
+  const chapterScenes = useMemo(() => scenesQuery.data?.scenes ?? [], [scenesQuery.data]);
+  const sceneProfiles = useMemo(() => scenesQuery.data?.profiles ?? {}, [scenesQuery.data]);
+  const chapterProgress = useMemo(() => {
+    const result = Object.fromEntries((progressQuery.data?.items ?? []).map(item => [item.chapterId, buildSceneProgressFromSummary(item)]));
+    if (selectedChapterId && scenesQuery.data) result[selectedChapterId] = buildSceneProgress(chapterScenes, sceneProfiles, Boolean(profile?.currentSummary));
+    return result;
+  }, [chapterScenes, profile?.currentSummary, progressQuery.data, sceneProfiles, scenesQuery.data, selectedChapterId]);
+  useEffect(() => {
+    if (!chaptersQuery.data || dirtyBody.current()) return;
+    const current = chapterScope.current.id;
+    const next = chapters.some(chapter => chapter.id === current) ? current : chapters[0]?.id;
+    if (next !== current && requestWorkspaceDetailChange({ chapterId: next, sceneId: undefined })) setSelectedChapterId(next);
+  }, [chapters, chaptersQuery.data, chapterScope, setSelectedChapterId]);
+  useEffect(() => {
+    if (!scenesQuery.data || chapterScope.current.id !== selectedChapterId) return;
+    const current = selectedSceneRef.current;
+    const next = chapterScenes.some(scene => scene.id === current) ? current : chapterScenes[0]?.id;
+    if (next !== current && requestWorkspaceDetailChange({ sceneId: next })) setSelectedSceneId(next);
+  }, [chapterScenes, chapterScope, scenesQuery.data, selectedChapterId, selectedSceneRef, setSelectedSceneId]);
+  const refreshAllChapterProgress = useCallback(async () => { await client.invalidateQueries({ queryKey: queryKeys.chapterProgress(projectId), exact: true }); }, [client, projectId]);
   const refreshChapters = useCallback(async () => {
-    const lifetime = mountedProject.current;
-    const request = ++chapterListRequest.current;
-    const isCurrent = () => mountedProject.current === lifetime && chapterListRequest.current === request;
-    setLoading(true);
-    try {
-      const [nextItems, nextVolumes] = await Promise.all([listChapters(projectId), listVolumes(projectId)]);
-      if (!isCurrent()) return;
-      setVolumes(nextVolumes);
-      // An independent refresh must not implicitly discard the active draft.
-      const current = chapterScope.current.id;
-      const keepDraft = dirtyBody.current();
-      setChapters((previous) => {
-        const active = keepDraft && previous.find((chapter) => chapter.id === current);
-        return active && !nextItems.some((chapter) => chapter.id === current) ? [...nextItems, active] : nextItems;
-      });
-      const nextId = current && ((keepDraft && current) || nextItems.some((chapter) => chapter.id === current)) ? current : nextItems[0]?.id;
-      if (nextId !== current && requestWorkspaceDetailChange({ chapterId: nextId, sceneId: undefined })) setSelectedChapterId(nextId);
-      void refreshAllChapterProgress();
-    } catch (error) {
-      if (!isCurrent()) return;
-      Notification.error({ title: '章节加载失败', content: String((error as Error).message ?? error) });
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
-  }, [projectId, chapterScope, setSelectedChapterId, refreshAllChapterProgress]);
-
-  async function refreshProfile(chapterId: string) {
-    const scope = chapterScope.current;
-    if (scope.id !== chapterId) return;
-    const request = ++profileRequest.current;
-    const isCurrent = () => chapterScope.current === scope && profileRequest.current === request;
-    setProfileLoading(true);
-    try {
-      const nextProfile = await getChapterProfile(projectId, chapterId);
-      if (isCurrent() && nextProfile.chapter.id === chapterId) setProfile(nextProfile);
-    } catch (error) {
-      if (isCurrent()) Notification.error({ title: '章节详情加载失败', content: String((error as Error).message ?? error) });
-    } finally {
-      if (isCurrent()) setProfileLoading(false);
-    }
-  }
-
-  const refreshSelectedChapterScenes = useCallback(async (chapterId: string, preferredSceneId?: string) => {
-    const scope = chapterScope.current;
-    if (scope.id !== chapterId) return;
-    const request = ++chapterScenesRequest.current;
-    const isCurrent = () => chapterScope.current === scope && chapterScenesRequest.current === request;
-    const sceneAtStart = selectedSceneRef.current;
-    setProgressLoading(true);
-    try {
-      const scenes = await listScenes(projectId, chapterId);
-      const { profiles, errors } = await loadSceneProfiles(projectId, scenes, knownSceneProfiles.current, () => !isCurrent());
-      if (!isCurrent()) return;
-      const nextProgress = buildSceneProgress(scenes, profiles, Boolean(profile?.currentSummary));
-      setChapterScenes(scenes);
-      setLoadedScenesChapterId(chapterId);
-      setSceneProfiles(profiles);
-      setSceneLoadErrors(errors);
-      setChapterProgress((current) => ({ ...current, [chapterId]: nextProgress }));
-      const selection = selectedSceneRef.current;
-      const preferred = selection === sceneAtStart ? preferredSceneId : undefined;
-      const nextId = [preferred, selection].find((id) => scenes.some((scene) => scene.id === id)) ?? scenes[0]?.id;
-      if (nextId !== selection && requestWorkspaceDetailChange({ sceneId: nextId })) setSelectedSceneId(nextId);
-    } catch (error) {
-      if (!isCurrent()) return;
-      setSceneLoadErrors({ list: String((error as Error).message ?? error) });
-      Notification.error({ title: '本章场景加载失败', content: String((error as Error).message ?? error) });
-    } finally {
-      if (isCurrent()) setProgressLoading(false);
-    }
-  }, [chapterScope, profile?.currentSummary, projectId, selectedSceneRef, setSelectedSceneId]);
-
-
-
-
-  useEffect(() => { refreshChapters(); }, [refreshChapters]);
-
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([listCharacters(projectId), listLocations(projectId)])
-      .then(([characterData, locationData]) => {
-        if (cancelled) return;
-        setCharacters(itemsFromResponse<Character>(characterData));
-        setLocations(itemsFromResponse<Location>(locationData));
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setCharacters([]);
-        setLocations([]);
-      });
-    return () => { cancelled = true; };
-  }, [projectId]);
-
-
-  const selectedChapter = useMemo(() => chapters.find(chapter => chapter.id === selectedChapterId), [chapters, selectedChapterId]);
-  useEffect(() => {
-    if (!selectedChapterId || loadedScenesChapterId !== selectedChapterId) return;
-    setChapterProgress(current => ({ ...current, [selectedChapterId]: buildSceneProgress(chapterScenes, sceneProfiles, Boolean(profile?.currentSummary)) }));
-  }, [chapterScenes, loadedScenesChapterId, profile?.currentSummary, sceneProfiles, selectedChapterId]);
-
-  const resetSelection = useCallback(() => {
-    const selectedId = chapterScope.current.id;
-    if (selectedId) setChapterProgress(current => {
-      const next = { ...current };
-      delete next[selectedId];
-      return next;
-    });
-    setProfile(undefined);
-    setProfileLoading(Boolean(chapterScope.current.id));
-    setChapterScenes([]);
-    setLoadedScenesChapterId(undefined);
-    setSceneProfiles({});
-    setSceneLoadErrors({});
-  }, [chapterScope]);
-
+    await Promise.all([client.invalidateQueries({ queryKey: queryKeys.chapters(projectId), exact: true }),
+      client.invalidateQueries({ queryKey: queryKeys.volumes(projectId), exact: true }), refreshAllChapterProgress()]);
+  }, [client, projectId, refreshAllChapterProgress]);
+  const refreshProfile = useCallback(async (id: string) => { await client.invalidateQueries({ queryKey: queryKeys.chapterProfile(projectId, id), exact: true }); }, [client, projectId]);
+  const refreshSelectedChapterScenes = useCallback(async (id: string, preferredId?: string) => {
+    const scope = chapterScope.current, sceneAtStart = selectedSceneRef.current;
+    await client.invalidateQueries({ queryKey: ['projects', projectId, 'scenes'], refetchType: 'none' });
+    await client.invalidateQueries({ queryKey: queryKeys.chapterScenes(projectId, id), exact: true });
+    const scenes = client.getQueryData<SceneRead>(queryKeys.chapterScenes(projectId, id))?.scenes;
+    if (chapterScope.current === scope && scope.id === id && selectedSceneRef.current === sceneAtStart && preferredId && scenes?.some(scene => scene.id === preferredId)
+      && requestWorkspaceDetailChange({ sceneId: preferredId })) setSelectedSceneId(preferredId);
+  }, [chapterScope, client, projectId, selectedSceneRef, setSelectedSceneId]);
+  const setSceneProfiles = useCallback((update: SetStateAction<Record<string, SceneProfile | undefined>>) => {
+    const id = chapterScope.current.id;
+    if (!id) return;
+    client.setQueryData<SceneRead>(queryKeys.chapterScenes(projectId, id), current => current
+      ? { ...current, profiles: typeof update === 'function' ? update(current.profiles) : update } : current);
+  }, [chapterScope, client, projectId]);
+  const resetSelection = useCallback(() => {}, []);
   return {
-    list: { chapters, volumes, loading, selectedChapter, chapterProgress },
-    detail: { profile, profileLoading, progressLoading, chapterScenes, sceneProfiles, sceneLoadErrors },
-    catalogs: { characters, locations },
+    list: { chapters, volumes: volumesQuery.data ?? [], loading: chaptersQuery.isPending || volumesQuery.isPending, selectedChapter, chapterProgress },
+    detail: { profile, profileLoading: profileQuery.isPending, progressLoading: scenesQuery.isPending, chapterScenes, sceneProfiles,
+      readError: chaptersQuery.error?.message ?? volumesQuery.error?.message ?? profileQuery.error?.message,
+      sceneLoadErrors: scenesQuery.error ? { list: scenesQuery.error.message } : scenesQuery.data?.errors ?? {} },
+    catalogs: { characters: itemsFromResponse<Character>(charactersQuery.data), locations: itemsFromResponse<Location>(locationsQuery.data) },
     actions: { refreshChapters, refreshProfile, refreshSelectedChapterScenes, refreshAllChapterProgress, resetSelection, setSceneProfiles },
   };
+}
+
+export function useChapterMetadataSession({ projectId, chapterScope, selectedSceneRef, modal, setModal,
+  selectedChapter, setSelectedChapterId, hasDirtyBody, unsavedGuard, refreshChapters, refreshAfterSceneChange, onChaptersChanged }: {
+  projectId: string; chapterScope: Options['chapterScope']; selectedSceneRef: Options['selectedSceneRef'];
+  modal?: ChapterModal; setModal: Dispatch<SetStateAction<ChapterModal | undefined>>;
+  selectedChapter?: Chapter; setSelectedChapterId: Options['setSelectedChapterId']; hasDirtyBody: () => boolean;
+  unsavedGuard: ReturnType<typeof useUnsavedChangesGuard>; refreshChapters: () => Promise<void>;
+  refreshAfterSceneChange: (id?: string) => Promise<void>; onChaptersChanged?: () => void | Promise<void>;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [formApi, setFormApi] = useState<SemiFormApi>();
+  const lock = useRef<object>();
+  const latestModal = useRef(modal);
+  latestModal.current = modal;
+  useEffect(() => { setSaving(false); lock.current = undefined; }, [projectId, selectedChapter?.id]);
+  async function saveMetadata() {
+    if (!formApi || !modal || (modal.kind !== 'chapter' && modal.kind !== 'scene') || lock.current) return;
+    const submitted = modal, scope = chapterScope.current, sceneAtStart = selectedSceneRef.current;
+    const token = {}; lock.current = token; setSaving(true);
+    const same = () => chapterScope.current === scope && latestModal.current === submitted;
+    try {
+      const values = await formApi.validate() as Record<string, unknown>;
+      if (!same()) return;
+      const state = submitted.state;
+      const saved = submitted.kind === 'chapter'
+        ? state.mode === 'create' ? await createChapter(projectId, normalizeChapterInput(values, true))
+          : await updateChapter(projectId, ('chapter' in state ? state.chapter.id : ''), normalizeChapterInput(values, false))
+        : state.mode === 'create' ? await createScene(projectId, 'chapterId' in state ? state.chapterId : '', normalizeSceneInput(values))
+          : await updateScene(projectId, 'scene' in state ? state.scene.id : '', normalizeSceneInput(values));
+      Notification.success({ title: submitted.kind === 'chapter' ? '章节已保存' : '场景已保存' });
+      if (chapterScope.current !== scope) return;
+      if (same()) { unsavedGuard.resetDirty(submitted.kind); setModal(undefined); }
+      if (submitted.kind === 'chapter') {
+        if (!hasDirtyBody() && requestWorkspaceDetailChange({ chapterId: saved.id })) setSelectedChapterId(saved.id);
+        await refreshChapters(); void onChaptersChanged?.();
+      } else await refreshAfterSceneChange(selectedSceneRef.current === sceneAtStart ? saved.id : undefined);
+    } catch (error) {
+      Notification.error({ title: modal.kind === 'chapter' ? '章节保存失败' : '场景保存失败', content: String((error as Error).message ?? error) });
+    } finally { if (lock.current === token) { lock.current = undefined; setSaving(false); } }
+  }
+  async function removeChapter(chapter: Chapter) {
+    if (hasDirtyBody() && !window.confirm('当前正文有未保存的修改，确定要放弃吗？')) return;
+    const scope = chapterScope.current;
+    try {
+      await deleteChapter(projectId, chapter.id);
+      Notification.success({ title: '章节已删除' });
+      if (chapterScope.current === scope && !hasDirtyBody()) setSelectedChapterId(undefined);
+      await refreshChapters(); void onChaptersChanged?.();
+    } catch (error) { Notification.error({ title: '章节删除失败', content: String((error as Error).message ?? error) }); }
+  }
+  async function removeScene(scene: Scene) {
+    try {
+      await deleteScene(projectId, scene.id);
+      Notification.success({ title: '场景已删除' });
+      await refreshAfterSceneChange();
+    } catch (error) { Notification.error({ title: '场景删除失败', content: String((error as Error).message ?? error) }); }
+  }
+  return { saving, setSaving, setFormApi, saveMetadata, removeChapter, removeScene };
+}
+
+export function useChapterSelection({ activeTab, sceneTab, selectedChapterId, selectedSceneId, unsavedGuard,
+  setActiveTabLocal, setSceneTabLocal, setSelectedChapterId, setSelectedSceneId, setSceneFilter, closeInlineResource, closeInlineSummary }: {
+  activeTab: DetailTab; sceneTab: SceneDetailTab; selectedChapterId?: string; selectedSceneId?: string;
+  unsavedGuard: ReturnType<typeof useUnsavedChangesGuard>; setActiveTabLocal: (tab: DetailTab) => void;
+  setSceneTabLocal: (tab: SceneDetailTab) => void; setSelectedChapterId: Options['setSelectedChapterId'];
+  setSelectedSceneId: Options['setSelectedSceneId']; setSceneFilter: (filter: 'all') => void;
+  closeInlineResource: () => void; closeInlineSummary: () => void;
+}) {
+  function setActiveTab(tab: DetailTab) {
+    if (tab === activeTab) return true;
+    if (activeTab === 'flow' && !unsavedGuard.confirmDiscard('scene-resource')) return false;
+    if (activeTab === 'summaries' && !unsavedGuard.confirmDiscard('summary')) return false;
+    if (!requestWorkspaceDetailChange({ chapterTab: tab })) return false;
+    closeInlineResource(); closeInlineSummary(); setActiveTabLocal(tab);
+    return true;
+  }
+  function setSceneTab(tab: SceneDetailTab) {
+    if (tab === sceneTab) return true;
+    if (!unsavedGuard.confirmDiscard('scene-resource') || !requestWorkspaceDetailChange({ sceneTab: tab })) return false;
+    closeInlineResource(); setSceneTabLocal(tab);
+    return true;
+  }
+  function selectScene(id: string) {
+    if (id === selectedSceneId) return true;
+    if (!unsavedGuard.confirmDiscard('scene-resource') || !requestWorkspaceDetailChange({ sceneId: id })) return false;
+    closeInlineResource(); setSelectedSceneId(id);
+    return true;
+  }
+  function selectChapter(id: string) {
+    if (id === selectedChapterId) return true;
+    if (!requestWorkspaceDetailChange({ chapterId: id, sceneId: undefined })) return false;
+    closeInlineResource(); closeInlineSummary();
+    setSelectedChapterId(id); setSelectedSceneId(undefined);
+    return true;
+  }
+  function selectChapterScene(chapterId: string, sceneId: string) {
+    if (chapterId === selectedChapterId) {
+      if (activeTab === 'summaries' && !unsavedGuard.confirmDiscard('summary')) return false;
+      if (sceneId !== selectedSceneId && !unsavedGuard.confirmDiscard('scene-resource')) return false;
+      if (!requestWorkspaceDetailChange({ chapterTab: 'flow', sceneId })) return false;
+      if (activeTab !== 'flow') closeInlineSummary();
+      if (sceneId !== selectedSceneId) closeInlineResource();
+    } else {
+      if (!requestWorkspaceDetailChange({ chapterId, sceneId, chapterTab: 'flow' })) return false;
+      closeInlineResource(); closeInlineSummary(); setSelectedChapterId(chapterId);
+    }
+    setSceneFilter('all'); setActiveTabLocal('flow'); setSelectedSceneId(sceneId);
+    return true;
+  }
+  function focusIssue(issue: import('../writingModels').WritingIssue) {
+    if (issue.target === 'summaries') { setActiveTab('summaries'); return; }
+    if (!setActiveTab('flow') || (issue.sceneId && !selectScene(issue.sceneId))) return;
+    if (['plan', 'version', 'summary', 'handoff'].includes(issue.target)) setSceneTab(issue.target as SceneDetailTab);
+  }
+  return { setActiveTab, setSceneTab, selectScene, selectChapter, selectChapterScene, focusIssue };
 }

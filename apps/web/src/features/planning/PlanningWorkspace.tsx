@@ -1,6 +1,8 @@
 import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
 import './planningPaper.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../shared/query/keys';
 import { formatDate as formatSharedDate } from '../../shared/i18n/formatDate';
 import { Button, Form, Popconfirm, Skeleton, Space, Switch, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit, IconPlus } from '@douyinfe/semi-icons';
@@ -34,21 +36,14 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenChapter 
   const state = usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, normalizeVolumeInput, normalizePlanInput, onChaptersChanged });
   const { volumes, plans, selectedVolumeId, includeArchived, loading, plansLoading, editingVolume, setEditingVolume, editingPlan, setEditingPlan, saving, unsavedGuard, volumeError, planError, selectedVolume, selectedPlan, nextVolumeOrderIndex, nextPlanOrderIndex, changeDetail, refreshVolumes, refreshPlans, saveVolume, savePlan, handleDeleteVolume, mutatePlan } = state;
   const [planInitialValues, setPlanInitialValues] = useState<Record<string, unknown>>({});
-  const [pendingDrafts, setPendingDrafts] = useState<GeneratedDraft[]>([]);
+  const client = useQueryClient();
+  const draftsQuery = useQuery({ queryKey: queryKeys.aiDrafts(projectId), queryFn: () => listAiDrafts(projectId, { status: 'pending' }) });
+  const pendingDrafts = useMemo(() => draftsQuery.data ?? [], [draftsQuery.data]);
   const [aiMode, setAiMode] = useState<PlanningAiMode>();
 
   const refreshPendingDrafts = useCallback(async () => {
-    try {
-      const drafts = await listAiDrafts(projectId, { status: 'pending' });
-      setPendingDrafts(Array.isArray(drafts) ? drafts : []);
-    } catch {
-      setPendingDrafts([]);
-    }
-  }, [projectId]);
-
-  useEffect(() => {
-    void refreshPendingDrafts();
-  }, [refreshPendingDrafts]);
+    await client.invalidateQueries({ queryKey: queryKeys.aiDrafts(projectId), exact: true });
+  }, [client, projectId]);
 
   useEffect(() => {
     publishBookSpiritContext(projectId, {

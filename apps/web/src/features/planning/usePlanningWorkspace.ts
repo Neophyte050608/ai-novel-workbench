@@ -1,5 +1,7 @@
 import { Notification } from '@douyinfe/semi-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../shared/query/keys';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
 import { confirmUnsavedNavigation } from '../../shared/hooks/unsavedChangesRegistry';
 import { requestWorkspaceDetailChange } from '../../shared/navigation/workspaceNavigationEvents';
@@ -27,13 +29,20 @@ type UsePlanningWorkspaceOptions = {
 export function usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, normalizeVolumeInput, normalizePlanInput, onChaptersChanged }: UsePlanningWorkspaceOptions) {
   const initialLocation = useMemo(() => readInitialNovelLocation(), []);
   const initialMatchesProject = initialLocation.projectId === projectId;
-  const [volumes, setVolumes] = useState<Volume[]>([]);
-  const [plans, setPlans] = useState<ChapterPlan[]>([]);
   const [selectedVolumeId, setSelectedVolumeId] = useState<string>(() => initialMatchesProject ? initialLocation.volumeId ?? noVolumeId : noVolumeId);
   const [selectedPlanId, setSelectedPlanId] = useState<string | undefined>(() => initialMatchesProject ? initialLocation.planId : undefined);
   const [includeArchived, setIncludeArchived] = useState(() => initialMatchesProject ? initialLocation.includeArchived ?? false : false);
-  const [loading, setLoading] = useState(true);
-  const [plansLoading, setPlansLoading] = useState(false);
+  const client = useQueryClient();
+  const plansKey = useMemo(() => [...queryKeys.planning(projectId), 'plans', selectedVolumeId, includeArchived], [projectId, selectedVolumeId, includeArchived]);
+  const volumesQuery = useQuery({ queryKey: queryKeys.volumes(projectId), queryFn: () => listVolumes(projectId) });
+  const plansQuery = useQuery({ queryKey: plansKey, queryFn: () => listChapterPlans(projectId,
+    selectedVolumeId === noVolumeId ? { unassigned: true, includeArchived } : { volumeId: selectedVolumeId, includeArchived }) });
+  const volumes = useMemo(() => volumesQuery.data ?? [], [volumesQuery.data]);
+  const plans = useMemo(() => plansQuery.data ?? [], [plansQuery.data]);
+  const loading = volumesQuery.isPending, plansLoading = plansQuery.isPending;
+  const volumeError = volumesQuery.error?.message, planError = plansQuery.error?.message;
+  const setVolumes = (update: (items: Volume[]) => Volume[]) => client.setQueryData<Volume[]>(queryKeys.volumes(projectId), items => update(items ?? []));
+  const setPlans = (update: (items: ChapterPlan[]) => ChapterPlan[]) => client.setQueryData<ChapterPlan[]>(plansKey, items => update(items ?? []));
   const [editingVolume, updateEditingVolume] = useState<EditingVolumeState>();
   const [editingPlan, updateEditingPlan] = useState<EditingPlanState>();
   const [saving, setSaving] = useState(false);
@@ -82,8 +91,6 @@ export function usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, no
   }
   function stayEditing() { pendingExit.current = undefined; setConfirmingExit(false); }
   function discardEditing() { const close = pendingExit.current; stayEditing(); close?.(); }
-  const [volumeError, setVolumeError] = useState<string>();
-  const [planError, setPlanError] = useState<string>();
   const queryScope = useRef(createPlanningQueryScope()).current;
   const volumeScope = useRef(createPlanningQueryScope()).current;
   queryScope.update(JSON.stringify([projectId, selectedVolumeId, includeArchived]), selectedPlanId ?? '');
@@ -128,45 +135,26 @@ export function usePlanningWorkspace({ projectId, volumeFormApi, planFormApi, no
   const nextPlanOrderIndex = useMemo(() => plans.reduce((max, plan) => Math.max(max, plan.orderIndex), -1) + 1, [plans]);
 
   const refreshVolumes = useCallback(async () => {
-    const ticket = volumeScope.start('volumes');
-    setLoading(true);
-    setVolumeError(undefined);
-    try {
-      const next = await listVolumes(projectId);
-      if (!ticket.current()) return;
-      const current = selectionRef.current.selectedVolumeId;
-      if (current !== noVolumeId && !next.some((volume) => volume.id === current) && !changeDetail({ volumeId: noVolumeId })) return;
-      setVolumes(next);
-    } catch (error) {
-      if (ticket.current()) setVolumeError(String((error as Error).message ?? error));
-    } finally {
-      if (ticket.current()) setLoading(false);
-    }
-  }, [projectId, volumeScope, changeDetail]);
+    await client.invalidateQueries({ queryKey: queryKeys.volumes(projectId), exact: true });
+  }, [client, projectId]);
 
   const refreshPlans = useCallback(async (preferredId?: string) => {
-    const ticket = queryScope.start('plans');
-    setPlansLoading(true);
-    setPlanError(undefined);
-    try {
-      const params = selectedVolumeId === noVolumeId ? { unassigned: true, includeArchived } : { volumeId: selectedVolumeId, includeArchived };
-      const next = await listChapterPlans(projectId, params);
-      if (!ticket.current()) return;
-      const current = selectionRef.current.selectedPlanId;
-      if (queryScope.matches(ticket, true)) {
-        const nextId = preferredId && next.some((plan) => plan.id === preferredId) ? preferredId : current && next.some((plan) => plan.id === current) ? current : next[0]?.id;
-        if (nextId !== current && !changeDetail({ planId: nextId })) return;
-      }
-      setPlans(next);
-    } catch (error) {
-      if (ticket.current()) setPlanError(String((error as Error).message ?? error));
-    } finally {
-      if (ticket.current()) setPlansLoading(false);
-    }
-  }, [includeArchived, projectId, selectedVolumeId, queryScope, changeDetail]);
+    const ticket = queryScope.capture();
+    await client.invalidateQueries({ queryKey: [...queryKeys.planning(projectId), 'plans'] });
+    const next = client.getQueryData<ChapterPlan[]>(plansKey);
+    if (preferredId && queryScope.matches(ticket, true) && next?.some(plan => plan.id === preferredId)) changeDetail({ planId: preferredId });
+  }, [client, projectId, plansKey, queryScope, changeDetail]);
 
-  useEffect(() => { refreshVolumes(); }, [refreshVolumes]);
-  useEffect(() => { setPlans([]); refreshPlans(); }, [refreshPlans]);
+  useEffect(() => {
+    if (!volumesQuery.data) return;
+    const current = selectionRef.current.selectedVolumeId;
+    if (current !== noVolumeId && !volumes.some(volume => volume.id === current)) changeDetail({ volumeId: noVolumeId });
+  }, [volumes, volumesQuery.data, changeDetail]);
+  useEffect(() => {
+    if (!plansQuery.data) return;
+    const current = selectionRef.current.selectedPlanId;
+    if (!plans.some(plan => plan.id === current)) changeDetail({ planId: plans[0]?.id });
+  }, [plans, plansQuery.data, changeDetail]);
   useEffect(() => () => { editorOwner.current = undefined; queryScope.invalidate(); volumeScope.invalidate(); }, [projectId, queryScope, volumeScope]);
 
   async function saveVolume() {

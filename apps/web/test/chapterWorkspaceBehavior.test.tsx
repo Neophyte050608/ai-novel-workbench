@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
 import test, { afterEach, mock } from 'node:test';
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from './queryTestUtils';
 import type { Chapter, ChapterProfile } from '../src/features/chapters/types';
 
 // Node does not apply Vite's stylesheet handling or import.meta.env transform.
@@ -30,6 +30,10 @@ const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zo
       return { format, source: file.pathname.endsWith('/form/utils.js') ? source.replace("import AsyncValidator from 'async-validator';", "import AsyncValidatorModule from 'async-validator'; const AsyncValidator = AsyncValidatorModule.default ?? AsyncValidatorModule;") : source, shortCircuit: true };
     }
     const result = nextLoad(url, context);
+    if (url.endsWith('/chapters/ChapterNavigator.tsx')) return { ...result, source: String(result.source)
+      .replace(/const\s*\[query,\s*setQuery\]/, 'globalThis.__t06NavigatorRenders = (globalThis.__t06NavigatorRenders ?? 0) + 1; const [query, setQuery]') };
+    if (url.endsWith('/chapters/ChapterWorkspace.tsx')) return { ...result, source: String(result.source)
+      .replace(/const initialLocation\s*=/, 'globalThis.__t06WorkspaceRenders = (globalThis.__t06WorkspaceRenders ?? 0) + 1; const initialLocation =') };
     if (url.endsWith('/utils/date-fns-extra.js')) {
       return { ...result, source: String(result.source).replace(/import \{.*?\} from 'date-fns-tz';/, `import tz from 'date-fns-tz';
 const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zonedTimeToUtc: dateFnsZonedTimeToUtc } = tz;`) };
@@ -97,6 +101,7 @@ function setup(options: {
   withoutChapterId?: boolean;
   getProfile?: (chapter: Chapter) => ChapterProfile | Promise<ChapterProfile>;
   save?: Promise<unknown>;
+  activate?: () => unknown | Promise<unknown>;
   withDraft?: boolean;
   withNavigation?: boolean;
   secondScene?: boolean;
@@ -129,7 +134,7 @@ function setup(options: {
     }
     else if (chapter && path.endsWith('/profile')) data = await (options.getProfile?.(chapter) ?? profile(chapter, applied ? 'Refreshed server body' : undefined));
     else if (chapter && path.endsWith('/versions') && method === 'POST') data = options.save ? await options.save : { id: 'saved' };
-    else if (chapter && path.endsWith('/activate')) data = chapter;
+    else if (chapter && path.endsWith('/activate')) data = options.activate ? await options.activate() : chapter;
     else if (path === '/chapters/a/scenes' && options.withDraft) data = options.secondScene ? [scene, { ...scene, id: 'scene-b', title: 'Scene B', orderIndex: 1 }] : [{ ...scene, currentPlanId: options.sceneCurrentPlanId }];
     else if (path === '/scenes/scene-b/profile') data = { scene: { ...scene, id: 'scene-b', title: 'Scene B' } };
     else if (path === '/scenes/scene-a/profile') data = options.sceneProfile ? await options.sceneProfile() : { scene, currentPlan: applied ? { id: 'applied-plan', goal: 'New scene goal' } : null };
@@ -156,6 +161,66 @@ const notes = () => screen.getByRole<HTMLInputElement>('textbox', { name: '版�
 const save = () => fireEvent.click(screen.getByRole('button', { name: '保存为新章节版本' }));
 const switchToB = () => fireEvent.click(screen.getByRole('button', { name: /Chapter B/ }));
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+const renderMetrics = globalThis as typeof globalThis & { __t06NavigatorRenders: number; __t06WorkspaceRenders: number };
+
+test('T06 ten body edits render only the body subtree and returning chapters hits the cached profile', async () => {
+  const calls = setup();
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  await waitFor(() => assert.equal(calls.filter(call => call.path === '/chapters/a/scenes').length, 1));
+  switchToB();
+  await waitFor(() => assert.equal(body().value, 'Server B'));
+  fireEvent.click(screen.getByRole('button', { name: /Chapter A/ }));
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  assert.equal(calls.filter(call => call.path === '/chapters/a/profile').length, 1);
+  assert.equal(calls.filter(call => call.path === '/chapters/b/profile').length, 1);
+  assert.ok(renderMetrics.__t06NavigatorRenders > 0, 'the actual Navigator function is instrumented');
+  assert.ok(renderMetrics.__t06WorkspaceRenders > 0, 'the actual workspace function is instrumented');
+  const before = { navigator: renderMetrics.__t06NavigatorRenders, workspace: renderMetrics.__t06WorkspaceRenders };
+  for (let index = 1; index <= 10; index++) fireEvent.change(body(), { target: { value: `Server A${'字'.repeat(index)}` } });
+  assert.equal(body().value, `Server A${'字'.repeat(10)}`);
+  assert.equal(renderMetrics.__t06NavigatorRenders - before.navigator, 0);
+  assert.equal(renderMetrics.__t06WorkspaceRenders - before.workspace, 0);
+  console.log('T06 actual render counters: ten inputs Navigator=0 Workspace=0; A→B→A profiles A=1 B=1');
+});
+
+test('T06 scene visits load only visible history and revisiting cached scenes makes no request', async () => {
+  const calls = setup({ withDraft: true, secondScene: true });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  tab('写作流');
+  await waitFor(() => assert.ok(calls.some(call => call.path === '/scenes/scene-a/plans')));
+  const before = calls.length;
+  fireEvent.click(screen.getAllByRole('button', { name: /Scene B/ })[0]);
+  await waitFor(() => assert.ok(calls.some(call => call.path === '/scenes/scene-b/plans')));
+  assert.ok(calls.length - before <= 2, `scene first visit made ${calls.length - before} requests`);
+  const cached = calls.length;
+  fireEvent.click(screen.getAllByRole('button', { name: /Scene A/ })[0]);
+  await waitFor(() => assert.ok(screen.getAllByText('Scene A').length));
+  assert.equal(calls.length - cached, 0);
+  console.log(`T06 scene visible-tab HTTP: first B=${cached - before}, cached A=0; chapter preload profiles counted separately=${calls.filter(call => /\/scenes\/.*\/profile$/.test(call.path)).length}`);
+});
+
+test('T06 failed chapter activation keeps body and retry reuses the saved version', async () => {
+  let attempts = 0;
+  const calls = setup({ activate: () => { if (++attempts === 1) throw new Error('activation unavailable'); return chapters[0]; } });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  fireEvent.change(body(), { target: { value: 'Persistent local body' } });
+  save();
+  await screen.findAllByText('activation unavailable');
+  assert.equal(body().value, 'Persistent local body');
+  save();
+  await waitFor(() => assert.equal(attempts, 2));
+  assert.equal(calls.filter(call => call.method === 'POST' && call.path === '/chapters/a/versions').length, 1);
+});
+
+test('T06 failed chapter snapshot exposes error-only retry and recovers server body', async () => {
+  let fail = true;
+  setup({ getProfile: chapter => { if (fail) throw new Error('profile unavailable'); return profile(chapter); } });
+  await screen.findByRole('button', { name: '重试章节读取' });
+  fail = false;
+  fireEvent.click(screen.getByRole('button', { name: '重试章节读取' }));
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  assert.equal(screen.queryByRole('button', { name: '重试章节读取' }), null);
+});
 
 test('closing a fragment sheet clears its instruction before resuming an existing draft', async () => {
   setup({ aiDrafts: [{ ...draft, id: 'body-draft', targetType: 'chapter_version', targetId: 'a',
@@ -199,6 +264,8 @@ test('automatic first-chapter selection retains progress for other chapters', as
 test('three chapters use one progress request and load real scenes and profiles only for the selected chapter', async () => {
   const calls = setup({ chapterItems: [...chapters, { ...chapters[1], id: 'c', title: 'Chapter C', orderIndex: 2 }], withDraft: true });
   await waitFor(() => assert.equal(body().value, 'Server A'));
+  assert.equal(calls.filter(call => /\/(plans|versions|summaries|handoffs)$/.test(call.path)).length, 0);
+  tab('写作流');
   await waitFor(() => assert.ok(calls.some(call => call.path === '/scenes/scene-a/plans')));
   assert.equal(calls.filter(call => call.path === '/chapters/progress').length, 1);
   assert.equal(calls.filter(call => /^\/chapters\/[bc]\/(profile|scenes)$/.test(call.path)).length, 0);

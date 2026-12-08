@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import test, { afterEach } from 'node:test';
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from './queryTestUtils';
 import type { GeneratedDraft } from '../src/features/ai-drafts/types';
 
 registerHooks({
@@ -27,6 +27,8 @@ const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zo
       return { format: /(^|\n)\s*(?:import\s|export\s)/.test(source) ? 'module' : 'commonjs', source, shortCircuit: true };
     }
     const result = nextLoad(url, context);
+    if (url.endsWith('/projects/workspace/ProjectWorkspace.tsx')) return { ...result, source: String(result.source)
+      .replace(/const projectId\s*=/, 'globalThis.__t06ProjectRenders = (globalThis.__t06ProjectRenders ?? 0) + 1; const projectId =') };
     if (!url.startsWith('file:')) return result;
     if (new URL(url).pathname.endsWith('/shared/api/client.ts')) {
       return { ...result, source: String(result.source).replace('import.meta.env.VITE_API_BASE', 'undefined') };
@@ -35,7 +37,16 @@ const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zo
   },
 });
 
-Object.assign(globalThis, { React });
+Object.assign(globalThis, { React, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
+Object.assign(window, {
+  requestAnimationFrame: (callback: FrameRequestCallback) => window.setTimeout(() => callback(performance.now()), 0),
+  cancelAnimationFrame: (id: number) => window.clearTimeout(id),
+});
+Object.assign(window.Range.prototype, {
+  getBoundingClientRect: () => new window.DOMRect(),
+  getClientRects: () => [],
+});
+Object.assign(globalThis, { getComputedStyle: window.getComputedStyle.bind(window) });
 
 const bus = await import('../src/shared/book-spirit/bookSpiritBus');
 const model = await import('../src/features/projects/workspace/bookSpiritCompanionModel');
@@ -46,6 +57,8 @@ window.HTMLCanvasElement.prototype.getContext = (() => ({
   fillRect() {}, clearRect() {}, measureText: () => ({ width: 0 }),
 })) as unknown as typeof originalCanvasContext;
 const { BookSpiritDeskCompanion } = await import('../src/features/projects/workspace/BookSpiritDeskCompanion');
+const { BookSpiritRailStatus } = await import('../src/features/projects/workspace/BookSpiritRailStatus');
+const { ProjectWorkspace } = await import('../src/features/projects/workspace/ProjectWorkspace');
 window.HTMLCanvasElement.prototype.getContext = originalCanvasContext;
 
 function makeDraft(overrides: Partial<GeneratedDraft>): GeneratedDraft {
@@ -71,6 +84,68 @@ afterEach(() => {
   bus.resetBookSpiritBusForTests();
   window.localStorage.clear();
   globalThis.fetch = originalFetch;
+});
+
+test('T06 mood and pending count updates never render the main workspace children', async () => {
+  let renders = 0;
+  let drafts: GeneratedDraft[] = [];
+  globalThis.fetch = (async () => Response.json(drafts)) as typeof fetch;
+  function MainContent() { renders++; return <div>Stable main workspace</div>; }
+  render(<BookSpiritRailStatus projectId="proj-1" activeKey="chapters" groups={[]} title="Render isolation"
+    onSelect={() => undefined} onBack={() => undefined} onSectionChange={() => undefined}><MainContent /></BookSpiritRailStatus>);
+  await waitFor(() => assert.ok(screen.getByText('Stable main workspace')));
+  const before = renders;
+  act(() => bus.notifyBookSpiritHappy('proj-1'));
+  await waitFor(() => assert.ok(document.querySelector('[data-book-spirit-mood="happy"]')));
+  drafts = [makeDraft({ id: 'pending-isolation' })];
+  act(() => bus.notifyBookSpiritDraftsChanged('proj-1'));
+  await waitFor(() => assert.ok(screen.getByText(/1 笺待审/)));
+  assert.equal(renders - before, 0);
+  console.log('T06 rail mood/pending actual child renders=0');
+});
+
+test('T06 ProjectWorkspace remains outside its companion mood state updates', async () => {
+  globalThis.fetch = (async () => Response.json([])) as typeof fetch;
+  const project = { id: 'proj-1', title: 'Project isolation' } as React.ComponentProps<typeof ProjectWorkspace>['project'];
+  render(<ProjectWorkspace project={project} activeSection="chapters" chapterHistoryKey={0}
+    onSectionChange={() => undefined} onBack={() => undefined} onProjectUpdate={async () => undefined}
+    onProjectApplied={async () => undefined} onDelete={() => undefined} />);
+  const metrics = globalThis as typeof globalThis & { __t06ProjectRenders: number };
+  await waitFor(() => assert.ok(metrics.__t06ProjectRenders > 0));
+  const before = metrics.__t06ProjectRenders;
+  act(() => bus.notifyBookSpiritHappy('proj-1'));
+  await waitFor(() => assert.ok(document.querySelector('[data-book-spirit-mood="happy"]')));
+  assert.equal(metrics.__t06ProjectRenders - before, 0);
+});
+
+test('T06 twenty pointer moves share one frame, avoid layout reads, and persist the latest clamped position', async () => {
+  globalThis.fetch = (async () => Response.json([])) as typeof fetch;
+  const { container } = render(<BookSpiritDeskCompanion projectId="proj-1" activeSection="info" open={false}
+    onOpenChange={() => undefined} onNavigateAndDispatch={() => undefined} />);
+  const dock = container.querySelector('.spirit-desk-dock') as HTMLElement;
+  let reads = 0;
+  dock.getBoundingClientRect = () => { reads++; return new window.DOMRect(100, 100, 184, 228); };
+  const originalFrame = window.requestAnimationFrame, originalCancel = window.cancelAnimationFrame;
+  const frames = new Map<number, FrameRequestCallback>();
+  let sequence = 0;
+  window.requestAnimationFrame = callback => { frames.set(++sequence, callback); return sequence; };
+  window.cancelAnimationFrame = id => { frames.delete(id); };
+  try {
+    fireEvent.pointerDown(screen.getByRole('button', { name: '唤醒书灵灵签' }), { button: 0, clientX: 140, clientY: 140 });
+    const measured = reads;
+    for (let index = 0; index < 20; index++) fireEvent.pointerMove(window, { clientX: 300 + index, clientY: 240 + index });
+    assert.equal(frames.size, 1);
+    assert.equal(dock.style.transform, '');
+    act(() => { const scheduled = [...frames.values()]; frames.clear(); scheduled.forEach(callback => callback(16)); });
+    assert.equal(dock.style.transform, 'translate(179px, 119px)');
+    assert.equal(reads - measured, 0);
+    fireEvent.pointerUp(window, { clientX: 319, clientY: 259 });
+    assert.deepEqual(model.readBookSpiritPrefs().position, { x: 279, y: 219 });
+    assert.equal(dock.style.transform, '');
+  } finally {
+    window.requestAnimationFrame = originalFrame;
+    window.cancelAnimationFrame = originalCancel;
+  }
 });
 
 test('Live2D Cubism 4.2 bundle and local runtime files are bundled under public/live2d', () => {
@@ -322,7 +397,7 @@ test('BookSpiritDeskCompanion supports free dragging anywhere on screen without 
   // Drag the companion toward top-left of viewport.
   fireEvent.pointerDown(stageBtn, { button: 0, clientX: 1080, clientY: 660 });
   fireEvent.pointerMove(window, { clientX: 280, clientY: 160 });
-  assert.equal(dock.classList.contains('is-dragging'), true);
+  await waitFor(() => assert.equal(dock.classList.contains('is-dragging'), true));
   fireEvent.pointerUp(window, { clientX: 280, clientY: 160 });
   // Release click right after drag must NOT toggle the popover open.
   fireEvent.click(stageBtn);
@@ -455,7 +530,7 @@ test('dragging onto a declared target dispatches once and preserves the original
     const stage = screen.getByRole('button', { name: '唤醒书灵灵签' });
     fireEvent.pointerDown(stage, { button: 0, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(window, { clientX: 400, clientY: 300 });
-    assert.ok(target.classList.contains('is-spirit-drop-active'));
+    await waitFor(() => assert.ok(target.classList.contains('is-spirit-drop-active')));
     assert.ok(screen.getByText('松手 · 补写核心创意'));
     fireEvent.pointerUp(window, { clientX: 400, clientY: 300 });
     assert.deepEqual(commands, [{ section: 'info', action: 'dossier-field', fieldKey: 'coreIdea' }]);
@@ -527,7 +602,8 @@ test('orbit placement flips toward the viewport interior and clamps measured exp
 });
 
 test('workspace keeps preparation navigation with a single companion and no duplicate topbar entry', () => {
-  const source = readFileSync(new URL('../src/features/projects/workspace/ProjectWorkspace.tsx', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/features/projects/workspace/ProjectWorkspace.tsx', import.meta.url), 'utf8')
+    + readFileSync(new URL('../src/features/projects/workspace/BookSpiritRailStatus.tsx', import.meta.url), 'utf8');
   const nav = readFileSync(new URL('../src/features/projects/workspace/workspaceNavigation.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /BookSpiritAvatar|topbarExtra=|书灵指令台/);
   assert.equal((source.match(/<BookSpiritDeskCompanion\b/g) ?? []).length, 1);

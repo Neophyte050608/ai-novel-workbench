@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Skeleton, Typography } from '@douyinfe/semi-ui';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Popconfirm, Skeleton, Space, Typography } from '@douyinfe/semi-ui';
 import { IconChevronDown, IconChevronRight, IconPlus } from '@douyinfe/semi-icons';
 import { EmptyState } from './ChapterWorkspaceParts';
 import { chapterProgressDots, groupChaptersByVolume, matchChapterQuery, matchProjectSceneQuery, sceneIndexStatusLabel, sortProjectScenes, type ChapterGroup, type ProgressDot } from './chapterNavigatorModel';
@@ -11,7 +11,7 @@ const { Text } = Typography;
 type ChapterFilter = 'all' | 'blocked' | 'unfinished';
 export type ChapterNavigatorMode = 'chapters' | 'scenes';
 
-export function ChapterNavigator({ chapters, volumes, progress, selectedChapterId, selectedSceneId, loading, onSelectChapter, onCreateChapter, navigatorMode = 'chapters', onNavigatorModeChange, sceneIndex, onSelectChapterScene }: {
+export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volumes, progress, selectedChapterId, selectedSceneId, loading, onSelectChapter, onCreateChapter, navigatorMode = 'chapters', onNavigatorModeChange, sceneIndex, onSelectChapterScene }: {
   chapters: Chapter[];
   volumes: VolumeLite[];
   progress: Record<string, SceneProgress | undefined>;
@@ -128,6 +128,42 @@ export function ChapterNavigator({ chapters, volumes, progress, selectedChapterI
       </div>
     </>}
   </nav>;
+});
+
+export function ChapterHeader({ chapter, hasVersion, progress, onEdit, onDelete, tab, onTabChange }: {
+  chapter: Chapter; hasVersion: boolean; progress?: SceneProgress; onEdit: () => void; onDelete: () => void;
+  tab: string; onTabChange: (tab: import('./writingModels').DetailTab) => void;
+}) {
+  const status = ({ done: '已收束', reviewing: '审阅中', draft: '草稿中', generating: '生成中', archived: '已归档' } as Record<string, string>)[chapter.status] ?? chapter.status;
+  const rows = [
+    ['状态', status, 'open'],
+    ['当前正文', hasVersion ? '已装配' : '未装配', hasVersion ? 'ready' : 'open'],
+    ...([['场景正文', progress?.currentVersionCount], ['摘要', progress?.confirmedSummaryCount], ['交接', progress?.confirmedHandoffCount]] as const)
+      .map(([label, done = 0]) => [label, `${done}/${progress?.sceneCount ?? 0}`, !progress?.sceneCount ? 'open' : done >= progress.sceneCount ? 'ready' : done > 0 ? 'open' : 'missing']),
+  ];
+  return <>
+    <section className="spirit-chapter-head spirit-chapter-paper-head">
+      <div className="spirit-chapter-head__title">
+        <Typography.Title heading={4} className="spirit-serif-heading" style={{ margin: 0 }}>
+          第 {chapter.orderIndex} 章 · {chapter.title.replace(/^第\s*\d+\s*章\s*/, '')}
+        </Typography.Title>
+        <div className="spirit-writing-progress" aria-label="章节写作进度">
+          {rows.map(([label, value, tone]) => <span key={label} className={`spirit-writing-progress__item is-${tone}`}><span>{label}</span><b>{value}</b></span>)}
+        </div>
+      </div>
+      <Space wrap className="spirit-chapter-tools">
+        <Button size="small" theme="borderless" onClick={onEdit}>编辑元信息</Button>
+        <Popconfirm title="确认删除这个章节？" content="章节会被软删除，并从当前列表移除。" onConfirm={onDelete}>
+          <Button size="small" type="danger" theme="borderless">删除</Button>
+        </Popconfirm>
+      </Space>
+    </section>
+    <div role="tablist" aria-label="章节详情" className="spirit-chapter-tabs">
+      {([['flow', '写作流'], ['body', '章节正文'], ['summaries', '章节摘要'], ['versions', '版本记录'], ['overview', '概览']] as const)
+        .map(([key, label]) => <button key={key} id={`chapter-tab-${key}`} role="tab" aria-selected={tab === key}
+          aria-controls={`chapter-panel-${key}`} className="spirit-underline-tab" onClick={() => onTabChange(key)}>{label}</button>)}
+    </div>
+  </>;
 }
 
 function matchesFilter(chapter: Chapter, progress: SceneProgress | undefined, filter: ChapterFilter) {

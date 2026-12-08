@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Notification } from '@douyinfe/semi-ui';
 import { activateChapterVersion, createChapterVersion, assembleChapterFromScenes } from '../api';
 import type { Chapter, ChapterProfile, ChapterVersion, AssembleChapterInput } from '../types';
@@ -21,6 +21,12 @@ export function useChapterBodySession({ projectId, selectedChapter, profile, pro
   const [includeSceneTitles, setIncludeSceneTitles] = useState(false);
   const [assembleActivate, setAssembleActivate] = useState(true);
   const [assembling, setAssembling] = useState(false);
+  const saveLock = useRef<object>();
+  const pendingActivation = useRef<{ chapterId: string; content: string; summary: string; version: ChapterVersion }>();
+  useLayoutEffect(() => {
+    saveLock.current = undefined;
+    pendingActivation.current = undefined;
+  }, [projectId, selectedChapter?.id]);
   const replaceBody = useCallback((buffer?: ChapterBuffer) => {
     latestBody.current = buffer;
     setBodyBuffer(buffer);
@@ -35,18 +41,24 @@ export function useChapterBodySession({ projectId, selectedChapter, profile, pro
   }
 
   async function handleSaveVersion(activate: boolean) {
-    if (!selectedChapter || (profileLoading && !profile) || savingVersion) return;
+    if (!selectedChapter || (profileLoading && !profile) || saveLock.current) return;
     if (!draftContent.trim()) {
       Notification.warning({ title: '正文不能为空' });
       return;
     }
     const scope = chapterScope.current;
     const submitted = latestBody.current;
+    const lock = {};
+    saveLock.current = lock;
     setSavingVersion(true);
     clearInlineError();
     try {
-      const version = await createChapterVersion(projectId, selectedChapter.id, { content: draftContent, changeSummary: draftSummary.trim() || undefined, source: 'user' });
+      const pending = pendingActivation.current;
+      const version = pending?.content === draftContent && pending.summary === draftSummary && pending.chapterId === selectedChapter.id
+        ? pending.version : await createChapterVersion(projectId, selectedChapter.id, { content: draftContent, changeSummary: draftSummary.trim() || undefined, source: 'user' });
+      if (activate && chapterScope.current === scope) pendingActivation.current = { chapterId: selectedChapter.id, content: draftContent, summary: draftSummary, version };
       if (activate) await activateChapterVersion(projectId, selectedChapter.id, version.id);
+      if (chapterScope.current === scope) pendingActivation.current = undefined;
       Notification.success({ title: activate ? '章节正文版本已保存并设为当前' : '章节正文版本已保存' });
       if (chapterScope.current !== scope) return;
       await Promise.all([refreshChapters(), refreshProfile(selectedChapter.id)]);
@@ -58,6 +70,7 @@ export function useChapterBodySession({ projectId, selectedChapter, profile, pro
       if (chapterScope.current === scope) keepInlineError('章节正文保存失败', error);
       else Notification.error({ title: '章节正文保存失败', content: String((error as Error).message ?? error) });
     } finally {
+      if (saveLock.current === lock) saveLock.current = undefined;
       if (chapterScope.current === scope) setSavingVersion(false);
     }
   }

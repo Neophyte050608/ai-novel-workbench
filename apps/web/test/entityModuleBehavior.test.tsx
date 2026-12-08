@@ -1,7 +1,7 @@
 import './setupDom.ts';
 import assert from 'node:assert/strict';
 import test, { afterEach, mock } from 'node:test';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from './queryTestUtils';
 import { useEntityModule, type EntityModuleDependencies } from '../src/features/entities/useEntityModule';
 import { submitGenericRelationship } from '../src/features/entities/submitGenericRelationship';
 import type { EntityRecord, ModuleKind } from '../src/features/entities/model';
@@ -116,7 +116,7 @@ test('a previous project list cannot overwrite the new scope or its saved naviga
   rerender({ projectId: 'novel-b', kind: 'factions' });
   await act(async () => current.resolve([second]));
   await act(async () => old.resolve([first]));
-  assert.equal(result.current.selection.selected?.name, second.name);
+  await waitFor(() => assert.equal(result.current.selection.selected?.name, second.name));
   assert.equal(result.current.selection.detailTab, 'relations');
   assert.equal(result.current.list.query, 'new query');
   assert.equal(readEntityModuleState('novel-a', 'characters').query, 'old query');
@@ -140,7 +140,7 @@ test('ignores old list retries and profiles after selection changes', async () =
   await act(async () => newProfile.resolve(record(second.id, '乙 · 档案')));
   await act(async () => oldProfile.resolve(record(first.id, '甲 · 旧档案')));
   await act(async () => oldRetry.resolve([first]));
-  assert.equal(result.current.selection.selected?.name, '乙 · 档案');
+  await waitFor(() => assert.equal(result.current.selection.selected?.name, '乙 · 档案'));
   assert.equal(result.current.list.records.find(({ id }) => id === first.id)?.name, first.name);
 });
 
@@ -154,7 +154,7 @@ test('a previous kind profile is ignored even if the new kind selects the same i
   await waitFor(() => assert.equal(loadProfile.mock.callCount(), 2));
   await act(async () => current.resolve(record(first.id, '新档案')));
   await act(async () => old.resolve(record(first.id, '旧档案')));
-  assert.equal(result.current.selection.selected?.name, '新档案');
+  await waitFor(() => assert.equal(result.current.selection.selected?.name, '新档案'));
 });
 
 test('a profile resolved after a save cannot overwrite the saved record', async () => {

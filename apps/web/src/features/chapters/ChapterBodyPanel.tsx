@@ -6,6 +6,7 @@ import { countWords, formatDate, inputStyle, shortId, textareaStyle } from './ch
 import { spiritDropAttributes } from '../../shared/book-spirit/bookSpiritDrop';
 import type { BookSpiritWritingInput } from '../../shared/book-spirit/bookSpiritBus';
 import { SpiritSelectionSurface } from '../../shared/ui/book-spirit/SpiritSelectionSurface';
+import { ChapterAssembleStrip } from './ChapterAssembleStrip';
 
 const { Text, Paragraph } = Typography;
 
@@ -76,20 +77,7 @@ export function ChapterBodyPanel({ content, setContent, changeSummary, setChange
         </div>
       </div>
     </section>
-    <section className="spirit-assemble-strip">
-      <div className="spirit-assemble-strip__head">
-        <div>
-          <Text strong>从场景装配章节正文</Text>
-          <Text type="tertiary" size="small" style={{ display: 'block', marginTop: 4 }}>按场景顺序读取每个场景的当前正文，拼接为新的章节正文版本。软提醒不阻止装配，硬阻塞会禁用装配。</Text>
-        </div>
-        <Button theme="solid" type="primary" loading={assembling} disabled={hardBlockerCount > 0} aria-describedby={hardBlockerCount > 0 ? 'chapter-assemble-disabled-reason' : undefined} onClick={onAssemble}>装配章节正文</Button>
-      </div>
-      <Space wrap spacing={16} style={{ marginTop: 10 }}>
-        <Checkbox checked={includeSceneTitles} onChange={(event) => setIncludeSceneTitles(Boolean(event.target.checked))}>包含场景标题</Checkbox>
-        <Checkbox checked={assembleActivate} onChange={(event) => setAssembleActivate(Boolean(event.target.checked))}>装配后设为当前章节正文</Checkbox>
-        {hardBlockerCount > 0 ? <Text id="chapter-assemble-disabled-reason" type="warning">还有 {hardBlockerCount} 个硬阻塞未处理，处理后才能装配。</Text> : null}
-      </Space>
-    </section>
+    <ChapterAssembleStrip {...{ includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, onAssemble, hardBlockerCount }} />
   </div>;
 }
 
@@ -115,17 +103,6 @@ export function ChapterOverviewPanel({ chapter, profile, progress, onAssemble, i
         <Text type="tertiary">场景：{progress?.sceneCount ?? 0}</Text>
       </Space>
     </section>
-    <section className="spirit-assemble-strip">
-      <Text strong>从场景装配正文</Text>
-      <Text type="tertiary" style={{ display: 'block', marginBottom: 12 }}>按场景顺序把当前正文装订为新的章节版本，保留原有历史版本。</Text>
-      <Space wrap spacing={16} style={{ marginBottom: 12 }}>
-        <Checkbox checked={includeSceneTitles} onChange={(event) => setIncludeSceneTitles(Boolean(event.target.checked))}>包含场景标题</Checkbox>
-        <Checkbox checked={assembleActivate} onChange={(event) => setAssembleActivate(Boolean(event.target.checked))}>装配后设为当前章节正文</Checkbox>
-      </Space>
-      <Space wrap>
-        <Button theme="solid" type="primary" loading={assembling} disabled={(progress?.hardBlockers.length ?? 0) > 0} aria-describedby={(progress?.hardBlockers.length ?? 0) > 0 ? 'chapter-overview-assemble-disabled-reason' : undefined} onClick={onAssemble}>从场景装配</Button>
-        <Text id={(progress?.hardBlockers.length ?? 0) > 0 ? 'chapter-overview-assemble-disabled-reason' : undefined} type={(progress?.hardBlockers.length ?? 0) > 0 ? 'warning' : 'tertiary'}>场景数：{progress?.sceneCount ?? 0}；{(progress?.hardBlockers.length ?? 0) > 0 ? '存在硬阻塞，处理后才能装配' : '可装配'}</Text>
-      </Space>
-    </section>
+    <ChapterAssembleStrip {...{ includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, onAssemble }} hardBlockerCount={progress?.hardBlockers.length ?? 0} />
   </div>;
 }

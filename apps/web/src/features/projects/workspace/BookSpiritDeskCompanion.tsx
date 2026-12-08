@@ -2,24 +2,19 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Button, Input } from '@douyinfe/semi-ui';
 import {
   dispatchBookSpiritCommand,
-  getActiveBookSpiritStreamCount,
-  getBookSpiritContext,
   getBookSpiritCoWritingState,
   publishBookSpiritDockRect,
   subscribeBookSpiritCoWritingState,
-  subscribeBookSpiritActivity,
-  subscribeBookSpiritContext,
   type BookSpiritCommand,
-  type BookSpiritContextSnapshot,
 } from '../../../shared/book-spirit/bookSpiritBus';
 import { spiritDropTargetAtPoint, type SpiritDropTarget } from '../../../shared/book-spirit/bookSpiritDrop';
 import '../../../shared/ui/book-spirit/spiritDrop.css';
 import type { WorkspaceSection } from '../../../shared/navigation/workspaceLocation';
 import { BookSpiritLive2DStage, type BookSpiritLive2DMood } from '../../../shared/ui/book-spirit/BookSpiritLive2DStage';
-import { listAiDrafts } from '../../ai-drafts/api';
-import type { GeneratedDraft } from '../../ai-drafts/types';
 import {
   buildOrbitSlips,
+  useBookSpiritActivity,
+  useBookSpiritOrbitSize,
   bookSpiritDockSize,
   buildFullAiCatalog,
   clampBookSpiritPosition,
@@ -66,15 +61,9 @@ export function BookSpiritDeskCompanion({
   onDockPrefsChange,
 }: BookSpiritDeskCompanionProps) {
   const dockRef = useRef<HTMLDivElement>(null);
-  const orbitRef = useRef<HTMLElement>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
-  const requestRef = useRef({ sequence: 0 });
-  const pendingRef = useRef<GeneratedDraft[]>([]);
-  const pendingCountCallback = useRef(onPendingCountChange);
-  pendingCountCallback.current = onPendingCountChange;
   const suppressClickRef = useRef(false);
   const [prefs, setPrefs] = useState<BookSpiritDockPrefs>(() => readBookSpiritPrefs());
-  const [dragPosition, setDragPosition] = useState<BookSpiritDockPosition | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [dropSense, setDropSense] = useState<{ label: string; x: number; y: number }>();
   const [dropReturnPosition, setDropReturnPosition] = useState<BookSpiritDockPosition>();
@@ -86,14 +75,6 @@ export function BookSpiritDeskCompanion({
   const [pendingOpen, setPendingOpen] = useState(false);
   const [instruction, setInstruction] = useState('');
   const [routeHint, setRouteHint] = useState('');
-  const [orbitSize, setOrbitSize] = useState({ width: 316, height: 280 });
-  const [whisper, setWhisper] = useState<{ text: string; draft?: PendingDraftSummary } | null>(null);
-  const [context, setContext] = useState<BookSpiritContextSnapshot | undefined>(() => getBookSpiritContext(projectId));
-  const [pendingDrafts, setPendingDrafts] = useState<GeneratedDraft[]>([]);
-  const [activeStreams, setActiveStreams] = useState<number>(() => getActiveBookSpiritStreamCount());
-  const [happyToken, setHappyToken] = useState(0);
-  const [happyActive, setHappyActive] = useState(false);
-  const prevStreamsRef = useRef(activeStreams);
   const [coWriting, setCoWriting] = useState(() => getBookSpiritCoWritingState(projectId));
   useEffect(() => {
     const sync = () => setCoWriting(getBookSpiritCoWritingState(projectId));
@@ -101,98 +82,13 @@ export function BookSpiritDeskCompanion({
     return subscribeBookSpiritCoWritingState(sync);
   }, [projectId]);
 
-  const loadPendingDrafts = useCallback(async (announce = false) => {
-    const request = ++requestRef.current.sequence;
-    try {
-      const response = await listAiDrafts(projectId, { status: 'pending' });
-      if (request !== requestRef.current.sequence) return;
-      const items = response.filter((draft) => draft.status === 'pending' && draft.projectId === projectId);
-      const newDraft = items.find((draft) => !pendingRef.current.some((previous) => previous.id === draft.id));
-      pendingRef.current = items;
-      setPendingDrafts(items);
-      setWhisper((current) => current?.draft && !items.some((draft) => draft.id === current.draft?.draft.id) ? null : current);
-      pendingCountCallback.current?.(items.length);
-      if (announce && newDraft) {
-        const summary = describePendingDraft(newDraft, projectId);
-        setWhisper({ text: `新灵稿待审 · ${summary.title}`, draft: summary });
-      }
-    } catch {
-      // Retain this project's last server snapshot; never fabricate a successful read.
-    }
-  }, [projectId]);
-
-  useEffect(() => {
-    const lifecycle = requestRef.current;
-    pendingRef.current = [];
-    setPendingDrafts([]);
-    setWhisper(null);
-    setHappyActive(false);
-    setInstruction('');
-    setRouteHint('');
-    pendingCountCallback.current?.(0);
-    return () => { lifecycle.sequence++; };
-  }, [projectId]);
-
-  useEffect(() => {
-    if (!whisper) return;
-    const timer = window.setTimeout(() => setWhisper(null), 6200);
-    return () => window.clearTimeout(timer);
-  }, [whisper]);
-
-  useEffect(() => {
-    setContext(getBookSpiritContext(projectId));
-    return subscribeBookSpiritContext(projectId, setContext);
-  }, [projectId]);
-
-  useEffect(() => {
-    void loadPendingDrafts();
-  }, [activeSection, loadPendingDrafts]);
-
-  useEffect(() => {
-    if (open) void loadPendingDrafts();
-  }, [open, loadPendingDrafts]);
-
-  useEffect(() => {
-    let happyTimer: number | undefined;
-    const unsubscribe = subscribeBookSpiritActivity((event) => {
-      if (event.type === 'streams-changed') {
-        setActiveStreams(event.activeCount);
-        if (prevStreamsRef.current > 0 && event.activeCount === 0) {
-          void loadPendingDrafts(true);
-        }
-        prevStreamsRef.current = event.activeCount;
-        return;
-      }
-      if (event.projectId !== projectId) return;
-      if (event.type === 'drafts-changed') {
-        void loadPendingDrafts(true);
-        return;
-      }
-      if (event.type === 'happy') {
-        setHappyToken((token) => token + 1);
-        setHappyActive(true);
-        setWhisper({ text: '已采纳 · 书灵继续候笔' });
-        if (happyTimer) window.clearTimeout(happyTimer);
-        happyTimer = window.setTimeout(() => setHappyActive(false), 2400);
-      }
-    });
-    return () => {
-      unsubscribe();
-      if (happyTimer) window.clearTimeout(happyTimer);
-    };
-  }, [loadPendingDrafts, projectId]);
-
-  const mood: BookSpiritLive2DMood = activeStreams > 0 || coWriting?.streaming
-    ? 'writing'
-    : happyActive
-      ? 'happy'
-      : pendingDrafts.length > 0
-        ? 'draft'
-        : 'idle';
-
-  useEffect(() => {
-    onMoodChange?.(mood);
-  }, [mood, onMoodChange]);
+  const { context, activeStreams, pendingDrafts, whisper, setWhisper, happyToken, mood } = useBookSpiritActivity({
+    projectId, activeSection, open, streaming: coWriting?.streaming, onPendingCountChange, onMoodChange,
+  });
+  const orbitContent = useMemo(() => ({ catalogOpen, pendingOpen, pendingDrafts, context, activeSection, viewportSize, routeHint }),
+    [catalogOpen, pendingOpen, pendingDrafts, context, activeSection, viewportSize, routeHint]);
+  const { ref: orbitRef, size: orbitSize } = useBookSpiritOrbitSize(open, orbitContent);
+  useEffect(() => { setInstruction(''); setRouteHint(''); }, [projectId]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -292,7 +188,7 @@ export function BookSpiritDeskCompanion({
     const fallbackSize = bookSpiritDockSize(viewportSize, prefs.minimized);
     const boxW = rect.width || fallbackSize.width;
     const boxH = rect.height || fallbackSize.height;
-    const currentPos = dragPosition ?? prefs.position;
+    const currentPos = prefs.position;
     const originX = rect.width > 0 ? rect.left : (currentPos?.x ?? (prefs.side === 'left' ? 22 : Math.max(12, window.innerWidth - boxW - 22)));
     const originY = rect.height > 0 ? rect.top : (currentPos?.y ?? Math.max(12, window.innerHeight - boxH - 18));
     const startX = event.clientX;
@@ -300,13 +196,18 @@ export function BookSpiritDeskCompanion({
     let moved = false;
     let latestPos: BookSpiritDockPosition | null = null;
     let activeHit: SpiritDropTarget | undefined;
+    let frame = 0;
+    let latestEvent: PointerEvent | undefined;
     const clearHit = () => {
       activeHit?.element.classList.remove('is-spirit-drop-active');
       activeHit = undefined;
       setDropSense(undefined);
     };
 
-    const handleMove = (moveEvent: PointerEvent) => {
+    const flushMove = () => {
+      frame = 0;
+      const moveEvent = latestEvent;
+      if (!moveEvent) return;
       const dx = moveEvent.clientX - startX;
       const dy = moveEvent.clientY - startY;
       if (moveEvent.pointerId !== event.pointerId) return;
@@ -323,21 +224,28 @@ export function BookSpiritDeskCompanion({
         { width: window.innerWidth, height: window.innerHeight },
       );
       latestPos = nextPos;
-      setDragPosition(nextPos);
+      dockEl.style.transform = `translate(${nextPos.x - originX}px, ${nextPos.y - originY}px)`;
       const hit = spiritDropTargetAtPoint(moveEvent.clientX, moveEvent.clientY, projectId, dockEl);
       if (hit?.element !== activeHit?.element) {
         activeHit?.element.classList.remove('is-spirit-drop-active');
         hit?.element.classList.add('is-spirit-drop-active');
+        setDropSense(hit ? {
+          label: hit.label, x: Math.max(100, Math.min(window.innerWidth - 100, moveEvent.clientX)),
+          y: Math.max(48, moveEvent.clientY - 26),
+        } : undefined);
       }
       activeHit = hit;
-      setDropSense(hit ? {
-        label: hit.label, x: Math.max(100, Math.min(window.innerWidth - 100, moveEvent.clientX)),
-        y: Math.max(48, moveEvent.clientY - 26),
-      } : undefined);
+    };
+    const handleMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== event.pointerId) return;
+      latestEvent = moveEvent;
+      if (!frame) frame = window.requestAnimationFrame(flushMove);
     };
 
     const finishDrag = (endEvent: PointerEvent) => {
       if (endEvent.pointerId !== event.pointerId) return;
+      if (frame) window.cancelAnimationFrame(frame);
+      if (latestEvent) flushMove();
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', finishDrag);
       window.removeEventListener('pointercancel', finishDrag);
@@ -362,7 +270,7 @@ export function BookSpiritDeskCompanion({
         }, 0);
       }
       clearHit();
-      setDragPosition(null);
+      dockEl.style.transform = '';
       setIsDragging(false);
     };
 
@@ -374,8 +282,10 @@ export function BookSpiritDeskCompanion({
       window.removeEventListener('pointerup', finishDrag);
       window.removeEventListener('pointercancel', finishDrag);
       activeHit?.element.classList.remove('is-spirit-drop-active');
+      if (frame) window.cancelAnimationFrame(frame);
+      dockEl.style.transform = '';
     };
-  }, [coWriting, dragPosition, onOpenChange, prefs.minimized, prefs.position, prefs.side, projectId, updatePrefs, viewportSize]);
+  }, [coWriting, onOpenChange, prefs.minimized, prefs.position, prefs.side, projectId, updatePrefs, viewportSize]);
 
   useEffect(() => {
     if (!dropReturnPosition || coWriting) return;
@@ -392,7 +302,7 @@ export function BookSpiritDeskCompanion({
     onOpenChange(!open);
   }, [coWriting, onOpenChange, open]);
 
-  const activePosition = dragPosition ?? dropReturnPosition ?? prefs.position ?? null;
+  const activePosition = dropReturnPosition ?? prefs.position ?? null;
 
   const homePosition = clampBookSpiritPosition(activePosition ?? {
     x: prefs.side === 'left' ? 22 : viewportSize.width - dockSize.width - 22,
@@ -414,21 +324,6 @@ export function BookSpiritDeskCompanion({
     { left: anchorPosition.x, top: anchorPosition.y, width: dockSize.width, height: dockSize.height },
     viewportSize, orbitSize,
   );
-
-  useLayoutEffect(() => {
-    if (!open || !orbitRef.current) return;
-    const element = orbitRef.current;
-    const measure = () => {
-      const height = element.scrollHeight;
-      if (!height) return;
-      setOrbitSize((current) => current.height === height ? current : { ...current, height });
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [open, catalogOpen, pendingOpen, pendingDrafts, context, activeSection, viewportSize, routeHint]);
 
   const contextualActions = useMemo(
     () => buildOrbitSlips(activeSection, context, pendingDrafts),

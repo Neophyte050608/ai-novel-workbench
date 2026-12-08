@@ -72,7 +72,8 @@ test('keeps ChapterWorkspace focused as a composition container', () => {
   const source = readFileSync(new URL('../src/features/chapters/ChapterWorkspace.tsx', import.meta.url), 'utf8');
   const lineCount = source.split('\n').length;
   assert.ok(lineCount <= 850, `ChapterWorkspace should stay below 850 lines, got ${lineCount}`);
-  assert.match(source, /ChapterBodyPanel/);
+  assert.match(source, /ChapterBodyEditorPane/);
+  assert.match(readFileSync(new URL('../src/features/chapters/ChapterBodyEditorPane.tsx', import.meta.url), 'utf8'), /ChapterBodyPanel/);
   assert.match(source, /ChapterFlowPanel|WritingFlowPanel/);
   assert.match(source, /ChapterSummaryPanel/);
   assert.match(source, /ChapterVersionPanel/);

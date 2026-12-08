@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../shared/query/keys';
 import { confirmUnsavedNavigation } from '../../shared/hooks/unsavedChangesRegistry';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
 import { t } from '../../shared/i18n';
@@ -30,12 +32,34 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
     return { selectedId: isPersistedEntityId(stored.selectedId) ? stored.selectedId : undefined, query: stored.query ?? '', filter: stored.filter ?? {}, detailTab: stored.detailTab ?? 'overview' };
   }, [scope]);
   const [activeScope, setActiveScope] = useState(scope);
-  const [baseRecords, setRecords] = useState<EntityRecord[]>([]);
-  const [profile, setProfile] = useState<EntityRecord>();
-  const [profileRevision, setProfileRevision] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string>();
   const [selectedId, setSelectedId] = useState(initial.selectedId);
+  const client = useQueryClient();
+  // Entity adapters return view records; raw catalog snapshots use the parent key.
+  const recordsKey = useMemo(() => [...queryKeys.entities(projectId, kind), 'records'], [projectId, kind]);
+  const profileKey = useMemo(() => [...recordsKey, selectedId, 'profile'], [recordsKey, selectedId]);
+  const recordsQuery = useQuery({ queryKey: recordsKey, queryFn: ({ signal }) => {
+    signal.throwIfAborted();
+    return loadRecords(projectId, kind);
+  } });
+  const profileQuery = useQuery({ queryKey: profileKey,
+    queryFn: async ({ signal }) => {
+      signal.throwIfAborted();
+      return await loadProfile(projectId, kind, selectedId!) ?? null;
+    },
+    enabled: isPersistedEntityId(selectedId) });
+  const [localDraft, setLocalDraft] = useState<EntityRecord>();
+  const draftRef = useRef(localDraft);
+  draftRef.current = localDraft;
+  const baseRecords = useMemo(() => localDraft ? [localDraft, ...(recordsQuery.data ?? [])] : recordsQuery.data ?? [], [localDraft, recordsQuery.data]);
+  const profile = profileQuery.data;
+  const loading = recordsQuery.isPending, loadError = recordsQuery.error?.message;
+  const setRecords = (update: (current: EntityRecord[]) => EntityRecord[]) => {
+    const persisted = client.getQueryData<EntityRecord[]>(recordsKey) ?? [];
+    const next = update(draftRef.current ? [draftRef.current, ...persisted] : persisted);
+    draftRef.current = next.find(item => !isPersistedEntityId(item.id));
+    setLocalDraft(draftRef.current);
+    client.setQueryData(recordsKey, next.filter(item => isPersistedEntityId(item.id)));
+  };
   const [query, setQuery] = useState(initial.query);
   const [filter, setFilter] = useState<FilterState>(initial.filter);
   const [detailTab, setDetailTab] = useState<DetailTab>(initial.detailTab);
@@ -53,20 +77,14 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
   const pendingEditorAction = useRef<(() => void)>();
   const currentScope = useRef<typeof scope | undefined>(scope);
   const currentId = useRef(initial.selectedId);
-  const listRequest = useRef(0);
-  const profileRequest = useRef(0);
   const mutation = useRef(0);
-  const listPending = useRef(false);
 
   useLayoutEffect(() => {
-    const requests = { list: listRequest, profile: profileRequest, mutation };
+    const mutationCounter = mutation;
     currentScope.current = scope;
     currentId.current = initial.selectedId;
     setActiveScope(scope);
-    setRecords([]);
-    setProfile(undefined);
-    setLoading(true);
-    setLoadError(undefined);
+    setLocalDraft(undefined);
     setSelectedId(initial.selectedId);
     setQuery(initial.query);
     setFilter(initial.filter);
@@ -81,71 +99,29 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
     resetDirty(dirtyKey);
     return () => {
       currentScope.current = undefined;
-      requests.list.current++;
-      requests.profile.current++;
-      requests.mutation.current++;
-      listPending.current = false;
+      mutationCounter.current++;
     };
   }, [initial, resetDirty, scope]);
 
   const updateSelection = useCallback((nextId: string | undefined) => {
     if (currentId.current === nextId) return;
     currentId.current = nextId;
-    profileRequest.current++;
-    setProfile(undefined);
     setSelectedId(nextId);
   }, []);
 
   const retry = useCallback(async () => {
     if (currentScope.current !== scope) return;
-    const request = ++listRequest.current;
-    const id = currentId.current;
-    const isCurrent = () => currentScope.current === scope && currentId.current === id && request === listRequest.current;
-    listPending.current = true;
-    setLoading(true);
-    setLoadError(undefined);
-    try {
-      const next = await loadRecords(scope.projectId, scope.kind);
-      if (!isCurrent()) return;
-      if (id && !isPersistedEntityId(id)) {
-        setRecords((current) => [...current.filter((item) => item.id === id), ...next]);
-      } else {
-        setRecords(next);
-        updateSelection(next.some((item) => item.id === id) ? id : next[0]?.id);
-      }
-    } catch (error) {
-      if (!isCurrent()) return;
-      const content = errorMessage(error);
-      setLoadError(content);
-      notify({ type: 'error', title: t('messages.loadFailed'), content });
-    } finally {
-      // A successful list may itself select the first result.
-      if (currentScope.current === scope && request === listRequest.current) {
-        listPending.current = false;
-        setLoading(false);
-      }
-    }
-  }, [loadRecords, notify, scope, updateSelection]);
-
-  useEffect(() => { void retry(); }, [retry]);
-
+    await client.invalidateQueries({ queryKey: recordsKey, exact: true });
+  }, [client, recordsKey, scope]);
   useEffect(() => {
-    if (activeScope !== scope || !isPersistedEntityId(selectedId)) return;
-    const requestCounter = profileRequest;
-    const request = ++profileRequest.current;
-    loadProfile(scope.projectId, scope.kind, selectedId)
-      .then((next) => {
-        if (currentScope.current === scope && currentId.current === selectedId && request === profileRequest.current && next?.id === selectedId) {
-          setProfile(next);
-          // Keep accepted enrichment searchable after selecting another record.
-          setRecords((current) => current.map((item) => item.id === next.id ? next : item));
-        }
-      })
-      .catch(() => {
-        // Background enrichment must not replace a usable base list or change its error state.
-      });
-    return () => { requestCounter.current++; };
-  }, [activeScope, loadProfile, profileRevision, scope, selectedId]);
+    if (activeScope !== scope || !recordsQuery.data || localDraft) return;
+    const current = currentId.current;
+    if (!recordsQuery.data.some(item => item.id === current)) updateSelection(recordsQuery.data[0]?.id);
+  }, [activeScope, localDraft, recordsQuery.data, scope, updateSelection]);
+  useEffect(() => {
+    if (!profile || profile.id !== selectedId) return;
+    client.setQueryData<EntityRecord[]>(recordsKey, current => current?.map(item => item.id === profile.id ? profile : item));
+  }, [client, profile, recordsKey, selectedId]);
 
   useEffect(() => {
     if (activeScope !== scope) return;
@@ -157,10 +133,10 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
 
   function moveSelection(nextId: string | undefined) {
     if (currentId.current === nextId) return;
-    const reload = listPending.current;
-    listRequest.current++;
+    if (client.isFetching({ queryKey: recordsKey, exact: true })) {
+      void client.cancelQueries({ queryKey: recordsKey, exact: true }).then(retry);
+    }
     updateSelection(nextId);
-    if (reload) void retry();
   }
 
   function changeEditor(open: boolean) {
@@ -258,18 +234,16 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
       const submitted = fieldKey ? { [fieldKey]: values[fieldKey] } : values;
       const saved = await (fieldKey && saveField ? saveField : saveRecord)(scope.projectId, scope.kind, selected, submitted);
       if (currentScope.current !== scope) return;
-      listRequest.current++;
-      listPending.current = false;
-      setLoading(false);
+      await client.cancelQueries({ queryKey: recordsKey });
+      if (currentScope.current !== scope) return;
+      client.setQueryData([...recordsKey, saved.id, 'profile'], saved);
       setRecords((current) => {
         const remaining = current.filter((item) => item.id !== saved.id && (isPersistedEntityId(selected.id) || item.id !== selected.id));
         return [saved, ...remaining];
       });
       void onRecordsChanged?.();
       if (isCurrent()) {
-        profileRequest.current++;
-        setProfile(undefined);
-        setProfileRevision((value) => value + 1);
+        void client.invalidateQueries({ queryKey: [...recordsKey, saved.id, 'profile'], exact: true });
         if (paperEditing && editorRevision.current !== revision) {
           // A new character is now persisted. Keep the live form, but the next
           // save must update this ID instead of creating another character.
@@ -303,10 +277,8 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
     try {
       if (isPersistedEntityId(selected.id)) await deleteRecord(scope.projectId, scope.kind, selected.id);
       if (currentScope.current !== scope) return;
-      listRequest.current++;
-      listPending.current = false;
-      setLoading(false);
       setRecords((current) => current.filter((item) => item.id !== selected.id));
+      void client.invalidateQueries({ queryKey: recordsKey, exact: true, refetchType: 'none' });
       void onRecordsChanged?.();
       if (isCurrent()) {
         moveSelection(baseRecords.find((item) => item.id !== selected.id)?.id);
@@ -323,7 +295,7 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
     selection: { selected, detailTab },
     editor: { editing, creating, saving, formApi, fieldKey, confirming, initialValues, error: editorError, setFormApi, markDirty: () => { editorRevision.current++; markDirty(dirtyKey); } },
     actions: { setQuery, setFilter, profileChanged: () => {
-      if (currentScope.current === scope && currentId.current === selected?.id) setProfileRevision(value => value + 1);
+      if (currentScope.current === scope && currentId.current === selected?.id) void client.invalidateQueries({ queryKey: profileKey, exact: true });
     }, setDetailTab: (tab: DetailTab) => {
       if (tab === detailTab || !confirmUnsavedNavigation()) return;
       if (paperEditing && editing) changeEditor(false);

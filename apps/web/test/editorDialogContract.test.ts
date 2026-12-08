@@ -9,7 +9,11 @@ function sources(path: URL): string[] {
 test('business editors use shared centered dialogs, never SideSheet or Drawer', () => {
   const source = sources(new URL('../src/features/', import.meta.url)).join('\n');
   assert.doesNotMatch(source, /\bSideSheet\b|<Drawer\b/);
-  assert.equal((source.match(/<EditorDialog\b/g) ?? []).length, 12);
+  assert.equal((source.match(/<EditorDialog\b/g) ?? []).length, 11);
+  const metadata = readFileSync(new URL('../src/features/chapters/ChapterWorkspaceParts.tsx', import.meta.url), 'utf8');
+  assert.match(metadata, /ChapterMetadataDialog/);
+  assert.match(metadata, /新增本章场景/);
+  assert.match(metadata, /新增章节/);
   const aiEditors = ['chapters/ChapterSceneAiDialog', 'chapters/ChapterChapterAiDialog',
     'chapters/ChapterSceneBodyRecapDialog', 'planning/PlanningAiDialog'];
   for (const editor of aiEditors) {
