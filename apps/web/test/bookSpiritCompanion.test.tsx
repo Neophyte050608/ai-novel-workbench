@@ -8,9 +8,24 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import type { GeneratedDraft } from '../src/features/ai-drafts/types';
 
 registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === '@douyinfe/semi-illustrations') {
+      return { url: 'data:text/javascript,export const IllustrationNoContent = () => null, IllustrationNoContentDark = () => null;', shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
   load(url, context, nextLoad) {
     if (url.endsWith('.css')) return { format: 'module', source: '', shortCircuit: true };
     if (/\.(png|jpg|webp)$/.test(url)) return { format: 'module', source: 'export default "test-image";', shortCircuit: true };
+    if (url.startsWith('file:') && /\.(js|cjs)$/.test(url)) {
+      const file = new URL(url);
+      const source = readFileSync(file, 'utf8').replace(
+        /import \{.*?\} from 'date-fns-tz';/,
+        `import tz from 'date-fns-tz';
+const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zonedTimeToUtc: dateFnsZonedTimeToUtc } = tz;`,
+      );
+      return { format: /(^|\n)\s*(?:import\s|export\s)/.test(source) ? 'module' : 'commonjs', source, shortCircuit: true };
+    }
     const result = nextLoad(url, context);
     if (!url.startsWith('file:')) return result;
     if (new URL(url).pathname.endsWith('/shared/api/client.ts')) {
@@ -25,7 +40,13 @@ Object.assign(globalThis, { React });
 const bus = await import('../src/shared/book-spirit/bookSpiritBus');
 const model = await import('../src/features/projects/workspace/bookSpiritCompanionModel');
 const live2dLoader = await import('../src/shared/ui/book-spirit/live2dLoader');
+// Semi's animation module creates a canvas during import; restore before testing Live2D fallback.
+const originalCanvasContext = window.HTMLCanvasElement.prototype.getContext;
+window.HTMLCanvasElement.prototype.getContext = (() => ({
+  fillRect() {}, clearRect() {}, measureText: () => ({ width: 0 }),
+})) as unknown as typeof originalCanvasContext;
 const { BookSpiritDeskCompanion } = await import('../src/features/projects/workspace/BookSpiritDeskCompanion');
+window.HTMLCanvasElement.prototype.getContext = originalCanvasContext;
 
 function makeDraft(overrides: Partial<GeneratedDraft>): GeneratedDraft {
   return {
@@ -179,7 +200,7 @@ test('bookSpiritCompanionModel recommends contextual next steps and maps pending
   assert.equal(totalCatalogActions, 15);
 });
 
-test('BookSpiritDeskCompanion renders fallback portrait, opens popover via click & Ctrl+K, reacts to streams/drafts, and persists dock prefs', async () => {
+test('BookSpiritDeskCompanion renders three orbital slips, collapsible pending drafts, catalog and persisted prefs', async () => {
   const pendingDrafts: GeneratedDraft[] = [
     makeDraft({
       id: 'draft-vol',
@@ -237,23 +258,26 @@ test('BookSpiritDeskCompanion renders fallback portrait, opens popover via click
 
   // Ctrl+K opens the command popover.
   fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-  const dialog = await screen.findByRole('dialog', { name: '书灵指令台' });
+  const dialog = await screen.findByRole('dialog', { name: '书灵环身灵签' });
   assert.ok(dialog);
+  assert.equal(container.querySelectorAll('[data-book-spirit-slip]').length, 3);
+  assert.equal(screen.queryByText('分卷规划草案'), null);
+  fireEvent.click(screen.getByRole('button', { name: /全书待审灵签 · 1 份/ }));
   assert.ok(screen.getByText('分卷规划草案'));
 
   // Expand full AI catalog and click an action.
-  fireEvent.click(screen.getByRole('button', { name: /全书 AI 地图/ }));
+  fireEvent.click(screen.getByRole('button', { name: /全部能力/ }));
   fireEvent.click(screen.getByRole('button', { name: /AI 拆解本章场景/ }));
   assert.equal(dispatched.length, 1);
   assert.equal(dispatched[0]?.section, 'chapters');
   assert.deepEqual(dispatched[0]?.command, { section: 'chapters', action: 'chapter-ai', mode: 'chapter_scenes' });
-  assert.equal(screen.queryByRole('dialog', { name: '书灵指令台' }), null);
+  assert.equal(screen.queryByRole('dialog', { name: '书灵环身灵签' }), null);
 
   // Switch dock side & minimize to seal -> persisted to localStorage.
   fireEvent.click(screen.getByRole('button', { name: '移到左下角' }));
   assert.ok(container.querySelector('.spirit-desk-dock.is-left'));
   fireEvent.click(screen.getByRole('button', { name: '收起为灵印' }));
-  assert.ok(screen.getByRole('button', { name: '展开书灵指令台' }));
+  assert.ok(screen.getByRole('button', { name: '展开书灵灵签' }));
   assert.deepEqual(model.readBookSpiritPrefs(), { minimized: true, side: 'left' });
 });
 
@@ -293,7 +317,7 @@ test('BookSpiritDeskCompanion supports free dragging anywhere on screen without 
     toJSON: () => ({}),
   });
 
-  const stageBtn = screen.getByRole('button', { name: '唤醒书灵指令台' });
+  const stageBtn = screen.getByRole('button', { name: '唤醒书灵灵签' });
 
   // Drag the companion toward top-left of viewport.
   fireEvent.pointerDown(stageBtn, { button: 0, clientX: 1080, clientY: 660 });
@@ -302,7 +326,7 @@ test('BookSpiritDeskCompanion supports free dragging anywhere on screen without 
   fireEvent.pointerUp(window, { clientX: 280, clientY: 160 });
   // Release click right after drag must NOT toggle the popover open.
   fireEvent.click(stageBtn);
-  assert.equal(screen.queryByRole('dialog', { name: '书灵指令台' }), null);
+  assert.equal(screen.queryByRole('dialog', { name: '书灵环身灵签' }), null);
 
   assert.equal(dock.getAttribute('data-book-spirit-positioned'), 'custom');
   assert.equal(dock.style.left, '200px');
@@ -316,8 +340,9 @@ test('BookSpiritDeskCompanion supports free dragging anywhere on screen without 
   // A normal click (without dragging) opens the popover below when anchored near the top edge.
   await new Promise((resolve) => setTimeout(resolve, 10));
   fireEvent.click(stageBtn);
-  const dialog = await screen.findByRole('dialog', { name: '书灵指令台' });
+  const dialog = await screen.findByRole('dialog', { name: '书灵环身灵签' });
   assert.ok(dialog.classList.contains('is-v-below'));
+  assert.ok(dialog.classList.contains('is-h-right'));
 
   // Clicking corner-dock button snaps back and clears custom position.
   fireEvent.click(screen.getByRole('button', { name: '移到右下角' }));
@@ -385,4 +410,255 @@ test('clampBookSpiritPosition, popover placement, and head-tilt dampening stay w
 
   cleanupTuning();
   assert.equal(listeners.beforeModelUpdate, undefined);
+});
+
+test('orbital actions keep the current scene first, cap at three and match real commands', () => {
+  const context = {
+    section: 'chapters' as const, chapterId: 'ch-1', sceneId: 'sc-1',
+    sceneCount: 2, hasScenePlan: true, hasSceneBody: false,
+  };
+  const slips = model.buildOrbitSlips('chapters', context, []);
+  assert.equal(slips.length, 3);
+  assert.equal(slips[0]?.id, 'chapters-scene-version');
+  assert.deepEqual(slips[0]?.command, {
+    section: 'chapters', action: 'chapter-ai', mode: 'scene_version', chapterId: 'ch-1', sceneId: 'sc-1',
+  });
+  assert.equal(model.resolveBookSpiritPrompt('提炼本场摘要与交接', 'chapters', { ...context, hasSceneBody: true }, [])?.id, 'chapters-scene-recap');
+  assert.equal(model.resolveBookSpiritPrompt('排卷', 'chapters', context, [])?.command.action, 'planning-ai');
+  assert.equal(model.resolveBookSpiritPrompt('给人物补一些细节', 'characters', {
+    section: 'characters', entityId: 'char-2', canAiComplete: true,
+  }, [])?.command.action, 'entity-complete');
+  assert.equal(model.resolveBookSpiritPrompt('润色正文', 'chapters', undefined, []), undefined);
+  assert.equal(model.resolveBookSpiritPrompt('世界法则势力因果包', 'info', undefined, []), undefined);
+  assert.equal(model.resolveBookSpiritPrompt('核查本章设定冲突', 'chapters', context, []), undefined);
+  assert.equal(model.resolveBookSpiritPrompt('随便一句话', 'info', undefined, []), undefined);
+  assert.equal(model.resolveBookSpiritPrompt('  ', 'info', undefined, []), undefined);
+});
+
+test('dragging onto a declared target dispatches once and preserves the original dock preference', async () => {
+  const { spiritDropAttributes } = await import('../src/shared/book-spirit/bookSpiritDrop');
+  globalThis.fetch = (async () => new Response('[]', { status: 200 })) as typeof fetch;
+  const preferences = { minimized: false, side: 'left' as const, position: { x: 60, y: 80 } };
+  model.writeBookSpiritPrefs(preferences);
+  const commands: unknown[] = [];
+  const unsubscribe = bus.subscribeBookSpiritCommand('proj-1', 'info', (command) => commands.push(command));
+  const target = document.createElement('section');
+  for (const [key, value] of Object.entries(spiritDropAttributes('proj-1', 'dossier-field', '补写核心创意', {
+    section: 'info', action: 'dossier-field', fieldKey: 'coreIdea',
+  }))) target.setAttribute(key, value);
+  document.body.append(target);
+  const previous = document.elementsFromPoint;
+  document.elementsFromPoint = () => [target];
+  try {
+    const { container } = render(<BookSpiritDeskCompanion projectId="proj-1" activeSection="info" open={false}
+      onOpenChange={() => undefined} onNavigateAndDispatch={() => undefined} />);
+    const stage = screen.getByRole('button', { name: '唤醒书灵灵签' });
+    fireEvent.pointerDown(stage, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: 400, clientY: 300 });
+    assert.ok(target.classList.contains('is-spirit-drop-active'));
+    assert.ok(screen.getByText('松手 · 补写核心创意'));
+    fireEvent.pointerUp(window, { clientX: 400, clientY: 300 });
+    assert.deepEqual(commands, [{ section: 'info', action: 'dossier-field', fieldKey: 'coreIdea' }]);
+    assert.deepEqual(model.readBookSpiritPrefs(), preferences);
+    assert.equal(target.classList.contains('is-spirit-drop-active'), false);
+    assert.equal(container.querySelector('.is-dragging'), null);
+    fireEvent.pointerDown(stage, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: 400, clientY: 300 });
+    fireEvent.pointerCancel(window, { clientX: 400, clientY: 300 });
+    assert.equal(commands.length, 1);
+    assert.deepEqual(model.readBookSpiritPrefs(), preferences);
+  } finally {
+    document.elementsFromPoint = previous;
+    target.remove();
+    unsubscribe();
+  }
+});
+
+test('selection toolbar preserves textarea text and hides on empty selection, blur and Escape', async () => {
+  const { SpiritSelectionSurface } = await import('../src/shared/ui/book-spirit/SpiritSelectionSurface');
+  const inputs: unknown[] = [];
+  const content = '雨落在旧书上，窗边的灯一直亮着。';
+  render(<SpiritSelectionSurface originalText={content} onPolish={(input) => inputs.push(input)} onSummary={() => undefined}>
+    <textarea aria-label="测试正文" defaultValue={content} />
+  </SpiritSelectionSurface>);
+  const textarea = screen.getByRole('textbox', { name: '测试正文' }) as HTMLTextAreaElement;
+  fireEvent.focus(textarea);
+  textarea.focus();
+  textarea.setSelectionRange(7, 16);
+  fireEvent.select(textarea);
+  const bar = screen.getByRole('toolbar', { name: '书灵划词微修' });
+  assert.ok(bar);
+  fireEvent.mouseDown(screen.getByRole('button', { name: '请书灵润色这段' }));
+  fireEvent.click(screen.getByRole('button', { name: '请书灵润色这段' }));
+  assert.equal(textarea.value, content);
+  assert.match((inputs[0] as { instruction: string }).instruction, /窗边的灯一直亮着/);
+  fireEvent.select(textarea);
+  assert.equal(screen.queryByRole('toolbar'), null);
+  fireEvent.pointerDown(textarea);
+  fireEvent.select(textarea);
+  fireEvent.keyDown(textarea, { key: 'Escape' });
+  assert.equal(screen.queryByRole('toolbar'), null);
+  fireEvent.select(textarea);
+  fireEvent.blur(textarea);
+  assert.equal(screen.queryByRole('toolbar'), null);
+  textarea.setSelectionRange(0, 0);
+  fireEvent.select(textarea);
+  assert.equal(screen.queryByRole('toolbar'), null);
+});
+
+test('orbit placement flips toward the viewport interior and clamps measured expanded content', () => {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 420 }, { width: 320, height: 240 }]) {
+    for (const left of [12, viewport.width - 196]) {
+      for (const top of [12, viewport.height - 232]) {
+        for (const height of [280, 650]) {
+          const placement = model.resolveBookSpiritOrbitPlacement(
+            { left, top, width: 184, height: 220 }, viewport, { width: 316, height },
+          );
+          assert.equal(placement.horizontal, left + 92 < viewport.width / 2 ? 'right' : 'left');
+          assert.equal(placement.vertical, top + 110 < viewport.height / 2 ? 'below' : 'above');
+          assert.ok(placement.left >= 12);
+          assert.ok(placement.top >= 12);
+          assert.ok(placement.left + placement.width <= viewport.width - 12);
+          assert.ok(placement.top + placement.maxHeight <= viewport.height - 12);
+        }
+      }
+    }
+  }
+});
+
+test('workspace keeps preparation navigation with a single companion and no duplicate topbar entry', () => {
+  const source = readFileSync(new URL('../src/features/projects/workspace/ProjectWorkspace.tsx', import.meta.url), 'utf8');
+  const nav = readFileSync(new URL('../src/features/projects/workspace/workspaceNavigation.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /BookSpiritAvatar|topbarExtra=|书灵指令台/);
+  assert.equal((source.match(/<BookSpiritDeskCompanion\b/g) ?? []).length, 1);
+  assert.match(source, /归位/);
+  assert.match(nav, /preparation/);
+});
+
+test('pending slips route every draft to its real review page and whisper opens a newly created draft', async () => {
+  let drafts = [makeDraft({ id: 'd-profile', targetType: 'project_profile' })];
+  const reads: string[] = [];
+  globalThis.fetch = (async (input) => {
+    reads.push(String(input));
+    return new Response(JSON.stringify(drafts), { status: 200 });
+  }) as typeof fetch;
+  const navigations: unknown[] = [];
+  const counts: number[] = [];
+  function Harness() {
+    const [open, setOpen] = React.useState(false);
+    return <BookSpiritDeskCompanion projectId="proj-1" activeSection="info" open={open}
+      onOpenChange={setOpen} onPendingCountChange={(count) => counts.push(count)}
+      onNavigateAndDispatch={(section, command, patch) => navigations.push({ section, command, patch })} />;
+  }
+  const { container } = render(<Harness />);
+  await waitFor(() => assert.equal(counts.at(-1), 1));
+  assert.ok(reads.every((url) => url.endsWith('/projects/proj-1/ai-drafts?status=pending')));
+  fireEvent.keyDown(window, { key: 'k', metaKey: true });
+  fireEvent.click(await screen.findByRole('button', { name: /全书待审灵签 · 1 份/ }));
+  fireEvent.click(screen.getByRole('button', { name: /卷宗补全 \/ 修改灵稿/ }));
+  assert.deepEqual(navigations[0], {
+    section: 'info', command: { section: 'info', action: 'dossier-ai', draftId: 'd-profile' }, patch: undefined,
+  });
+  drafts = [...drafts, makeDraft({ id: 'd-new', targetType: 'chapter_plans', targetId: 'vol-7' })];
+  act(() => bus.notifyBookSpiritDraftsChanged('proj-1'));
+  await waitFor(() => assert.equal(counts.at(-1), 2));
+  const whisper = await screen.findByRole('button', { name: /新灵稿待审/ });
+  assert.equal(container.querySelectorAll('.spirit-desk-whisper').length, 1);
+  fireEvent.click(whisper);
+  assert.deepEqual(navigations[1], {
+    section: 'planning',
+    command: { section: 'planning', action: 'planning-ai', mode: 'chapter_plans', volumeId: 'vol-7' },
+    patch: { volumeId: 'vol-7' },
+  });
+  drafts = [...drafts, makeDraft({ id: 'd-discard', targetType: 'project_profile' })];
+  act(() => bus.notifyBookSpiritDraftsChanged('proj-1'));
+  await screen.findByRole('button', { name: /新灵稿待审/ });
+  drafts = drafts.filter((draft) => draft.id !== 'd-discard');
+  act(() => bus.notifyBookSpiritDraftsChanged('proj-1'));
+  await waitFor(() => assert.ok(!container.querySelector('.spirit-desk-whisper')));
+});
+
+test('movement under six pixels stays a click and command capsule routes on Enter', async () => {
+  globalThis.fetch = (async () => new Response('[]', { status: 200 })) as typeof fetch;
+  const commands: unknown[] = [];
+  function Harness() {
+    const [open, setOpen] = React.useState(false);
+    return <BookSpiritDeskCompanion projectId="proj-1" activeSection="info" open={open}
+      onOpenChange={setOpen} onNavigateAndDispatch={(_section, command) => commands.push(command)} />;
+  }
+  const { container } = render(<Harness />);
+  const stage = screen.getByRole('button', { name: '唤醒书灵灵签' });
+  fireEvent.pointerDown(stage, { button: 0, clientX: 100, clientY: 100 });
+  fireEvent.pointerMove(window, { clientX: 105, clientY: 100 });
+  assert.equal(container.querySelector('.is-dragging'), null);
+  fireEvent.pointerUp(window);
+  fireEvent.click(stage);
+  assert.ok(screen.getByRole('dialog', { name: '书灵环身灵签' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '交代书灵一句' }), { target: { value: '核查世界法则因果包' } });
+  fireEvent.submit(screen.getByRole('form', { name: '书灵交代条' }));
+  assert.equal(commands.length, 0);
+  assert.equal((screen.getByRole('textbox', { name: '交代书灵一句' }) as HTMLInputElement).value, '核查世界法则因果包');
+  assert.ok(screen.getByText(/选择可用能力/));
+  fireEvent.change(screen.getByRole('textbox', { name: '交代书灵一句' }), { target: { value: '排卷' } });
+  fireEvent.submit(screen.getByRole('form', { name: '书灵交代条' }));
+  assert.deepEqual(commands[0], { section: 'planning', action: 'planning-ai', mode: 'volumes' });
+});
+
+test('project changes discard stale pending reads and home operation restores the single stage', async () => {
+  const requests: Array<{ url: string; resolve: (response: Response) => void }> = [];
+  globalThis.fetch = ((input) => new Promise<Response>((resolve) => {
+    requests.push({ url: String(input), resolve });
+  })) as typeof fetch;
+  model.writeBookSpiritPrefs({ minimized: true, side: 'left', position: { x: 100, y: 100 } });
+  const counts: number[] = [];
+  const props = {
+    activeSection: 'info' as const, open: false, onOpenChange: () => undefined,
+    onNavigateAndDispatch: () => undefined, onPendingCountChange: (count: number) => counts.push(count),
+  };
+  const { container, rerender } = render(<BookSpiritDeskCompanion {...props} projectId="proj-1" />);
+  rerender(<BookSpiritDeskCompanion {...props} projectId="proj-2" homeToken={1} />);
+  assert.deepEqual(model.readBookSpiritPrefs(), { minimized: false, side: 'right' });
+  assert.equal(container.querySelectorAll('.spirit-live2d-stage').length, 1);
+  assert.equal(screen.queryByRole('button', { name: '展开书灵灵签' }), null);
+  await act(async () => {
+    for (const request of requests.filter((item) => item.url.includes('proj-2'))) {
+      request.resolve(new Response('[]', { status: 200 }));
+    }
+    await Promise.resolve();
+  });
+  await act(async () => {
+    for (const request of requests.filter((item) => item.url.includes('proj-1'))) {
+      request.resolve(new Response(JSON.stringify([makeDraft({ id: 'stale' })]), { status: 200 }));
+    }
+    await Promise.resolve();
+  });
+  assert.equal(counts.at(-1), 0);
+  assert.equal(container.querySelector('.spirit-desk-dock')?.getAttribute('data-book-spirit-mood'), 'idle');
+});
+
+test('short viewports scale the dock to fit before positioning default and saved anchors', () => {
+  const box = model.bookSpiritDockSize({ width: 320, height: 240 }, false);
+  assert.ok(box.height <= 216);
+  assert.ok(box.width <= 296);
+  assert.equal(model.bookSpiritDockSize({ width: 1440, height: 900 }, false).height, 228);
+  assert.equal(model.bookSpiritDockSize({ width: 320, height: 240 }, true).height, 48);
+});
+
+test('co-writing temporarily moves a minimized companion and returns to its saved free position without persisting the sheet position', async () => {
+  globalThis.fetch = (async () => new Response('[]', { status: 200 })) as typeof fetch;
+  model.writeBookSpiritPrefs({ minimized: true, side: 'left', position: { x: 120, y: 80 } });
+  const { container } = render(<BookSpiritDeskCompanion projectId="proj-1" activeSection="info" open={false}
+    onOpenChange={() => undefined} onNavigateAndDispatch={() => undefined} />);
+  const dock = container.querySelector('.spirit-desk-dock') as HTMLElement;
+  act(() => bus.publishBookSpiritCoWritingState({ open: true, sheetId: 'sheet', projectId: 'proj-1',
+    label: '卷宗', streaming: true, sheetRect: { left: 150, top: 60, width: 980, height: 660 } }));
+  assert.equal(dock.getAttribute('data-book-spirit-cowriting'), 'true');
+  assert.equal(dock.getAttribute('data-book-spirit-mood'), 'writing');
+  assert.notEqual(dock.style.left, '120px');
+  assert.equal(container.querySelectorAll('.spirit-live2d-stage').length, 1);
+  assert.deepEqual(model.readBookSpiritPrefs(), { minimized: true, side: 'left', position: { x: 120, y: 80 } });
+  act(() => bus.publishBookSpiritCoWritingState({ open: false, sheetId: 'sheet', projectId: 'proj-1' }));
+  assert.equal(dock.style.left, '120px');
+  assert.equal(dock.style.top, '80px');
+  assert.ok(screen.getByRole('button', { name: '展开书灵灵签' }));
 });

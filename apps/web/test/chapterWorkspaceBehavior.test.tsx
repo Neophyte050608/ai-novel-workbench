@@ -59,6 +59,7 @@ const { ChapterNavigator } = await import('../src/features/chapters/ChapterNavig
 const { useProjectNavigation } = await import('../src/features/projects/workspace/useProjectNavigation');
 const { useChapterSceneResources } = await import('../src/features/chapters/hooks/useChapterSceneResources');
 const { useUnsavedChangesGuard } = await import('../src/shared/hooks/useUnsavedChangesGuard');
+const bookSpiritBus = await import('../src/shared/book-spirit/bookSpiritBus');
 canvas.mock.restore();
 hooks.deregister();
 
@@ -101,6 +102,7 @@ function setup(options: {
   sceneProfile?: () => unknown | Promise<unknown>;
   scenePlans?: unknown[];
   sceneCurrentPlanId?: string;
+  aiDrafts?: unknown[];
 } = {}) {
   window.history.replaceState(null, '', `/?view=workspace&projectId=${projectId}&section=chapters${options.withoutChapterId ? '' : '&chapterId=a'}&chapterTab=body`);
   const calls: { path: string; method: string; body?: unknown }[] = [];
@@ -121,7 +123,7 @@ function setup(options: {
     else if (path === '/scenes/scene-b/profile') data = { scene: { ...scene, id: 'scene-b', title: 'Scene B' } };
     else if (path === '/scenes/scene-a/profile') data = options.sceneProfile ? await options.sceneProfile() : { scene, currentPlan: applied ? { id: 'applied-plan', goal: 'New scene goal' } : null };
     else if (path === '/scenes/scene-a/plans') data = options.scenePlans ?? [];
-    else if (path === '/ai-drafts?status=pending' && options.withDraft && !applied) data = [draft];
+    else if (path === '/ai-drafts?status=pending') data = options.aiDrafts ?? (options.withDraft && !applied ? [draft] : []);
     else if (path === '/ai-drafts/plan-draft/apply') { applied = true; data = draft; }
     if (!input.startsWith(base)) return originalFetch(input, init);
     return Response.json(data);
@@ -143,6 +145,35 @@ const notes = () => screen.getByRole<HTMLInputElement>('textbox', { name: '版�
 const save = () => fireEvent.click(screen.getByRole('button', { name: '保存为新章节版本' }));
 const switchToB = () => fireEvent.click(screen.getByRole('button', { name: /Chapter B/ }));
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+
+test('closing a fragment sheet clears its instruction before resuming an existing draft', async () => {
+  setup({ aiDrafts: [{ ...draft, id: 'body-draft', targetType: 'chapter_version', targetId: 'a',
+    payload: { content: '已保存的正文候选', changeSummary: '待审版本' } }] });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  act(() => bookSpiritBus.dispatchBookSpiritCommand(projectId, {
+    section: 'chapters', action: 'chapter-ai', mode: 'chapter_version', chapterId: 'a',
+    instruction: '只润色窗边那一段', originalText: '旧选区原文', writeMode: 'polish',
+  }));
+  assert.equal(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '写作与润色要求（可选）' }).value, '只润色窗边那一段');
+  fireEvent.click(screen.getByRole('button', { name: '收起夹页' }));
+  fireEvent.click(screen.getByRole('button', { name: '查看草稿' }));
+  fireEvent.click(await screen.findByRole('button', { name: '审阅编辑' }));
+  assert.equal(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '章节正文草案内容' }).value, '已保存的正文候选');
+  assert.equal(screen.queryByText('旧选区原文'), null);
+});
+
+test('switching from a fragment summary request to body drafting clears its scope', async () => {
+  setup({ getProfile: chapter => ({ ...profile(chapter), currentVersion: null, versions: [] }) });
+  await waitFor(() => assert.equal(body().value, ''));
+  act(() => bookSpiritBus.dispatchBookSpiritCommand(projectId, {
+    section: 'chapters', action: 'chapter-ai', mode: 'chapter_summary', chapterId: 'a',
+    instruction: '仅总结所选片段', originalText: '上一项的原文',
+  }));
+  assert.equal(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '提炼侧重点（可选）' }).value, '仅总结所选片段');
+  fireEvent.click(screen.getByRole('button', { name: '先去 AI 起草章节正文' }));
+  assert.equal(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '写作与润色要求（可选）' }).value, '');
+  assert.equal(screen.queryByText('上一项的原文'), null);
+});
 
 test('automatic first-chapter selection retains progress for other chapters', async () => {
   const delayed = deferred<ChapterProfile>();

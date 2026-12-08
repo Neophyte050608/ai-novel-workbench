@@ -1,0 +1,65 @@
+.spirit-tracing-sheet .semi-modal-content {
+  padding: 0;
+  border: 1px solid var(--spirit-lilac-border);
+  border-left: 4px solid var(--spirit-lilac);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--spirit-paper) 96%, transparent);
+  box-shadow: var(--spirit-shadow-md), var(--spirit-shadow-lilac);
+  overflow: hidden;
+}
+.spirit-tracing-sheet .semi-modal-body { margin: 0; padding: 0; }
+.spirit-tracing-sheet .semi-modal-body-wrapper { margin: 0; }
+.spirit-tracing-sheet__paper {
+  height: 86vh;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--spirit-ink);
+}
+.spirit-tracing-sheet__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--spirit-border);
+}
+.spirit-tracing-sheet__head h2 { flex: 1; min-width: 0; margin: 0; font: 600 16px/1.4 var(--spirit-font-serif); }
+.spirit-tracing-sheet__context { font: 11px var(--spirit-font-serif); color: var(--spirit-lilac); }
+.spirit-tracing-sheet__ribbon { flex: none; padding: 6px 16px; border-bottom: 1px solid var(--spirit-border); background: var(--spirit-paper-2); }
+.spirit-tracing-sheet__ribbon .profile-ai-input { min-width: 0; flex: 1; display: flex; align-items: center; gap: 8px; }
+.spirit-tracing-sheet__ribbon .profile-ai-input > span { display: none; }
+.spirit-tracing-sheet__ribbon .profile-ai-input textarea { min-width: 0; width: 100%; min-height: 32px; height: 32px; padding: 5px 8px; resize: vertical; font: 13px/1.5 var(--spirit-font-serif); }
+.spirit-tracing-sheet__ribbon .generation-sources { border: 1px solid var(--spirit-gold-border); border-radius: 6px; padding: 3px 8px; }
+.spirit-tracing-sheet__ribbon .generation-sources[open] { max-height: 160px; overflow: auto; }
+.spirit-tracing-sheet__ribbon .generation-sources summary { color: var(--spirit-gold-text); white-space: nowrap; }
+.spirit-tracing-sheet__ribbon .generation-sources-kinds { display: none; }
+.spirit-tracing-sheet__reading { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-y: auto; overscroll-behavior: contain; padding: 14px 20px; }
+.spirit-tracing-sheet__reading.is-comparing { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.spirit-tracing-sheet__original { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.95 var(--spirit-font-serif); padding: 14px; background: var(--spirit-paper-2); border: 1px dashed var(--spirit-border-strong); border-radius: 6px; align-self: start; }
+.spirit-tracing-sheet__original[hidden] { display: none; }
+.spirit-tracing-sheet__draft { min-width: 0; }
+.spirit-tracing-sheet__foot { flex: none; box-sizing: border-box; min-height: 36px; padding: 8px 200px 8px 16px; border-top: 1px solid var(--spirit-border); background: var(--spirit-paper); font-size: 11px; color: var(--spirit-ink-3); }
+.spirit-tracing-sheet__foot > div { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+.spirit-tracing-sheet__guard { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 16px; font-size: 12px; color: var(--spirit-cinnabar-text); background: var(--spirit-cinnabar-soft); }
+.spirit-tracing-sheet .streaming-preview { display: flex; flex-direction: column; min-height: 52vh; border: 0; }
+.spirit-tracing-sheet .generation-status { padding: 6px 10px; }
+.spirit-tracing-sheet .generation-status-avatar { display: none; }
+.spirit-tracing-sheet .generation-status-description { margin-top: 4px; }
+.spirit-tracing-sheet .generation-status-phases { margin-top: 6px; }
+.spirit-tracing-sheet .streaming-preview-body { flex: 1; min-height: 35vh; max-height: none; padding: 12px; }
+.spirit-tracing-sheet textarea { max-width: 100%; box-sizing: border-box; }
+@media (max-width: 600px) {
+  .spirit-tracing-sheet { width: calc(100vw - 24px) !important; }
+  .spirit-tracing-sheet__head { flex-wrap: wrap; padding: 6px 10px; }
+  .spirit-tracing-sheet__head h2 { font-size: 14px; }
+  .spirit-tracing-sheet__context { display: none; }
+  .spirit-tracing-sheet__ribbon { padding: 6px 10px; }
+  .spirit-tracing-sheet__reading { padding: 10px; }
+  .spirit-tracing-sheet__reading.is-comparing { grid-template-columns: minmax(0, 1fr); }
+  .spirit-tracing-sheet__foot { padding-right: 100px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spirit-tracing-sheet *, .spirit-tracing-sheet .semi-modal-content { animation: none; transition: none; }
+}

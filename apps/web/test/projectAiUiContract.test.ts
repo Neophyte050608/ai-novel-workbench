@@ -12,7 +12,7 @@ const parts = readFileSync(new URL('../src/features/projects/profile-ai/ProfileA
 
 test('AI story draft workspace uses extracted review surfaces instead of legacy drawer or JSON review', () => {
   assert.match(projectPage, /<ProjectCreatePage\b/);
-  assert.match(dossier, /<EditorDialog title=\{`AI 补全 \/ 修改卷宗/);
+  assert.match(dossier, /<SpiritTracingSheet title=\{`AI 补全 \/ 修改卷宗/);
   assert.match(dossier, /ProjectProfileAiWorkspace/);
   assert.match(createPage, /ProjectProfileAiCreatePanel/);
   assert.match(aiWorkspace, /ProjectProfileDraftReviewColumn/);

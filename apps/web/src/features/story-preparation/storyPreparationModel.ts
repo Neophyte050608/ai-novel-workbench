@@ -5,6 +5,7 @@ export type { StoryField } from '@ai-novel/shared-types';
 import type { StoryField } from '@ai-novel/shared-types';
 
 export type StoryEntityKind = 'characters' | 'locations';
+export type PreparationStageTarget = 'info' | 'locations' | 'rules' | 'factions' | 'relationships' | 'planning' | 'chapters';
 export type StoryPayload = Record<string, unknown>;
 export type StoryRound = { id: string; drafts: GeneratedDraft[]; createdAt: string };
 
@@ -86,4 +87,65 @@ export function endpointName(key: string, round: StoryRound | undefined, charact
 
 export function canResolveRelationship(payload: StoryPayload, mappings: Record<string, string>, selectedKeys: Set<string>) {
   return [payload.sourceKey, payload.targetKey].every((key) => typeof key === 'string' && Boolean(mappings[key] || selectedKeys.has(key)));
+}
+
+export type SandtableEdge = { id: string; from: string; to: string; label: string; relationshipId: string };
+type SandtableReview = { payload: StoryPayload; endpointMap?: Record<string, string> };
+
+/** Only persisted relationships with two visible, unambiguous endpoints produce a line. */
+export function computeSandtableEdges(drafts: GeneratedDraft[], reviews: Record<string, SandtableReview> = {}, sources: { id: string }[] = []): SandtableEdge[] {
+  const endpoints = new Map<string, Set<string>>();
+  const add = (key: unknown, id: string) => {
+    if (typeof key !== 'string' || !key) return;
+    const ids = endpoints.get(key) ?? new Set<string>();
+    ids.add(id);
+    endpoints.set(key, ids);
+  };
+  for (const draft of drafts) {
+    if (draft.targetType !== 'story_character' || !['pending', 'applied'].includes(draft.status)) continue;
+    const payload = reviews[draft.id]?.payload ?? asRecord(draft.payload);
+    add(payload.key, draft.id);
+    add(draft.targetId, draft.id);
+    add(draft.appliedTargetId, draft.id);
+    for (const value of Object.values(reviews[draft.id]?.endpointMap ?? {})) add(value, draft.id);
+  }
+  for (const source of sources) {
+    if (!endpoints.has(source.id)) add(source.id, `character:${source.id}`);
+  }
+  return drafts.flatMap((draft) => {
+    if (draft.targetType !== 'story_relationship' || !['pending', 'applied'].includes(draft.status)) return [];
+    const review = reviews[draft.id];
+    const payload = review?.payload ?? asRecord(draft.payload);
+    const resolve = (key: unknown) => {
+      if (typeof key !== 'string') return;
+      const ids = endpoints.get(review?.endpointMap?.[key] || key);
+      return ids?.size === 1 ? [...ids][0] : undefined;
+    };
+    const from = resolve(payload.sourceKey);
+    const to = resolve(payload.targetKey);
+    if (!from || !to || from === to) return [];
+    return [{ id: draft.id, from, to, relationshipId: draft.id,
+      label: fieldText(payload.label || payload.relationType) || '人物关系' }];
+  });
+}
+
+export type SandtableBox = { left: number; top: number; width: number; height: number };
+export function sandtableCurve(a: SandtableBox, b: SandtableBox) {
+  const ac = { x: a.left + a.width / 2, y: a.top + a.height / 2 };
+  const bc = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  const dx = bc.x - ac.x;
+  const dy = bc.y - ac.y;
+  const edge = (box: SandtableBox, center: { x: number; y: number }, direction: number) => {
+    const ratio = Math.min(Math.abs(dx) ? box.width / 2 / Math.abs(dx) : Infinity,
+      Math.abs(dy) ? box.height / 2 / Math.abs(dy) : Infinity);
+    const step = Number.isFinite(ratio) ? ratio : 0;
+    return { x: center.x + dx * step * direction, y: center.y + dy * step * direction };
+  };
+  const start = edge(a, ac, 1);
+  const end = edge(b, bc, -1);
+  const control = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 - 32 };
+  return { start, end,
+    d: `M ${start.x} ${start.y} Q ${control.x} ${control.y} ${end.x} ${end.y}`,
+    label: { x: (start.x + 2 * control.x + end.x) / 4, y: (start.y + 2 * control.y + end.y) / 4 },
+  };
 }

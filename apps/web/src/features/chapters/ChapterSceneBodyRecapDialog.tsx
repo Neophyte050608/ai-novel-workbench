@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import './chapterTracingSheet.css';
 import { Button, Checkbox, Input, InputNumber, Notification, Popconfirm, Space, TextArea, Typography } from '@douyinfe/semi-ui';
-import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
+import { SpiritTracingSheet } from '../../shared/ui/workbench/SpiritTracingSheet';
+import type { BookSpiritWritingInput } from '../../shared/book-spirit/bookSpiritBus';
 import { StreamingPreview } from '../../shared/ui/workbench/StreamingPreview';
 import { GenerationSources } from '../../shared/ui/workbench/GenerationSources';
 import { AiInstructionInput } from '../../shared/ui/workbench/AiInstructionInput';
@@ -54,6 +56,7 @@ export type SceneBodyRecapDialogRequest =
   | { mode: 'scene_recap'; scope: SceneRecapScope };
 
 export interface ChapterSceneBodyRecapDialogProps {
+  writingInput?: BookSpiritWritingInput;
   visible: boolean;
   request: SceneBodyRecapDialogRequest;
   projectId: string;
@@ -106,22 +109,23 @@ function SceneVersionDialogBody({
   onSwitchRequest,
   onDraftsChanged,
   onApplied,
+  writingInput,
 }: ChapterSceneBodyRecapDialogProps) {
   const hasCurrentVersion = Boolean(currentVersion?.content?.trim());
   const storageKey = sceneVersionStorageKey(projectId, scene.id);
 
-  const [writeMode, setWriteMode] = useState<SceneVersionAiMode>(() => (hasCurrentVersion ? 'polish' : 'draft'));
+  const [writeMode, setWriteMode] = useState<SceneVersionAiMode>(() => writingInput?.writeMode ?? (hasCurrentVersion ? 'polish' : 'draft'));
+  const [comparing, setComparing] = useState(Boolean(writingInput?.originalText));
   const [targetWordCount, setTargetWordCount] = useState<number | undefined>(undefined);
-  const [instruction, setInstruction] = useState('');
+  const [instruction, setInstruction] = useState(writingInput?.instruction ?? '');
   const [feedback, setFeedback] = useState('');
-  const [freshMode, setFreshMode] = useState(false);
+  const [freshMode, setFreshMode] = useState(Boolean(writingInput?.instruction));
   const [contextPayload, setContextPayload] = useState<Record<string, unknown>>();
   const [activeDraft, setActiveDraft] = useState<GeneratedDraft | undefined>(pendingVersionDraft);
   const [versionForm, setVersionForm] = useState<SceneVersionDraftPayload>(() =>
     pendingVersionDraft ? normalizeSceneVersionPayload(pendingVersionDraft.payload) : { content: '', changeSummary: null, basedOnVersionId: null, wordCount: 0 },
   );
   const [activateVersion, setActivateVersion] = useState(true);
-  const [showCurrentCompare, setShowCurrentCompare] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [busyAction, setBusyAction] = useState<'save' | 'apply' | 'discard'>();
   const [justApplied, setJustApplied] = useState<{ wordCount: number; activated: boolean }>();
@@ -148,7 +152,7 @@ function SceneVersionDialogBody({
     setFeedback(draft.feedback ?? '');
     setDirty(false);
     const metaMode = (draft.generationMetadata as { mode?: string } | null | undefined)?.mode;
-    if (metaMode === 'draft' || metaMode === 'polish' || metaMode === 'rewrite') {
+    if (!writingInput?.instruction && (metaMode === 'draft' || metaMode === 'polish' || metaMode === 'rewrite')) {
       if (metaMode === 'draft' || hasCurrentVersion) setWriteMode(metaMode);
     }
   }
@@ -307,18 +311,34 @@ function SceneVersionDialogBody({
   }
 
   return (
-    <EditorDialog
+    <SpiritTracingSheet
       title={`书灵执笔 · #${scene.orderIndex} ${scene.title || '未命名场景'}`}
       visible
+      projectId={projectId}
+      contextLabel="场景正文 · 灵光待审"
+      streaming={stream.active}
+      closeDisabled={Boolean(busyAction)}
+      dirty={dirty}
+      comparing={comparing} onCompareChange={setComparing}
+      compareSlot={writingInput?.originalText || currentVersion ? <div><h3>原文对照 · 当前稿纸</h3><Paragraph style={{ whiteSpace: 'pre-wrap' }}>{writingInput?.originalText ?? currentVersion?.content}</Paragraph></div> : undefined}
+      ribbonSlot={<div className="spirit-scene-ai-ribbon">
+        <AiInstructionInput label={showReviewView ? '重写批注' : '文风、节奏或细节要求（可选）'} rows={1}
+          value={showReviewView ? feedback : instruction} onChange={showReviewView ? setFeedback : setInstruction}
+          disabled={stream.active || Boolean(busyAction)} placeholder="交代本场文气与细节…" />
+        <GenerationSources sources={sources} title="金线参考" />
+        <Button className="spirit-ai-button" size="small" disabled={Boolean(busyAction) || (showReviewView && !feedback.trim())}
+          onClick={() => { if (stream.active) void stream.stop(); else if (showReviewView) void handleRegenerateWithFeedback(); else void handleStartFresh(); }}>
+          {stream.active ? '停止生成' : showReviewView ? '按批注重写' : writeMode === 'draft' ? '开始起草场景正文' : writeMode === 'polish' ? '开始润色当前正文' : '开始重写场景正文'}
+        </Button>
+      </div>}
       onCancel={onClose}
-      size="reading"
-      footer={showReviewView ? (
+      footer={showReviewView ? (requestClose) => (
         <div className="spirit-scene-ai-footer">
           <Popconfirm title="确认丢弃这份正文草案？" content="丢弃后不会写入正文版本，也不会物理删除草稿记录。" onConfirm={handleDiscard}>
             <Button type="danger" theme="borderless" loading={busyAction === 'discard'} disabled={Boolean(busyAction)}>丢弃草案</Button>
           </Popconfirm>
           <Space wrap>
-            <Button onClick={onClose} disabled={Boolean(busyAction)}>稍后处理</Button>
+            <Button onClick={requestClose} disabled={Boolean(busyAction)}>稍后处理</Button>
             <Button onClick={handleSaveEdits} loading={busyAction === 'save'} disabled={Boolean(busyAction) || !dirty}>保存草案修改</Button>
             <SpiritPrimaryButton onClick={handleApply} loading={busyAction === 'apply'} disabled={Boolean(busyAction) || wordCount < 20}>
               {activateVersion ? '写入并设为当前正文' : '写入为新版本'}
@@ -388,11 +408,6 @@ function SceneVersionDialogBody({
                 <SpiritSealTag tone="jade">约 {wordCount} 字</SpiritSealTag>
               </Space>
               <Space wrap spacing={10}>
-                {hasCurrentVersion ? (
-                  <Button size="small" theme="light" onClick={() => setShowCurrentCompare((open) => !open)}>
-                    {showCurrentCompare ? '收起当前正文对照' : '对照当前正文'}
-                  </Button>
-                ) : null}
                 <Checkbox checked={activateVersion} onChange={(event) => setActivateVersion(Boolean(event.target.checked))}>
                   应用后设为当前正文
                 </Checkbox>
@@ -408,15 +423,6 @@ function SceneVersionDialogBody({
               />
             </label>
 
-            {showCurrentCompare && currentVersion ? (
-              <section className="spirit-scene-ai-compare-box" aria-label="当前激活正文对照">
-                <div className="spirit-scene-ai-compare-box__head">
-                  <Text strong size="small">当前激活正文（约 {currentVersion.wordCount ?? countProseWords(currentVersion.content)} 字）</Text>
-                  <Text type="tertiary" size="small">{currentVersion.changeSummary || '当前版本'}</Text>
-                </div>
-                <Paragraph className="spirit-scene-ai-compare-box__body">{currentVersion.content}</Paragraph>
-              </section>
-            ) : null}
 
             <label className="spirit-scene-ai-field">
               <span>场景正文（可直接修改后再写入）</span>
@@ -491,34 +497,16 @@ function SceneVersionDialogBody({
               />
             </div>
 
-            <AiInstructionInput
-              label="文风、节奏或细节要求（可选）"
-              value={instruction}
-              onChange={setInstruction}
-              rows={4}
-              placeholder={writeMode === 'draft'
-                ? '例如：冷峻克制的第三人称视角，多写雨夜环境声响与动作细节，减少心理直白解释。'
-                : '例如：保留原剧情走向，但把中段对话改得更有试探感，加快结尾撤离节奏。'}
-            />
-
-            <GenerationSources
-              sources={sources}
-              title="本次参考资料"
-              description="系统将基于以上已确认记录与本场计划执笔；未确认草稿不会自动混入正史。"
-            />
-
             <div className="spirit-scene-ai-compose-actions">
               {activeDraft ? (
                 <Button theme="borderless" onClick={() => setFreshMode(false)}>返回已有待审正文草案</Button>
               ) : <span />}
-              <SpiritPrimaryButton onClick={handleStartFresh}>
-                {writeMode === 'draft' ? '开始起草场景正文' : writeMode === 'polish' ? '开始润色当前正文' : '开始重写场景正文'}
-              </SpiritPrimaryButton>
+              <Text type="tertiary">在上方递笺，结果先存为待审灵稿。</Text>
             </div>
           </div>
         )}
       </div>
-    </EditorDialog>
+    </SpiritTracingSheet>
   );
 }
 
@@ -534,14 +522,16 @@ function SceneRecapDialogBody({
   onSwitchRequest,
   onDraftsChanged,
   onApplied,
+  writingInput,
 }: ChapterSceneBodyRecapDialogProps & { initialScope: SceneRecapScope }) {
   const hasCurrentVersion = Boolean(currentVersion?.content?.trim());
   const storageKey = sceneRecapStorageKey(projectId, scene.id);
 
   const [scope, setScope] = useState<SceneRecapScope>(initialScope);
-  const [instruction, setInstruction] = useState('');
+  const [instruction, setInstruction] = useState(writingInput?.instruction ?? '');
+  const [comparing, setComparing] = useState(Boolean(writingInput?.originalText));
   const [feedback, setFeedback] = useState('');
-  const [freshMode, setFreshMode] = useState(false);
+  const [freshMode, setFreshMode] = useState(Boolean(writingInput?.instruction));
   const [contextPayload, setContextPayload] = useState<Record<string, unknown>>();
 
   const [summaryDraft, setSummaryDraft] = useState<GeneratedDraft | undefined>(pendingSummaryDraft);
@@ -826,16 +816,33 @@ function SceneRecapDialogBody({
   }
 
   return (
-    <EditorDialog
+    <SpiritTracingSheet
       title={`书灵提炼 · #${scene.orderIndex} ${scene.title || '未命名场景'}`}
       visible
+      projectId={projectId}
+      contextLabel="摘要与交接 · 灵光待审"
+      streaming={stream.active}
+      closeDisabled={Boolean(busyAction)}
+      dirty={hasAnyDirty}
+      comparing={comparing} onCompareChange={setComparing}
+      compareSlot={writingInput?.originalText || currentVersion ? <div><h3>原文对照 · 当前稿纸</h3><Paragraph style={{ whiteSpace: 'pre-wrap' }}>{writingInput?.originalText ?? currentVersion?.content}</Paragraph></div> : undefined}
+      ribbonSlot={<div className="spirit-scene-ai-ribbon">
+        <AiInstructionInput label={showReviewView ? '重拟批注' : '提炼侧重点（可选）'} rows={1}
+          value={showReviewView ? feedback : instruction} onChange={showReviewView ? setFeedback : setInstruction}
+          disabled={stream.active || Boolean(busyAction)} />
+        <GenerationSources sources={sources} title="金线参考" />
+        <Button className="spirit-ai-button" size="small"
+          disabled={Boolean(busyAction) || !hasCurrentVersion || (showReviewView && !feedback.trim())}
+          onClick={() => { if (stream.active) void stream.stop(); else if (showReviewView) void handleRegenerateWithFeedback(); else void handleStartFresh(); }}>
+          {stream.active ? '停止生成' : showReviewView ? '按批注重拟' : scope === 'both' ? '开始提炼摘要与交接' : scope === 'summary' ? '开始提炼场景摘要' : '开始提炼场景交接'}
+        </Button>
+      </div>}
       onCancel={onClose}
-      size="reading"
-      footer={showReviewView ? (
+      footer={showReviewView ? (requestClose) => (
         <div className="spirit-scene-ai-footer">
           <Text type="tertiary" size="small">所有采纳记录均以「草稿」写入，需人工确认才会进入正史。</Text>
           <Space wrap>
-            <Button onClick={onClose} disabled={Boolean(busyAction)}>稍后处理</Button>
+            <Button onClick={requestClose} disabled={Boolean(busyAction)}>稍后处理</Button>
             {summaryDraft && handoffDraft ? (
               <SpiritPrimaryButton
                 onClick={handleApplyBoth}
@@ -1045,32 +1052,17 @@ function SceneRecapDialogBody({
               </div>
             </div>
 
-            <AiInstructionInput
-              label="提炼侧重点（可选）"
-              value={instruction}
-              onChange={setInstruction}
-              rows={3}
-              placeholder="例如：重点记录人物关系变化、关键物证编号，以及下一场必须承接的时间压力。"
-            />
-
-            <GenerationSources
-              sources={sources}
-              title="本次参考资料"
-              description="书灵将基于本场当前激活正文与下一场衔接目标提炼，结果默认存为待审草案。"
-            />
 
             <div className="spirit-scene-ai-compose-actions">
               {hasAnyPending ? (
                 <Button theme="borderless" onClick={() => setFreshMode(false)}>返回已有待审提炼草案</Button>
               ) : <span />}
-              <SpiritPrimaryButton onClick={handleStartFresh}>
-                {scope === 'both' ? '开始提炼摘要与交接' : scope === 'summary' ? '开始提炼场景摘要' : '开始提炼场景交接'}
-              </SpiritPrimaryButton>
+              <Text type="tertiary">在上方递笺，摘要与交接先存为待审灵稿。</Text>
             </div>
           </div>
         )}
       </div>
-    </EditorDialog>
+    </SpiritTracingSheet>
   );
 }
 

@@ -1,15 +1,15 @@
 import { readEntityModuleState, writeEntityModuleState, type WorkspaceSection } from '../../../shared/navigation/workspaceLocation';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Spin } from '@douyinfe/semi-ui';
+import { Button, Spin } from '@douyinfe/semi-ui';
 import { WorkbenchShell } from '../../../shared/ui/workbench';
-import { BookSpiritAvatar, type BookSpiritLive2DMood } from '../../../shared/ui/book-spirit';
+import type { BookSpiritLive2DMood } from '../../../shared/ui/book-spirit';
 import { dispatchBookSpiritCommand, type BookSpiritCommand } from '../../../shared/book-spirit/bookSpiritBus';
-import { t } from '../../../shared/i18n';
 import { moduleConfigs } from '../../entities/config';
 import { ShelfDetail } from '../shelf/ProjectShelf';
 import type { Project, UpdateProjectInput } from '../types';
 import { BookSpiritDeskCompanion } from './BookSpiritDeskCompanion';
 import { getWorkspaceNavGroups } from './workspaceNavigation';
+import type { BookSpiritDockPrefs } from './bookSpiritCompanionModel';
 
 const RelationshipWorkspace = lazy(() => import('../../relationships/RelationshipWorkspace').then((module) => ({ default: module.RelationshipWorkspace })));
 const ChapterWorkspace = lazy(() => import('../../chapters/ChapterWorkspace').then((module) => ({ default: module.ChapterWorkspace })));
@@ -25,6 +25,8 @@ export function ProjectWorkspace({ project, activeSection, onSectionChange, onBa
   const [spiritOpen, setSpiritOpen] = useState(false);
   const [spiritPendingCount, setSpiritPendingCount] = useState(0);
   const [spiritMood, setSpiritMood] = useState<BookSpiritLive2DMood>('idle');
+  const [spiritHomeToken, setSpiritHomeToken] = useState(0);
+  const [spiritDockPrefs, setSpiritDockPrefs] = useState<BookSpiritDockPrefs>({ minimized: false, side: 'right' });
   const projectId = project?.id;
 
   useEffect(() => {
@@ -50,12 +52,11 @@ export function ProjectWorkspace({ project, activeSection, onSectionChange, onBa
     writeEntityModuleState(project.id, 'characters', { ...readEntityModuleState(project.id, 'characters'), selectedId: characterId, query: '', filter: {}, detailTab: 'overview' });
     onSectionChange('characters');
   };
-  const railAvatarMood = spiritMood === 'happy' ? 'idle' : spiritMood;
   const railLabel = spiritMood === 'writing'
-    ? '书灵正在执笔推演…'
-    : spiritPendingCount > 0
-      ? `${spiritPendingCount} 份灵稿待审 · 点此查看`
-      : t('workspace.spirit.idle');
+    ? '正在执笔推演'
+    : spiritDockPrefs.minimized
+      ? '灵印静写'
+      : spiritDockPrefs.position ? '随案驻留' : '案头伴写';
   return (
     <>
       <WorkbenchShell
@@ -65,29 +66,18 @@ export function ProjectWorkspace({ project, activeSection, onSectionChange, onBa
         groups={getWorkspaceNavGroups(project)}
         onSelect={(section) => onSectionChange(section)}
         onBack={onBack}
-        topbarExtra={(
-          <button
-            type="button"
-            className="spirit-topbar-spirit-btn"
-            data-book-spirit-trigger="true"
-            aria-expanded={spiritOpen}
-            onClick={() => setSpiritOpen((open) => !open)}
-          >
-            <span>书灵指令台{spiritPendingCount > 0 ? ` · ${spiritPendingCount}` : ''}</span>
-            <kbd>Ctrl+K</kbd>
-          </button>
-        )}
         companion={(
-          <button
-            type="button"
-            className="spirit-workbench-companion"
-            data-book-spirit-trigger="true"
-            aria-expanded={spiritOpen}
-            onClick={() => setSpiritOpen((open) => !open)}
-          >
-            <BookSpiritAvatar size="sm" mood={railAvatarMood} />
-            <span>{railLabel}</span>
-          </button>
+          <div className="spirit-workbench-spirit-lite" data-book-spirit-trigger="true">
+            <button type="button" className="spirit-workbench-spirit-lite__call"
+              aria-expanded={spiritOpen} onClick={() => setSpiritOpen((open) => !open)}>
+              <span className="spirit-workbench-spirit-lite__dot" aria-hidden="true" />
+              <span className="spirit-workbench-spirit-lite__copy">
+                <strong>案头书灵 · Ctrl+K</strong>
+                <small>{railLabel} · {spiritPendingCount} 笺待审</small>
+              </span>
+            </button>
+            <Button theme="borderless" size="small" onClick={() => setSpiritHomeToken((token) => token + 1)}>归位</Button>
+          </div>
         )}
       >
         <Suspense fallback={<div role="status" style={{ padding: 32, textAlign: 'center' }}><Spin /><p>正在打开档案……</p></div>}>
@@ -97,6 +87,7 @@ export function ProjectWorkspace({ project, activeSection, onSectionChange, onBa
         </Suspense>
       </WorkbenchShell>
       <BookSpiritDeskCompanion
+        key={project.id}
         projectId={project.id}
         activeSection={activeSection}
         open={spiritOpen}
@@ -104,6 +95,8 @@ export function ProjectWorkspace({ project, activeSection, onSectionChange, onBa
         onNavigateAndDispatch={handleNavigateAndDispatch}
         onPendingCountChange={setSpiritPendingCount}
         onMoodChange={setSpiritMood}
+        homeToken={spiritHomeToken}
+        onDockPrefsChange={setSpiritDockPrefs}
       />
     </>
   );

@@ -6,10 +6,11 @@ import { t } from '../../../shared/i18n';
 import { statusLabel } from '../../../shared/i18n/status';
 import { BookSpiritEmptyState, ReadingField, SheenCard, SpiritSealTag, SpiritStamp } from '../../../shared/ui/book-spirit';
 import { publishBookSpiritContext, subscribeBookSpiritCommand } from '../../../shared/book-spirit/bookSpiritBus';
+import { spiritDropAttributes } from '../../../shared/book-spirit/bookSpiritDrop';
 import { ModuleShell } from '../../../shared/ui/workbench/ModuleShell';
 import * as defaultDraftApi from '../../ai-drafts/api';
-import { ProjectProfileAiWorkspace } from '../ProjectProfileAiWorkspace';
-import { EditorDialog } from '../../../shared/ui/workbench/EditorDialog';
+import { ProjectProfileAiControls, ProjectProfileAiWorkspace } from '../ProjectProfileAiWorkspace';
+import { SpiritTracingSheet } from '../../../shared/ui/workbench/SpiritTracingSheet';
 import type { Project, UpdateProjectInput } from '../types';
 import { formatProjectDossierItem, getDossierCompleteness, getDossierTocGroups, getFilledProjectDossierItems, getUnfilledProjectDossierItems, projectInfoGroups, type DossierItem } from './projectDossierModel';
 import { DossierToc } from './DossierToc';
@@ -28,7 +29,7 @@ function notifyDraft(kind: 'success' | 'warning' | 'error', message: { title: st
   Notification[kind](message);
 }
 
-export function ProjectDossier({ project, onSave, onProjectApplied, onDelete, onOpenPreparation, draftApi = defaultDraftApi }: { project: Project; onSave: (input: UpdateProjectInput) => Promise<void>; onProjectApplied: () => Promise<void>; onDelete: (id: string) => void; onOpenPreparation?: () => void; draftApi?: ProjectProfileDraftApi }) {
+export function ProjectDossier({ project, onSave, onProjectApplied, onDelete, draftApi = defaultDraftApi }: { project: Project; onSave: (input: UpdateProjectInput) => Promise<void>; onProjectApplied: () => Promise<void>; onDelete: (id: string) => void; onOpenPreparation?: () => void; draftApi?: ProjectProfileDraftApi }) {
   const editor = useDossierEditor({ project, onSave });
   const suggestion = useDossierFieldSuggestion({ project, draftApi, onApplied: onProjectApplied });
   const [aiWorkspaceVisible, setAiWorkspaceVisible] = useState(false);
@@ -41,28 +42,45 @@ export function ProjectDossier({ project, onSave, onProjectApplied, onDelete, on
 
   const filledDossierItems = getFilledProjectDossierItems(project);
   const unfilledDossierItems = getUnfilledProjectDossierItems(project);
+  const aiWorkspaceProps = {
+    applying, instruction, onInstructionChange: setInstruction, intent, onIntentChange: changeIntent,
+    fieldKeys, onFieldToggle: toggleField, canGenerate, activeDraft, busy: aiBusy, aiGenerating,
+    canRegenerate: canRegenerateDraft, onGenerate: () => handleGenerateProjectProfile(),
+    onRegenerate: handleRegenerateDraft, editorState: draftEditorState, onValueChange: updateDraftValue,
+    onDecisionChange: updateDraftDecision, drafts: aiDrafts, activeDraftId: activeDraft?.id, onSelect: setActiveDraftId,
+  };
 
   useEffect(() => {
     publishBookSpiritContext(project.id, { section: 'info' });
   }, [project.id]);
 
   useEffect(() => subscribeBookSpiritCommand(project.id, 'info', (command) => {
+    if (command.section === 'info' && command.action === 'dossier-field') {
+      if (!editor.mode && !suggestion.key && !aiWorkspaceVisible
+        && profileEditableFields.some((field) => field.key === command.fieldKey)) {
+        void suggestion.generate(command.fieldKey as ProjectProfileDraftFieldKey);
+      }
+      return;
+    }
     if (command.section !== 'info' || command.action !== 'dossier-ai') return;
     if (command.intent) changeIntent(command.intent);
     if (command.draftId) setActiveDraftId(command.draftId);
     setAiWorkspaceVisible(true);
-  }), [changeIntent, project.id, setActiveDraftId]);
+  }), [aiWorkspaceVisible, changeIntent, editor.mode, project.id, setActiveDraftId, suggestion]);
 
   return <ModuleShell title="小说卷宗" description="在纸面上直接改字，或进入整页执笔态整理卷宗。" action={<Space wrap>
     <Button className="spirit-ai-button" disabled={Boolean(editor.mode) || Boolean(suggestion.key)} onClick={() => setAiWorkspaceVisible(true)}>请书灵补全卷宗</Button>
-    {onOpenPreparation && <Button disabled={Boolean(editor.mode) || Boolean(suggestion.key)} onClick={onOpenPreparation}>去书灵推演台</Button>}
     <Button icon={<IconEdit />} disabled={editor.mode === 'all' || Boolean(suggestion.key)} onClick={() => editor.start('all')}>整页执笔态</Button>
     <Popconfirm title={t('projects.detail.deleteTitle')} content={t('projects.detail.deleteContent')} onConfirm={() => onDelete(project.id)}><Button disabled={Boolean(editor.mode) || Boolean(suggestion.key)} icon={<IconDelete />} type="danger" theme="borderless">{t('actions.delete')}</Button></Popconfirm>
   </Space>}>
-    <ProjectDossierReadOnly project={project} editor={editor} suggestion={suggestion} filledItems={filledDossierItems} unfilledItems={unfilledDossierItems} onOpenAi={() => setAiWorkspaceVisible(true)} recentlyAppliedKeys={[...recentlyAppliedKeys, ...(suggestion.appliedKey ? [suggestion.appliedKey] : [])]} />
-    <EditorDialog title={`AI 补全 / 修改卷宗 · ${project.title}`} visible={aiWorkspaceVisible} onCancel={closeReview} size="reading" footer={<div className="profile-ai-footer"><Text type="tertiary" size="small">{activeDraft ? `已选择 ${selectedFieldCount} 项修改` : '生成后在这里审核建议'}</Text><Space wrap><Button onClick={closeReview}>{t('actions.cancel')}</Button>{activeDraft && <><Button loading={aiBusy} disabled={!canSaveDraftEdit || aiBusy} onClick={handleSaveDraftEdit}>保存建议</Button><Popconfirm title="丢弃这份建议？" content="不会修改现有小说内容。" onConfirm={handleDiscardDraft} disabled={aiBusy}><Button disabled={aiBusy || !draftApi.discardAiDraft}>丢弃建议</Button></Popconfirm><Button theme="solid" type="primary" loading={aiBusy} onClick={handleApplyDraft} disabled={!canApplyDraft} title={selectedFieldCount === 0 ? '请至少采用一项修改' : undefined}>应用修改</Button></>}</Space></div>}>
-      <ProjectProfileAiWorkspace applying={applying} instruction={instruction} onInstructionChange={setInstruction} intent={intent} onIntentChange={changeIntent} fieldKeys={fieldKeys} onFieldToggle={toggleField} canGenerate={canGenerate} activeDraft={activeDraft} busy={aiBusy} aiGenerating={aiGenerating} canRegenerate={canRegenerateDraft} onGenerate={() => handleGenerateProjectProfile()} onRegenerate={handleRegenerateDraft} editorState={draftEditorState} onValueChange={updateDraftValue} onDecisionChange={updateDraftDecision} drafts={aiDrafts} activeDraftId={activeDraft?.id} onSelect={setActiveDraftId} />
-    </EditorDialog>
+    <ProjectDossierReadOnly project={project} editor={editor} suggestion={suggestion} aiOpen={aiWorkspaceVisible} filledItems={filledDossierItems} unfilledItems={unfilledDossierItems} recentlyAppliedKeys={[...recentlyAppliedKeys, ...(suggestion.appliedKey ? [suggestion.appliedKey] : [])]} />
+    <SpiritTracingSheet title={`AI 补全 / 修改卷宗 · ${project.title}`} projectId={project.id} contextLabel="小说卷宗 · 灵光待审"
+      visible={aiWorkspaceVisible} onCancel={closeReview} streaming={aiGenerating} closeDisabled={aiBusy}
+      ribbonSlot={<ProjectProfileAiControls {...aiWorkspaceProps} />}
+      compareSlot={activeDraft ? <div>{profileEditableFields.map((field) => <section key={field.key}><h3>{field.label}</h3><p>{draftEditorState.currentValues[field.key] || '未填写'}</p></section>)}</div> : undefined}
+      footer={<div className="profile-ai-footer"><Text type="tertiary" size="small">{activeDraft ? `已选择 ${selectedFieldCount} 项修改` : '生成后在这里审核建议'}</Text><Space wrap><Button onClick={closeReview}>{t('actions.cancel')}</Button>{activeDraft && <><Button loading={aiBusy} disabled={!canSaveDraftEdit || aiBusy} onClick={handleSaveDraftEdit}>保存建议</Button><Popconfirm title="丢弃这份建议？" content="不会修改现有小说内容。" onConfirm={handleDiscardDraft} disabled={aiBusy}><Button disabled={aiBusy || !draftApi.discardAiDraft}>丢弃建议</Button></Popconfirm><Button theme="solid" type="primary" loading={aiBusy} onClick={handleApplyDraft} disabled={!canApplyDraft} title={selectedFieldCount === 0 ? '请至少采用一项修改' : undefined}>应用修改</Button></>}</Space></div>}>
+      <ProjectProfileAiWorkspace {...aiWorkspaceProps} reviewOnly />
+    </SpiritTracingSheet>
   </ModuleShell>;
 }
 
@@ -88,7 +106,7 @@ function ProjectDossierReadOnly({
   project,
   filledItems,
   unfilledItems,
-  onOpenAi,
+  aiOpen,
   editor,
   suggestion,
   recentlyAppliedKeys = [],
@@ -96,7 +114,7 @@ function ProjectDossierReadOnly({
   project: Project;
   filledItems: DossierItem[];
   unfilledItems: DossierItem[];
-  onOpenAi: () => void;
+  aiOpen: boolean;
   editor: ReturnType<typeof useDossierEditor>;
   suggestion: ReturnType<typeof useDossierFieldSuggestion>;
   recentlyAppliedKeys?: string[];
@@ -136,6 +154,11 @@ function ProjectDossierReadOnly({
     return item ? formatProjectDossierItem(item) : fallback;
   };
   const canEdit = !suggestion.key && !editor.saving;
+  const fieldDrop = (key: DossierItem['key'], label: string, empty = false) => (
+    !editor.mode && !suggestion.key && !aiOpen && profileEditableFields.some((field) => field.key === key)
+      ? spiritDropAttributes(project.id, 'dossier-field', `请书灵${empty ? '补写' : '润色'}「${label}」`,
+        { section: 'info', action: 'dossier-field', fieldKey: key }) : {}
+  );
   const fieldActions = (key: DossierItem['key'], label: string, empty = false) => <div className="spirit-dossier-field-actions">
     <Button theme="borderless" size="small" disabled={!canEdit} aria-label={`${empty ? '补写' : '修改'}${label}`} onClick={() => editor.start(key)}>{key === 'title' ? '改书名' : key === 'subtitle' ? '改副标题' : empty ? '补写' : '改'}</Button>
     {profileEditableFields.some((field) => field.key === key) && <Button theme="borderless" size="small" className="spirit-dossier-field-ai" disabled={Boolean(editor.mode) || Boolean(suggestion.key)} aria-label={`请书灵${empty ? '补写' : '润色'}${label}`} onClick={() => void suggestion.generate(key as ProjectProfileDraftFieldKey)}>请书灵{empty ? '补写' : '润色'}</Button>}
@@ -172,8 +195,8 @@ function ProjectDossierReadOnly({
               </div>
             </div>
             <div className="spirit-dossier__headline-actions">
-              {fieldActions('title', '小说名')}
-              {fieldActions('subtitle', '副标题', !project.subtitle)}
+              <div {...fieldDrop('title', '小说名')}>{fieldActions('title', '小说名')}</div>
+              <div {...fieldDrop('subtitle', '副标题', !project.subtitle)}>{fieldActions('subtitle', '副标题', !project.subtitle)}</div>
             </div>
             <div className="spirit-dossier__banner-main">
               <h2>
@@ -196,7 +219,7 @@ function ProjectDossierReadOnly({
         {editor.mode && editor.mode !== 'all' && bannerKeys.has(editor.mode) && renderEditor(editor.mode)}
         {suggestion.key && bannerKeys.has(suggestion.key) && <DossierFieldSuggestion label={projectInfoGroups.flatMap((group) => group.fields).find((field) => field.key === suggestion.key)!.label} state={suggestion} />}
         {isEmpty ? (
-          <BookSpiritEmptyState compact title="卷宗尚未落笔" description="先补一条故事简介或唤起书灵生成基础草案。" action={<Button className="spirit-ai-button" onClick={onOpenAi}>唤灵补全卷宗</Button>} />
+          <BookSpiritEmptyState compact title="卷宗尚未落笔" description="先补一条故事简介或从顶部请书灵生成基础草案。" />
         ) : (
           <div className="spirit-dossier__groups">
             {projectInfoGroups.map((group) => {
@@ -210,7 +233,7 @@ function ProjectDossierReadOnly({
                   <div className="spirit-dossier__field-list">
                     {group.fields.filter((field) => !bannerKeys.has(field.key)).map((field) => {
                       const item = filledItems.find((candidate) => candidate.key === field.key) ?? unfilledItems.find((candidate) => candidate.key === field.key) ?? { key: field.key, label: field.label, value: project[field.key], long: field.long };
-                      return <div key={field.key} className="spirit-dossier-field">
+                      return <div key={field.key} className="spirit-dossier-field" {...fieldDrop(field.key, field.label, !item.value)}>
                         {editor.mode === field.key ? renderEditor(field.key) : <>
                           {item.value != null && item.value !== '' && fieldActions(field.key, field.label)}
                           <div onDoubleClick={(event) => { if (canEdit && !(event.target as HTMLElement).closest('button')) editor.start(field.key); }}>

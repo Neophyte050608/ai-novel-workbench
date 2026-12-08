@@ -9,6 +9,26 @@
   padding: var(--spirit-panel-padding);
 }
 
+.spirit-project-ai-workspace { min-width: 0; }
+.spirit-project-ai-workspace > .profile-ai-review { border: 0; }
+.spirit-project-ai-workspace__ribbon .profile-ai-console {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+}
+.spirit-project-ai-workspace__ribbon .profile-ai-console > .profile-ai-input { flex: 1 1 260px; }
+.spirit-project-ai-workspace__ribbon .profile-ai-console details { max-width: 200px; font-size: 11px; }
+.spirit-project-ai-workspace__ribbon .profile-ai-console details[open] { max-width: 100%; }
+.spirit-project-ai-workspace__ribbon .profile-ai-picker { max-width: 220px; }
+.spirit-tracing-sheet .profile-ai-review-head { padding: 6px 10px; }
+.spirit-tracing-sheet .profile-ai-review-body { overflow: visible; padding: 10px; }
+.spirit-tracing-sheet .profile-ai-footer { justify-content: flex-start; gap: 8px; }
+
 .profile-ai-console,
 .profile-ai-review {
   min-width: 0;

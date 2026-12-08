@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import './planningTracingSheet.css';
 import { Button, Checkbox, Input, InputNumber, Notification, Popconfirm, Space, TextArea, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconPlus } from '@douyinfe/semi-icons';
-import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
+import { SpiritTracingSheet } from '../../shared/ui/workbench/SpiritTracingSheet';
 import { StreamingPreview } from '../../shared/ui/workbench/StreamingPreview';
 import { GenerationSources } from '../../shared/ui/workbench/GenerationSources';
 import { AiInstructionInput } from '../../shared/ui/workbench/AiInstructionInput';
@@ -439,10 +440,25 @@ function PlanningAiDialogBody({
   ) : null;
 
   return (
-    <EditorDialog
+    <SpiritTracingSheet
       visible
       title={dialogTitle}
-      size="wide"
+      projectId={projectId}
+      contextLabel="卷章规划 · 灵光待审"
+      streaming={stream.active}
+      closeDisabled={Boolean(busyAction)}
+      dirty={dirty}
+      compareSlot={isSinglePlan && plan ? <div><h3>{plan.title}</h3><p>{plan.goal}</p><p>{plan.outline}</p><p>{Array.isArray(plan.constraints) ? plan.constraints.filter((item): item is string => typeof item === 'string').join('\n') : ''}</p></div> : undefined}
+      ribbonSlot={<div className="spirit-planning-ai-ribbon">
+        <AiInstructionInput label={showReviewView ? '重拟批注' : '递笺要求'} rows={1}
+          value={showReviewView ? feedback : instruction} onChange={showReviewView ? setFeedback : setInstruction}
+          disabled={stream.active || Boolean(busyAction)} placeholder="交代方向、节奏与重点…" />
+        <GenerationSources sources={sources} title="金线参考" />
+        <Button className="spirit-ai-button" size="small" disabled={Boolean(busyAction) || (showReviewView && !feedback.trim())}
+          onClick={() => { if (stream.active) void stream.stop(); else if (showReviewView) void handleRegenerateWithFeedback(); else void handleStartFresh(); }}>
+          {stream.active ? '停止生成' : showReviewView ? '按批注重拟' : isVolumes ? '开始排卷' : isChapterPlans ? '开始拆章' : '开始补写章纲'}
+        </Button>
+      </div>}
       onCancel={onClose}
       footer={footer}
     >
@@ -689,35 +705,15 @@ function PlanningAiDialogBody({
               </div>
             ) : null}
 
-            <AiInstructionInput
-              label={isVolumes ? '排卷方向与节奏要求（可选）' : isChapterPlans ? '拆章方向与阶段重点（可选）' : '补写方向与侧重点（可选）'}
-              value={instruction}
-              onChange={setInstruction}
-              rows={4}
-              placeholder={isVolumes
-                ? '例如：全书走三幕式结构，第一卷主打雾港悬疑破局，第二卷转向权谋博弈，第三卷收束海上决战。'
-                : isChapterPlans
-                  ? '例如：前半段围绕沉船旧案搜证，中段安排旧友反水，卷末在灯塔引爆核心冲突。'
-                  : '例如：把中段转折写实，强化林砚与账房先生的试探交锋，并补充 2 条连续性约束。'}
-            />
-
-            <GenerationSources
-              sources={sources}
-              title="本次参考资料"
-              description="系统将基于以上已确认记录生成草案；未确认草稿不会自动混入正史。"
-            />
-
             <div className="spirit-planning-ai-compose__actions">
               {activeDraft ? (
                 <Button theme="borderless" onClick={() => setFreshMode(false)}>返回已有待审草案</Button>
               ) : <span />}
-              <SpiritPrimaryButton onClick={handleStartFresh}>
-                {isVolumes ? '开始排卷' : isChapterPlans ? '开始拆章' : '开始补写章纲'}
-              </SpiritPrimaryButton>
+              <Text type="tertiary">在上方递笺，结果先存为待审灵稿。</Text>
             </div>
           </div>
         )}
       </div>
-    </EditorDialog>
+    </SpiritTracingSheet>
   );
 }

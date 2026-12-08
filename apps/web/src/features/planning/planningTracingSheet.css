@@ -1,0 +1,14 @@
+.spirit-planning-ai-ribbon { display: flex; align-items: center; gap: 8px; }
+.spirit-planning-ai-ribbon > .generation-sources { max-width: 210px; flex: none; }
+.spirit-planning-ai-ribbon > .semi-button { flex: none; }
+.spirit-tracing-sheet .spirit-planning-ai-body { gap: 10px; }
+.spirit-tracing-sheet .spirit-planning-ai-banner { background: transparent; padding: 4px 0 8px; border: 0; border-bottom: 1px solid var(--spirit-border); border-radius: 0; }
+.spirit-tracing-sheet .spirit-planning-ai-banner > .book-spirit-avatar { display: none; }
+.spirit-tracing-sheet .spirit-planning-ai-count-row { padding: 6px 10px; }
+.spirit-tracing-sheet .spirit-planning-ai-footer { justify-content: flex-start; gap: 8px; }
+.spirit-tracing-sheet .spirit-planning-ai-feedback .profile-ai-input textarea { min-height: 52px; height: 52px; }
+@media (max-width: 600px) {
+  .spirit-planning-ai-ribbon { flex-wrap: wrap; }
+  .spirit-planning-ai-ribbon > .profile-ai-input { flex-basis: 100%; }
+  .spirit-tracing-sheet .spirit-planning-ai-fields--grid { grid-template-columns: minmax(0, 1fr); }
+}

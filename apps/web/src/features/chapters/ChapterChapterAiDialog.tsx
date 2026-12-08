@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import './chapterTracingSheet.css';
 import { Button, Checkbox, Input, InputNumber, Notification, Popconfirm, Space, TextArea, Typography } from '@douyinfe/semi-ui';
-import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
+import { SpiritTracingSheet } from '../../shared/ui/workbench/SpiritTracingSheet';
+import type { BookSpiritWritingInput } from '../../shared/book-spirit/bookSpiritBus';
 import { StreamingPreview } from '../../shared/ui/workbench/StreamingPreview';
 import { GenerationSources } from '../../shared/ui/workbench/GenerationSources';
 import { AiInstructionInput } from '../../shared/ui/workbench/AiInstructionInput';
@@ -44,6 +46,7 @@ const { Text, Title, Paragraph } = Typography;
 export type ChapterAiDialogMode = 'chapter_version' | 'chapter_summary';
 
 export interface ChapterChapterAiDialogProps {
+  writingInput?: BookSpiritWritingInput;
   visible: boolean;
   mode: ChapterAiDialogMode;
   projectId: string;
@@ -114,21 +117,22 @@ function ChapterVersionDialogBody({
   onSwitchMode,
   onDraftsChanged,
   onApplied,
+  writingInput,
 }: ChapterChapterAiDialogProps) {
   const hasCurrentVersion = Boolean(currentVersion?.content?.trim());
   const currentVersionWords = currentVersion?.content ? countProseWords(currentVersion.content) : 0;
   const storageKey = chapterVersionStorageKey(projectId, chapter.id);
 
-  const [writeMode, setWriteMode] = useState<ChapterVersionAiMode>(() => (hasCurrentVersion ? 'transition' : 'draft'));
+  const [writeMode, setWriteMode] = useState<ChapterVersionAiMode>(() => writingInput?.writeMode ?? (hasCurrentVersion ? 'transition' : 'draft'));
+  const [comparing, setComparing] = useState(Boolean(writingInput?.originalText));
   const [targetWordCount, setTargetWordCount] = useState<number>(() => {
     if (currentVersionWords >= 500 && currentVersionWords <= 12000) return Math.round(currentVersionWords / 100) * 100;
     return 3000;
   });
-  const [instruction, setInstruction] = useState('');
+  const [instruction, setInstruction] = useState(writingInput?.instruction ?? '');
   const [feedback, setFeedback] = useState('');
   const [activateOnApply, setActivateOnApply] = useState(true);
-  const [showCompare, setShowCompare] = useState(false);
-  const [freshMode, setFreshMode] = useState(false);
+  const [freshMode, setFreshMode] = useState(Boolean(writingInput?.instruction));
   const [justApplied, setJustApplied] = useState(false);
   const [streamedDraft, setStreamedDraft] = useState<GeneratedDraft | undefined>();
   const [busyAction, setBusyAction] = useState<'save' | 'apply' | 'discard' | undefined>();
@@ -303,10 +307,26 @@ function ChapterVersionDialogBody({
   const title = `书灵 · AI 章节正文（${chapter.title || `第 ${chapter.orderIndex} 章`}）`;
 
   return (
-    <EditorDialog
+    <SpiritTracingSheet
       title={title}
       visible
-      size="reading"
+      projectId={projectId}
+      contextLabel="章节正文 · 灵光待审"
+      streaming={stream.active}
+      closeDisabled={Boolean(busyAction)}
+      dirty={draftDirty}
+      comparing={comparing} onCompareChange={setComparing}
+      compareSlot={writingInput?.originalText || currentVersion?.content ? <div><h3>原文对照 · 当前稿纸</h3><Paragraph style={{ whiteSpace: 'pre-wrap' }}>{writingInput?.originalText ?? currentVersion?.content}</Paragraph></div> : undefined}
+      ribbonSlot={<div className="spirit-scene-ai-ribbon">
+        <AiInstructionInput label={inReview ? '重写批注' : '写作与润色要求（可选）'} rows={1}
+          value={inReview ? feedback : instruction} onChange={inReview ? setFeedback : setInstruction}
+          disabled={stream.active || Boolean(busyAction)} placeholder="交代方向、语气与约束…" />
+        <GenerationSources sources={sources} title="金线参考" />
+        <Button className="spirit-ai-button" size="small" disabled={Boolean(busyAction) || (inReview && !feedback.trim())}
+          onClick={() => { if (stream.active) void stream.stop(); else if (inReview) void handleRegenerateWithFeedback(); else void handleStartFresh(); }}>
+          {stream.active ? '停止生成' : inReview ? '按批注重写' : '请书灵落笔'}
+        </Button>
+      </div>}
       onCancel={onClose}
       footer={
         inReview && activeDraft ? (
@@ -419,23 +439,9 @@ function ChapterVersionDialogBody({
               </div>
               <Space wrap>
                 <SpiritSealTag tone="gold">约 {currentDraftWords} 字</SpiritSealTag>
-                {hasCurrentVersion ? (
-                  <Button size="small" onClick={() => setShowCompare((value) => !value)}>
-                    {showCompare ? '收起当前正文对照' : '对照当前章节正文'}
-                  </Button>
-                ) : null}
               </Space>
             </div>
 
-            {showCompare && currentVersion?.content ? (
-              <section className="spirit-scene-ai-compare-box">
-                <div className="spirit-scene-ai-compare-box__head">
-                  <Text strong size="small">当前已激活章节正文（只读对照）</Text>
-                  <Text type="tertiary" size="small">约 {countProseWords(currentVersion.content)} 字</Text>
-                </div>
-                <Paragraph className="spirit-scene-ai-compare-box__body">{currentVersion.content}</Paragraph>
-              </section>
-            ) : null}
 
             <div className="spirit-scene-ai-field">
               <span>版本说明（写入新章节版本记录）</span>
@@ -526,27 +532,6 @@ function ChapterVersionDialogBody({
               />
             </div>
 
-            <AiInstructionInput
-              label="写作与润色要求（可选）"
-              value={instruction}
-              onChange={setInstruction}
-              rows={3}
-              placeholder={
-                effectiveWriteMode === 'transition'
-                  ? '例如：重点修顺第二场切第三场的时间过渡，统一冷峻克制的叙述语感，不要删减线索细节。'
-                  : effectiveWriteMode === 'polish'
-                    ? '例如：精简冗余心理描写，加强环境氛围与人物动作节奏。'
-                    : effectiveWriteMode === 'rewrite'
-                      ? '例如：把开篇冲突前移，让主角更快陷入两难抉择。'
-                      : '例如：按章纲和各场计划写出完整一章，保持紧凑节奏并在章末留出悬念钩子。'
-              }
-            />
-
-            <GenerationSources
-              sources={sources}
-              title="本次参考资料"
-              description="书灵会读取本章章纲、当前章节正文、场景上下文与前序已确认章节摘要。"
-            />
 
             <div className="spirit-scene-ai-compose-actions">
               {pendingVersionDraft ? (
@@ -565,7 +550,7 @@ function ChapterVersionDialogBody({
           </div>
         )}
       </div>
-    </EditorDialog>
+    </SpiritTracingSheet>
   );
 }
 
@@ -580,14 +565,16 @@ function ChapterSummaryDialogBody({
   onSwitchMode,
   onDraftsChanged,
   onApplied,
+  writingInput,
 }: ChapterChapterAiDialogProps) {
   const hasCurrentVersion = Boolean(currentVersion?.content?.trim());
   const canSummarize = hasCurrentVersion || confirmedSceneSummaryCount > 0;
   const storageKey = chapterSummaryStorageKey(projectId, chapter.id);
 
-  const [instruction, setInstruction] = useState('');
+  const [instruction, setInstruction] = useState(writingInput?.instruction ?? '');
+  const [comparing, setComparing] = useState(Boolean(writingInput?.originalText));
   const [feedback, setFeedback] = useState('');
-  const [freshMode, setFreshMode] = useState(false);
+  const [freshMode, setFreshMode] = useState(Boolean(writingInput?.instruction));
   const [streamedDraft, setStreamedDraft] = useState<GeneratedDraft | undefined>();
   const [busyAction, setBusyAction] = useState<'save' | 'apply' | 'discard' | undefined>();
   const [sourcesPayload, setSourcesPayload] = useState<Record<string, unknown> | undefined>();
@@ -770,10 +757,27 @@ function ChapterSummaryDialogBody({
   const title = `书灵 · AI 提炼章节摘要（${chapter.title || `第 ${chapter.orderIndex} 章`}）`;
 
   return (
-    <EditorDialog
+    <SpiritTracingSheet
       title={title}
       visible
-      size="reading"
+      projectId={projectId}
+      contextLabel="章节摘要 · 灵光待审"
+      streaming={stream.active}
+      closeDisabled={Boolean(busyAction)}
+      dirty={draftDirty}
+      comparing={comparing} onCompareChange={setComparing}
+      compareSlot={writingInput?.originalText || currentVersion?.content ? <div><h3>原文对照 · 当前稿纸</h3><Paragraph style={{ whiteSpace: 'pre-wrap' }}>{writingInput?.originalText ?? currentVersion?.content}</Paragraph></div> : undefined}
+      ribbonSlot={<div className="spirit-scene-ai-ribbon">
+        <AiInstructionInput label={inReview ? '重拟批注' : '提炼侧重点（可选）'} rows={1}
+          value={inReview ? feedback : instruction} onChange={inReview ? setFeedback : setInstruction}
+          disabled={stream.active || Boolean(busyAction)} />
+        <GenerationSources sources={sources} title="金线参考" />
+        <Button className="spirit-ai-button" size="small"
+          disabled={Boolean(busyAction) || !canSummarize || (inReview && !feedback.trim())}
+          onClick={() => { if (stream.active) void stream.stop(); else if (inReview) void handleRegenerateWithFeedback(); else void handleStartFresh(); }}>
+          {stream.active ? '停止生成' : inReview ? '按批注重拟' : '开始提炼章节摘要'}
+        </Button>
+      </div>}
       onCancel={onClose}
       footer={
         inReview && activeDraft ? (
@@ -931,32 +935,17 @@ function ChapterSummaryDialogBody({
           </section>
         ) : (
           <div className="spirit-scene-ai-compose">
-            <AiInstructionInput
-              label="提炼侧重点（可选）"
-              value={instruction}
-              onChange={setInstruction}
-              rows={3}
-              placeholder="例如：重点记录主线推进、核心人物关系变化，以及后续章节必须记住的新增事实。"
-            />
-
-            <GenerationSources
-              sources={sources}
-              title="本次参考资料"
-              description="书灵将综合本章当前激活正文与已确认场景摘要，提炼为待审章节摘要草案。"
-            />
 
             <div className="spirit-scene-ai-compose-actions">
               {pendingSummaryDraft ? (
                 <Button theme="borderless" onClick={() => setFreshMode(false)}>返回已有待审摘要草案</Button>
               ) : <span />}
-              <SpiritPrimaryButton onClick={handleStartFresh}>
-                开始提炼章节摘要
-              </SpiritPrimaryButton>
+              <Text type="tertiary">在上方递笺，摘要先存为待审灵稿。</Text>
             </div>
           </div>
         )}
       </div>
-    </EditorDialog>
+    </SpiritTracingSheet>
   );
 }
 

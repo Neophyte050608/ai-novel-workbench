@@ -36,6 +36,7 @@ import {
   notifyBookSpiritHappy,
   publishBookSpiritContext,
   subscribeBookSpiritCommand,
+  type BookSpiritWritingInput,
 } from '../../shared/book-spirit/bookSpiritBus';
 
 import type { GeneratedDraft } from '../ai-drafts/types';
@@ -171,6 +172,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     setSceneAiMode(undefined);
     setSceneBodyRecapDialog(undefined);
     setChapterAiMode(undefined);
+    setWritingInput(undefined);
     setSaving(false);
     return () => { chapterScope.current = { projectId: selectionScope.projectId, id: undefined }; };
   }, [selectionScope, replaceBody, resetDirty, resetSelection, setAssembling, setSavingVersion]);
@@ -184,6 +186,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   const [sceneAiMode, setSceneAiMode] = useState<SceneAiMode>();
   const [sceneBodyRecapDialog, setSceneBodyRecapDialog] = useState<SceneBodyRecapDialogRequest>();
   const [chapterAiMode, setChapterAiMode] = useState<ChapterAiDialogMode>();
+  const [writingInput, setWritingInput] = useState<BookSpiritWritingInput>();
   const relevantAiDrafts = useMemo(() => filterRelevantDrafts(aiDrafts, selectedChapterId, selectedSceneId), [aiDrafts, selectedChapterId, selectedSceneId]);
   const pendingChapterScenesDraft = useMemo(
     () => aiDrafts.find((draft) => draft.status === 'pending' && draft.targetType === 'chapter_scenes' && draft.targetId === selectedChapterId),
@@ -246,6 +249,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   const bookSpiritHandlerRef = useRef<(command: import('../../shared/book-spirit/bookSpiritBus').BookSpiritCommand) => void>();
   bookSpiritHandlerRef.current = (command) => {
     if (command.section !== 'chapters' || command.action !== 'chapter-ai') return;
+    setWritingInput({ instruction: command.instruction, originalText: command.originalText, writeMode: command.writeMode });
     if (command.chapterId && command.chapterId !== selectedChapterId) {
       if (command.sceneId) selectChapterScene(command.chapterId, command.sceneId);
       else selectChapter(command.chapterId);
@@ -452,6 +456,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   }
 
   function openDraftEditorOrStructuredAi(draft: GeneratedDraft) {
+    setWritingInput(undefined);
     if (draft.targetType === 'chapter_scenes') {
       setDraftSheetOpen(false);
       setSceneAiMode('chapter_scenes');
@@ -536,6 +541,13 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
         <Text type="tertiary" className="spirit-module-head__description">选择章节或检索全书场景，整理计划、撰写正文，再补齐摘要和交接，装配成完整章节。</Text>
       </div>
       <Space className="spirit-module-head__actions">
+        <Button className="spirit-ai-button" disabled={!selectedChapter || profileLoading}
+          onClick={() => {
+            setWritingInput(undefined);
+            if (activeTab === 'flow' && selectedScene) setSceneBodyRecapDialog({ mode: 'scene_version' });
+            else if (activeTab === 'flow' && chapterScenes.length === 0) setSceneAiMode('chapter_scenes');
+            else setChapterAiMode('chapter_version');
+          }}>请书灵{activeTab === 'flow' && selectedScene ? '起草本场' : activeTab === 'flow' && chapterScenes.length === 0 ? '拆解场景' : '起草正文'}</Button>
         <SpiritPrimaryButton icon={<IconPlus />} onClick={() => setEditingChapter({ mode: 'create' })}>新增章节</SpiritPrimaryButton>
       </Space>
     </section>
@@ -579,6 +591,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
 
           <div id={`chapter-panel-${activeTab}`} role="tabpanel" aria-labelledby={`chapter-tab-${activeTab}`}>
           {activeTab === 'flow' ? <WritingFlowPanel
+            projectId={projectId} chapterId={selectedChapter.id}
             loading={progressLoading}
             scenes={visibleScenes}
             allScenes={chapterScenes}
@@ -613,8 +626,8 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
             hasPendingSceneHandoffDraft={Boolean(pendingSceneHandoffDraft)}
             onAiBreakdownChapter={() => setSceneAiMode('chapter_scenes')}
             onAiGenerateScenePlan={() => setSceneAiMode('scene_plan')}
-            onAiGenerateSceneVersion={() => setSceneBodyRecapDialog({ mode: 'scene_version' })}
-            onAiGenerateSceneRecap={(scope) => setSceneBodyRecapDialog({ mode: 'scene_recap', scope })}
+            onAiGenerateSceneVersion={() => { setWritingInput(undefined); setSceneBodyRecapDialog({ mode: 'scene_version' }); }}
+            onAiGenerateSceneRecap={(scope) => { setWritingInput(undefined); setSceneBodyRecapDialog({ mode: 'scene_recap', scope }); }}
             onSelectScene={selectScene}
             onCreateScene={() => { if (selectedChapter) setEditingScene({ mode: 'create', chapterId: selectedChapter.id }); }}
             onEditScene={(scene) => setEditingScene({ mode: 'edit', scene, chapterId: scene.chapterId })}
@@ -635,13 +648,13 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
               if (ok && action === 'confirm') setStampedSceneResourceId(item.id);
             }}
           /> : null}
-          {activeTab === 'body' ? <ChapterBodyPanel content={draftContent} setContent={(content) => editBody({ content })} changeSummary={draftSummary} setChangeSummary={(summary) => editBody({ summary })} saveAndActivate={saveAndActivate} setSaveAndActivate={setSaveAndActivate} saving={savingVersion} onSave={() => handleSaveVersion(saveAndActivate)} currentVersion={currentVersion} includeSceneTitles={includeSceneTitles} setIncludeSceneTitles={setIncludeSceneTitles} assembleActivate={assembleActivate} setAssembleActivate={setAssembleActivate} assembling={assembling} onAssemble={handleAssembleFromScenes} hardBlockerCount={currentProgress?.hardBlockers.length ?? 0} hasPendingChapterVersionDraft={Boolean(pendingChapterVersionDraft)} hasPendingChapterSummaryDraft={Boolean(pendingChapterSummaryDraft)} onOpenChapterVersionAi={() => setChapterAiMode('chapter_version')} onOpenChapterSummaryAi={() => setChapterAiMode('chapter_summary')} /> : null}
+          {activeTab === 'body' ? <ChapterBodyPanel projectId={projectId} chapterId={selectedChapter.id} content={draftContent} setContent={(content) => editBody({ content })} changeSummary={draftSummary} setChangeSummary={(summary) => editBody({ summary })} saveAndActivate={saveAndActivate} setSaveAndActivate={setSaveAndActivate} saving={savingVersion} onSave={() => handleSaveVersion(saveAndActivate)} currentVersion={currentVersion} includeSceneTitles={includeSceneTitles} setIncludeSceneTitles={setIncludeSceneTitles} assembleActivate={assembleActivate} setAssembleActivate={setAssembleActivate} assembling={assembling} onAssemble={handleAssembleFromScenes} hardBlockerCount={currentProgress?.hardBlockers.length ?? 0} hasPendingChapterVersionDraft={Boolean(pendingChapterVersionDraft)} hasPendingChapterSummaryDraft={Boolean(pendingChapterSummaryDraft)} onOpenChapterVersionAi={(input) => { setWritingInput(input); setChapterAiMode('chapter_version'); }} onOpenChapterSummaryAi={(input) => { setWritingInput(input); setChapterAiMode('chapter_summary'); }} /> : null}
           {activeTab === 'summaries' ? editingSummary ? <ChapterInlineEditor key={editingSummary.formKey}
             title={editingSummary.mode === 'create' ? '新增章节摘要' : '编辑章节摘要'}
             dirty={unsavedGuard.isDirty('summary')} saving={summarySaving} error={inlineError}
             onSave={saveSummary} onClose={closeInlineSummary}>
             <ChapterSummaryForm editing={editingSummary} setFormApi={setSummaryFormApi} onDirty={markSummaryDirty} />
-          </ChapterInlineEditor> : <ChapterSummaryPanel summaries={profile?.summaries ?? []} currentSummary={profile?.currentSummary} currentVersionId={profile?.chapter.currentVersionId ?? selectedChapter.currentVersionId} rollingUp={rollingUpSummary} stampedSummaryId={stampedSummaryId} hasPendingSummaryDraft={Boolean(pendingChapterSummaryDraft)} onOpenSummaryAi={() => setChapterAiMode('chapter_summary')} onCreate={() => { clearInlineError(); setEditingSummary({ mode: 'create', chapterId: selectedChapter.id, currentVersionId: selectedChapter.currentVersionId, formKey: `summary-${++editorSequence.current}` }); }} onEdit={(summary) => { clearInlineError(); setEditingSummary({ mode: 'edit', summary, chapterId: selectedChapter.id, formKey: `summary-${++editorSequence.current}` }); }} onAction={async (summary, action) => {
+          </ChapterInlineEditor> : <ChapterSummaryPanel summaries={profile?.summaries ?? []} currentSummary={profile?.currentSummary} currentVersionId={profile?.chapter.currentVersionId ?? selectedChapter.currentVersionId} rollingUp={rollingUpSummary} stampedSummaryId={stampedSummaryId} hasPendingSummaryDraft={Boolean(pendingChapterSummaryDraft)} onOpenSummaryAi={() => { setWritingInput(undefined); setChapterAiMode('chapter_summary'); }} onCreate={() => { clearInlineError(); setEditingSummary({ mode: 'create', chapterId: selectedChapter.id, currentVersionId: selectedChapter.currentVersionId, formKey: `summary-${++editorSequence.current}` }); }} onEdit={(summary) => { clearInlineError(); setEditingSummary({ mode: 'edit', summary, chapterId: selectedChapter.id, formKey: `summary-${++editorSequence.current}` }); }} onAction={async (summary, action) => {
             const ok = await handleSummaryAction(summary, action);
             if (ok && action === 'confirm') setStampedSummaryId(summary.id);
           }} onRollup={handleRollupSummaryFromScenes} /> : null}
@@ -698,6 +711,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
         scene={selectedScene}
         existingSceneCount={chapterScenes.length}
         hasCurrentPlan={Boolean(selectedSceneProfile?.currentPlan)}
+        currentPlan={selectedSceneProfile?.currentPlan}
         pendingDraft={sceneAiMode === 'chapter_scenes' ? pendingChapterScenesDraft : pendingScenePlanDraft}
         characterOptions={characterOptions}
         locationOptions={locationOptions}
@@ -709,6 +723,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
 
     {selectedChapter && selectedScene && sceneBodyRecapDialog ? (
       <ChapterSceneBodyRecapDialog
+        writingInput={writingInput}
         visible
         request={sceneBodyRecapDialog}
         projectId={projectId}
@@ -719,8 +734,8 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
         pendingVersionDraft={pendingSceneVersionDraft}
         pendingSummaryDraft={pendingSceneSummaryDraft}
         pendingHandoffDraft={pendingSceneHandoffDraft}
-        onClose={() => setSceneBodyRecapDialog(undefined)}
-        onSwitchRequest={(next) => setSceneBodyRecapDialog(next)}
+        onClose={() => { setWritingInput(undefined); setSceneBodyRecapDialog(undefined); }}
+        onSwitchRequest={(next) => { setWritingInput(undefined); setSceneBodyRecapDialog(next); }}
         onDraftsChanged={syncDraftsChanged}
         onApplied={refreshAfterDraftApply}
       />
@@ -728,6 +743,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
 
     {selectedChapter && chapterAiMode ? (
       <ChapterChapterAiDialog
+        writingInput={writingInput}
         visible
         mode={chapterAiMode}
         projectId={projectId}
@@ -737,8 +753,8 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
         hasDirtyBody={hasDirtyBody}
         pendingVersionDraft={pendingChapterVersionDraft}
         pendingSummaryDraft={pendingChapterSummaryDraft}
-        onClose={() => setChapterAiMode(undefined)}
-        onSwitchMode={(next) => setChapterAiMode(next)}
+        onClose={() => { setWritingInput(undefined); setChapterAiMode(undefined); }}
+        onSwitchMode={(next) => { setWritingInput(undefined); setChapterAiMode(next); }}
         onDraftsChanged={syncDraftsChanged}
         onApplied={refreshAfterDraftApply}
       />

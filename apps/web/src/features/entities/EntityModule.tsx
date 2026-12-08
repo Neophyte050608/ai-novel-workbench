@@ -4,6 +4,7 @@ import { Button, Form, Input, Notification, Popconfirm, Select, Skeleton, Space,
 import { IconDelete, IconEdit, IconPlus, IconSearch } from '@douyinfe/semi-icons';
 import { missingStoryFields, storyCharacterFields, storyLocationFields } from '@ai-novel/shared-types';
 import { publishBookSpiritContext, subscribeBookSpiritCommand } from '../../shared/book-spirit/bookSpiritBus';
+import { spiritDropAttributes } from '../../shared/book-spirit/bookSpiritDrop';
 import { t } from '../../shared/i18n';
 import { statusLabel } from '../../shared/i18n/status';
 import { BookSpiritInlineEmpty, SheenCard, SpiritSealTag, EmptyFieldsFold, ImportanceTicks, ReadingField } from '../../shared/ui/book-spirit';
@@ -153,7 +154,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
     </section>
     {!isLocation ? <><ReadonlyRelationSummary groups={selectedRelationSummaryGroups} values={selected.fields} /><SubResourceSections projectId={projectId} parentId={selected.id} configs={relationSubResources} onChanged={isFaction ? state.actions.profileChanged : undefined} /></> : null}
   </> : null;
-  return <div className={isCharacter ? "spirit-character-directory" : "spirit-world-directory"} data-entity-kind={config.kind}><ModuleShell kicker="世界脉络" title={isCharacter ? "人物名录" : isFaction ? "势力关系" : config.title} description={config.description} action={<Space wrap>{isCharacter && onOpenRelationships ? <Button onClick={onOpenRelationships}>全书关系脉络</Button> : null}{onAiCompose && (isCharacter || isLocation) && <Button className="spirit-ai-button" onClick={onAiCompose}>AI 构思{isCharacter ? '人物' : '地点'}</Button>}<Button theme="solid" type="primary" icon={isLocation ? undefined : <IconPlus />} onClick={handleAdd}>{config.addLabel}</Button></Space>} note={moduleNote}>
+  return <div className={isCharacter ? "spirit-character-directory" : "spirit-world-directory"} data-entity-kind={config.kind}><ModuleShell kicker="世界脉络" title={isCharacter ? "人物名录" : isFaction ? "势力关系" : config.title} description={config.description} action={<Space wrap>{isCharacter && onOpenRelationships ? <Button onClick={onOpenRelationships}>全书关系脉络</Button> : null}{(isCharacter || isLocation) && (canAiComplete || onAiCompose) && <Button className="spirit-ai-button" disabled={Boolean(editing)} onClick={canAiComplete ? () => { setDetailTab('overview'); setCompletionTrigger((value) => value + 1); } : onAiCompose}>请书灵{canAiComplete ? '补全当前' : '构思'}{isCharacter ? '人物' : '地点'}</Button>}<Button theme="solid" type="primary" icon={isLocation ? undefined : <IconPlus />} onClick={handleAdd}>{config.addLabel}</Button></Space>} note={moduleNote}>
     {!isLocation ? <SheenCard className="spirit-entity-filter">
       <Space wrap spacing={8} style={{ width: '100%', rowGap: 8 }}>
         <Input aria-label={`搜索${config.title}`} prefix={<IconSearch />} placeholder={t('modules.searchPlaceholder')} value={query} onChange={setQuery} style={{ width: 260 }} />
@@ -177,6 +178,9 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
           ? <EntityTree records={records} fullTree={hierarchy} selectedPath={selectedPath} visibleRecords={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} config={config} onSelect={handleSelectRecord} empty={listEmpty} />
           : loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : visibleRecords.length === 0 ? listEmpty : isCharacter ? <CharacterRoster records={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} totalCount={records.length} sort={rosterSort} view={rosterView} onSelect={handleSelectRecord} onClear={clearFilter} /> : <GenericEntityRoster records={visibleRecords} selectedId={selected?.id} query={query} sort={rosterSort} onSelect={handleSelectRecord} />)}
       </SheenCard>
+      <div style={{ minWidth: 0 }} {...selected && aiCompletionKind && canAiComplete && !editing && activeTab === 'overview'
+        ? spiritDropAttributes(projectId, 'entity', `请书灵补全「${selected.name}」`,
+          { section: aiCompletionKind, action: 'entity-complete', targetId: selected.id }) : {}}>
       <SheenCard className="spirit-entity-detail">
         {!selected ? detailEmpty : <>
           {usesEntityTree ? <EntityBreadcrumb path={selectedPath} selected={selected} showRoot={isLocation} onSelect={handleSelectRecord} /> : null}
@@ -204,6 +208,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
           </>}
         </>}
       </SheenCard>
+      </div>
     </div>
     {characterCreating && <EditorDialog title="新增人物" visible onCancel={handleCancelEdit} size="wide" footer={<Space><Button onClick={handleCancelEdit}>取消</Button><Button theme="solid" loading={saving} disabled={saving} onClick={handleSave}>创建人物</Button></Space>}>
       {characterCreating && <><CharacterFieldEditor editor={state.editor} />{state.editor.error && <p role="alert">{state.editor.error}</p>}</>}

@@ -1,0 +1,30 @@
+[data-spirit-drop-target="true"].is-spirit-drop-active {
+  outline: 2px dashed color-mix(in srgb, var(--spirit-lilac) 78%, var(--spirit-gold));
+  outline-offset: 4px;
+  box-shadow: 0 0 0 7px var(--spirit-lilac-soft), var(--spirit-shadow-gold);
+  background-color: color-mix(in srgb, var(--spirit-lilac-soft) 60%, var(--spirit-paper));
+}
+
+.spirit-drop-sense {
+  position: fixed;
+  z-index: 175;
+  pointer-events: none;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border: 1px solid var(--spirit-lilac-border);
+  border-radius: 999px;
+  background: var(--spirit-paper);
+  color: var(--spirit-ink);
+  box-shadow: var(--spirit-shadow-lilac);
+  font: 12px/1.6 var(--spirit-font-serif);
+  transform: translate(-50%, -100%);
+}
+.spirit-drop-sense::before {
+  content: '✦';
+  margin-right: 6px;
+  color: var(--spirit-lilac);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-spirit-drop-target="true"].is-spirit-drop-active { transition: none; }
+}

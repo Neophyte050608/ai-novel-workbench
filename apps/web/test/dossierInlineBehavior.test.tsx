@@ -165,6 +165,24 @@ test('field generation is scoped and never overwrites the original before adopti
   assert.equal(onApplied.mock.callCount(), 1);
 });
 
+test('declared dossier field command opens a real scoped suggestion without applying it', async () => {
+  const bus = await import('../src/shared/book-spirit/bookSpiritBus');
+  const createProjectProfileDraft = mock.fn(async () => draft);
+  const applyAiDraft = mock.fn(async () => draft);
+  const { container } = render(<ProjectDossier project={project} onSave={async () => {}}
+    onProjectApplied={async () => {}} onDelete={() => {}}
+    draftApi={draftApi({ createProjectProfileDraft, applyAiDraft })} />);
+  const target = container.querySelector('[data-spirit-drop-target="true"][data-spirit-drop-label*="简介"]');
+  assert.ok(target);
+  const command = JSON.parse(target.getAttribute('data-spirit-drop-payload')!);
+  act(() => { bus.dispatchBookSpiritCommand(project.id, command); });
+  await waitFor(() => assert.equal(createProjectProfileDraft.mock.callCount(), 1));
+  assert.deepEqual(createProjectProfileDraft.mock.calls[0].arguments[1].fieldKeys, ['summary']);
+  assert.ok(screen.getByRole('region', { name: '简介书灵建议' }));
+  assert.equal(project.summary, '原有简介');
+  assert.equal(applyAiDraft.mock.callCount(), 0);
+});
+
 test('field adoption rejects a changed baseline and preserves the suggestion', async () => {
   const applyAiDraft = mock.fn(async () => draft);
   const api = draftApi({ applyAiDraft });

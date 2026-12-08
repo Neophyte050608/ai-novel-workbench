@@ -1,8 +1,17 @@
 import type { WorkspaceSection } from '../navigation/workspaceLocation';
 
+/** Author input for an existing generation session; never a local replacement request. */
+export type BookSpiritWritingInput = {
+  instruction?: string;
+  originalText?: string;
+  writeMode?: 'draft' | 'polish' | 'rewrite';
+};
+
 export type BookSpiritCommand =
   | { section: 'info'; action: 'dossier-ai'; intent?: 'revise' | 'reimagine'; draftId?: string }
+  | { section: 'info'; action: 'dossier-field'; fieldKey: string }
   | { section: 'preparation'; action: 'story-entities'; kind: 'characters' | 'locations'; quickEntry?: boolean }
+  | { section: 'preparation'; action: 'story-draft'; draftId: string }
   | { section: 'planning'; action: 'planning-ai'; mode: 'volumes' | 'chapter_plans' | 'chapter_plan'; volumeId?: string; planId?: string }
   | {
       section: 'chapters';
@@ -11,7 +20,7 @@ export type BookSpiritCommand =
       recapScope?: 'both' | 'summary' | 'handoff';
       chapterId?: string;
       sceneId?: string;
-    }
+    } & BookSpiritWritingInput
   | { section: 'characters' | 'locations'; action: 'entity-complete'; targetId?: string };
 
 export type BookSpiritContextSnapshot = {
@@ -42,6 +51,46 @@ export type BookSpiritActivityEvent =
   | { type: 'streams-changed'; activeCount: number }
   | { type: 'drafts-changed'; projectId: string }
   | { type: 'happy'; projectId: string };
+
+export type BookSpiritSheetRect = { left: number; top: number; width: number; height: number };
+export type BookSpiritCoWritingState =
+  | { open: true; sheetId: string; projectId: string; sheetRect: BookSpiritSheetRect; streaming: boolean; label: string }
+  | { open: false; sheetId: string; projectId: string };
+type OpenCoWritingState = Extract<BookSpiritCoWritingState, { open: true }>;
+const coWritingSheets = new Map<string, OpenCoWritingState>();
+const coWritingListeners = new Set<() => void>();
+
+export function publishBookSpiritCoWritingState(state: BookSpiritCoWritingState) {
+  const key = `${state.projectId}:${state.sheetId}`;
+  if (state.open) coWritingSheets.set(key, state);
+  else coWritingSheets.delete(key);
+  for (const listener of [...coWritingListeners]) listener();
+}
+
+export function getBookSpiritCoWritingState(projectId: string): OpenCoWritingState | undefined {
+  return [...coWritingSheets.values()].filter((sheet) => sheet.projectId === projectId).at(-1);
+}
+
+export function subscribeBookSpiritCoWritingState(listener: () => void): () => void {
+  coWritingListeners.add(listener);
+  return () => { coWritingListeners.delete(listener); };
+}
+
+/** Viewport rect of the desk companion, so surfaces sharing the viewport can keep clear of it without importing the feature. */
+export type BookSpiritDockRect = { left: number; top: number; width: number; height: number };
+let dockRect: BookSpiritDockRect | undefined;
+const dockRectListeners = new Set<(rect: BookSpiritDockRect | undefined) => void>();
+
+export function publishBookSpiritDockRect(rect: BookSpiritDockRect | undefined) {
+  dockRect = rect;
+  for (const listener of [...dockRectListeners]) listener(rect);
+}
+
+export function subscribeBookSpiritDockRect(listener: (rect: BookSpiritDockRect | undefined) => void): () => void {
+  dockRectListeners.add(listener);
+  listener(dockRect);
+  return () => { dockRectListeners.delete(listener); };
+}
 
 type CommandListener = (command: BookSpiritCommand) => void;
 type ContextListener = (snapshot: BookSpiritContextSnapshot | undefined) => void;
@@ -187,10 +236,14 @@ export function subscribeBookSpiritActivity(listener: ActivityListener): () => v
 }
 
 export function resetBookSpiritBusForTests() {
+  coWritingSheets.clear();
+  coWritingListeners.clear();
   commandListeners.clear();
   contextByProject.clear();
   contextListeners.clear();
   activeStreams.clear();
   activityListeners.clear();
   queuedCommand = undefined;
+  dockRect = undefined;
+  dockRectListeners.clear();
 }

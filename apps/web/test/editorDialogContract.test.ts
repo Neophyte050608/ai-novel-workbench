@@ -9,7 +9,8 @@ function sources(path: URL): string[] {
 test('business editors use shared centered dialogs, never SideSheet or Drawer', () => {
   const source = sources(new URL('../src/features/', import.meta.url)).join('\n');
   assert.doesNotMatch(source, /\bSideSheet\b|<Drawer\b/);
-  assert.equal((source.match(/<EditorDialog\b/g) ?? []).length, 19);
+  assert.equal((source.match(/<EditorDialog\b/g) ?? []).length, 12);
+  assert.equal((source.match(/<SpiritTracingSheet\b/g) ?? []).length, 7);
   const chapterEditor = readFileSync(new URL('../src/features/chapters/ChapterWorkspace.tsx', import.meta.url), 'utf8');
   assert.match(chapterEditor, /InlinePaperEditor/);
 });

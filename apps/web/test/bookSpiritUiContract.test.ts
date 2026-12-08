@@ -170,7 +170,8 @@ test('workbench uses a canvas shell and item seals without an extra rail thread'
   assert.match(workbenchShell, /spirit-workbench-nav__item/);
   assert.match(workbenchShell, /spirit-workbench-current-book/);
   assert.doesNotMatch(workbenchShell, /spirit-workbench-focus-card/);
-  assert.match(workspace, /spirit-workbench-companion/);
+  assert.match(workspace, /spirit-workbench-spirit-lite/);
+  assert.doesNotMatch(workspace, /BookSpiritAvatar|topbarExtra=/);
   assert.match(appCss, /\.spirit-workbench-shell \{[\s\S]*?var\(--spirit-canvas\)/);
   assert.match(appCss, /\.spirit-workbench-content \{[^}]*background:\s*transparent/);
   assert.doesNotMatch(appCss, /\.spirit-workbench-shell \{[\s\S]*?box-shadow:\s*var\(--spirit-shadow-md\)/);

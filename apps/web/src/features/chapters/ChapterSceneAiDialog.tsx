@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import './chapterTracingSheet.css';
 import { Button, Checkbox, Input, InputNumber, Notification, Popconfirm, Select, Space, TextArea, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconPlus } from '@douyinfe/semi-icons';
-import { EditorDialog } from '../../shared/ui/workbench/EditorDialog';
+import { SpiritTracingSheet } from '../../shared/ui/workbench/SpiritTracingSheet';
 import { StreamingPreview } from '../../shared/ui/workbench/StreamingPreview';
 import { GenerationSources } from '../../shared/ui/workbench/GenerationSources';
 import { AiInstructionInput } from '../../shared/ui/workbench/AiInstructionInput';
@@ -18,7 +19,7 @@ import {
 import { useGenerationStream } from '../ai-drafts/useGenerationStream';
 import type { ChapterSceneDraftItem, GeneratedDraft, ScenePlanDraftPayload } from '../ai-drafts/types';
 import type { Chapter } from './types';
-import type { Scene } from '../scenes/types';
+import type { Scene, ScenePlan } from '../scenes/types';
 import {
   buildSceneGenerationSources,
   chapterScenesPreviewGroups,
@@ -47,6 +48,7 @@ export interface ChapterSceneAiDialogProps {
   scene?: Scene;
   existingSceneCount: number;
   hasCurrentPlan?: boolean;
+  currentPlan?: ScenePlan | null;
   pendingDraft?: GeneratedDraft;
   characterOptions: OptionItem[];
   locationOptions: OptionItem[];
@@ -70,6 +72,7 @@ function ChapterSceneAiDialogBody({
   scene,
   existingSceneCount,
   hasCurrentPlan,
+  currentPlan,
   pendingDraft,
   characterOptions,
   locationOptions,
@@ -315,18 +318,33 @@ function ChapterSceneAiDialogBody({
     : `书灵策划 · #${scene!.orderIndex} ${scene!.title || '未命名场景'}`;
 
   return (
-    <EditorDialog
+    <SpiritTracingSheet
       title={dialogTitle}
       visible
+      projectId={projectId}
+      contextLabel="场景策划 · 灵光待审"
+      streaming={stream.active}
+      closeDisabled={Boolean(busyAction)}
+      dirty={dirty}
+      compareSlot={!isBreakdown && currentPlan ? <div><h3>当前场景计划</h3>{scenePlanFieldMeta.map(({ key, label }) => <section key={key}><h4>{label}</h4><p>{String(currentPlan[key as keyof ScenePlan] ?? '')}</p></section>)}</div> : undefined}
+      ribbonSlot={<div className="spirit-scene-ai-ribbon">
+        <AiInstructionInput label={showReviewView ? '重拟批注' : '递笺要求'} rows={1}
+          value={showReviewView ? feedback : instruction} onChange={showReviewView ? setFeedback : setInstruction}
+          disabled={stream.active || Boolean(busyAction)} placeholder="交代本场目标与节奏…" />
+        <GenerationSources sources={sources} title="金线参考" />
+        <Button className="spirit-ai-button" size="small" disabled={Boolean(busyAction) || (showReviewView && !feedback.trim())}
+          onClick={() => { if (stream.active) void stream.stop(); else if (showReviewView) void handleRegenerateWithFeedback(); else void handleStartFresh(); }}>
+          {stream.active ? '停止生成' : showReviewView ? '按批注重拟' : isBreakdown ? '开始拆解本章场景' : '开始生成场景计划'}
+        </Button>
+      </div>}
       onCancel={onClose}
-      size="reading"
-      footer={showReviewView ? (
+      footer={showReviewView ? (requestClose) => (
         <div className="spirit-scene-ai-footer">
           <Popconfirm title="确认丢弃这份草案？" content="丢弃后不会写入正文，也不会物理删除记录。" onConfirm={handleDiscard}>
             <Button type="danger" theme="borderless" loading={busyAction === 'discard'} disabled={Boolean(busyAction)}>丢弃草案</Button>
           </Popconfirm>
           <Space wrap>
-            <Button onClick={onClose} disabled={Boolean(busyAction)}>稍后处理</Button>
+            <Button onClick={requestClose} disabled={Boolean(busyAction)}>稍后处理</Button>
             <Button onClick={handleSaveEdits} loading={busyAction === 'save'} disabled={Boolean(busyAction) || !dirty}>保存草案修改</Button>
             <SpiritPrimaryButton
               onClick={handleApply}
@@ -533,33 +551,15 @@ function ChapterSceneAiDialogBody({
               </div>
             ) : null}
 
-            <AiInstructionInput
-              label={isBreakdown ? '拆解要求与节奏偏好（可选）' : '本场计划侧重点（可选）'}
-              value={instruction}
-              onChange={setInstruction}
-              rows={4}
-              placeholder={isBreakdown
-                ? '例如：开篇先压低氛围，第二场让林砚与旧友正面交锋，结尾留出船队提前离港的悬念。'
-                : '例如：重点写清林砚如何识破假账本，把人物犹豫和最终决定写具体。'}
-            />
-
-            <GenerationSources
-              sources={sources}
-              title="本次参考资料"
-              description="系统将基于以上已确认记录生成草案；未确认草稿不会自动混入正史。"
-            />
-
             <div className="spirit-scene-ai-compose-actions">
               {activeDraft ? (
                 <Button theme="borderless" onClick={() => setFreshMode(false)}>返回已有待审草案</Button>
               ) : <span />}
-              <SpiritPrimaryButton onClick={handleStartFresh}>
-                {isBreakdown ? '开始拆解本章场景' : '开始生成场景计划'}
-              </SpiritPrimaryButton>
+              <Text type="tertiary">在上方递笺，结果先存为待审灵稿。</Text>
             </div>
           </div>
         )}
       </div>
-    </EditorDialog>
+    </SpiritTracingSheet>
   );
 }

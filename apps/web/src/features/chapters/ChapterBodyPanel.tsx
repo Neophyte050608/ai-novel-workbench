@@ -3,10 +3,15 @@ import { SpiritPrimaryButton, SpiritSealTag } from '../../shared/ui/book-spirit'
 import type { SceneProgress } from './writingModels';
 import type { Chapter, ChapterProfile, ChapterVersion } from './types';
 import { countWords, formatDate, inputStyle, shortId, textareaStyle } from './chapterDisplay';
+import { spiritDropAttributes } from '../../shared/book-spirit/bookSpiritDrop';
+import type { BookSpiritWritingInput } from '../../shared/book-spirit/bookSpiritBus';
+import { SpiritSelectionSurface } from '../../shared/ui/book-spirit/SpiritSelectionSurface';
 
 const { Text, Paragraph } = Typography;
 
-export function ChapterBodyPanel({ content, setContent, changeSummary, setChangeSummary, saveAndActivate, setSaveAndActivate, saving, onSave, currentVersion, includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, onAssemble, hardBlockerCount, hasPendingChapterVersionDraft, hasPendingChapterSummaryDraft, onOpenChapterVersionAi, onOpenChapterSummaryAi }: {
+export function ChapterBodyPanel({ content, setContent, changeSummary, setChangeSummary, saveAndActivate, setSaveAndActivate, saving, onSave, currentVersion, includeSceneTitles, setIncludeSceneTitles, assembleActivate, setAssembleActivate, assembling, onAssemble, hardBlockerCount, hasPendingChapterVersionDraft, hasPendingChapterSummaryDraft, onOpenChapterVersionAi, onOpenChapterSummaryAi, projectId, chapterId }: {
+  projectId?: string;
+  chapterId?: string;
   content: string;
   setContent: (value: string) => void;
   changeSummary: string;
@@ -25,11 +30,16 @@ export function ChapterBodyPanel({ content, setContent, changeSummary, setChange
   hardBlockerCount: number;
   hasPendingChapterVersionDraft?: boolean;
   hasPendingChapterSummaryDraft?: boolean;
-  onOpenChapterVersionAi?: () => void;
-  onOpenChapterSummaryAi?: () => void;
+  onOpenChapterVersionAi?: (input?: BookSpiritWritingInput) => void;
+  onOpenChapterSummaryAi?: (input?: BookSpiritWritingInput) => void;
 }) {
   return <div className="spirit-chapter-body-stack">
-    <section className="spirit-manuscript-sheet">
+    <section className="spirit-manuscript-sheet"
+      {...projectId && chapterId && !saving && !assembling ? spiritDropAttributes(projectId, 'chapter-body',
+        content.trim() ? '润色当前正文' : '按计划起草正文', {
+          section: 'chapters', action: 'chapter-ai', mode: 'chapter_version', chapterId,
+          writeMode: content.trim() ? 'polish' : 'draft', originalText: content,
+        }) : {}}>
       <div className="spirit-manuscript-sheet__meta">
         <div className="spirit-manuscript-sheet__meta-info">
           <SpiritSealTag tone="gold">字数 {countWords(content)}</SpiritSealTag>
@@ -38,12 +48,12 @@ export function ChapterBodyPanel({ content, setContent, changeSummary, setChange
         {onOpenChapterVersionAi || onOpenChapterSummaryAi ? (
           <div className="spirit-manuscript-sheet__meta-actions">
             {onOpenChapterVersionAi ? (
-              <Button size="small" className="spirit-scene-ai-trigger" onClick={onOpenChapterVersionAi}>
+              <Button size="small" theme="borderless" className="spirit-scene-ai-trigger" onClick={() => onOpenChapterVersionAi()}>
                 {hasPendingChapterVersionDraft ? '审阅正文草案' : currentVersion ? 'AI 衔接·润色正文' : 'AI 起草章节'}
               </Button>
             ) : null}
             {onOpenChapterSummaryAi && (currentVersion || hasPendingChapterSummaryDraft) ? (
-              <Button size="small" className="spirit-scene-ai-trigger" onClick={onOpenChapterSummaryAi}>
+              <Button size="small" theme="borderless" className="spirit-scene-ai-trigger" onClick={() => onOpenChapterSummaryAi()}>
                 {hasPendingChapterSummaryDraft ? '审阅摘要草案' : 'AI 提炼章节摘要'}
               </Button>
             ) : null}
@@ -52,7 +62,9 @@ export function ChapterBodyPanel({ content, setContent, changeSummary, setChange
       </div>
       <div className="spirit-manuscript-sheet__editor">
         <Text id="chapter-body-content-help" className="spirit-chapter-visually-hidden">这里是读者最终看到的章节正文。保存会生成新的章节版本，不会覆盖历史版本。</Text>
-        <textarea id="chapter-body-content" aria-label="章节正文" className="spirit-manuscript-textarea" value={content} onChange={(event) => setContent(event.target.value)} aria-describedby="chapter-body-content-help" style={textareaStyle('52vh')} />
+        <SpiritSelectionSurface originalText={content} onPolish={onOpenChapterVersionAi} onSummary={onOpenChapterSummaryAi}>
+          <textarea id="chapter-body-content" aria-label="章节正文" className="spirit-manuscript-textarea" value={content} onChange={(event) => setContent(event.target.value)} aria-describedby="chapter-body-content-help" style={textareaStyle('52vh')} />
+        </SpiritSelectionSurface>
       </div>
       <div className="spirit-inkstone-bar">
         <div className="spirit-inkstone-bar__summary">

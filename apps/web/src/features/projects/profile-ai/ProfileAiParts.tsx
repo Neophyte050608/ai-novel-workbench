@@ -26,6 +26,7 @@ export function GenerationScopeChoice({ selectedIds, onToggle, disabled = false 
 }
 
 type ReviewProps = {
+  showOriginal?: boolean;
   disabled?: boolean;
   mode?: 'create' | 'revise';
   project?: unknown;
@@ -36,7 +37,7 @@ type ReviewProps = {
   onDecisionChange: (key: ProjectProfileDraftFieldKey, decision: ProjectProfileDraftDecision) => void;
 };
 
-export function ProjectProfileDraftReviewColumn({ mode = 'revise', activeDraft, editorState, onValueChange, onDecisionChange, disabled = false }: ReviewProps) {
+export function ProjectProfileDraftReviewColumn({ mode = 'revise', activeDraft, editorState, onValueChange, onDecisionChange, disabled = false, showOriginal = true }: ReviewProps) {
   const [editingKey, setEditingKey] = useState<ProjectProfileDraftFieldKey>();
   const metadata = readProfileReviewMetadata(activeDraft);
   const payload = activeDraft?.payload && typeof activeDraft.payload === 'object' ? activeDraft.payload as Record<string, unknown> : {};
@@ -75,7 +76,7 @@ export function ProjectProfileDraftReviewColumn({ mode = 'revise', activeDraft, 
             <Button size="small" disabled={disabled} onClick={() => setEditingKey(editing ? undefined : field.key)}>{editing ? '完成编辑' : '编辑'}</Button>
           </Space></header>
           {mode === 'create' ? <div className="profile-ai-proposal">{editControl ?? <p>{value || '未提供内容'}</p>}</div>
-            : <div className="profile-ai-diff"><DiffPanel title="当前" value={editorState.currentValues[field.key]} /><DiffPanel title="建议" value={!value.trim() && editorState.clearFieldKeys?.includes(field.key) ? '清空此项内容' : value} editControl={editControl} /></div>}
+            : <div className={showOriginal ? 'profile-ai-diff' : 'profile-ai-proposal'}>{showOriginal && <DiffPanel title="当前" value={editorState.currentValues[field.key]} />}<DiffPanel title="建议" value={!value.trim() && editorState.clearFieldKeys?.includes(field.key) ? '清空此项内容' : value} editControl={editControl} /></div>}
         </article>;
       })}
     </div>

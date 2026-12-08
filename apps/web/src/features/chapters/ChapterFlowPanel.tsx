@@ -7,6 +7,9 @@ import type { Scene, SceneHandoff, ScenePlan, SceneProfile, SceneSummary, SceneV
 import { displayValue, type SceneDetailTab, type SceneResourceItem, type SceneResourceKind } from './writingModels';
 import { EmptyState } from './ChapterWorkspaceParts';
 import { countWords, entityLabel, shortText, versionLabel } from './chapterDisplay';
+import { dispatchBookSpiritCommand } from '../../shared/book-spirit/bookSpiritBus';
+import { spiritDropAttributes } from '../../shared/book-spirit/bookSpiritDrop';
+import { SpiritSelectionSurface } from '../../shared/ui/book-spirit/SpiritSelectionSurface';
 
 const { Title, Text, Paragraph } = Typography;
 const sceneTabs: SceneDetailTab[] = ['plan', 'version', 'summary', 'handoff'];
@@ -15,7 +18,9 @@ export function ChapterFlowPanel({ sceneList, sceneResourcePanel, assemblyAction
   return <div className="writing-flow-grid"><div>{sceneList}</div><div>{sceneResourcePanel}</div>{assemblyActions}</div>;
 }
 
-export function WritingFlowPanel({ loading, scenes, allScenes, profiles, selectedScene, selectedSceneProfile, sceneTab, setSceneTab, sceneFilter, setSceneFilter, plans, versions, summaries, handoffs, inlineEditor, stampedResourceId, hasPendingBreakdownDraft, hasPendingScenePlanDraft, hasPendingSceneVersionDraft, hasPendingSceneSummaryDraft, hasPendingSceneHandoffDraft, onAiBreakdownChapter, onAiGenerateScenePlan, onAiGenerateSceneVersion, onAiGenerateSceneRecap, onSelectScene, onCreateScene, onEditScene, onDeleteScene, onCreateResource, onEditResource, onDeleteResource, onActivateResource, onLifecycle }: {
+export function WritingFlowPanel({ loading, scenes, allScenes, profiles, selectedScene, selectedSceneProfile, sceneTab, setSceneTab, sceneFilter, setSceneFilter, plans, versions, summaries, handoffs, inlineEditor, stampedResourceId, hasPendingBreakdownDraft, hasPendingScenePlanDraft, hasPendingSceneVersionDraft, hasPendingSceneSummaryDraft, hasPendingSceneHandoffDraft, onAiBreakdownChapter, onAiGenerateScenePlan, onAiGenerateSceneVersion, onAiGenerateSceneRecap, onSelectScene, onCreateScene, onEditScene, onDeleteScene, onCreateResource, onEditResource, onDeleteResource, onActivateResource, onLifecycle, projectId, chapterId }: {
+  projectId?: string;
+  chapterId?: string;
   loading: boolean;
   scenes: Scene[];
   allScenes: Scene[];
@@ -62,7 +67,7 @@ export function WritingFlowPanel({ loading, scenes, allScenes, profiles, selecte
           <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'no-handoff'} onClick={() => setSceneFilter('no-handoff')}>缺交接</Button>
         </div>
         <Space spacing={6}>
-          {onAiBreakdownChapter ? <Button size="small" className="spirit-scene-ai-trigger" onClick={onAiBreakdownChapter}>{hasPendingBreakdownDraft ? '审阅拆场草案' : 'AI 拆解本章场景'}</Button> : null}
+          {onAiBreakdownChapter && allScenes.length > 0 ? <Button theme="borderless" size="small" className="spirit-scene-ai-trigger" onClick={onAiBreakdownChapter}>{hasPendingBreakdownDraft ? '审阅拆场草案' : 'AI 拆解本章场景'}</Button> : null}
           <Button size="small" className="spirit-scene-create" theme="borderless" onClick={onCreateScene}>新增场景</Button>
         </Space>
       </div>
@@ -97,7 +102,7 @@ export function WritingFlowPanel({ loading, scenes, allScenes, profiles, selecte
         {inlineEditor}
         <div hidden={Boolean(inlineEditor)}>
         {sceneTab === 'plan' ? <ScenePlanPanel plans={plans} currentPlanId={selectedScene.currentPlanId} hasPendingDraft={hasPendingScenePlanDraft} onAiGenerate={onAiGenerateScenePlan} onCreate={() => onCreateResource('plan')} onEdit={(item) => onEditResource('plan', item)} onDelete={(item) => onDeleteResource('plan', item)} onActivate={(item) => onActivateResource('plan', item)} /> : null}
-        {sceneTab === 'version' ? <SceneVersionPanel versions={versions} currentVersionId={selectedScene.currentVersionId} hasCurrentVersion={Boolean(selectedSceneProfile?.currentVersion?.content?.trim())} hasPendingVersionDraft={hasPendingSceneVersionDraft} hasPendingRecapDraft={Boolean(hasPendingSceneSummaryDraft || hasPendingSceneHandoffDraft)} onAiGenerateVersion={onAiGenerateSceneVersion} onAiGenerateRecap={onAiGenerateSceneRecap ? () => onAiGenerateSceneRecap('both') : undefined} onCreate={() => onCreateResource('version')} onEdit={(item) => onEditResource('version', item)} onDelete={(item) => onDeleteResource('version', item)} onActivate={(item) => onActivateResource('version', item)} /> : null}
+        {sceneTab === 'version' ? <SceneVersionPanel projectId={projectId} chapterId={chapterId} sceneId={selectedScene.id} versions={versions} currentVersionId={selectedScene.currentVersionId} hasCurrentVersion={Boolean(selectedSceneProfile?.currentVersion?.content?.trim())} hasPendingVersionDraft={hasPendingSceneVersionDraft} hasPendingRecapDraft={Boolean(hasPendingSceneSummaryDraft || hasPendingSceneHandoffDraft)} onAiGenerateVersion={onAiGenerateSceneVersion} onAiGenerateRecap={onAiGenerateSceneRecap ? () => onAiGenerateSceneRecap('both') : undefined} onCreate={() => onCreateResource('version')} onEdit={(item) => onEditResource('version', item)} onDelete={(item) => onDeleteResource('version', item)} onActivate={(item) => onActivateResource('version', item)} /> : null}
         {sceneTab === 'summary' ? <SceneSummaryPanel summaries={summaries} stampedResourceId={stampedResourceId} hasPendingDraft={hasPendingSceneSummaryDraft} onAiGenerate={onAiGenerateSceneRecap ? () => onAiGenerateSceneRecap('summary') : undefined} onCreate={() => onCreateResource('summary')} onEdit={(item) => onEditResource('summary', item)} onDelete={(item) => onDeleteResource('summary', item)} onLifecycle={(item, action) => onLifecycle('summary', item, action)} /> : null}
         {sceneTab === 'handoff' ? <SceneHandoffPanel handoffs={handoffs} stampedResourceId={stampedResourceId} hasPendingDraft={hasPendingSceneHandoffDraft} onAiGenerate={onAiGenerateSceneRecap ? () => onAiGenerateSceneRecap('handoff') : undefined} onCreate={() => onCreateResource('handoff')} onEdit={(item) => onEditResource('handoff', item)} onDelete={(item) => onDeleteResource('handoff', item)} onLifecycle={(item, action) => onLifecycle('handoff', item, action)} /> : null}
         </div>
@@ -160,8 +165,18 @@ function ScenePlanPanel({ plans, currentPlanId, hasPendingDraft, onAiGenerate, o
   </ResourcePanel>;
 }
 
-function SceneVersionPanel({ versions, currentVersionId, hasCurrentVersion, hasPendingVersionDraft, hasPendingRecapDraft, onAiGenerateVersion, onAiGenerateRecap, onCreate, onEdit, onDelete, onActivate }: { versions: SceneVersion[]; currentVersionId?: string | null; hasCurrentVersion?: boolean; hasPendingVersionDraft?: boolean; hasPendingRecapDraft?: boolean; onAiGenerateVersion?: () => void; onAiGenerateRecap?: () => void; onCreate: () => void; onEdit: (item: SceneVersion) => void; onDelete: (item: SceneVersion) => void; onActivate: (item: SceneVersion) => void }) {
-  return <ResourcePanel
+function SceneVersionPanel({ versions, currentVersionId, hasCurrentVersion, hasPendingVersionDraft, hasPendingRecapDraft, onAiGenerateVersion, onAiGenerateRecap, onCreate, onEdit, onDelete, onActivate, projectId, chapterId, sceneId }: { projectId?: string; chapterId?: string; sceneId?: string; versions: SceneVersion[]; currentVersionId?: string | null; hasCurrentVersion?: boolean; hasPendingVersionDraft?: boolean; hasPendingRecapDraft?: boolean; onAiGenerateVersion?: () => void; onAiGenerateRecap?: () => void; onCreate: () => void; onEdit: (item: SceneVersion) => void; onDelete: (item: SceneVersion) => void; onActivate: (item: SceneVersion) => void }) {
+  const original = versions.find((version) => version.id === currentVersionId)?.content ?? '';
+  return <div {...projectId && chapterId && sceneId ? spiritDropAttributes(projectId, 'scene-body',
+    hasCurrentVersion ? '润色当前场景正文' : '按计划起草本场正文',
+    { section: 'chapters', action: 'chapter-ai', mode: 'scene_version', chapterId, sceneId,
+      writeMode: hasCurrentVersion ? 'polish' : 'draft', originalText: original }) : {}}>
+    <SpiritSelectionSurface originalText={original}
+      onPolish={projectId && chapterId && sceneId ? (input) => dispatchBookSpiritCommand(projectId,
+        { section: 'chapters', action: 'chapter-ai', mode: 'scene_version', chapterId, sceneId, ...input }) : undefined}
+      onSummary={projectId && chapterId && sceneId && hasCurrentVersion ? (input) => dispatchBookSpiritCommand(projectId,
+        { section: 'chapters', action: 'chapter-ai', mode: 'scene_recap', recapScope: 'summary', chapterId, sceneId, ...input }) : undefined}>
+    <ResourcePanel
     title="正文"
     empty="这个场景还没有正文。可以请书灵按场景计划起草初稿，或手动执笔；写完后它会参与章节正文装配。"
     onCreate={onCreate}
@@ -182,10 +197,12 @@ function SceneVersionPanel({ versions, currentVersionId, hasCurrentVersion, hasP
     ) : undefined}
   >
     {versions.map((version) => <ResourceItem key={version.id} title={versionLabel(version)} summary={version.changeSummary} source={version.source} current={currentVersionId === version.id} currentLabel="当前正文" tags={[`${version.wordCount ?? countWords(version.content)} 字`]} editLabel="修订为新版本" onEdit={() => onEdit(version)} onDelete={() => onDelete(version)} extra={<Button size="small" disabled={currentVersionId === version.id} onClick={() => onActivate(version)}>设为当前正文</Button>}>
-      {currentVersionId === version.id ? <div className="spirit-scene-reading-body">{version.content}</div>
+      {currentVersionId === version.id ? <div data-spirit-selection-prose className="spirit-scene-reading-body">{version.content}</div>
         : <details className="spirit-scene-history-body"><summary>展开正文</summary><div className="spirit-scene-reading-body">{version.content}</div></details>}
     </ResourceItem>)}
-  </ResourcePanel>;
+    </ResourcePanel>
+    </SpiritSelectionSurface>
+  </div>;
 }
 
 function SceneSummaryPanel({ summaries, stampedResourceId, hasPendingDraft, onAiGenerate, onCreate, onEdit, onDelete, onLifecycle }: { summaries: SceneSummary[]; stampedResourceId?: string; hasPendingDraft?: boolean; onAiGenerate?: () => void; onCreate: () => void; onEdit: (item: SceneSummary) => void; onDelete: (item: SceneSummary) => void; onLifecycle: (item: SceneSummary, action: 'confirm' | 'archive' | 'restore') => void }) {

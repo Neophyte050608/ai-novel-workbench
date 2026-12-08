@@ -249,6 +249,44 @@
   margin-top: auto;
 }
 
+.spirit-workbench-spirit-lite {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 8px 5px;
+  border-top: 1px dashed var(--spirit-border-strong);
+  color: var(--spirit-ink-2);
+}
+
+.spirit-workbench-spirit-lite__call {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.spirit-workbench-spirit-lite__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--spirit-lilac);
+  flex: none;
+}
+
+.spirit-workbench-spirit-lite__copy { min-width: 0; }
+.spirit-workbench-spirit-lite__copy strong { display: block; font: 600 12px var(--spirit-font-serif); color: var(--spirit-ink); }
+.spirit-workbench-spirit-lite__copy small { display: block; font-size: 10px; margin-top: 3px; }
+.spirit-workbench-spirit-lite .semi-button { color: var(--spirit-ink-3); padding: 0 4px; font-size: 11px; }
+.spirit-workbench-spirit-lite .semi-button:hover { background: var(--spirit-paper-2); color: var(--spirit-ink); }
+
 .spirit-workbench-companion {
   display: flex;
   align-items: center;

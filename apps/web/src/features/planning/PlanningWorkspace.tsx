@@ -17,6 +17,7 @@ import {
   publishBookSpiritContext,
   subscribeBookSpiritCommand,
 } from '../../shared/book-spirit/bookSpiritBus';
+import { spiritDropAttributes } from '../../shared/book-spirit/bookSpiritDrop';
 import { listAiDrafts } from '../ai-drafts/api';
 import type { GeneratedDraft } from '../ai-drafts/types';
 import { PlanningAiDialog } from './PlanningAiDialog';
@@ -24,7 +25,7 @@ import { findPendingPlanningDraft, type PlanningAiMode } from './planningGenerat
 
 const { Title, Text, Paragraph } = Typography;
 type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
-export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparation, onOpenChapter }: {
+export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenChapter }: {
   projectId: string; onChaptersChanged?: () => void | Promise<void>;
   onOpenPreparation?: () => void; onOpenChapter?: (chapterId: string) => void;
 }) {
@@ -124,7 +125,10 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
       <Space className="spirit-module-head__actions spirit-planning-actions">
         <Switch aria-label="显示归档计划" checked={includeArchived} onChange={(value) => changeDetail({ includeArchived: value })} />
         <Text type="tertiary">显示归档计划</Text>
-        {onOpenPreparation && <Button onClick={onOpenPreparation}>去书灵推演台</Button>}
+        <Button className="spirit-ai-button" disabled={Boolean(editingPlan || editingVolume || aiMode)}
+          onClick={() => openAiDialog(selectedPlan ? 'chapter_plan' : selectedVolume ? 'chapter_plans' : 'volumes')}>
+          请书灵{selectedPlan ? '补写章纲' : selectedVolume ? '拆章' : '排卷'}
+        </Button>
         <Button theme="solid" type="primary" icon={<IconPlus />} onClick={() => openPlan({ mode: 'create' })}>新增章节计划</Button>
       </Space>
     </section>
@@ -135,13 +139,6 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
         <div className="spirit-planning-paper__head spirit-planning-paper__head--stacked">
           <Title heading={5} style={{ margin: '0' }}>分卷 / 故事单元</Title>
           <Space wrap className="spirit-planning-paper__head-actions">
-            <Button
-              size="small"
-              className={`spirit-planning-ai-trigger ${pendingVolumesDraft ? 'is-pending' : ''}`}
-              onClick={() => openAiDialog('volumes')}
-            >
-              {pendingVolumesDraft ? '继续审阅（待审）' : '书灵排卷'}
-            </Button>
             <Button size="small" icon={<IconPlus />} theme="light" type="primary" onClick={() => state.openVolume({ mode: 'create' })}>新增</Button>
           </Space>
         </div>
@@ -175,17 +172,13 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
             <Text type="tertiary" size="small">{selectedVolume ? selectedVolume.title : '未分卷'} · {plans.length} 条</Text>
           </div>
           <Space wrap className="spirit-planning-paper__head-actions">
-            <Button
-              size="small"
-              className={`spirit-planning-ai-trigger ${pendingChapterPlansDraft ? 'is-pending' : ''}`}
-              onClick={() => openAiDialog('chapter_plans')}
-            >
-              {pendingChapterPlansDraft ? '继续审阅（待审）' : '书灵拆章'}
-            </Button>
             <Button size="small" icon={<IconPlus />} theme="light" type="primary" onClick={() => openPlan({ mode: 'create' })}>新增</Button>
           </Space>
         </div>
-        {selectedVolume && <div className="spirit-planning-volume-reference">
+        {selectedVolume && <div className="spirit-planning-volume-reference"
+          {...!editingPlan && !editingVolume && !aiMode && selectedVolume.status !== 'archived'
+            ? spiritDropAttributes(projectId, 'planning-volume', `请书灵拆解「${selectedVolume.title}」`,
+              { section: 'planning', action: 'planning-ai', mode: 'chapter_plans', volumeId: selectedVolume.id }) : {}}>
           {selectedVolume.goal && <ReadingField label="分卷目标" value={selectedVolume.goal} />}
           {selectedVolume.summary && <ReadingField label="卷纲简介" value={selectedVolume.summary} />}
         </div>}
@@ -193,7 +186,6 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
         {plansLoading && plans.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={7} />} loading /> : plans.length === 0 ? <EmptyState
           title="暂无章节计划"
           description="点击新增章节计划，或让书灵按当前分卷拆解一批章节计划。"
-          action={<Button size="small" className={`spirit-planning-ai-trigger ${pendingChapterPlansDraft ? 'is-pending' : ''}`} onClick={() => openAiDialog('chapter_plans')}>{pendingChapterPlansDraft ? '继续审阅（待审）' : '书灵拆章'}</Button>}
         /> : <div className="spirit-plan-axis" style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
           {plans.map((plan) => <button key={plan.id} type="button" className="spirit-plan-row" aria-pressed={plan.id === selectedPlan?.id} onClick={() => changeDetail({ planId: plan.id })} style={{ textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 'var(--spirit-radius-paper)', border: `1px solid ${plan.id === selectedPlan?.id ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: plan.id === selectedPlan?.id ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
             <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
@@ -208,7 +200,10 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
         </div>}
       </section>
 
-      <main className="planning-workspace__card spirit-planning-paper spirit-planning-detail-paper">
+      <main className="planning-workspace__card spirit-planning-paper spirit-planning-detail-paper"
+        {...selectedPlan && !editingPlan && !editingVolume && !aiMode && selectedPlan.canonStatus !== 'archived'
+          ? spiritDropAttributes(projectId, 'planning-plan', `请书灵补写「${selectedPlan.title || '当前章纲'}」`,
+            { section: 'planning', action: 'planning-ai', mode: 'chapter_plan', planId: selectedPlan.id }) : {}}>
         {editingPlan?.mode === 'edit' ? <>
           <div className="spirit-planning-edit-bar">
             <div><strong>{editingPlan.plan.title || '章节计划'} · {editingPlan.field ? '单项执笔' : '整页执笔态'}</strong><span>分卷与计划列表保持可见，修改后离开将提醒</span></div>
@@ -228,8 +223,6 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
           onEdit={() => openPlan({ mode: 'edit', plan: selectedPlan })}
           onEditField={(field) => openPlan({ mode: 'edit', plan: selectedPlan, field })}
           onOpenChapter={onOpenChapter}
-          onAiRefine={() => openAiDialog('chapter_plan')}
-          hasPendingAiDraft={Boolean(pendingSinglePlanDraft)}
           onAction={(action) => mutatePlan(selectedPlan, action)} />}
       </main>
     </div>
@@ -271,12 +264,10 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenPreparat
   </div>;
 }
 
-function PlanDetail({ plan, volume, onEdit, onEditField, onOpenChapter, onAiRefine, hasPendingAiDraft, onAction, editingField, fieldEditor, disabled }: {
+function PlanDetail({ plan, volume, onEdit, onEditField, onOpenChapter, onAction, editingField, fieldEditor, disabled }: {
   plan: ChapterPlan; volume?: Volume; onEdit: () => void;
   onEditField: (field: 'goal' | 'outline' | 'pov' | 'constraints') => void;
   onOpenChapter?: (chapterId: string) => void;
-  onAiRefine?: () => void;
-  hasPendingAiDraft?: boolean;
   onAction: (action: 'delete' | 'confirm' | 'archive' | 'restore' | 'createChapter') => void;
   editingField?: 'goal' | 'outline' | 'pov' | 'constraints';
   fieldEditor?: React.ReactNode;
@@ -295,15 +286,6 @@ function PlanDetail({ plan, volume, onEdit, onEditField, onOpenChapter, onAiRefi
         </Space>
       </div>
       <Space wrap>
-        {onAiRefine && (
-          <Button
-            className={`spirit-planning-ai-trigger ${hasPendingAiDraft ? 'is-pending' : ''}`}
-            disabled={disabled || plan.status === 'archived'}
-            onClick={onAiRefine}
-          >
-            {hasPendingAiDraft ? '继续审阅补写（待审）' : '书灵补写'}
-          </Button>
-        )}
         <Button icon={<IconEdit />} disabled={disabled} onClick={onEdit}>整页执笔态</Button>
         <Button theme="light" type="primary" onClick={() => onAction('confirm')} disabled={disabled || plan.canonStatus === 'confirmed'}>确认</Button>
         {plan.status === 'archived' || plan.canonStatus === 'archived' ? <Button disabled={disabled} onClick={() => onAction('restore')}>恢复</Button> : <Button disabled={disabled} onClick={() => onAction('archive')}>归档</Button>}

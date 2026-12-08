@@ -22,6 +22,41 @@ export type BookSpiritPopoverPlacement = {
   maxHeight?: number;
 };
 
+export type BookSpiritOrbitPlacement = {
+  horizontal: 'left' | 'right';
+  vertical: 'above' | 'below';
+  left: number;
+  top: number;
+  width: number;
+  maxHeight: number;
+};
+
+/** Direction names describe where the slips open, rather than the dock's side. */
+export function resolveBookSpiritOrbitPlacement(
+  anchor: { left: number; top: number; width: number; height: number },
+  viewport: { width: number; height: number },
+  content: { width: number; height: number },
+): BookSpiritOrbitPlacement {
+  const margin = 12;
+  const horizontal = anchor.left + anchor.width / 2 < viewport.width / 2 ? 'right' : 'left';
+  const vertical = anchor.top + anchor.height / 2 < viewport.height / 2 ? 'below' : 'above';
+  const width = Math.min(content.width, Math.max(0, viewport.width - margin * 2));
+  const maxHeight = Math.min(content.height, Math.max(0, viewport.height - margin * 2));
+  const desiredLeft = horizontal === 'right' ? anchor.left + anchor.width - 16 : anchor.left - width + 16;
+  const fitsBeside = desiredLeft >= margin && desiredLeft + width <= viewport.width - margin;
+  const desiredTop = fitsBeside
+    ? (vertical === 'above' ? anchor.top + anchor.height - maxHeight - 12 : anchor.top + 12)
+    : (vertical === 'above' ? anchor.top - maxHeight - 10 : anchor.top + anchor.height + 10);
+  return {
+    horizontal,
+    vertical,
+    width,
+    maxHeight,
+    left: Math.round(Math.max(margin, Math.min(viewport.width - width - margin, desiredLeft))),
+    top: Math.round(Math.max(margin, Math.min(viewport.height - maxHeight - margin, desiredTop))),
+  };
+}
+
 export type BookSpiritJumpPatch = {
   chapterId?: string;
   sceneId?: string;
@@ -62,6 +97,11 @@ export type PendingDraftSummary = {
 };
 
 const DOCK_PREFS_STORAGE_KEY = 'ai-novel-workbench.book-spirit-dock.v1';
+
+export function bookSpiritDockSize(viewport: { width: number; height: number }, minimized: boolean) {
+  const scale = minimized ? 1 : Math.min(1, Math.max(0, viewport.width - 24) / 184, Math.max(0, viewport.height - 30) / 228);
+  return { width: minimized ? 48 : 184 * scale, height: minimized ? 48 : 228 * scale, scale };
+}
 
 export function clampBookSpiritPosition(
   pos: BookSpiritDockPosition,
@@ -463,6 +503,51 @@ export function buildContextualActions(
       command: { section: 'chapters', action: 'chapter-ai', mode: 'chapter_scenes' },
     },
   ];
+}
+
+export function buildOrbitSlips(
+  section: WorkspaceSection,
+  context: BookSpiritContextSnapshot | undefined,
+  pendingDrafts: GeneratedDraft[],
+): BookSpiritAction[] {
+  return buildContextualActions(section, context, pendingDrafts)
+    .sort((a, b) => Number(Boolean(b.recommended)) - Number(Boolean(a.recommended))
+      || Number(Boolean(a.disabledReason)) - Number(Boolean(b.disabledReason)))
+    .slice(0, 3);
+}
+
+/** Navigation only: the target module owns the instruction and generation review. */
+export function resolveBookSpiritPrompt(
+  text: string,
+  section: WorkspaceSection,
+  context: BookSpiritContextSnapshot | undefined,
+  pendingDrafts: GeneratedDraft[],
+): BookSpiritAction | undefined {
+  const query = text.trim();
+  if (!query || /法则|势力|因果包|核查|诊脉|漏洞|检查.*冲突/.test(query)) return undefined;
+  const current = buildContextualActions(section, context, pendingDrafts);
+  const catalog = buildFullAiCatalog(context?.section === section ? context : undefined)
+    .flatMap((group) => group.actions);
+  const find = (id: string, catalogId: string) => (
+    current.find((action) => action.id === id) ?? catalog.find((action) => action.id === catalogId)
+  );
+  let match: BookSpiritAction | undefined;
+  if (/重新构思/.test(query)) match = find('info-reimagine', 'cat-dossier-reimagine');
+  else if (/卷宗|梗概|主线/.test(query)) match = find('info-revise', 'cat-dossier-revise');
+  else if (/排卷|分卷/.test(query)) match = find('planning-volumes', 'cat-planning-volumes');
+  else if (/章纲|章节计划/.test(query)) match = find('planning-single-plan', 'cat-planning-single-plan');
+  else if (/拆章/.test(query)) match = find('planning-chapter-plans', 'cat-planning-chapter-plans');
+  else if (/拆场|拆解.*场景/.test(query)) match = find('chapters-breakdown', 'cat-chapter-scenes');
+  else if (/场景计划/.test(query)) match = find('chapters-scene-plan', 'cat-scene-plan');
+  else if (/摘要|交接/.test(query)) match = /整章|章节摘要/.test(query)
+    ? find('chapters-summary', 'cat-chapter-summary') : find('chapters-scene-recap', 'cat-scene-recap');
+  else if (/整章|章节正文/.test(query)) match = find('chapters-body', 'cat-chapter-version');
+  else if (/正文|润色|续写|起草/.test(query) && section === 'chapters') match = find('chapters-scene-version', 'cat-scene-version');
+  else if (/人物|角色|关系/.test(query)) match = section === 'characters' && !/批量|推演/.test(query)
+    ? current.find((action) => action.id === 'entity-complete-characters') : find('prep-characters', 'cat-prep-characters');
+  else if (/地点|舞台/.test(query)) match = section === 'locations' && !/批量|推演/.test(query)
+    ? current.find((action) => action.id === 'entity-complete-locations') : find('prep-locations', 'cat-prep-locations');
+  return match?.disabledReason ? undefined : match;
 }
 
 export function buildFullAiCatalog(context?: BookSpiritContextSnapshot): BookSpiritCatalogGroup[] {

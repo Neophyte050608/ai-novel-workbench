@@ -297,19 +297,19 @@ test('relationship chapter evidence rejects an unavailable source and late scene
   assert.equal(onOpen.mock.callCount(), 0);
 });
 
-test('preparation six-stage guide keeps the same instruction through beat navigation and routes planning', async () => {
+test('preparation ruler keeps the same instruction through source disclosure and routes planning', async () => {
   const onOpenStage = mock.fn();
   render(<StoryPreparationWorkspace project={{ id: 'p1', title: '雾港', status: 'planning', createdAt: '', updatedAt: '' }}
     onOpenDossier={() => undefined} onOpenStage={onOpenStage}
     api={{ ...preparationApi, listCharacters: async () => [], listLocations: async () => [], listAiDrafts: async () => [] }} />);
-  await screen.findByRole('navigation', { name: '六阶段创作流程' });
+  await screen.findByRole('navigation', { name: '推演墨尺' });
   const input = screen.getByRole('textbox', { name: '构思要求' });
   fireEvent.change(input, { target: { value: '保留港口冲突' } });
-  fireEvent.click(screen.getByRole('button', { name: /二 · 定骨架/ }));
+  fireEvent.click(screen.getByRole('button', { name: /金线参考/ }));
   assert.equal(screen.getByRole('textbox', { name: '构思要求' }), input);
   assert.equal((input as HTMLTextAreaElement).value, '保留港口冲突');
-  fireEvent.click(screen.getByRole('button', { name: /卷章规划/ }));
-  fireEvent.click(screen.getByRole('button', { name: '打开卷章规划' }));
+  fireEvent.click(screen.getByText('全书脉络 ▾'));
+  fireEvent.click(screen.getByRole('button', { name: '卷章规划 →' }));
   assert.deepEqual(onOpenStage.mock.calls[0].arguments, ['planning']);
 });
 
@@ -329,7 +329,8 @@ test('preparation inline card exit retains its input and save only updates that 
         return saved;
       },
     }} />);
-  const card = await screen.findByRole('article', { name: '人物1建议卡' });
+  fireEvent.click(await screen.findByRole('button', { name: '展卷细审 人物1' }));
+  const card = screen.getByRole('article', { name: '人物1建议卡' });
   fireEvent.click(within(card).getByRole('button', { name: '原地微调' }));
   const input = within(card).getByRole('textbox', { name: '动机' });
   fireEvent.change(input, { target: { value: '新的追查动机' } });
@@ -338,7 +339,7 @@ test('preparation inline card exit retains its input and save only updates that 
   assert.equal(within(card).getByRole('textbox', { name: '动机' }), input);
   fireEvent.click(within(card).getByRole('button', { name: '保存这张修改' }));
   await waitFor(() => assert.deepEqual(writes, ['one']));
-  assert.ok(screen.getByRole('article', { name: '人物2建议卡' }));
+  assert.ok(screen.getByRole('button', { name: '展卷细审 人物2' }));
 });
 
 test('generation preview distinguishes finished suggestions from adopted story content', () => {
@@ -818,12 +819,10 @@ test('planning exposes AI entry buttons, resumes pending drafts, and applies sel
 
   render(<PlanningWorkspace projectId="novel" onOpenPreparation={() => undefined} />);
   await screen.findByRole('heading', { name: 'Plan a' });
-  assert.ok(screen.getByRole('button', { name: '去书灵推演台' }));
-  assert.ok(screen.getByRole('button', { name: '书灵拆章' }));
-  assert.ok(await screen.findByRole('button', { name: '继续审阅补写（待审）' }));
-
-  const resumeVolumesBtn = await screen.findByRole('button', { name: '继续审阅（待审）' });
-  fireEvent.click(resumeVolumesBtn);
+  assert.equal(screen.queryByRole('button', { name: '去书灵推演台' }), null);
+  assert.ok(screen.getByRole('button', { name: '请书灵补写章纲' }));
+  const bus = await import('../src/shared/book-spirit/bookSpiritBus');
+  act(() => { bus.dispatchBookSpiritCommand('novel', { section: 'planning', action: 'planning-ai', mode: 'volumes' }); });
 
   const dialog = await screen.findByRole('dialog');
   assert.ok(within(dialog).getByText('书灵排卷 · 规划分卷结构'));
@@ -833,7 +832,7 @@ test('planning exposes AI entry buttons, resumes pending drafts, and applies sel
 
   await waitFor(() => assert.equal(appliedBodies.length, 1));
   assert.deepEqual(appliedBodies[0]?.body, { selectedIndexes: [0] });
-  await waitFor(() => assert.ok(screen.getByRole('button', { name: '书灵排卷' })));
+  await waitFor(() => assert.ok(screen.getByRole('button', { name: /请书灵/ })));
   assert.ok(await screen.findByText('第二卷：暗潮渐起'));
 });
 
