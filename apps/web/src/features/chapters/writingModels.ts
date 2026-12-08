@@ -1,6 +1,6 @@
 import type { GeneratedDraft } from '../ai-drafts/types';
 import type { Scene, SceneHandoff, SceneInput, ScenePlan, SceneProfile, SceneSummary, SceneVersion } from '../scenes/types';
-import type { Chapter, ChapterInput, ChapterProfile, ChapterSummary, ChapterSummaryInput } from './types';
+import type { Chapter, ChapterInput, ChapterProfile, ChapterProgressItem, ChapterSummary, ChapterSummaryInput } from './types';
 
 
 export type EditingSummaryState = ({ mode: 'create'; chapterId: string; currentVersionId?: string | null } | { mode: 'edit'; chapterId: string; currentVersionId?: string | null; summary: ChapterSummary }) & { formKey?: string; initialValues?: Record<string, unknown>; baselineValues?: Record<string, unknown> };
@@ -55,6 +55,26 @@ export function buildSceneProgress(scenes: Scene[], profiles: Record<string, Sce
     unknownSceneIds: scenes.filter((scene) => !profiles[scene.id]).map((scene) => scene.id),
     hardBlockers,
     softWarnings,
+  };
+}
+
+export function buildSceneProgressFromSummary(item: ChapterProgressItem): SceneProgress {
+  const hardBlockers: WritingIssue[] = [];
+  const softWarnings: WritingIssue[] = [];
+  if (item.sceneCount === 0) hardBlockers.push({ key: 'no-scenes', message: '本章还没有场景', target: 'flow' });
+  for (const scene of item.scenes) {
+    const label = `#${scene.orderIndex} ${scene.title || '未命名场景'}`;
+    if (!scene.currentVersionId) hardBlockers.push({ key: `${scene.id}:missing-version`, sceneId: scene.id, target: 'version', message: `${label}：缺少当前正文` });
+    else if (!scene.hasValidCurrentVersion) hardBlockers.push({ key: `${scene.id}:invalid-version`, sceneId: scene.id, target: 'version', message: `${label}：当前正文版本不可用` });
+    if (!scene.hasConfirmedSummary) softWarnings.push({ key: `${scene.id}:summary`, sceneId: scene.id, target: 'summary', message: `${label}：摘要未 confirmed` });
+    if (!scene.hasConfirmedHandoff) softWarnings.push({ key: `${scene.id}:handoff`, sceneId: scene.id, target: 'handoff', message: `${label}：缺少交接` });
+  }
+  if (!item.hasConfirmedSummary) softWarnings.push({ key: 'chapter-summary', target: 'summaries', message: '本章还没有已确认章节摘要' });
+  return {
+    scenes: [], profiles: {}, unknownSceneIds: [],
+    sceneCount: item.sceneCount, currentVersionCount: item.currentVersionCount,
+    confirmedSummaryCount: item.confirmedSummaryCount, confirmedHandoffCount: item.confirmedHandoffCount,
+    hardBlockers, softWarnings,
   };
 }
 

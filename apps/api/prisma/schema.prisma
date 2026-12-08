@@ -534,6 +534,7 @@ model ChapterSummary {
   chapterVersion ChapterVersion? @relation(fields: [chapterVersionId], references: [id], onDelete: SetNull)
 
   @@index([projectId, chapterId, createdAt])
+  @@index([projectId, chapterId, canonStatus, createdAt])
   @@index([projectId, canonStatus])
   @@index([chapterVersionId])
   @@index([deletedAt])
@@ -572,6 +573,7 @@ model Character {
 
   @@index([projectId, name])
   @@index([projectId, canonStatus])
+  @@index([projectId, deletedAt, canonStatus, importance])
   @@index([deletedAt])
 }
 
@@ -651,6 +653,7 @@ model WorldItem {
 
   @@index([projectId, type])
   @@index([projectId, canonStatus])
+  @@index([projectId, deletedAt, canonStatus, importance])
   @@index([deletedAt])
 }
 
@@ -691,6 +694,7 @@ model WorldRule {
   @@index([projectId, category])
   @@index([projectId, status])
   @@index([projectId, canonStatus])
+  @@index([projectId, deletedAt, canonStatus, importance])
   @@index([projectId, importance])
   @@index([deletedAt])
 }
@@ -735,6 +739,7 @@ model Location {
   @@index([projectId, locationType])
   @@index([projectId, lifecycleStatus])
   @@index([projectId, canonStatus])
+  @@index([projectId, deletedAt, canonStatus, importance])
   @@index([projectId, importance])
   @@index([deletedAt])
 }
@@ -861,6 +866,7 @@ model Faction {
   @@index([projectId, factionType])
   @@index([projectId, status])
   @@index([projectId, canonStatus])
+  @@index([projectId, deletedAt, canonStatus, importance])
   @@index([projectId, importance])
   @@index([deletedAt])
 }
@@ -1022,6 +1028,7 @@ model Species {
   @@index([projectId, status])
   @@index([projectId, rarity])
   @@index([projectId, canonStatus])
+  @@index([projectId, deletedAt, canonStatus, importance])
   @@index([projectId, importance])
   @@index([deletedAt])
 }
@@ -1155,6 +1162,7 @@ model StoryItem {
   @@index([projectId, itemType])
   @@index([projectId, lifecycleStatus])
   @@index([projectId, canonStatus])
+  @@index([projectId, deletedAt, canonStatus, importance])
   @@index([projectId, importance])
   @@index([deletedAt])
 }
@@ -1244,6 +1252,7 @@ model Ability {
   @@index([projectId, name])
   @@index([projectId, abilityType])
   @@index([projectId, canonStatus])
+  @@index([projectId, deletedAt, canonStatus, importance])
   @@index([projectId, importance])
   @@index([deletedAt])
 }

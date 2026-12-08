@@ -28,6 +28,11 @@ export class ChaptersController {
     return this.chapters.reorderChapters(projectId, dto);
   }
 
+  @Get('chapters/progress')
+  listChaptersProgress(@Param('projectId') projectId: string) {
+    return this.chapters.listChaptersProgress(projectId);
+  }
+
   @Get('chapters/:chapterId/profile')
   getProfile(@Param('projectId') projectId: string, @Param('chapterId') chapterId: string) {
     return this.chapters.getProfile(projectId, chapterId);

@@ -6,11 +6,10 @@ import { listCharacters, listLocations } from '../../entities/api';
 import type { Character, Location } from '../../entities/types';
 import { listScenes } from '../../scenes/api';
 import type { Scene, SceneProfile } from '../../scenes/types';
-import { getChapterProfile, listChapters, listVolumes } from '../api';
+import { getChapterProfile, getChaptersProgress, listChapters, listVolumes } from '../api';
 import type { Chapter, ChapterProfile, VolumeLite } from '../types';
 import { loadSceneProfiles } from '../sceneResourceOperations';
-import { buildSceneProgress, type SceneProgress } from '../writingModels';
-import { mapConcurrent } from '../../../shared/async/mapConcurrent';
+import { buildSceneProgress, buildSceneProgressFromSummary, type SceneProgress } from '../writingModels';
 
 type Options = {
   projectId: string;
@@ -32,6 +31,7 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
   const [progressLoading, setProgressLoading] = useState(false);
   const [chapterProgress, setChapterProgress] = useState<Record<string, SceneProgress>>({});
   const [chapterScenes, setChapterScenes] = useState<Scene[]>([]);
+  const [loadedScenesChapterId, setLoadedScenesChapterId] = useState<string>();
   const [sceneLoadErrors, setSceneLoadErrors] = useState<Record<string, string>>({});
   const [sceneProfiles, setSceneProfiles] = useState<Record<string, SceneProfile | undefined>>({});
   const knownSceneProfiles = useRef(sceneProfiles);
@@ -42,28 +42,22 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
   const profileRequest = useRef(0);
   const chapterScenesRequest = useRef(0);
   const allProgressRequest = useRef(0);
-  const progressSnapshot = useRef(chapterProgress);
-  progressSnapshot.current = chapterProgress;
   const dirtyBody = useRef(hasDirtyBody);
   dirtyBody.current = hasDirtyBody;
   const projectLifetime = useMemo(() => ({ projectId }), [projectId]);
   const mountedProject = useRef<typeof projectLifetime>();
   useLayoutEffect(() => { mountedProject.current = projectLifetime; return () => { mountedProject.current = undefined; }; }, [projectLifetime]);
-  const refreshAllChapterProgress = useCallback(async (items: Chapter[]) => {
+  const refreshAllChapterProgress = useCallback(async () => {
     const lifetime = mountedProject.current;
     const request = ++allProgressRequest.current;
     const cancelled = () => mountedProject.current !== lifetime || allProgressRequest.current !== request;
     try {
-      // Read chapters in bounded batches; a stale refresh must stop scheduling work.
-      const entries = await mapConcurrent(items, 2, async (chapter) => {
-        const [chapterProfile, scenes] = await Promise.all([getChapterProfile(projectId, chapter.id), listScenes(projectId, chapter.id)]);
-        const { profiles } = await loadSceneProfiles(projectId, scenes, progressSnapshot.current[chapter.id]?.profiles, cancelled);
-        return [chapter.id, buildSceneProgress(scenes, profiles, Boolean(chapterProfile?.currentSummary))] as const;
-      }, cancelled);
-      if (entries && !cancelled()) {
+      const response = await getChaptersProgress(projectId);
+      const entries = response.items.map(item => [item.chapterId, buildSceneProgressFromSummary(item)] as const);
+      if (!cancelled()) {
         setChapterProgress((current) => {
           const selectedId = chapterScope.current.id;
-          return { ...Object.fromEntries(entries), ...(selectedId && current[selectedId] ? { [selectedId]: current[selectedId] } : {}) };
+          return { ...Object.fromEntries(entries.filter(([id]) => id !== selectedId)), ...(selectedId && current[selectedId] ? { [selectedId]: current[selectedId] } : {}) };
         });
       }
     } catch {
@@ -89,7 +83,7 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
       });
       const nextId = current && ((keepDraft && current) || nextItems.some((chapter) => chapter.id === current)) ? current : nextItems[0]?.id;
       if (nextId !== current && requestWorkspaceDetailChange({ chapterId: nextId, sceneId: undefined })) setSelectedChapterId(nextId);
-      void refreshAllChapterProgress(nextItems);
+      void refreshAllChapterProgress();
     } catch (error) {
       if (!isCurrent()) return;
       Notification.error({ title: '章节加载失败', content: String((error as Error).message ?? error) });
@@ -127,6 +121,7 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
       if (!isCurrent()) return;
       const nextProgress = buildSceneProgress(scenes, profiles, Boolean(profile?.currentSummary));
       setChapterScenes(scenes);
+      setLoadedScenesChapterId(chapterId);
       setSceneProfiles(profiles);
       setSceneLoadErrors(errors);
       setChapterProgress((current) => ({ ...current, [chapterId]: nextProgress }));
@@ -167,14 +162,21 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
 
   const selectedChapter = useMemo(() => chapters.find(chapter => chapter.id === selectedChapterId), [chapters, selectedChapterId]);
   useEffect(() => {
-    if (!selectedChapterId) return;
+    if (!selectedChapterId || loadedScenesChapterId !== selectedChapterId) return;
     setChapterProgress(current => ({ ...current, [selectedChapterId]: buildSceneProgress(chapterScenes, sceneProfiles, Boolean(profile?.currentSummary)) }));
-  }, [chapterScenes, profile?.currentSummary, sceneProfiles, selectedChapterId]);
+  }, [chapterScenes, loadedScenesChapterId, profile?.currentSummary, sceneProfiles, selectedChapterId]);
 
   const resetSelection = useCallback(() => {
+    const selectedId = chapterScope.current.id;
+    if (selectedId) setChapterProgress(current => {
+      const next = { ...current };
+      delete next[selectedId];
+      return next;
+    });
     setProfile(undefined);
     setProfileLoading(Boolean(chapterScope.current.id));
     setChapterScenes([]);
+    setLoadedScenesChapterId(undefined);
     setSceneProfiles({});
     setSceneLoadErrors({});
   }, [chapterScope]);
@@ -183,6 +185,6 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
     list: { chapters, volumes, loading, selectedChapter, chapterProgress },
     detail: { profile, profileLoading, progressLoading, chapterScenes, sceneProfiles, sceneLoadErrors },
     catalogs: { characters, locations },
-    actions: { refreshChapters, refreshProfile, refreshSelectedChapterScenes, refreshAllChapterProgress: () => refreshAllChapterProgress(chapters), resetSelection, setSceneProfiles },
+    actions: { refreshChapters, refreshProfile, refreshSelectedChapterScenes, refreshAllChapterProgress, resetSelection, setSceneProfiles },
   };
 }

@@ -86,6 +86,50 @@ export class ChaptersService {
     return this.prisma.chapter.findMany({ where: { projectId, deletedAt: null }, orderBy: chapterOrderBy });
   }
 
+  async listChaptersProgress(projectId: string) {
+    await this.ensureProject(projectId);
+    const [chapters, scenes, sceneSummaries, sceneHandoffs] = await Promise.all([
+      // Keep confirmed chapter-summary existence in this SQL read so permission
+      // and current scene-version validation both fit the six-query budget.
+      this.prisma.chapter.findMany({
+        where: { projectId, deletedAt: null },
+        select: { id: true, _count: { select: { summaries: { where: { projectId, canonStatus: 'confirmed', deletedAt: null } } } } },
+        orderBy: chapterOrderBy,
+      }),
+      this.scenes.listProjectScenesForProgress(projectId),
+      this.scenes.listConfirmedSummarySceneIds(projectId),
+      this.scenes.listConfirmedHandoffSceneIds(projectId),
+    ]);
+    const versionIds = scenes.flatMap(scene => scene.currentVersionId ? [scene.currentVersionId] : []);
+    const versions = versionIds.length ? await this.scenes.listActiveVersionPointers(projectId, versionIds) : [];
+    const validVersions = new Set(versions.map(version => `${version.chapterId}:${version.sceneId}:${version.id}`));
+    const sceneSummaryIds = new Set(sceneSummaries.map(summary => summary.sceneId));
+    const sceneHandoffIds = new Set(sceneHandoffs.map(handoff => handoff.sceneId));
+    const scenesByChapter = new Map<string, typeof scenes>();
+    for (const scene of scenes) {
+      const group = scenesByChapter.get(scene.chapterId) ?? [];
+      group.push(scene);
+      scenesByChapter.set(scene.chapterId, group);
+    }
+    return {
+      items: chapters.map(chapter => {
+        const sceneItems = (scenesByChapter.get(chapter.id) ?? []).map(scene => ({
+          id: scene.id, orderIndex: scene.orderIndex, title: scene.title, currentVersionId: scene.currentVersionId,
+          hasValidCurrentVersion: Boolean(scene.currentVersionId && validVersions.has(`${chapter.id}:${scene.id}:${scene.currentVersionId}`)),
+          hasConfirmedSummary: sceneSummaryIds.has(scene.id),
+          hasConfirmedHandoff: sceneHandoffIds.has(scene.id),
+        }));
+        return {
+          chapterId: chapter.id, hasConfirmedSummary: chapter._count.summaries > 0, sceneCount: sceneItems.length,
+          currentVersionCount: sceneItems.filter(scene => scene.hasValidCurrentVersion).length,
+          confirmedSummaryCount: sceneItems.filter(scene => scene.hasConfirmedSummary).length,
+          confirmedHandoffCount: sceneItems.filter(scene => scene.hasConfirmedHandoff).length,
+          scenes: sceneItems,
+        };
+      }),
+    };
+  }
+
   async createChapter(projectId: string, dto: CreateChapterDto) {
     this.validateCreateChapter(dto);
     return this.prisma.$transaction(async (tx) => {
@@ -127,6 +171,20 @@ export class ChaptersService {
     });
   }
 
+  async findConfirmedSummaries(projectId: string, chapterIds: string[]) {
+    if (chapterIds.length === 0) return [];
+    const summaries = await this.prisma.chapterSummary.findMany({
+      where: { projectId, chapterId: { in: chapterIds }, canonStatus: 'confirmed', deletedAt: null },
+      orderBy: latestVersionOrderBy,
+    });
+    const latest = new Map<string, typeof summaries[number]>();
+    for (const summary of summaries) if (!latest.has(summary.chapterId)) latest.set(summary.chapterId, summary);
+    return chapterIds.flatMap(id => {
+      const summary = latest.get(id);
+      return summary ? [summary] : [];
+    });
+  }
+
   async findCurrentVersionForContext(projectId: string, chapter: { id: string; currentVersionId?: string | null }) {
     if (!chapter.currentVersionId) return null;
     await this.ensureProject(projectId);
@@ -148,8 +206,7 @@ export class ChaptersService {
       },
       orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], take,
     });
-    const summaries = await Promise.all(chapters.reverse().map((chapter) => this.findConfirmedSummary(projectId, chapter.id)));
-    return summaries.filter((summary) => summary !== null);
+    return this.findConfirmedSummaries(projectId, chapters.reverse().map(chapter => chapter.id));
   }
 
   async listRecentConfirmedSummaries(projectId: string, take: number, volumeId?: string | null) {
@@ -164,8 +221,7 @@ export class ChaptersService {
       orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
       take: Math.min(take, 6),
     });
-    const summaries = await Promise.all(chapters.reverse().map((chapter) => this.findConfirmedSummary(projectId, chapter.id)));
-    return summaries.filter((summary) => summary !== null);
+    return this.findConfirmedSummaries(projectId, chapters.reverse().map(chapter => chapter.id));
   }
 
   async updateChapter(projectId: string, chapterId: string, dto: UpdateChapterDto) {
@@ -297,10 +353,13 @@ export class ChaptersService {
       const scenes = await scoped.scenes.listChapterScenes(projectId, chapter.id);
       if (scenes.length === 0) throw new BadRequestException('cannot assemble chapter without scenes');
 
+      const versionIds = scenes.flatMap(scene => scene.currentVersionId ? [scene.currentVersionId] : []);
+      const versions = await scoped.scenes.listActiveVersionContents(projectId, chapter.id, versionIds);
+      const versionsByScene = new Map(versions.map(version => [`${version.sceneId}:${version.id}`, version]));
       const parts: string[] = [];
       for (const scene of scenes) {
         if (!scene.currentVersionId) throw new BadRequestException(`Scene ${this.sceneLabel(scene)} is missing currentVersionId`);
-        const version = await scoped.scenes.findActiveVersionContent(projectId, scene);
+        const version = versionsByScene.get(`${scene.id}:${scene.currentVersionId}`);
         if (!version) throw new BadRequestException(`Scene ${this.sceneLabel(scene)} currentVersionId does not point to an active SceneVersion`);
         const content = version.content.trim();
         const title = scene.title?.trim() || `场景 ${scene.orderIndex}`;
@@ -419,9 +478,12 @@ export class ChaptersService {
     const characterChanges: Prisma.InputJsonValue[] = [];
     const newFacts: Prisma.InputJsonValue[] = [];
     const sourceSummaryIds: string[] = [];
+    const summaries = await this.scenes.listConfirmedSummariesForScenes(projectId, chapter.id, scenes.map(scene => scene.id));
+    const latest = new Map<string, typeof summaries[number]>();
+    for (const summary of summaries) if (!latest.has(summary.sceneId)) latest.set(summary.sceneId, summary);
 
     for (const scene of scenes) {
-      const summary = await this.scenes.findConfirmedSummary(projectId, chapter.id, scene.id);
+      const summary = latest.get(scene.id);
       if (!summary) throw new BadRequestException(`Scene ${this.sceneLabel(scene)} has no confirmed SceneSummary; confirm a scene summary before rolling up`);
       sourceSummaryIds.push(summary.id);
       parts.push(`## ${scene.title?.trim() || `场景 ${scene.orderIndex}`}\n${summary.summary.trim()}`);
@@ -449,16 +511,16 @@ export class ChaptersService {
 
   async getProfile(projectId: string, chapterId: string) {
     const chapter = await this.getChapter(projectId, chapterId);
-    const [currentVersion, versions, scenes, summaries, latestSummary, currentSummary] = await Promise.all([
+    const [currentVersion, versions, scenes, summaries] = await Promise.all([
       chapter.currentVersionId ? this.prisma.chapterVersion.findFirst({ where: { id: chapter.currentVersionId, chapterId: chapter.id } }) : null,
       this.prisma.chapterVersion.findMany({ where: { chapterId: chapter.id }, orderBy: latestVersionOrderBy }),
       this.scenes.listChapterScenes(projectId, chapter.id),
       this.prisma.chapterSummary.findMany({ where: { projectId, chapterId: chapter.id, deletedAt: null }, orderBy: latestVersionOrderBy }),
-      this.prisma.chapterSummary.findFirst({ where: { projectId, chapterId: chapter.id, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestVersionOrderBy }),
-      chapter.currentVersionId
-        ? this.prisma.chapterSummary.findFirst({ where: { projectId, chapterId: chapter.id, chapterVersionId: chapter.currentVersionId, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestVersionOrderBy })
-        : null,
     ]);
+    const latestSummary = summaries.find(summary => summary.canonStatus === 'confirmed') ?? null;
+    const currentSummary = chapter.currentVersionId
+      ? summaries.find(summary => summary.canonStatus === 'confirmed' && summary.chapterVersionId === chapter.currentVersionId) ?? null
+      : null;
 
     return {
       chapter,

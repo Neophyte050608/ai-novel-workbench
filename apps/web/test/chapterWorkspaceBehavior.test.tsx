@@ -58,6 +58,7 @@ const { ChapterWorkspace } = await import('../src/features/chapters/ChapterWorks
 const { ChapterNavigator } = await import('../src/features/chapters/ChapterNavigator');
 const { useProjectNavigation } = await import('../src/features/projects/workspace/useProjectNavigation');
 const { useChapterSceneResources } = await import('../src/features/chapters/hooks/useChapterSceneResources');
+const { useChapterWorkspaceReads } = await import('../src/features/chapters/hooks/useChapterWorkspaceReads');
 const { useUnsavedChangesGuard } = await import('../src/shared/hooks/useUnsavedChangesGuard');
 const bookSpiritBus = await import('../src/shared/book-spirit/bookSpiritBus');
 canvas.mock.restore();
@@ -103,6 +104,8 @@ function setup(options: {
   scenePlans?: unknown[];
   sceneCurrentPlanId?: string;
   aiDrafts?: unknown[];
+  chapterItems?: Chapter[];
+  progressError?: boolean;
 } = {}) {
   window.history.replaceState(null, '', `/?view=workspace&projectId=${projectId}&section=chapters${options.withoutChapterId ? '' : '&chapterId=a'}&chapterTab=body`);
   const calls: { path: string; method: string; body?: unknown }[] = [];
@@ -113,9 +116,17 @@ function setup(options: {
     const method = init?.method ?? 'GET';
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     calls.push({ path, method, body });
-    const chapter = chapters.find(({ id }) => path.startsWith(`/chapters/${id}/`));
+    const chapterItems = options.chapterItems ?? chapters;
+    const chapter = chapterItems.find(({ id }) => path.startsWith(`/chapters/${id}/`));
     let data: unknown = [];
-    if (path === '/chapters') data = chapters;
+    if (path === '/chapters') data = chapterItems;
+    else if (path === '/chapters/progress') {
+      if (options.progressError) return Response.json({ message: 'progress unavailable' }, { status: 503 });
+      data = { items: chapterItems.map(item => ({
+        chapterId: item.id, hasConfirmedSummary: false, sceneCount: 0, currentVersionCount: 0,
+        confirmedSummaryCount: 0, confirmedHandoffCount: 0, scenes: [],
+      })) };
+    }
     else if (chapter && path.endsWith('/profile')) data = await (options.getProfile?.(chapter) ?? profile(chapter, applied ? 'Refreshed server body' : undefined));
     else if (chapter && path.endsWith('/versions') && method === 'POST') data = options.save ? await options.save : { id: 'saved' };
     else if (chapter && path.endsWith('/activate')) data = chapter;
@@ -183,6 +194,61 @@ test('automatic first-chapter selection retains progress for other chapters', as
   await waitFor(() => assert.ok(screen.getByRole('button', { name: /Chapter B/ }).classList.contains('is-blocked')));
   fireEvent.click(screen.getAllByRole('button', { name: '有阻塞' })[0]);
   assert.ok(screen.getByRole('button', { name: /Chapter B/ }));
+});
+
+test('three chapters use one progress request and load real scenes and profiles only for the selected chapter', async () => {
+  const calls = setup({ chapterItems: [...chapters, { ...chapters[1], id: 'c', title: 'Chapter C', orderIndex: 2 }], withDraft: true });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  await waitFor(() => assert.ok(calls.some(call => call.path === '/scenes/scene-a/plans')));
+  assert.equal(calls.filter(call => call.path === '/chapters/progress').length, 1);
+  assert.equal(calls.filter(call => /^\/chapters\/[bc]\/(profile|scenes)$/.test(call.path)).length, 0);
+  assert.equal(calls.filter(call => call.path === '/chapters/a/scenes').length, 1);
+  assert.equal(calls.filter(call => call.path === '/scenes/scene-a/profile').length, 1);
+  console.log(`T01 three-chapter UI HTTP: total=${calls.length}, progress=1, nonselected profiles/scenes=0, selected scenes=1, selected scene profile=1`);
+});
+
+test('failed batch progress leaves other chapters unknown', async () => {
+  const calls = setup({ progressError: true });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  await waitFor(() => assert.equal(calls.filter(call => call.path === '/chapters/progress').length, 1));
+  assert.equal(screen.getByRole('button', { name: /Chapter B/ }).classList.contains('is-blocked'), false);
+});
+
+test('failed progress refresh preserves loaded data and failed selected scenes remain unknown', async () => {
+  let fail = false;
+  mock.method(globalThis, 'fetch', async (input: string) => {
+    if (input.endsWith('/chapters/progress')) {
+      return fail ? Response.json({ message: 'unavailable' }, { status: 503 }) : Response.json({ items: [{
+        chapterId: 'b', hasConfirmedSummary: true, sceneCount: 2, currentVersionCount: 2,
+        confirmedSummaryCount: 2, confirmedHandoffCount: 2, scenes: [],
+      }] });
+    }
+    if (input.endsWith('/chapters/a/scenes')) return Response.json({ message: 'unavailable' }, { status: 503 });
+    return Response.json([]);
+  });
+  function ReadHarness() {
+    const chapterScope = React.useRef({ id: 'a' });
+    const selectedSceneRef = React.useRef<string>();
+    const ignoreSelection = React.useCallback(() => {}, []);
+    const reads = useChapterWorkspaceReads({
+      projectId, selectedChapterId: 'a', chapterScope, selectedSceneRef,
+      setSelectedChapterId: ignoreSelection, setSelectedSceneId: ignoreSelection, hasDirtyBody: () => false,
+    });
+    return <>
+      <output data-testid="read-progress">{JSON.stringify(reads.list.chapterProgress)}</output>
+      <button onClick={() => reads.actions.refreshAllChapterProgress()}>Test progress refresh</button>
+      <button onClick={() => reads.actions.refreshSelectedChapterScenes('a')}>Test scenes refresh</button>
+    </>;
+  }
+  render(<ReadHarness />);
+  await waitFor(() => assert.equal(JSON.parse(screen.getByTestId('read-progress').textContent!).b?.sceneCount, 2));
+  const original = screen.getByTestId('read-progress').textContent;
+  fail = true;
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Test progress refresh' })); });
+  assert.equal(screen.getByTestId('read-progress').textContent, original);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Test scenes refresh' })); });
+  assert.equal(screen.getByTestId('read-progress').textContent, original);
+  assert.equal(JSON.parse(original!).a, undefined);
 });
 
 test('chapter summary keeps edits made during save and next save updates the created summary', async () => {

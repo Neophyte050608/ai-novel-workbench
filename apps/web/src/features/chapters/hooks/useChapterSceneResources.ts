@@ -8,8 +8,9 @@ import type { useUnsavedChangesGuard } from '../../../shared/hooks/useUnsavedCha
 type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
 const resourceTitle: Record<SceneResourceKind, string> = { plan: '场景计划', version: '场景正文版本', summary: '场景摘要', handoff: '场景交接' };
 function actionLabel(action: string) { return action === 'confirm' ? '确认' : action === 'archive' ? '归档' : '恢复为草稿'; }
-export function useChapterSceneResources({ projectId, selectedChapterId, selectedSceneId, selectedScene, chapterScope, selectedSceneRef, unsavedGuard, setSaving, onProfileLoaded, refreshAfterSceneChange }: {
+export function useChapterSceneResources({ projectId, selectedChapterId, selectedSceneId, selectedScene, sceneProfiles, chapterScope, selectedSceneRef, unsavedGuard, setSaving, onProfileLoaded, refreshAfterSceneChange }: {
  projectId: string; selectedChapterId?: string; selectedSceneId?: string; selectedScene?: Scene;
+ sceneProfiles?: Record<string, SceneProfile | undefined>;
  chapterScope: React.MutableRefObject<{id?: string}>; selectedSceneRef: React.MutableRefObject<string | undefined>;
  unsavedGuard: ReturnType<typeof useUnsavedChangesGuard>; setSaving: (saving: boolean) => void;
  onProfileLoaded: (sceneId: string, profile: SceneProfile) => void; refreshAfterSceneChange: (id?: string) => Promise<void>;
@@ -49,18 +50,18 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
 
 
   useEffect(() => {
-    if (selectedScene) void refreshSelectedSceneDetail(selectedScene.id);
+    if (selectedScene) void refreshSelectedSceneDetail(selectedScene.id, true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedScene?.id]);
 
-  async function refreshSelectedSceneDetail(sceneId: string) {
+  async function refreshSelectedSceneDetail(sceneId: string, reuseProfile = false) {
     const scope = chapterScope.current;
     if (!scope.id || scope.id !== selectedChapterId || sceneId !== selectedSceneRef.current) return;
     const request = ++sceneDetailRequest.current;
     const isCurrent = () => chapterScope.current === scope && sceneDetailRequest.current === request && selectedSceneRef.current === sceneId;
     try {
       const [sceneProfile, plans, versions, summaries, handoffs] = await Promise.all([
-        getSceneProfile(projectId, sceneId),
+        reuseProfile && sceneProfiles?.[sceneId] ? sceneProfiles[sceneId] : getSceneProfile(projectId, sceneId),
         listScenePlans(projectId, sceneId),
         listSceneVersions(projectId, sceneId),
         listSceneSummaries(projectId, sceneId),

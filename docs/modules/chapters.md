@@ -64,6 +64,7 @@ Chapter -> ChapterVersion -> ChapterSummary
 ## P1 API
 
 ```txt
+GET    /projects/:projectId/chapters/progress
 GET    /projects/:projectId/chapters/:chapterId/versions
 POST   /projects/:projectId/chapters/:chapterId/versions
 GET    /projects/:projectId/chapter-versions/:versionId
@@ -81,6 +82,14 @@ POST   /projects/:projectId/chapter-summaries/:summaryId/restore
 POST   /projects/:projectId/chapters/:chapterId/summaries/rollup-from-scenes
 GET    /projects/:projectId/chapters/:chapterId/profile
 ```
+
+### 批量章节进度
+
+`GET /projects/:projectId/chapters/progress` 返回 `{ items: ChapterProgressItem[] }`，按章节 `orderIndex / createdAt / id` 升序排列。每项包含 `chapterId`、`hasConfirmedSummary`、`sceneCount`、`currentVersionCount`、`confirmedSummaryCount`、`confirmedHandoffCount` 与 `scenes`；场景项包含 `id`、`orderIndex`、`title`、`currentVersionId`、`hasValidCurrentVersion`、`hasConfirmedSummary`、`hasConfirmedHandoff`。
+
+沿用项目校验与原统计集合：章节和场景排除软删，仍包括 archived。正文有效性同时匹配 project/chapter/scene/version，排除软删版本；摘要和交接只计未删除 confirmed。无场景章节仍返回零计数。该接口仅提供进度，当前章的建议、计划与筛选继续使用真实 scenes/profiles，读取失败保留未知或已有数据。
+
+项目校验一次，章节及 confirmed 摘要过滤关系计数一次，ScenesService 场景/摘要/交接各一次，非空 current 指针批量校验一次，共至多六次 SQL；无正文指针时五次。拼装和汇总也通过 ScenesService 批量读取，拼装继续使用原事务客户端和锁，输出正文版本与 draft 摘要的规则保持不变。
 
 ### 创建 ChapterVersion
 

@@ -1,6 +1,13 @@
 import { strict as assert } from 'node:assert';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { test } from 'node:test';
+import { PrismaClient } from '@prisma/client';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { ScenesService } from '../scenes/scenes.service';
 import { ChaptersService } from './chapters.service';
+import { ChaptersController } from './chapters.controller';
+import { NestFactory } from '@nestjs/core';
+import { HttpExceptionFilter } from '../../common/filters/http-exception.filter';
 
 type AnyRecord = Record<string, any>;
 
@@ -17,10 +24,14 @@ function createPrismaStub() {
   const scenes: AnyRecord[] = [];
   const sceneVersions: AnyRecord[] = [];
   const sceneSummaries: AnyRecord[] = [];
+  const sceneHandoffs: AnyRecord[] = [];
+  const calls: string[] = [];
   let idCounter = 1;
 
   const matches = (row: AnyRecord, where: AnyRecord): boolean =>
     Object.entries(where ?? {}).every(([key, value]) => {
+      if (key === 'OR') return value.some((condition: AnyRecord) => matches(row, condition));
+      if (value && typeof value === 'object' && 'not' in value) return row[key] !== value.not;
       if (value && typeof value === 'object' && 'in' in value) return value.in.includes(row[key]);
       if (value && typeof value === 'object' && 'lt' in value) return row[key] < value.lt;
       return row[key] === value;
@@ -50,12 +61,23 @@ function createPrismaStub() {
 
   const selectRow = (row: AnyRecord, select?: AnyRecord) => {
     if (!row || !select) return row;
-    return Object.fromEntries(Object.entries(select).filter(([, enabled]) => enabled).map(([key]) => [key, row[key]]));
+    return Object.fromEntries(Object.entries(select).filter(([, enabled]) => enabled).map(([key, value]) => [
+      key, key === '_count'
+        ? { summaries: chapterSummaries.filter(summary => summary.chapterId === row.id && matches(summary, value.select.summaries.where)).length }
+        : row[key],
+    ]));
   };
 
   const makeModel = (rows: AnyRecord[], prefix: string) => ({
-    findFirst: async ({ where, orderBy, select }: AnyRecord) => selectRow(orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null, select),
-    findMany: async ({ where, orderBy, select }: AnyRecord) => orderRows(rows.filter((row) => matches(row, where)), orderBy).map((row) => selectRow(row, select)),
+    findFirst: async ({ where, orderBy, select }: AnyRecord) => {
+      calls.push(`${prefix}.findFirst`);
+      return selectRow(orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null, select);
+    },
+    findMany: async ({ where, orderBy, select, take }: AnyRecord) => {
+      calls.push(`${prefix}.findMany`);
+      const found = orderRows(rows.filter((row) => matches(row, where)), orderBy);
+      return (take === undefined ? found : found.slice(0, take)).map((row) => selectRow(row, select));
+    },
     create: async ({ data }: AnyRecord) => {
       const row = { id: `${prefix}-${idCounter++}`, createdAt: now, updatedAt: now, deletedAt: null, ...data };
       rows.push(row);
@@ -83,16 +105,270 @@ function createPrismaStub() {
     scene: makeModel(scenes, 'scene'),
     sceneVersion: makeModel(sceneVersions, 'scene-version'),
     sceneSummary: makeModel(sceneSummaries, 'scene-summary'),
-    $queryRaw: async () => [],
+    sceneHandoff: makeModel(sceneHandoffs, 'scene-handoff'),
+    $queryRaw: async (_query?: { text: string }) => [],
     $transaction: async (operations: any) => typeof operations === 'function' ? operations(prisma) : Promise.all(operations),
   };
 
-  return { data: { chapters, chapterVersions, chapterSummaries, scenes, sceneVersions, sceneSummaries }, prisma };
+  return { data: { projects, chapters, chapterVersions, chapterSummaries, scenes, sceneVersions, sceneSummaries, sceneHandoffs }, prisma, calls };
 }
+
+function chapterServiceWithSceneStub(prisma: ReturnType<typeof createPrismaStub>['prisma']) {
+  return new ChaptersService(prisma as unknown as PrismaService);
+}
+
+async function testSummaryBatchPreservesLatestAndChapterOrder() {
+  const { data, prisma, calls } = createPrismaStub();
+  const service = chapterServiceWithSceneStub(prisma);
+  data.chapters.splice(0);
+  for (let i = 0; i < 5; i++) {
+    data.chapters.push({ id: `c${i}`, projectId: 'project-1', orderIndex: i, createdAt: new Date(i), deletedAt: null, status: 'draft' });
+    for (const [suffix, canonStatus, deletedAt, date] of [
+      ['old', 'confirmed', null, 1], ['new', 'confirmed', null, 2],
+      ['draft', 'draft', null, 3], ['deleted', 'confirmed', new Date(), 4],
+    ] as const) data.chapterSummaries.push({ id: `c${i}-${suffix}`, chapterId: `c${i}`, projectId: 'project-1', canonStatus, deletedAt, createdAt: new Date(date) });
+  }
+  for (const read of [
+    () => service.listPreviousConfirmedSummaries('project-1', { id: 'c5', orderIndex: 5, createdAt: new Date(5) }, 5),
+    () => service.listRecentConfirmedSummaries('project-1', 5),
+  ]) {
+    calls.splice(0);
+    assert.deepEqual((await read()).map(summary => summary.id), Array.from({ length: 5 }, (_, i) => `c${i}-new`));
+    assert.equal(calls.filter(call => call.startsWith('chapter-summary.')).length, 1);
+    assert.equal(calls.filter(call => call === 'chapter-summary.findMany').length, 1);
+  }
+  calls.splice(0);
+  assert.deepEqual(await service.findConfirmedSummaries('project-1', []), []);
+  assert.equal(calls.length, 0);
+  assert.deepEqual((await service.findConfirmedSummaries('project-1', ['c3', 'missing', 'c1'])).map(summary => summary.id), ['c3-new', 'c1-new']);
+}
+
+async function testBatchProgressPreservesScopeAndPointers() {
+  const { data, prisma, calls } = createPrismaStub();
+  const service = chapterServiceWithSceneStub(prisma);
+  const now = new Date();
+  data.chapters.push(
+    { ...data.chapters[0], id: 'empty', orderIndex: 1 },
+    { ...data.chapters[0], id: 'archived', orderIndex: 2, status: 'archived' },
+    { ...data.chapters[0], id: 'deleted', deletedAt: now },
+  );
+  for (const [id, currentVersionId, canonStatus, deletedAt] of [
+    ['valid', 'v-valid', 'draft', null], ['missing', null, 'draft', null],
+    ['wrong-scene', 'v-valid', 'draft', null], ['deleted-version', 'v-deleted', 'draft', null],
+    ['archived-scene', 'v-archived', 'archived', null], ['deleted-scene', null, 'draft', now],
+  ] as const) data.scenes.push({ id, projectId: 'project-1', chapterId: 'chapter-1', orderIndex: data.scenes.length, title: id, currentVersionId, canonStatus, deletedAt, createdAt: now });
+  data.sceneVersions.push(
+    { id: 'v-valid', projectId: 'project-1', chapterId: 'chapter-1', sceneId: 'valid', deletedAt: null },
+    { id: 'v-deleted', projectId: 'project-1', chapterId: 'chapter-1', sceneId: 'deleted-version', deletedAt: now },
+    { id: 'v-archived', projectId: 'project-1', chapterId: 'chapter-1', sceneId: 'archived-scene', deletedAt: null },
+  );
+  data.chapterSummaries.push({ projectId: 'project-1', chapterId: 'chapter-1', canonStatus: 'confirmed', deletedAt: null });
+  data.sceneSummaries.push(
+    { projectId: 'project-1', sceneId: 'valid', canonStatus: 'confirmed', deletedAt: null },
+    { projectId: 'project-1', sceneId: 'missing', canonStatus: 'draft', deletedAt: null },
+    { projectId: 'project-1', sceneId: 'wrong-scene', canonStatus: 'confirmed', deletedAt: now },
+  );
+  data.sceneHandoffs.push({ projectId: 'project-1', sceneId: 'archived-scene', canonStatus: 'confirmed', deletedAt: null });
+  data.sceneHandoffs.push(
+    { projectId: 'project-1', sceneId: 'missing', canonStatus: 'draft', deletedAt: null },
+    { projectId: 'project-1', sceneId: 'valid', canonStatus: 'confirmed', deletedAt: now },
+  );
+  const result = await service.listChaptersProgress('project-1');
+  assert.deepEqual(result.items.map(item => item.chapterId), ['chapter-1', 'empty', 'archived']);
+  const first = result.items[0];
+  assert.equal(first.sceneCount, 5);
+  assert.equal(first.currentVersionCount, 2);
+  assert.equal(first.confirmedSummaryCount, 1);
+  assert.equal(first.confirmedHandoffCount, 1);
+  assert.equal(first.hasConfirmedSummary, true);
+  assert.equal(first.scenes.find(scene => scene.id === 'wrong-scene')?.hasValidCurrentVersion, false);
+  assert.equal(result.items[1].sceneCount, 0);
+  calls.splice(0);
+  await assert.rejects(() => service.listChaptersProgress('missing-project'), NotFoundException);
+  assert.deepEqual(calls, ['project.findFirst']);
+  data.projects[0].deletedAt = now;
+  calls.splice(0);
+  await assert.rejects(() => service.listChaptersProgress('project-1'), NotFoundException);
+  assert.deepEqual(calls, ['project.findFirst']);
+  data.projects[0].deletedAt = null;
+  data.scenes.splice(0);
+  calls.splice(0);
+  await service.listChaptersProgress('project-1');
+  assert.equal(calls.length, 5);
+  assert.equal(calls.includes('scene-version.findMany'), false);
+}
+
+async function testAssemblyAndRollupUseOneBatchOnTransactionClient() {
+  const { data, prisma, calls } = createPrismaStub();
+  for (let i = 0; i < 5; i++) {
+    data.scenes.push({ id: `s${i}`, projectId: 'project-1', chapterId: 'chapter-1', title: `S${i}`, orderIndex: i, currentVersionId: `v${i}`, deletedAt: null, createdAt: new Date() });
+    data.sceneVersions.push({ id: `v${i}`, projectId: 'project-1', chapterId: 'chapter-1', sceneId: `s${i}`, content: ` body${i} `, deletedAt: null });
+    for (const [suffix, time, canonStatus, deletedAt] of [
+      ['old', 1, 'confirmed', null], ['new', 2, 'confirmed', null], ['draft', 3, 'draft', null], ['deleted', 4, 'confirmed', new Date()],
+    ] as const) data.sceneSummaries.push({ id: `s${i}-${suffix}`, projectId: 'project-1', chapterId: 'chapter-1', sceneId: `s${i}`, summary: `summary${i}-${suffix}`, createdAt: new Date(time), canonStatus, deletedAt });
+  }
+  const tx = { ...prisma };
+  const locks: string[] = [];
+  tx.$queryRaw = async (query?: { text: string }) => { locks.push(query?.text ?? ''); return []; };
+  const root = { ...prisma, sceneVersion: { ...prisma.sceneVersion, findMany: async () => { throw new Error('assembly escaped transaction'); } } };
+  root.$transaction = async (work: (client: typeof tx) => Promise<unknown>) => work(tx);
+  const service = chapterServiceWithSceneStub(root);
+  const version = await service.assembleFromScenes('project-1', 'chapter-1');
+  assert.equal(version.content, 'body0\n\nbody1\n\nbody2\n\nbody3\n\nbody4');
+  assert.equal(data.chapters[0].currentVersionId, null);
+  assert.equal(calls.filter(call => call.startsWith('scene-version.')).length, 1);
+  assert.equal(calls.filter(call => call === 'scene-version.findMany').length, 1);
+  assert.equal(locks.length, 2);
+  calls.splice(0);
+  const summary = await service.rollupSummaryFromScenes('project-1', 'chapter-1');
+  assert.equal(summary.canonStatus, 'draft');
+  assert.equal(summary.sourceId, 's0-new,s1-new,s2-new,s3-new,s4-new');
+  assert.equal(calls.filter(call => call.startsWith('scene-summary.')).length, 1);
+  assert.equal(calls.filter(call => call === 'scene-summary.findMany').length, 1);
+}
+
+async function testProfileUsesLoadedSummariesAndCurrentVersionFallback() {
+  const { data, prisma, calls } = createPrismaStub();
+  const service = chapterServiceWithSceneStub(prisma);
+  data.chapters[0].currentVersionId = 'v-current';
+  data.chapterSummaries.push(
+    { id: 'linked', projectId: 'project-1', chapterId: 'chapter-1', chapterVersionId: 'v-current', canonStatus: 'confirmed', deletedAt: null, createdAt: new Date(1) },
+    { id: 'latest', projectId: 'project-1', chapterId: 'chapter-1', chapterVersionId: 'v-other', canonStatus: 'confirmed', deletedAt: null, createdAt: new Date(2) },
+    { id: 'draft', projectId: 'project-1', chapterId: 'chapter-1', canonStatus: 'draft', deletedAt: null, createdAt: new Date(3) },
+  );
+  const profile = await service.getProfile('project-1', 'chapter-1');
+  assert.equal(profile.latestSummary?.id, 'latest');
+  assert.equal(profile.currentSummary?.id, 'linked');
+  assert.equal(calls.filter(call => call.startsWith('chapter-summary.')).length, 1);
+  data.chapters[0].currentVersionId = 'missing';
+  assert.equal((await service.getProfile('project-1', 'chapter-1')).currentSummary?.id, 'latest');
+}
+
+test('20 chapters x 5 scenes include permission, aggregate and version reads in the six-query budget', async () => {
+  const { data, prisma, calls } = createPrismaStub();
+  data.chapters.splice(0);
+  for (let i = 0; i < 20; i++) {
+    data.chapters.push({ id: `c${i}`, projectId: 'project-1', orderIndex: i, deletedAt: null, createdAt: new Date(i) });
+    for (let j = 0; j < 5; j++) {
+      const id = `s${i}-${j}`;
+      data.scenes.push({ id, projectId: 'project-1', chapterId: `c${i}`, orderIndex: j, currentVersionId: `v-${id}`, deletedAt: null, createdAt: new Date(j) });
+      data.sceneVersions.push({ id: `v-${id}`, sceneId: id, chapterId: `c${i}`, projectId: 'project-1', deletedAt: null });
+    }
+  }
+  const result = await chapterServiceWithSceneStub(prisma).listChaptersProgress('project-1');
+  assert.equal(result.items.length, 20);
+  assert.ok(result.items.every(item => item.sceneCount === 5 && item.currentVersionCount === 5));
+  const permission = calls.filter(call => call.startsWith('project.')).length;
+  const versions = calls.filter(call => call.startsWith('scene-version.')).length;
+  console.log(`T01 progress queries: permission=${permission}, aggregates=${calls.length - permission - versions}, versions=${versions}, total=${calls.length}`);
+  assert.ok(calls.length <= 6, `all Prisma reads including permission: ${calls.length} > 6`);
+});
+
+if (process.env.T01_DATABASE_URL) test('isolated PostgreSQL verifies six SQL queries and detailed scene progress equivalence', async () => {
+  const url = new URL(process.env.T01_DATABASE_URL!);
+  assert.equal(url.hostname, '127.0.0.1');
+  assert.equal(url.port, '55441');
+  assert.equal(url.pathname, '/novel_t01');
+  const client = new PrismaClient({ datasourceUrl: url.toString(), log: [{ emit: 'event', level: 'query' }] });
+  const queries: string[] = [];
+  client.$on('query', event => { queries.push(event.query); });
+  const service = new ChaptersService(client as unknown as PrismaService);
+  const projectId = 't01-isolated-check';
+  try {
+    await client.project.deleteMany({ where: { id: projectId } });
+    await client.project.create({ data: { id: projectId, title: 'T01 isolated validation' } });
+    for (let i = 0; i < 20; i++) {
+      const chapterId = `db-c${i}`;
+      await client.chapter.create({ data: { id: chapterId, projectId, title: chapterId, orderIndex: i } });
+      for (let j = 0; j < 5; j++) {
+        const sceneId = `db-s${i}-${j}`;
+        await client.scene.create({ data: { id: sceneId, projectId, chapterId, orderIndex: j, canonStatus: j === 4 ? 'archived' : 'draft' } });
+        const version = await client.sceneVersion.create({ data: { projectId, chapterId, sceneId, content: 'body' } });
+        await client.scene.update({ where: { id: sceneId }, data: { currentVersionId: version.id } });
+      }
+      await client.chapterSummary.create({ data: { projectId, chapterId, summary: 'confirmed chapter', canonStatus: 'confirmed' } });
+    }
+    queries.splice(0);
+    const result = await service.listChaptersProgress(projectId);
+    assert.equal(result.items.length, 20);
+    assert.ok(result.items.every(item => item.sceneCount === 5 && item.currentVersionCount === 5 && item.hasConfirmedSummary));
+    console.log(`T01 PostgreSQL progress: permission=1, aggregates=4, versions=1, SQL total=${queries.length}`);
+    assert.equal(queries.length, 6);
+    await client.scene.update({ where: { id: 'db-s0-0' }, data: { currentVersionId: null } });
+    const wrongVersion = await client.scene.findUniqueOrThrow({ where: { id: 'db-s0-2' } });
+    await client.scene.update({ where: { id: 'db-s0-1' }, data: { currentVersionId: wrongVersion.currentVersionId } });
+    await client.sceneVersion.update({ where: { id: wrongVersion.currentVersionId! }, data: { deletedAt: new Date() } });
+    await client.scene.update({ where: { id: 'db-s0-3' }, data: { deletedAt: new Date() } });
+    await client.sceneSummary.create({ data: { projectId, chapterId: 'db-c0', sceneId: 'db-s0-4', summary: 'confirmed scene', canonStatus: 'confirmed' } });
+    await client.sceneHandoff.create({ data: { projectId, chapterId: 'db-c0', sceneId: 'db-s0-4', canonStatus: 'confirmed' } });
+    const batch = (await service.listChaptersProgress(projectId)).items[0];
+    const detailedScenes = await client.scene.findMany({ where: { projectId, chapterId: 'db-c0', deletedAt: null }, orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] });
+    const scenesService = new (await import('../scenes/scenes.service')).ScenesService(client as unknown as PrismaService);
+    const profiles = await Promise.all(detailedScenes.map(scene => scenesService.getProfile(projectId, scene.id)));
+    assert.deepEqual(batch.scenes.map(scene => ({
+      id: scene.id, valid: scene.hasValidCurrentVersion, summary: scene.hasConfirmedSummary, handoff: scene.hasConfirmedHandoff,
+    })), profiles.map(profile => ({
+      id: profile.scene.id, valid: Boolean(profile.currentVersion), summary: Boolean(profile.latestSummary), handoff: Boolean(profile.latestHandoff),
+    })));
+    assert.equal(batch.sceneCount, 4);
+    assert.equal(batch.currentVersionCount, 1);
+    assert.equal(batch.confirmedSummaryCount, 1);
+    assert.equal(batch.confirmedHandoffCount, 1);
+    queries.splice(0);
+    const assembled = await service.assembleFromScenes(projectId, 'db-c1', { activate: true });
+    assert.equal(assembled.content, 'body\n\nbody\n\nbody\n\nbody\n\nbody');
+    assert.equal(assembled.source, 'user');
+    assert.equal(queries.filter(query => query.includes('FROM "public"."SceneVersion"')).length, 1);
+    assert.equal((await client.chapter.findUniqueOrThrow({ where: { id: 'db-c1' } })).currentVersionId, assembled.id);
+    const sourceIds: string[] = [];
+    for (let j = 0; j < 5; j++) {
+      const summary = await client.sceneSummary.create({ data: {
+        projectId, chapterId: 'db-c1', sceneId: `db-s1-${j}`, summary: `confirmed-${j}`, canonStatus: 'confirmed',
+      } });
+      sourceIds.push(summary.id);
+      await client.sceneSummary.create({ data: {
+        projectId, chapterId: 'db-c1', sceneId: `db-s1-${j}`, summary: 'later draft', canonStatus: 'draft',
+      } });
+    }
+    queries.splice(0);
+    const rolledUp = await service.rollupSummaryFromScenes(projectId, 'db-c1');
+    assert.equal(queries.filter(query => query.includes('FROM "public"."SceneSummary"')).length, 1);
+    assert.equal(rolledUp.canonStatus, 'draft');
+    assert.equal(rolledUp.chapterVersionId, assembled.id);
+    assert.equal(rolledUp.sourceId, sourceIds.join(','));
+    assert.equal(rolledUp.summary, Array.from({ length: 5 }, (_, j) => `## 场景 ${j}\nconfirmed-${j}`).join('\n\n'));
+    console.log('T01 PostgreSQL assembly version reads=1; rollup summary reads=1; activate and draft provenance preserved');
+    // tsx does not emit constructor metadata; production nest build does.
+    Reflect.defineMetadata('design:paramtypes', [ChaptersService], ChaptersController);
+    const app = await NestFactory.create({
+      module: class ChapterHttpCheck {},
+      controllers: [ChaptersController],
+      providers: [{ provide: ChaptersService, useValue: service }],
+    }, { logger: false });
+    try {
+      app.setGlobalPrefix('api');
+      app.useGlobalFilters(new HttpExceptionFilter());
+      await app.listen(0, '127.0.0.1');
+      const address = await app.getUrl();
+      const response = await fetch(`${address}/api/projects/${projectId}/chapters/progress`);
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).items.length, 20);
+      const missing = await fetch(`${address}/api/projects/missing-project/chapters/progress`);
+      assert.equal(missing.status, 404);
+      assert.equal((await missing.json()).success, false);
+      console.log('T01 real Nest HTTP: progress route 200/20 chapters; missing project 404 with existing error envelope');
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await client.project.deleteMany({ where: { id: projectId } });
+    await client.$disconnect();
+  }
+});
 
 async function testActivateVersionRequiresSameProjectAndChapter() {
   const { prisma } = createPrismaStub();
-  const service = new ChaptersService(prisma as any);
+  const service = chapterServiceWithSceneStub(prisma);
   const ownVersion = await service.createVersion('project-1', 'chapter-1', { content: '本章正文' });
   const otherVersion = await service.createVersion('project-2', 'chapter-2', { content: '他项正文' });
 
@@ -107,7 +383,7 @@ async function testActivateVersionRequiresSameProjectAndChapter() {
 
 async function testChapterPatchCannotChangeCurrentVersion() {
   const { prisma } = createPrismaStub();
-  const service = new ChaptersService(prisma as any);
+  const service = chapterServiceWithSceneStub(prisma);
   const version = await service.createVersion('project-1', 'chapter-1', { content: '正文' });
 
   const updated = await service.updateChapter('project-1', 'chapter-1', { title: '新标题', currentVersionId: version.id } as any);
@@ -118,7 +394,7 @@ async function testChapterPatchCannotChangeCurrentVersion() {
 
 async function testVersionPatchCannotMoveChapter() {
   const { prisma } = createPrismaStub();
-  const service = new ChaptersService(prisma as any);
+  const service = chapterServiceWithSceneStub(prisma);
   const version = await service.createVersion('project-1', 'chapter-1', { content: '正文' });
 
   const updated = await service.updateVersion('project-1', version.id, { content: '新正文', chapterId: 'chapter-2' } as any);
@@ -129,7 +405,7 @@ async function testVersionPatchCannotMoveChapter() {
 
 async function testAssembleFromScenesCreatesAndActivatesChapterVersion() {
   const { data, prisma } = createPrismaStub();
-  const service = new ChaptersService(prisma as any);
+  const service = chapterServiceWithSceneStub(prisma);
   data.scenes.push(
     { id: 'scene-1', projectId: 'project-1', chapterId: 'chapter-1', title: '开场', orderIndex: 0, currentVersionId: 'scene-version-1', deletedAt: null, createdAt: new Date() },
     { id: 'scene-2', projectId: 'project-1', chapterId: 'chapter-1', title: '冲突', orderIndex: 1, currentVersionId: 'scene-version-2', deletedAt: null, createdAt: new Date() },
@@ -149,7 +425,9 @@ async function testAssembleFromScenesCreatesAndActivatesChapterVersion() {
 
 async function testAssembleReportsMissingOrDeletedSceneVersion() {
   const { data, prisma } = createPrismaStub();
-  const service = new ChaptersService(prisma as any);
+  const service = chapterServiceWithSceneStub(prisma);
+  await assert.rejects(() => service.assembleFromScenes('project-1', 'chapter-1'), /cannot assemble chapter without scenes/);
+  await assert.rejects(() => service.rollupSummaryFromScenes('project-1', 'chapter-1'), /cannot roll up chapter summary without scenes/);
   data.scenes.push({ id: 'scene-1', projectId: 'project-1', chapterId: 'chapter-1', title: '开场', orderIndex: 0, currentVersionId: null, deletedAt: null, createdAt: new Date() });
 
   await assert.rejects(
@@ -164,11 +442,18 @@ async function testAssembleReportsMissingOrDeletedSceneVersion() {
     () => service.assembleFromScenes('project-1', 'chapter-1', {}),
     (error) => error instanceof BadRequestException && /active SceneVersion/.test(error.message),
   );
+  data.sceneVersions[0].deletedAt = null;
+  data.sceneVersions[0].sceneId = 'another-scene';
+  await assert.rejects(
+    () => service.assembleFromScenes('project-1', 'chapter-1', {}),
+    (error) => error instanceof BadRequestException && /active SceneVersion/.test(error.message),
+  );
+  assert.equal(data.chapterVersions.length, 0);
 }
 
 async function testSummaryPatchCannotMoveProjectOrChapter() {
   const { prisma } = createPrismaStub();
-  const service = new ChaptersService(prisma as any);
+  const service = chapterServiceWithSceneStub(prisma);
   const summary = await service.createSummary('project-1', 'chapter-1', { summary: '初始摘要' });
 
   const updated = await service.updateSummary('project-1', summary.id, { summary: '更新摘要', projectId: 'project-2', chapterId: 'chapter-2', canonStatus: 'confirmed' } as any);
@@ -181,7 +466,7 @@ async function testSummaryPatchCannotMoveProjectOrChapter() {
 
 async function testSummaryVersionBoundaryAndSoftDelete() {
   const { data, prisma } = createPrismaStub();
-  const service = new ChaptersService(prisma as any);
+  const service = chapterServiceWithSceneStub(prisma);
   const ownVersion = await service.createVersion('project-1', 'chapter-1', { content: '正文' });
   const otherVersion = await service.createVersion('project-2', 'chapter-2', { content: '他项正文' });
 
@@ -198,7 +483,7 @@ async function testSummaryVersionBoundaryAndSoftDelete() {
 
 async function testRollupSummaryRequiresConfirmedSceneSummaries() {
   const { data, prisma } = createPrismaStub();
-  const service = new ChaptersService(prisma as any);
+  const service = chapterServiceWithSceneStub(prisma);
   data.scenes.push({ id: 'scene-1', projectId: 'project-1', chapterId: 'chapter-1', title: '开场', orderIndex: 0, currentVersionId: null, deletedAt: null, createdAt: new Date() });
 
   await assert.rejects(
@@ -209,7 +494,7 @@ async function testRollupSummaryRequiresConfirmedSceneSummaries() {
 
 async function testRollupSummaryCombinesConfirmedSceneSummaries() {
   const { data, prisma } = createPrismaStub();
-  const service = new ChaptersService(prisma as any);
+  const service = chapterServiceWithSceneStub(prisma);
   const version = await service.createVersion('project-1', 'chapter-1', { content: '章节正文' });
   await service.activateVersion('project-1', 'chapter-1', version.id);
   data.scenes.push(
@@ -238,6 +523,10 @@ async function testRollupSummaryCombinesConfirmedSceneSummaries() {
 }
 
 async function run() {
+  await testSummaryBatchPreservesLatestAndChapterOrder();
+  await testBatchProgressPreservesScopeAndPointers();
+  await testAssemblyAndRollupUseOneBatchOnTransactionClient();
+  await testProfileUsesLoadedSummariesAndCurrentVersionFallback();
   await testActivateVersionRequiresSameProjectAndChapter();
   await testChapterPatchCannotChangeCurrentVersion();
   await testVersionPatchCannotMoveChapter();
@@ -250,7 +539,4 @@ async function run() {
   console.log('chapters.service.spec.ts passed');
 }
 
-run().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+test('chapter writes, batches, progress scope and profile summaries preserve behavior', run);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { buildSceneProgress, filterScenes, nextSuggestions, normalizeChapterInput, normalizeSummaryInput, resourceInitialValues } from '../src/features/chapters/writingModels';
+import { buildSceneProgress, buildSceneProgressFromSummary, filterScenes, nextSuggestions, normalizeChapterInput, normalizeSummaryInput, resourceInitialValues } from '../src/features/chapters/writingModels';
 import type { Chapter } from '../src/features/chapters/types';
 import type { Scene, SceneProfile, SceneHandoff } from '../src/features/scenes/types';
 import { sceneResourceInput } from '../src/features/chapters/sceneResourceInputModel';
@@ -33,6 +33,29 @@ test('empty scene collection is a real blocker, not unknown', () => {
   const progress = buildSceneProgress([], {}, true);
   assert.deepEqual(progress.unknownSceneIds, []);
   assert.equal(progress.hardBlockers[0].key, 'no-scenes');
+});
+
+test('batch progress matches detailed blockers, warnings and counts for every readiness combination', () => {
+  for (const currentVersionId of [null, 'v']) for (const valid of [false, true])
+    for (const summary of [false, true]) for (const handoff of [false, true]) for (const chapterSummary of [false, true]) {
+      const itemScene = { ...scene, title: null, currentVersionId };
+      const known = {
+        scene: itemScene, currentVersion: valid ? { id: 'v' } : null,
+        latestSummary: summary ? { id: 'summary' } : null, latestHandoff: handoff ? { id: 'handoff' } : null,
+      } as SceneProfile;
+      const detail = buildSceneProgress([itemScene], { s: known }, chapterSummary);
+      const batch = buildSceneProgressFromSummary({
+        chapterId: 'c', hasConfirmedSummary: chapterSummary, sceneCount: 1,
+        currentVersionCount: detail.currentVersionCount, confirmedSummaryCount: detail.confirmedSummaryCount,
+        confirmedHandoffCount: detail.confirmedHandoffCount,
+        scenes: [{ id: 's', title: null, orderIndex: 0, currentVersionId, hasValidCurrentVersion: Boolean(currentVersionId && valid), hasConfirmedSummary: summary, hasConfirmedHandoff: handoff }],
+      });
+      assert.deepEqual(batch, { ...detail, scenes: [], profiles: {} });
+    }
+  assert.deepEqual(buildSceneProgressFromSummary({
+    chapterId: 'empty', hasConfirmedSummary: false, sceneCount: 0, currentVersionCount: 0,
+    confirmedSummaryCount: 0, confirmedHandoffCount: 0, scenes: [],
+  }), buildSceneProgress([], {}, false));
 });
 
 test('conversion preserves clearing semantics without promoting summaries to canon', () => {

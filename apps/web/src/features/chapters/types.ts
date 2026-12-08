@@ -20,6 +20,26 @@ export interface Chapter {
   deletedAt?: string | null;
 }
 
+export interface ChapterProgressSceneItem {
+  id: string;
+  orderIndex: number;
+  title: string | null;
+  currentVersionId: string | null;
+  hasValidCurrentVersion: boolean;
+  hasConfirmedSummary: boolean;
+  hasConfirmedHandoff: boolean;
+}
+
+export interface ChapterProgressItem {
+  chapterId: string;
+  hasConfirmedSummary: boolean;
+  sceneCount: number;
+  currentVersionCount: number;
+  confirmedSummaryCount: number;
+  confirmedHandoffCount: number;
+  scenes: ChapterProgressSceneItem[];
+}
+
 export interface ChapterVersion {
   id: string;
   chapterId: string;
