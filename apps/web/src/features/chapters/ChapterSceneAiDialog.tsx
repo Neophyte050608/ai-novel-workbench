@@ -10,7 +10,7 @@ import { previewChapterScenesContext, previewScenePlanContext, startChapterScene
 import { useAiDraftWorkflow } from '../ai-drafts/useAiDraftWorkflow';
 import type { ChapterSceneDraftItem, GeneratedDraft } from '../ai-drafts/types';
 import type { Chapter } from './types';
-import type { Scene, ScenePlan } from '../scenes/types';
+import type { Scene, ScenePlan } from './sceneTypes';
 import {
   buildSceneGenerationSources, chapterScenesPreviewGroups, chapterScenesStorageKey, createEmptyChapterSceneItem,
   normalizeChapterScenesPayload, normalizeScenePlanPayload, scenePlanFieldMeta, scenePlanPreviewGroups,

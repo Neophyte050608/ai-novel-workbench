@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@douyinfe/semi-ui';
-import { getScene } from '../scenes/api';
+import { getScene } from '../chapters/sceneApi';
 import { getChapter } from '../chapters/api';
 
 export function RelationshipEvidenceButton({ projectId, type, id, onOpen }: {

@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { statusOptions } from '../../shared/i18n/status';
 import type { Volume } from './types';
 
-type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
+import type { SemiFormApi as FormApi } from '../../shared/ui/forms/formTypes';
 type FieldKey = 'goal' | 'outline' | 'pov' | 'constraints';
 const statuses = statusOptions(['planned', 'confirmed', 'archived'] as const);
 

@@ -18,7 +18,7 @@ const hooks = registerHooks({
   },
   load(url, context, nextLoad) {
     if (url.endsWith('.css')) return { format: 'module', source: '', shortCircuit: true };
-    if (url.endsWith('.png')) return { format: 'module', source: 'export default "test-image";', shortCircuit: true };
+    if (/\.(png|webp)$/.test(url)) return { format: 'module', source: 'export default "test-image";', shortCircuit: true };
     if (url.startsWith('file:') && (url.endsWith('.js') || url.endsWith('.cjs'))) {
       const file = new URL(url);
       let source = readFileSync(file, 'utf8');

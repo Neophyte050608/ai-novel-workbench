@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filterCharacterRelationships, loadCharacterRelationshipData } from '../src/features/relationships/relationshipData.ts';
+import { loadCharacterRelationshipData } from '../src/features/relationships/relationshipData.ts';
 import type { Character, Relationship } from '../src/features/entities/types.ts';
 const character = (id: string, projectId = 'p1') => ({ id, projectId, name: id, importance: 1, canonStatus: 'confirmed', createdAt: '', updatedAt: '' }) as Character;
 const relationship = (id: string, extra: Partial<Relationship> = {}) => ({ id, projectId: 'p1', sourceType: 'character', targetType: 'character', sourceId: 'c1', targetId: 'c2', relationType: 'friend', canonStatus: 'confirmed', importance: 1, isCurrent: true, createdAt: '', updatedAt: '', ...extra }) as Relationship;
@@ -47,12 +47,6 @@ test('cancels pagination and filters project scope, deleted records and missing 
     relationships: async () => ({ items: [relationship('valid'), relationship('missing', { targetId: 'gone' }), relationship('foreign', { projectId: 'p2' }), relationship('deleted', { deletedAt: 'yesterday' })], page: 1, pageSize: 100, total: 4 }),
   });
   assert.equal(result?.characters.length, 2); assert.deepEqual(result?.relationships.map(r => r.id), ['valid']);
-});
-
-test('canon status and current/history remain independent filters', () => {
-  const rows = [relationship('a', { canonStatus: 'confirmed', isCurrent: false }), relationship('b', { canonStatus: 'archived', isCurrent: true }), relationship('c', { canonStatus: 'draft', isCurrent: true })];
-  assert.deepEqual(filterCharacterRelationships(rows, { canonStatus: 'confirmed', current: 'false', relationType: '' }).map(r => r.id), ['a']);
-  assert.deepEqual(filterCharacterRelationships(rows, { canonStatus: 'archived', current: 'true', relationType: '' }).map(r => r.id), ['b']);
 });
 
 test('loads the independent character and relationship catalogs concurrently', async () => {

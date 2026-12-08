@@ -1,5 +1,5 @@
-import { getSceneProfile, createScenePlan, updateScenePlan, createSceneVersion, updateSceneVersion, createSceneSummary, updateSceneSummary, createSceneHandoff, updateSceneHandoff } from '../scenes/api';
-import type { Scene, SceneProfile, ScenePlanInput, SceneVersionInput, SceneSummaryInput, SceneHandoffInput } from '../scenes/types';
+import { getSceneProfile, createScenePlan, updateScenePlan, createSceneVersion, updateSceneVersion, createSceneSummary, updateSceneSummary, createSceneHandoff, updateSceneHandoff } from './sceneApi';
+import type { Scene, SceneProfile, ScenePlanInput, SceneVersionInput, SceneSummaryInput, SceneHandoffInput } from './sceneTypes';
 import type { EditingSceneResourceState } from './writingModels';
 import { sceneResourceInput } from './sceneResourceInputModel';
 import { mapConcurrent } from '../../shared/async/mapConcurrent';

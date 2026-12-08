@@ -195,8 +195,4 @@ export class GenerationService {
 
   getTrace(projectId: string, taskId: string, expand = false) { return this.trace.getTrace(projectId, taskId, expand); }
   auditReferences(projectId: string) { return this.trace.auditReferences(projectId); }
-
-  createPlaceholderTask() {
-    return { status: 'planned', message: 'Generation pipeline placeholder' };
-  }
 }

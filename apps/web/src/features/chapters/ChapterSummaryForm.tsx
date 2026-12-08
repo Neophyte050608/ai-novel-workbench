@@ -2,7 +2,7 @@ import { Form, Typography } from '@douyinfe/semi-ui';
 import { useState } from 'react';
 import { summaryInitialValues, type EditingSummaryState } from './writingModels';
 
-type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
+import type { SemiFormApi as FormApi } from '../../shared/ui/forms/formTypes';
 
 export function ChapterSummaryForm({ editing, setFormApi, onDirty }: {
   editing: EditingSummaryState; setFormApi: (api: FormApi) => void; onDirty: () => void;

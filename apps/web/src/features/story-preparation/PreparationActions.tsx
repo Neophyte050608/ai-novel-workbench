@@ -3,7 +3,7 @@ import { Button, Select } from '@douyinfe/semi-ui';
 import { missingStoryFields, storyCharacterFields, storyLocationFields, isCharacterRelationshipType } from '@ai-novel/shared-types';
 import { loadAllRelationships } from '../entities/relationshipQuery';
 import { listChapters } from '../chapters/api';
-import { listScenes } from '../scenes/api';
+import { listScenes } from '../chapters/sceneApi';
 import type { Character, Location, Relationship } from '../entities/types';
 import type { GenerateStoryEntitiesInput } from '../ai-drafts/types';
 

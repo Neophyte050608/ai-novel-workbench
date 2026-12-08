@@ -46,11 +46,6 @@ export class ProjectProfileGenerationController {
 export class GenerationController {
   constructor(private readonly generation: GenerationService, private readonly traces: GenerationTraceService) {}
 
-  @Get('placeholder')
-  placeholder() {
-    return this.generation.createPlaceholderTask();
-  }
-
   @Get(':taskId/trace')
   trace(@Param('taskId') taskId: string, @Query('expand') expand?: string) {
     return this.traces.getGlobalProfileTrace(taskId, parseExpand(expand));

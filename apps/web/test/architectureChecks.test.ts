@@ -36,14 +36,17 @@ it('keeps global app.css below the global-style budget', () => {
 });
 
 it('allows scoped resource APIs and workspace composition, while rejecting internals and cross-feature CSS', () => {
-  assert.equal(checkImportBoundary('features/chapters/hooks/useProjectSceneIndex.ts', 'features/scenes/api'), undefined);
+  assert.equal(checkImportBoundary('features/relationships/RelationshipEvidenceButton.tsx', 'features/chapters/sceneApi'), undefined);
+  assert.equal(checkImportBoundary('features/story-preparation/PreparationActions.tsx', 'features/chapters/sceneApi'), undefined);
   assert.equal(checkImportBoundary('features/projects/workspace/ProjectWorkspace.tsx', 'features/chapters/ChapterWorkspace'), undefined);
-  assert.equal(checkImportBoundary('features/chapters/chapterNavigatorModel.ts', 'features/scenes/types', true), undefined);
+  assert.equal(checkImportBoundary('features/chapters/chapterNavigatorModel.ts', 'features/chapters/sceneTypes', true), undefined);
+  assert.match(checkImportBoundary('features/relationships/Example.tsx', 'features/scenes/api')!, /internal/);
+  assert.match(checkImportBoundary('features/story-preparation/Example.tsx', 'features/scenes/api')!, /internal/);
   assert.match(checkImportBoundary('features/planning/PlanningWorkspace.tsx', 'features/chapters/writingModels')!, /internal/);
   assert.match(checkImportBoundary('features/projects/workspace/ProjectWorkspace.tsx', 'features/entities/entityPaper.css')!, /stylesheet/);
   assert.match(checkImportBoundary('features/projects/shelf/ProjectShelf.tsx', 'features/chapters/ChapterWorkspace')!, /composition/);
-  assert.match(checkImportBoundary('shared/ui/Example.tsx', 'features/scenes/api')!, /shared/);
-  assert.match(checkImportBoundary('features/chapters/Example.tsx', 'features/scenes/types')!, /import type/);
+  assert.match(checkImportBoundary('shared/ui/Example.tsx', 'features/chapters/sceneApi')!, /shared/);
+  assert.match(checkImportBoundary('features/planning/Example.tsx', 'features/chapters/types')!, /import type/);
 });
 
 it('checks re-exports and dynamic imports using the same boundaries', () => {

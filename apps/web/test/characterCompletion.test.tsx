@@ -2,7 +2,7 @@ import './setupDom.ts';
 import assert from 'node:assert/strict';
 import test, { afterEach, mock } from 'node:test';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { useCharacterCompletion, type CharacterCompletionApi } from '../src/features/entities/useCharacterCompletion';
+import { useStoryEntityCompletion, type CharacterCompletionApi } from '../src/features/entities/useStoryEntityCompletion';
 import type { EntityRecord } from '../src/features/entities/model';
 import type { GeneratedDraft } from '../src/features/ai-drafts/types';
 
@@ -20,7 +20,7 @@ test('completion requests an existing character and only adopts after author rev
   const apply = mock.fn(async () => draft);
   const update = mock.fn(async () => draft);
   const refreshed = mock.fn(async () => {});
-  const { result } = renderHook(() => useCharacterCompletion({ projectId: 'p', character, api: api({ generate, apply, update }), onApplied: refreshed }));
+  const { result } = renderHook(() => useStoryEntityCompletion({ projectId: 'p', entity: character, api: api({ generate, apply, update }), onApplied: refreshed }));
   await act(() => result.current.generate());
   assert.deepEqual(generate.mock.calls[0].arguments[1].targetIds, ['c1']);
   assert.equal(generate.mock.calls[0].arguments[1].mode, 'complete');
@@ -34,11 +34,11 @@ test('completion requests an existing character and only adopts after author rev
 test('changed character baseline preserves completion and blocks adoption', async () => {
   const apply = mock.fn(async () => draft);
   const dependency = api({ apply });
-  const { result, rerender } = renderHook((props) => useCharacterCompletion(props), {
-    initialProps: { projectId: 'p', character, api: dependency, onApplied: async () => {} },
+  const { result, rerender } = renderHook((props) => useStoryEntityCompletion(props), {
+    initialProps: { projectId: 'p', entity: character, api: dependency, onApplied: async () => {} },
   });
   await act(() => result.current.generate());
-  rerender({ projectId: 'p', character: { ...character, updatedAt: 'changed' }, api: dependency, onApplied: async () => {} });
+  rerender({ projectId: 'p', entity: { ...character, updatedAt: 'changed' }, api: dependency, onApplied: async () => {} });
   await act(() => result.current.apply());
   assert.equal(apply.mock.callCount(), 0);
   assert.match(result.current.error ?? '', /已修改/);
@@ -46,7 +46,7 @@ test('changed character baseline preserves completion and blocks adoption', asyn
 });
 test('completion failure keeps author edits and exposes retry', async () => {
   const dependency = api({ apply: async () => { throw new Error('采用失败'); } });
-  const { result } = renderHook(() => useCharacterCompletion({ projectId: 'p', character, api: dependency, onApplied: async () => {} }));
+  const { result } = renderHook(() => useStoryEntityCompletion({ projectId: 'p', entity: character, api: dependency, onApplied: async () => {} }));
   await act(() => result.current.generate());
   act(() => result.current.edit('motivation', '仍然保留'));
   await act(() => result.current.apply());
@@ -58,7 +58,7 @@ test('completion failure keeps author edits and exposes retry', async () => {
 test('late completion history cannot overwrite a newer generated and edited suggestion', async () => {
   let resolve!: (items: GeneratedDraft[]) => void;
   const history = new Promise<GeneratedDraft[]>((done) => { resolve = done; });
-  const { result } = renderHook(() => useCharacterCompletion({ projectId: 'p', character,
+  const { result } = renderHook(() => useStoryEntityCompletion({ projectId: 'p', entity: character,
     api: api({ list: () => history }), onApplied: async () => {} }));
   await act(() => result.current.generate());
   act(() => result.current.edit('motivation', '新建议的作者编辑'));
@@ -67,7 +67,7 @@ test('late completion history cannot overwrite a newer generated and edited sugg
 });
 
 test('discarding edits when closing restores saved completion values', async () => {
-  const { result } = renderHook(() => useCharacterCompletion({ projectId: 'p', character, api: api(), onApplied: async () => {} }));
+  const { result } = renderHook(() => useStoryEntityCompletion({ projectId: 'p', entity: character, api: api(), onApplied: async () => {} }));
   await act(() => result.current.generate());
   act(() => result.current.edit('motivation', '要放弃的编辑'));
   mock.method(window, 'confirm', () => true);
@@ -77,7 +77,7 @@ test('discarding edits when closing restores saved completion values', async () 
 
 test('completion adopted before refresh failure cannot be adopted twice', async () => {
   const apply = mock.fn(async () => draft);
-  const { result } = renderHook(() => useCharacterCompletion({ projectId: 'p', character, api: api({ apply }),
+  const { result } = renderHook(() => useStoryEntityCompletion({ projectId: 'p', entity: character, api: api({ apply }),
     onApplied: async () => { throw new Error('refresh'); } }));
   await act(() => result.current.generate());
   await act(() => result.current.apply());
@@ -95,7 +95,7 @@ test('location completion uses location draft scope and preserves unrelated fiel
   const update = mock.fn(async () => locationDraft);
   const apply = mock.fn(async () => locationDraft);
   const location = { ...character, id: 'l1', name: '望潮塔', fields: { name: '望潮塔', climate: '寒冷', environment: null } };
-  const { result } = renderHook(() => useCharacterCompletion({ projectId: 'p', character: location, kind: 'locations',
+  const { result } = renderHook(() => useStoryEntityCompletion({ projectId: 'p', entity: location, kind: 'locations',
     api: api({ generate, list, update, apply }), onApplied: async () => {} }));
   await act(() => result.current.generate());
   assert.equal(generate.mock.calls[0].arguments[1].kind, 'locations');

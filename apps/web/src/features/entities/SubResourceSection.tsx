@@ -11,7 +11,7 @@ import { locationLifecycleLabel } from './locationFields';
 import { LocationDanger } from './LocationDanger';
 
 const { Title, Text, Paragraph } = Typography;
-type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
+import type { SemiFormApi as FormApi } from '../../shared/ui/forms/formTypes';
 
 type SubResourceSnapshot = { data?: SubResourceRecord[]; isPending: boolean; error: Error | null; refetch: () => Promise<unknown>; onChange: () => Promise<unknown> };
 

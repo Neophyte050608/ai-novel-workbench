@@ -7,7 +7,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { GeneratedDraft } from '../src/features/ai-drafts/types';
 import type { Chapter, ChapterVersion } from '../src/features/chapters/types';
-import type { Scene, SceneVersion } from '../src/features/scenes/types';
+import type { Scene, SceneVersion } from '../src/features/chapters/sceneTypes';
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -153,7 +153,7 @@ test('all writing review modes preserve draft editors inside tracing sheets and 
   const cases = [
     <ChapterSceneAiDialog {...props} mode="scene_plan" scene={scene} existingSceneCount={1}
       characterOptions={[]} locationOptions={[]} pendingDraft={draft('scene_plan', { goal: '草稿场景目标', outline: '草稿展开' })}
-      currentPlan={{ id: 'plan1', goal: '已保存计划目标', outline: saved } as import('../src/features/scenes/types').ScenePlan} />,
+      currentPlan={{ id: 'plan1', goal: '已保存计划目标', outline: saved } as import('../src/features/chapters/sceneTypes').ScenePlan} />,
     <ChapterChapterAiDialog {...props} mode="chapter_version" currentVersion={currentVersion}
       confirmedSceneSummaryCount={1} hasDirtyBody={false} onSwitchMode={() => undefined}
       pendingVersionDraft={draft('chapter_version', { content: '章节草稿内容，需要审阅后再采纳。' })} />,

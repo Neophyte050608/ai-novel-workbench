@@ -172,7 +172,7 @@
 
 .book-spirit-empty__art {
   min-height: 100%;
-  background-image: url('../../../assets/book-spirit/optimized/book-spirit-character-empty.png');
+  background-image: url('../../../assets/book-spirit/optimized/book-spirit-character-empty.webp');
   background-size: cover;
   background-position: 38% 38%;
   mask-image: linear-gradient(to right, transparent 0%, black 38%);

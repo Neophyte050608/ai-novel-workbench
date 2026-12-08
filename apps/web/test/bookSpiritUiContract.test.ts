@@ -121,16 +121,16 @@ test('book-spirit images avoid blurry oversized background crops', () => {
 });
 
 test('book-spirit hero uses the generated character visual as the enlarged display source', () => {
-  assert.match(bookSpiritPrimitives, /book-spirit-character-hero\.png/);
+  assert.match(bookSpiritPrimitives, /book-spirit-character-hero\.webp/);
   assert.match(appCss, /\.book-spirit-hero-art \{[^}]*object-fit:\s*cover/s);
   assert.doesNotMatch(appCss, /background-size:\s*255%/);
 });
 
 test('book-spirit visuals use semantic generated assets by UI role without old hero leftovers', () => {
-  assert.match(bookSpiritPrimitives, /book-spirit-character-hero\.png/);
+  assert.match(bookSpiritPrimitives, /book-spirit-character-hero\.webp/);
   assert.match(bookSpiritPrimitives, /book-spirit-character-portrait\.png/);
   assert.match(appCss, /book-spirit-character-avatar\.png/);
-  assert.match(appCss, /book-spirit-character-empty\.png/);
+  assert.match(appCss, /book-spirit-character-empty\.webp/);
   assert.doesNotMatch(`${dossier}\n${createPage}\n${shelf}`, /book-spirit-hero-[12]\.png/);
 });
 

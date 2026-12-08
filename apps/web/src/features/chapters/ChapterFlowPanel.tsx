@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { Button, Popconfirm, Skeleton, Space, Typography } from '@douyinfe/semi-ui';
 import { IconPlus } from '@douyinfe/semi-icons';
 import { CanonMark, replayAnimation, SpiritLantern, SpiritPrimaryButton, SpiritSealTag, spiritMotion, VersionSourceMark } from '../../shared/ui/book-spirit';
-import type { Scene, SceneHandoff, ScenePlan, SceneProfile, SceneSummary, SceneVersion } from '../scenes/types';
+import type { Scene, SceneHandoff, ScenePlan, SceneProfile, SceneSummary, SceneVersion } from './sceneTypes';
 import { displayValue, type SceneDetailTab, type SceneResourceItem, type SceneResourceKind } from './writingModels';
 import { EmptyState } from './ChapterWorkspaceParts';
 import { countWords, entityLabel, shortText, versionLabel } from './chapterDisplay';

@@ -40,13 +40,13 @@ import {
 } from '../../shared/book-spirit/bookSpiritBus';
 
 import type { GeneratedDraft } from '../ai-drafts/types';
-import { createScene, deleteScene, updateScene } from '../scenes/api';
-import type { Scene } from '../scenes/types';
+import { createScene, deleteScene, updateScene } from './sceneApi';
+import type { Scene } from './sceneTypes';
 import { createChapter, deleteChapter, updateChapter } from './api';
 import type { Chapter } from './types';
 
 const { Title, Text, Paragraph } = Typography;
-type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
+import type { SemiFormApi as FormApi } from '../../shared/ui/forms/formTypes';
 type EditingChapterState = { mode: 'create' } | { mode: 'edit'; chapter: Chapter };
 type EditingSceneState = { mode: 'create'; chapterId: string } | { mode: 'edit'; chapterId: string; scene: Scene };
 

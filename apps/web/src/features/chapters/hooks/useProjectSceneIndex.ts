@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { mapConcurrent } from '../../../shared/async/mapConcurrent';
-import { listScenes } from '../../scenes/api';
-import type { Scene } from '../../scenes/types';
+import { listScenes } from '../sceneApi';
+import type { Scene } from '../sceneTypes';
 import type { Chapter } from '../types';
 
 export type ProjectSceneIndexState = {

@@ -114,8 +114,4 @@ export class PromptsService {
       client,
     );
   }
-  // TODO: 管理 PromptTemplate、PromptVersion 和渲染。
-  getVersioningRule() {
-    return '<domain>.<task>.v<major>.<minor>.<patch>';
-  }
 }

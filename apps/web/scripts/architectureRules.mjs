@@ -4,10 +4,8 @@ import ts from 'typescript';
 const publicTargets = {
   'chapters:ai-drafts': ['api', 'types', 'useGenerationStream', 'useAiDraftWorkflow'],
   'chapters:entities': ['api', 'types'],
-  'chapters:scenes': ['api', 'types'],
   'relationships:entities': ['api', 'types', 'relationships', 'relationshipQuery'],
-  'relationships:scenes': ['api'],
-  'relationships:chapters': ['api'],
+  'relationships:chapters': ['api', 'sceneApi'],
   'entities:chapters': ['api', 'types'],
   'entities:ai-drafts': ['api', 'types'],
   'planning:ai-drafts': ['api', 'types', 'useGenerationStream', 'useAiDraftWorkflow'],
@@ -20,8 +18,7 @@ const publicTargets = {
   'projects:story-preparation': ['StoryPreparationWorkspace'],
   'story-preparation:ai-drafts': ['api', 'types', 'useGenerationStream'],
   'story-preparation:entities': ['api', 'types', 'relationshipQuery'],
-  'story-preparation:chapters': ['api'],
-  'story-preparation:scenes': ['api'],
+  'story-preparation:chapters': ['api', 'sceneApi'],
   'story-preparation:projects': ['types'],
   'settings:llm-provider': ['LlmProviderSettings'],
 };

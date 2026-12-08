@@ -3,8 +3,8 @@ import './bookSpiritPrimitives.css';
 import './bookSpiritMotion.css';
 import { Button, Typography } from '@douyinfe/semi-ui';
 import { t } from '../../i18n';
-import bookSpiritHero from '../../../assets/book-spirit/optimized/book-spirit-character-hero.png';
-import bookSpiritHeroFull from '../../../assets/book-spirit/book-spirit-character-hero.png';
+import bookSpiritHero from '../../../assets/book-spirit/optimized/book-spirit-character-hero.webp';
+import bookSpiritHeroWide from '../../../assets/book-spirit/optimized/book-spirit-character-hero-1672.webp';
 import bookSpiritPortrait from '../../../assets/book-spirit/optimized/book-spirit-character-portrait.png';
 
 const { Text } = Typography;
@@ -112,8 +112,8 @@ export function SpiritLantern({ state, label }: { state: SpiritLanternState; lab
 export function BookSpiritHeroArt({ variant = 'hero' }: { variant?: 'hero' | 'avatar' }) {
   return <img
     className={`book-spirit-hero-art book-spirit-hero-art--${variant}`}
-    src={variant === 'hero' ? bookSpiritHeroFull : bookSpiritPortrait}
-    srcSet={variant === 'hero' ? `${bookSpiritHero} 900w, ${bookSpiritHeroFull} 1672w` : undefined}
+    src={variant === 'hero' ? bookSpiritHero : bookSpiritPortrait}
+    srcSet={variant === 'hero' ? `${bookSpiritHero} 900w, ${bookSpiritHeroWide} 1672w` : undefined}
     sizes={variant === 'hero' ? '(max-width: 600px) calc(100vw - 32px), (max-width: 980px) calc(100vw - 48px), (max-width: 1080px) calc((100vw - 72px) * 0.57447), calc((100vw - 88px) * 0.57447)' : undefined}
     alt=""
     aria-hidden="true"

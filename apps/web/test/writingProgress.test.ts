@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { buildSceneProgress, buildSceneProgressFromSummary, filterScenes, nextSuggestions, normalizeChapterInput, normalizeSummaryInput, resourceInitialValues } from '../src/features/chapters/writingModels';
 import type { Chapter } from '../src/features/chapters/types';
-import type { Scene, SceneProfile, SceneHandoff } from '../src/features/scenes/types';
+import type { Scene, SceneProfile, SceneHandoff } from '../src/features/chapters/sceneTypes';
 import { sceneResourceInput } from '../src/features/chapters/sceneResourceInputModel';
 
 const scene: Scene = { id: 's', projectId: 'p', chapterId: 'c', title: 'Scene', status: 'planned', orderIndex: 0, createdAt: '', updatedAt: '', currentVersionId: 'v' };

@@ -86,10 +86,6 @@ export class AiDraftsService {
     });
   }
 
-  listStoryCatalogs(projectId: string) {
-    return this.prisma.generatedDraft.findMany({ where: { projectId, targetType: 'story_cast', deletedAt: null, status: 'pending' }, orderBy: { createdAt: 'desc' } });
-  }
-
   findNewProjectSource(projectId: string) {
     return this.prisma.generatedDraft.findFirst({
       where: { projectId: null, targetType: 'project_profile', draftType: 'create', status: 'applied', appliedTargetType: 'project_profile', appliedTargetId: projectId, deletedAt: null },

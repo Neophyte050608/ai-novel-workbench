@@ -24,7 +24,7 @@ import { PlanningAiDialog } from './PlanningAiDialog';
 import { findPendingPlanningDraft, type PlanningAiMode } from './planningGenerationModel';
 
 const { Title, Text, Paragraph } = Typography;
-type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
+import type { SemiFormApi as FormApi } from '../../shared/ui/forms/formTypes';
 export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenChapter }: {
   projectId: string; onChaptersChanged?: () => void | Promise<void>;
   onOpenPreparation?: () => void; onOpenChapter?: (chapterId: string) => void;

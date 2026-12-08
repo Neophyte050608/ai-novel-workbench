@@ -1,4 +1,4 @@
-import type { SceneHandoffInput, ScenePlanInput, SceneSummaryInput, SceneVersionInput } from '../scenes/types';
+import type { SceneHandoffInput, ScenePlanInput, SceneSummaryInput, SceneVersionInput } from './sceneTypes';
 import { normalizeString, parseStructuredField, resourceInitialValues, stripUndefined, type EditingSceneResourceState } from './writingModels';
 
 export const summaryStructuredFields = ['keyEvents', 'characterChanges', 'newFacts'] as const;

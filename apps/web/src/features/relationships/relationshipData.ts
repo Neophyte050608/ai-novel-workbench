@@ -33,10 +33,3 @@ export async function loadCharacterRelationshipData(
       && ids.has(relationship.sourceId) && ids.has(relationship.targetId)),
   };
 }
-
-export type RelationshipFilters = { canonStatus: string; current: string; relationType: string };
-export function filterCharacterRelationships(relationships: Relationship[], filters: RelationshipFilters) {
-  return relationships.filter((relationship) => (!filters.canonStatus || relationship.canonStatus === filters.canonStatus)
-    && (!filters.current || String(relationship.isCurrent) === filters.current)
-    && (!filters.relationType || relationship.relationType === filters.relationType));
-}

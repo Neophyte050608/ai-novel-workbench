@@ -5,7 +5,7 @@ import { longTextareaStyle, writingTextareaStyle } from './chapterDisplay';
 import { useState } from 'react';
 
 const { Text } = Typography;
-type FormApi = Parameters<NonNullable<React.ComponentProps<typeof Form>['getFormApi']>>[0];
+import type { SemiFormApi as FormApi } from '../../shared/ui/forms/formTypes';
 
 const sceneSourceOptions = [
   { label: '手动记录', value: 'user' },

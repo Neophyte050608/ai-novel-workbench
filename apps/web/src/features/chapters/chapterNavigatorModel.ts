@@ -1,4 +1,4 @@
-import type { Scene } from '../scenes/types';
+import type { Scene } from './sceneTypes';
 import type { Chapter, VolumeLite } from './types';
 import type { SceneProgress } from './writingModels';
 

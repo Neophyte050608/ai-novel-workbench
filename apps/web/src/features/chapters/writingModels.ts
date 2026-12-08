@@ -1,5 +1,5 @@
 import type { GeneratedDraft } from '../ai-drafts/types';
-import type { Scene, SceneHandoff, SceneInput, ScenePlan, SceneProfile, SceneSummary, SceneVersion } from '../scenes/types';
+import type { Scene, SceneHandoff, SceneInput, ScenePlan, SceneProfile, SceneSummary, SceneVersion } from './sceneTypes';
 import type { Chapter, ChapterInput, ChapterProfile, ChapterProgressItem, ChapterSummary, ChapterSummaryInput } from './types';
 
 

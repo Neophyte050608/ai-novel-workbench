@@ -4,8 +4,8 @@ import { requestWorkspaceDetailChange } from '../../../shared/navigation/workspa
 import { itemsFromResponse } from '../../../shared/api/itemsFromResponse';
 import { listCharacters, listLocations } from '../../entities/api';
 import type { Character, Location } from '../../entities/types';
-import { listScenes } from '../../scenes/api';
-import type { Scene, SceneProfile } from '../../scenes/types';
+import { listScenes } from '../sceneApi';
+import type { Scene, SceneProfile } from '../sceneTypes';
 import { getChapterProfile, getChaptersProgress, listChapters, listVolumes } from '../api';
 import type { Chapter, ChapterProfile, VolumeLite } from '../types';
 import { loadSceneProfiles } from '../sceneResourceOperations';
