@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Param, Post, Query, Sse, type MessageEvent } from '@nestjs/common';
-import { concatMap, distinctUntilChanged, interval, startWith, takeWhile, type Observable } from 'rxjs';
+import { distinctUntilChanged, from, map, mergeAll, type Observable } from 'rxjs';
 import { GenerationProgressService } from './generation-progress.service';
 import { GenerationService } from './generation.service';
 import { ReviseProjectProfileDto } from '../ai-drafts/dto/revise-project-profile.dto';
@@ -245,12 +245,10 @@ export class GenerationProgressController {
   projectEvents(@Param('projectId') projectId: string, @Param('taskId') taskId: string) { return this.events(projectId, taskId); }
 
   private events(projectId: string | null, taskId: string): Observable<MessageEvent> {
-    return interval(200).pipe(
-      startWith(0),
-      concatMap(() => this.progress.get(projectId, taskId)),
-      distinctUntilChanged((a, b) => a.sequence === b.sequence),
-      takeWhile((state) => !['succeeded', 'failed', 'canceled'].includes(state.status), true),
-      concatMap(async (state) => ({ type: 'progress', id: String(state.sequence), data: state })),
+    return from(this.progress.stream(projectId, taskId)).pipe(
+      mergeAll(),
+      distinctUntilChanged((a, b) => a.sequence === b.sequence && a.status === b.status),
+      map((state) => ({ type: 'progress', id: String(state.sequence), data: state })),
     );
   }
 }

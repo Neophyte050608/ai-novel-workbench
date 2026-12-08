@@ -5,6 +5,7 @@ import { lockGenerationRequest, lockProject } from '../../infrastructure/prisma/
 import { stableJson } from './generation-input';
 import { ProjectsService } from '../projects/projects.service';
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
+import { GenerationProgressBus } from './generation-progress-bus';
 
 type StreamingTaskType =
   | 'generateProjectProfile'
@@ -46,6 +47,7 @@ export class GenerationProgressService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly projects: ProjectsService = new ProjectsService(prisma),
     private readonly drafts: AiDraftsService = new AiDraftsService(prisma),
+    private readonly bus: GenerationProgressBus<GenerationProgress> = new GenerationProgressBus(),
   ) {}
 
   async onModuleInit() {
@@ -53,15 +55,16 @@ export class GenerationProgressService implements OnModuleInit {
       where: { status: { in: ['pending', 'running'] }, events: { some: { type: 'streaming_progress' } } },
     });
     for (const task of interrupted) {
-      await this.prisma.$transaction(async (tx) => {
+      const next = await this.prisma.$transaction(async (tx) => {
         await this.lock(tx, task.id);
         const state = await this.read(task.id, tx);
         if (['succeeded', 'failed', 'canceled'].includes(state.status)) return;
         const error = '生成服务已重启，本次生成中断。可以重新生成。';
         await tx.generationTask.update({ where: { id: task.id }, data: { status: 'failed', finishedAt: new Date(), error: { code: 'server_restarted', message: error } } });
         await tx.generationTaskAttempt.updateMany({ where: { taskId: task.id, status: 'running' }, data: { status: 'failed', endedAt: new Date(), rawOutputText: state.text, error: { code: 'server_restarted', message: error } } });
-        await this.write(tx, { ...state, status: 'failed', error });
+        return this.write(tx, { ...state, status: 'failed', error });
       });
+      if (next) await this.publish(next, task.projectId);
     }
   }
 
@@ -86,7 +89,7 @@ export class GenerationProgressService implements OnModuleInit {
     scope?: CreateProgressTaskScope,
   ) {
     if (requestKey !== undefined) this.validateRequestKey(requestKey);
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       if (projectId) {
         await lockProject(tx, projectId);
         if (!await this.projects.getActiveProject(projectId, tx)) throw new NotFoundException('Project unavailable');
@@ -115,9 +118,11 @@ export class GenerationProgressService implements OnModuleInit {
           input: requestFingerprint ? { ...input, requestFingerprint } : input,
         },
       });
-      await this.write(tx, { taskId: task.id, sequence: 0, status: 'pending', text: '', startedAt: task.createdAt.toISOString(), input });
-      return { taskId: task.id, created: true };
+      const progress = await this.write(tx, { taskId: task.id, sequence: 0, status: 'pending', text: '', startedAt: task.createdAt.toISOString(), input });
+      return { taskId: task.id, created: true, progress };
     });
+    if ('progress' in result && result.progress) await this.publish(result.progress, projectId);
+    return { taskId: result.taskId, created: result.created };
   }
 
   private validateRequestKey(requestKey: string) {
@@ -139,11 +144,18 @@ export class GenerationProgressService implements OnModuleInit {
   async read(taskId: string, client: Prisma.TransactionClient = this.prisma): Promise<GenerationProgress> {
     const event = await client.generationEvent.findUnique({ where: { id: `stream:${taskId}` } });
     if (!event) throw new NotFoundException('Streaming generation not found');
-    return event.payload as unknown as GenerationProgress;
+    const state = event.payload as unknown as GenerationProgress;
+    const memory = this.bus.get(taskId);
+    return memory && memory.sequence > state.sequence && !['succeeded', 'failed', 'canceled'].includes(state.status)
+      ? { ...state, text: memory.text, sequence: memory.sequence }
+      : state;
   }
 
   async write(tx: Prisma.TransactionClient, progress: GenerationProgress) {
-    const next = { ...progress, sequence: progress.sequence + 1 };
+    const memory = this.bus.get(progress.taskId);
+    const text = memory && memory.sequence > progress.sequence && ['canceled', 'failed'].includes(progress.status)
+      ? memory.text : progress.text;
+    const next = { ...progress, text, sequence: Math.max(progress.sequence, memory?.sequence ?? 0) + 1 };
     await tx.generationEvent.upsert({
       where: { id: `stream:${progress.taskId}` },
       create: { id: `stream:${progress.taskId}`, taskId: progress.taskId, type: 'streaming_progress', payload: next as unknown as Prisma.InputJsonObject },
@@ -153,17 +165,45 @@ export class GenerationProgressService implements OnModuleInit {
   }
 
   async update(taskId: string, patch: Partial<GenerationProgress>) {
-    return this.prisma.$transaction(async (tx) => {
+    const next = await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, taskId);
       const current = await this.read(taskId, tx);
       if (['succeeded', 'failed', 'canceled'].includes(current.status)) return current;
       return this.write(tx, { ...current, ...patch });
     });
+    await this.publish(next);
+    return next;
+  }
+
+  emitDelta(taskId: string, text: string): void {
+    const current = this.bus.get(taskId);
+    if (!current || ['saving', 'succeeded', 'failed', 'canceled'].includes(current.status)) return;
+    this.bus.publish({ ...current, status: 'running', sequence: current.sequence + 1, text });
+  }
+
+  // Call only after the transaction that wrote this state has committed.
+  async publish(state: GenerationProgress, projectId?: string | null) {
+    if (state.status === 'succeeded') {
+      const scope = projectId === undefined
+        ? (await this.prisma.generationTask.findUniqueOrThrow({ where: { id: state.taskId }, select: { projectId: true } })).projectId
+        : projectId;
+      state = { ...state, drafts: await this.drafts.listTaskDrafts(scope, state.taskId, { activeOnly: true }) };
+    }
+    const current = this.bus.get(state.taskId);
+    if (current && current.sequence >= state.sequence && current.status !== state.status) {
+      state = { ...state, sequence: current.sequence + 1 };
+    }
+    this.bus.publish(state);
+  }
+
+  async stream(projectId: string | null, taskId: string) {
+    const initial = await this.get(projectId, taskId);
+    return this.bus.subscribe(taskId, initial);
   }
 
   async get(projectId: string | null, taskId: string) {
     await this.requireTask(projectId, taskId);
-    const state = await this.read(taskId);
+    const state = this.bus.get(taskId) ?? await this.read(taskId);
     if (state.status !== 'succeeded') return state;
     const drafts = await this.drafts.listTaskDrafts(projectId, taskId, { activeOnly: true });
     return { ...state, drafts };
@@ -171,14 +211,16 @@ export class GenerationProgressService implements OnModuleInit {
 
   async cancel(projectId: string | null, taskId: string) {
     await this.requireTask(projectId, taskId);
-    await this.prisma.$transaction(async (tx) => {
+    const next = await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, taskId);
       const state = await this.read(taskId, tx);
       if (['succeeded', 'failed', 'canceled'].includes(state.status)) return;
       await tx.generationTask.update({ where: { id: taskId }, data: { status: 'canceled', finishedAt: new Date() } });
-      await tx.generationTaskAttempt.updateMany({ where: { taskId, status: 'running' }, data: { status: 'canceled', endedAt: new Date(), rawOutputText: state.text } });
-      await this.write(tx, { ...state, status: 'canceled' });
+      const next = await this.write(tx, { ...state, status: 'canceled' });
+      await tx.generationTaskAttempt.updateMany({ where: { taskId, status: 'running' }, data: { status: 'canceled', endedAt: new Date(), rawOutputText: next.text } });
+      return next;
     });
+    if (next) await this.publish(next, projectId);
     this.controllers.get(taskId)?.abort();
     return this.get(projectId, taskId);
   }

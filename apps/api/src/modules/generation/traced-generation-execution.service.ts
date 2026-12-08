@@ -12,7 +12,7 @@ import { generationRequestHash } from './generation-input';
 import { storyEntityUserTemplate } from '../prompts/story-entity.prompts';
 import { sceneWritingUserTemplates, type SceneWritingPromptIntent } from '../prompts/scene-writing.prompts';
 import { planningUserTemplates, type PlanningPromptIntent } from '../prompts/planning.prompts';
-import { GenerationProgressService } from './generation-progress.service';
+import { GenerationProgressService, type GenerationProgress } from './generation-progress.service';
 import { GenerationReferencesService } from '../generation-references/generation-references.service';
 
 type TracedTaskType =
@@ -124,13 +124,14 @@ export class TracedGenerationExecutionService {
       });
       const effectiveConfig = { ...prepared.config, stream: Boolean(streamingTaskId) };
       const requestHash = generationRequestHash({ messages: input.messages, config: effectiveConfig, context: input.payload });
+      let startedProgress: GenerationProgress | undefined;
       const attempt = await this.prisma.$transaction(async (tx) => {
         await this.requireTarget(tx, input, projectId);
         if (streamingTaskId) {
           await this.progress.lock(tx, task.id);
           const state = await this.progress.read(task.id, tx);
           if (state.status !== 'pending' || controller?.signal.aborted) throw new ConflictException('Generation is no longer pending');
-          await this.progress.write(tx, { ...state, status: 'running' });
+          startedProgress = await this.progress.write(tx, { ...state, status: 'running' });
         }
         const prompt = input.taskType === 'generateProjectProfile'
           ? await this.prompts.getProfileVersion(input.intent as ProjectProfileIntent, input.messages[0].content, projectProfileUserTemplates[input.intent as ProjectProfileIntent], tx)
@@ -156,6 +157,7 @@ export class TracedGenerationExecutionService {
         return tx.generationTaskAttempt.create({ data: { projectId, taskId: task.id, attemptNo: 1, requestHash, status: 'running', startedAt } });
       });
       attemptId = attempt.id;
+      if (startedProgress) await this.progress.publish(startedProgress, projectId);
       failureCode = 'provider_failed';
       let streamedText = '';
       const result = streamingTaskId
@@ -174,7 +176,8 @@ export class TracedGenerationExecutionService {
       const output = input.parse(rawOutputText);
       failureCode = 'publish_failed';
       if (streamingTaskId) await this.progress.update(task.id, { status: 'saving', text: streamedText });
-      return await this.prisma.$transaction(async (tx) => {
+      let completedProgress: GenerationProgress | undefined;
+      const savedDrafts = await this.prisma.$transaction(async (tx) => {
         await this.requireTarget(tx, input, projectId);
         if (streamingTaskId) {
           await this.progress.lock(tx, task.id);
@@ -229,10 +232,12 @@ export class TracedGenerationExecutionService {
         });
         if (streamingTaskId) {
           const state = await this.progress.read(task.id, tx);
-          await this.progress.write(tx, { ...state, status: 'succeeded', text: rawOutputText! });
+          completedProgress = await this.progress.write(tx, { ...state, status: 'succeeded', text: rawOutputText! });
         }
         return draft;
       });
+      if (completedProgress) await this.progress.publish(completedProgress, projectId);
+      return savedDrafts;
     } catch (error) {
       const response = error instanceof HttpException ? error.getResponse() : undefined;
       const errorBody = response && typeof response === 'object' ? response as Record<string, unknown> : {};
@@ -244,12 +249,15 @@ export class TracedGenerationExecutionService {
       };
       const finishedAt = new Date();
       try {
+        let failedProgress: GenerationProgress | undefined;
         await this.prisma.$transaction(async (tx) => {
           if (streamingTaskId) {
             await this.progress.lock(tx, task.id);
             const state = await this.progress.read(task.id, tx);
             if (['succeeded', 'failed', 'canceled'].includes(state.status)) return;
-            await this.progress.write(tx, { ...state, status: 'failed', text: rawOutputText ?? state.text, error: failure.message });
+            rawOutputText = rawOutputText ?? state.text;
+            failedProgress = await this.progress.write(tx, { ...state, status: 'failed', text: rawOutputText, error: failure.message });
+            rawOutputText = failedProgress.text;
           }
           await tx.generationTask.update({ where: { id: task.id }, data: { status: 'failed', error: failure, finishedAt } });
           if (attemptId) {
@@ -258,6 +266,7 @@ export class TracedGenerationExecutionService {
             });
           }
         });
+        if (failedProgress) await this.progress.publish(failedProgress, projectId);
       } catch {
         this.logger.error(`Could not record the failure of project profile task ${task.id}`);
       }
@@ -289,7 +298,6 @@ export class TracedGenerationExecutionService {
     onUsage: (usage: { promptTokens?: number; completionTokens?: number; totalTokens?: number }) => void,
   ) {
     let text = '';
-    let lastSaved = 0;
     let tokenUsage: { promptTokens?: number; completionTokens?: number; totalTokens?: number } | undefined;
     let finishReason: string | undefined;
     for await (const event of prepared.stream(taskId, controller.signal)) {
@@ -303,10 +311,7 @@ export class TracedGenerationExecutionService {
       if (event.type === 'delta') {
         text += event.text;
         onText(text);
-        if (Date.now() - lastSaved >= 150) {
-          await this.progress.update(taskId, { text });
-          lastSaved = Date.now();
-        }
+        this.progress.emitDelta(taskId, text);
       }
       if (event.type === 'usage') {
         tokenUsage = event.tokenUsage;

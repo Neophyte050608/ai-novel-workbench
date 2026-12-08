@@ -114,3 +114,38 @@ test('a completed stream refreshes adopted drafts when completion arrives throug
   act(() => EventSourceMock.instances[0].emit(progress({ status: 'succeeded', sequence: 3 })));
   assert.equal(completed.length, 1);
 });
+
+test('project stream accepts a pushed full-text terminal snapshot with drafts and closes without polling', async () => {
+  localStorage.setItem('stream-test', 'task1');
+  const completed: GenerationProgress[] = [];
+  const fetch = mock.method(globalThis, 'fetch', async () => { throw new Error('unexpected polling'); });
+  const hook = renderHook(() => useGenerationStream({
+    projectId: 'project-1', storageKey: 'stream-test', onComplete: (result) => { completed.push(result); },
+  }));
+  await waitFor(() => assert.equal(EventSourceMock.instances.length, 1));
+  const source = EventSourceMock.instances[0];
+  assert.match(source.url, /projects\/project-1\/generation-tasks\/task1\/events/);
+  for (let sequence = 1; sequence <= 50; sequence++) {
+    act(() => source.emit(progress({ sequence, text: '全文'.repeat(sequence) })));
+  }
+  const terminal = progress({ sequence: 52, status: 'succeeded', text: '全文'.repeat(50), drafts: [] });
+  await act(async () => source.emit(terminal));
+  assert.deepEqual(completed, [terminal]);
+  assert.equal(source.closed, true);
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(hook.result.current.progress?.text, terminal.text);
+});
+
+test('reconnected task receives a terminal first frame and completes exactly once', async () => {
+  localStorage.setItem('stream-test', 'task1');
+  const completed: GenerationProgress[] = [];
+  const hook = renderHook(() => useGenerationStream({ storageKey: 'stream-test', onComplete: (state) => { completed.push(state); } }));
+  await waitFor(() => assert.equal(EventSourceMock.instances.length, 1));
+  const source = EventSourceMock.instances[0];
+  const terminal = progress({ sequence: 55, status: 'succeeded', text: '已保存全文', drafts: [] });
+  await act(async () => source.emit(terminal));
+  await act(async () => source.emit(terminal));
+  assert.deepEqual(completed, [terminal]);
+  assert.equal(source.closed, true);
+  assert.equal(hook.result.current.active, false);
+});

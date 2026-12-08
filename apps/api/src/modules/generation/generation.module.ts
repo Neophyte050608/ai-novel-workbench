@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, PlanningGenerationController, SceneWritingGenerationController, GenerationProgressController } from './generation.controller';
 import { GenerationProgressService } from './generation-progress.service';
+import { GenerationProgressBus } from './generation-progress-bus';
 import { GenerationService } from './generation.service';
 import { PrismaModule } from '../../infrastructure/prisma/prisma.module';
 import { GenerationReferencesModule } from '../generation-references/generation-references.module';
@@ -19,6 +20,6 @@ import { SceneWritingGenerationService } from './scene-writing-generation.servic
 @Module({
   imports: [PrismaModule, GenerationReferencesModule, AiDraftsModule, PromptsModule, ContextBuilderModule, LlmProviderModule, ProjectsModule],
   controllers: [GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, PlanningGenerationController, SceneWritingGenerationController, GenerationProgressController],
-  providers: [GenerationService, GenerationTraceService, ProjectProfileDraftGenerationService, TracedGenerationExecutionService, StoryPreparationGenerationService, PlanningGenerationService, SceneWritingGenerationService, GenerationProgressService], exports: [GenerationService],
+  providers: [GenerationService, GenerationTraceService, ProjectProfileDraftGenerationService, TracedGenerationExecutionService, StoryPreparationGenerationService, PlanningGenerationService, SceneWritingGenerationService, GenerationProgressService, GenerationProgressBus], exports: [GenerationService],
 })
 export class GenerationModule {}
