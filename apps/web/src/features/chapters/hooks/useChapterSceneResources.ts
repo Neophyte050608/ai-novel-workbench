@@ -1,13 +1,14 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../../shared/query/keys';
 import { Notification } from '@douyinfe/semi-ui';
 import { getSceneProfile, listScenePlans, listSceneVersions, listSceneSummaries, listSceneHandoffs, activateScenePlan, activateSceneVersion, deleteScenePlan, deleteSceneVersion, deleteSceneSummary, deleteSceneHandoff, confirmSceneSummary, archiveSceneSummary, restoreSceneSummary, confirmSceneHandoff, archiveSceneHandoff, restoreSceneHandoff } from '../sceneApi';
 import type { Scene, SceneProfile, ScenePlan, SceneVersion, SceneSummary, SceneHandoff } from '../sceneTypes';
-import type { SceneResourceKind, SceneResourceItem, EditingSceneResourceState } from '../writingModels';
+import { resourceInitialValues, type SceneResourceKind, type SceneResourceItem, type EditingSceneResourceState } from '../writingModels';
 import { saveResource } from '../sceneResourceOperations';
 import type { useUnsavedChangesGuard } from '../../../shared/hooks/useUnsavedChangesGuard';
 import type { SemiFormApi as FormApi } from '../../../shared/ui/forms/formTypes';
+import { useChapterCallback } from './useChapterWorkspaceReads';
 const resourceTitle: Record<SceneResourceKind, string> = { plan: '场景计划', version: '场景正文版本', summary: '场景摘要', handoff: '场景交接' };
 function actionLabel(action: string) { return action === 'confirm' ? '确认' : action === 'archive' ? '归档' : '恢复为草稿'; }
 export function useChapterSceneResources({ projectId, selectedChapterId, selectedSceneId, selectedScene, sceneProfiles, chapterScope, selectedSceneRef, unsavedGuard, setSaving, onProfileLoaded, refreshAfterSceneChange, activeTab = 'plan', enabled = true }: {
@@ -34,13 +35,32 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
   const handoffsQuery = useQuery({ queryKey: queryKeys.sceneResources(projectId, id, 'handoff'),
     queryFn: () => listSceneHandoffs(projectId, id), enabled: visible && activeTab === 'handoff' });
   const selectedSceneProfile = profileQuery.data;
-  const scenePlans = plansQuery.data ?? [];
-  const sceneVersions = versionsQuery.data ?? [];
-  const sceneSummaries = summariesQuery.data ?? [];
-  const sceneHandoffs = handoffsQuery.data ?? [];
+  const scenePlans = useMemo(() => plansQuery.data ?? [], [plansQuery.data]);
+  const sceneVersions = useMemo(() => versionsQuery.data ?? [], [versionsQuery.data]);
+  const sceneSummaries = useMemo(() => summariesQuery.data ?? [], [summariesQuery.data]);
+  const sceneHandoffs = useMemo(() => handoffsQuery.data ?? [], [handoffsQuery.data]);
   const sceneDetailError = (profileQuery.error ?? ({ plan: plansQuery, version: versionsQuery, summary: summariesQuery, handoff: handoffsQuery }[activeTab]).error)?.message;
   const [resourceFormApi, setResourceFormApi] = useState<FormApi>();
   const [resourceSaveError, setResourceSaveError] = useState<{ title: string; message: string }>();
+  const [stampedResourceId, setStampedResourceId] = useState<string>();
+  const editorSequence = useRef(0);
+  const createResource = useChapterCallback((kind: SceneResourceKind) => {
+    setResourceSaveError(undefined);
+    if (selectedScene) setEditingSceneResource({ kind, mode: 'create', sceneId: selectedScene.id,
+      currentVersionId: selectedSceneProfile?.scene.currentVersionId, formKey: `resource-${++editorSequence.current}` });
+  });
+  const editResource = useChapterCallback((kind: SceneResourceKind, item: SceneResourceItem) => {
+    if (!selectedScene) return;
+    setResourceSaveError(undefined);
+    const editing = { kind, mode: 'edit' as const, item, sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId };
+    setEditingSceneResource(kind === 'version' ? { ...editing, mode: 'create',
+      initialValues: { ...resourceInitialValues(editing), source: 'user', basedOnVersionId: item.id, changeSummary: '', wordCount: undefined, setCurrent: true },
+      formKey: `resource-${++editorSequence.current}` } : { ...editing, formKey: `resource-${++editorSequence.current}` });
+  });
+  const markResourceDirty = useChapterCallback(() => {
+    setResourceSaveError(undefined); unsavedGuard.markDirty('scene-resource');
+    setEditingSceneResource(current => current ? { ...current } : current);
+  });
   const latestEditor = useRef(editingSceneResource);
   latestEditor.current = editingSceneResource;
   const saveLock = useRef<object>();
@@ -56,13 +76,13 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
     return () => { latestEditor.current = undefined; saveLock.current = undefined; };
   }, [projectId, selectedChapterId, selectedSceneId, selectedSceneRef, resetResourceDirty, setSaving]);
 
-  async function refreshSelectedSceneDetail(sceneId: string) {
+  const refreshSelectedSceneDetail = useChapterCallback(async (sceneId: string) => {
     await client.invalidateQueries({ queryKey: ['projects', projectId, 'scenes', sceneId] });
     const next = client.getQueryData<SceneProfile>(queryKeys.sceneProfile(projectId, sceneId));
     if (next && sceneId === selectedSceneRef.current) onProfileLoaded(sceneId, next);
-  }
+  });
 
-  async function saveSceneResource() {
+  const saveSceneResource = useChapterCallback(async () => {
     if (!resourceFormApi || !editingSceneResource || !selectedScene || saveLock.current) return;
     const submitted = editingSceneResource;
     const scope = chapterScope.current;
@@ -113,9 +133,9 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
     } finally {
       if (saveLock.current === lock) { saveLock.current = undefined; setSaving(false); }
     }
-  }
+  });
 
-  async function handleResourceDelete(kind: SceneResourceKind, item: SceneResourceItem) {
+  const handleResourceDelete = useChapterCallback(async (kind: SceneResourceKind, item: SceneResourceItem) => {
     try {
       if (kind === 'plan') await deleteScenePlan(projectId, item.id);
       if (kind === 'version') await deleteSceneVersion(projectId, item.id);
@@ -126,9 +146,9 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
     } catch (error) {
       Notification.error({ title: '删除失败', content: String((error as Error).message ?? error) });
     }
-  }
+  });
 
-  async function handleResourceLifecycle(kind: 'summary' | 'handoff', item: SceneSummary | SceneHandoff, action: 'confirm' | 'archive' | 'restore') {
+  const handleResourceLifecycle = useChapterCallback(async (kind: 'summary' | 'handoff', item: SceneSummary | SceneHandoff, action: 'confirm' | 'archive' | 'restore') => {
     try {
       if (kind === 'summary' && action === 'confirm') await confirmSceneSummary(projectId, item.id);
       if (kind === 'summary' && action === 'archive') await archiveSceneSummary(projectId, item.id);
@@ -138,14 +158,15 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
       if (kind === 'handoff' && action === 'restore') await restoreSceneHandoff(projectId, item.id);
       Notification.success({ title: `${resourceTitle[kind]}已${actionLabel(action)}` });
       await refreshAfterSceneChange(selectedScene?.id);
+      if (action === 'confirm') setStampedResourceId(item.id);
       return true;
     } catch (error) {
       Notification.error({ title: '状态操作失败', content: String((error as Error).message ?? error) });
       return false;
     }
-  }
+  });
 
-  async function handleActivateSceneResource(kind: 'plan' | 'version', item: ScenePlan | SceneVersion) {
+  const handleActivateSceneResource = useChapterCallback(async (kind: 'plan' | 'version', item: ScenePlan | SceneVersion) => {
     if (!selectedScene) return;
     try {
       if (kind === 'plan') await activateScenePlan(projectId, selectedScene.id, item.id);
@@ -155,7 +176,7 @@ export function useChapterSceneResources({ projectId, selectedChapterId, selecte
     } catch (error) {
       Notification.error({ title: '设为当前失败', content: String((error as Error).message ?? error) });
     }
-  }
+  });
 
- return { selectedSceneProfile, sceneDetailError, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, editingSceneResource, setEditingSceneResource, setResourceFormApi, resourceSaveError, setResourceSaveError, refreshSelectedSceneDetail, saveSceneResource, handleResourceDelete, handleResourceLifecycle, handleActivateSceneResource };
+ return { selectedSceneProfile, sceneDetailError, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, editingSceneResource, setEditingSceneResource, setResourceFormApi, resourceSaveError, setResourceSaveError, refreshSelectedSceneDetail, saveSceneResource, handleResourceDelete, handleResourceLifecycle, handleActivateSceneResource, createResource, editResource, markResourceDirty, stampedResourceId };
 }

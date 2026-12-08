@@ -10,6 +10,8 @@ export default mergeConfig(base, defineConfig({
         ['/chapters/ChapterWorkspace.tsx', 'const initialLocation =', 'ChapterWorkspace'],
         ['/chapters/ChapterNavigator.tsx', 'const [query, setQuery]', 'ChapterNavigator'],
         ['/chapters/ChapterBodyEditorPane.tsx', 'const unsavedGuard =', 'ChapterBodyEditorPane'],
+        ['/chapters/ChapterFlowPanel.tsx', 'return <ChapterFlowPanel', 'WritingFlowPanel'],
+        ['/chapters/ChapterContextPanel.tsx', 'const next = nextSuggestions', 'ContextPanel'],
         ['/projects/workspace/ProjectWorkspace.tsx', 'const projectId =', 'ProjectWorkspace'],
       ];
       const marker = markers.find(([path]) => id.endsWith(path));

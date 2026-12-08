@@ -15,27 +15,35 @@ import type { ChapterBodyEditorHandle } from '../ChapterBodyEditorPane';
 import type { EditingAiDraftState, DraftActionBusy } from '../writingModels';
 import type { useUnsavedChangesGuard } from '../../../shared/hooks/useUnsavedChangesGuard';
 import type { ChapterModal } from '../ChapterWorkspaceParts';
+import { useChapterCallback } from './useChapterWorkspaceReads';
 
 export function useWritingDraftReview(projectId: string, unsavedGuard: ReturnType<typeof useUnsavedChangesGuard>, onApplied: (draft: GeneratedDraft) => Promise<void>) {
   const client = useQueryClient();
   const query = useQuery({ queryKey: queryKeys.aiDrafts(projectId), queryFn: () => listAiDrafts(projectId, { status: 'pending' }) });
   const aiDrafts = useMemo(() => query.data ?? [], [query.data]), aiDraftsLoading = query.isPending;
   const [modal, setModal] = useState<ChapterModal>();
+  const modalActions = useMemo(() => ({
+    chapter: (state?: Extract<ChapterModal, { kind: 'chapter' }>['state']) => setModal(current => state ? { kind: 'chapter', state } : current?.kind === 'chapter' ? undefined : current),
+    scene: (state?: Extract<ChapterModal, { kind: 'scene' }>['state']) => setModal(current => state ? { kind: 'scene', state } : current?.kind === 'scene' ? undefined : current),
+    sceneAi: (mode?: Extract<ChapterModal, { kind: 'sceneAi' }>['mode']) => setModal(current => mode ? { kind: 'sceneAi', mode } : current?.kind === 'sceneAi' ? undefined : current),
+    chapterAi: (mode?: Extract<ChapterModal, { kind: 'chapterAi' }>['mode']) => setModal(current => mode ? { kind: 'chapterAi', mode } : current?.kind === 'chapterAi' ? undefined : current),
+    recap: (request?: Extract<ChapterModal, { kind: 'recap' }>['request']) => setModal(current => request ? { kind: 'recap', request } : current?.kind === 'recap' ? undefined : current),
+  }), []);
   const draftSheetOpen = modal?.kind === 'drafts';
   const editingAiDraft = modal?.kind === 'draftEdit' ? modal.state : undefined;
-  const setDraftSheetOpen = (open: boolean) => setModal(current => open ? { kind: 'drafts' } : current?.kind === 'drafts' ? undefined : current);
-  const setEditingAiDraft: React.Dispatch<React.SetStateAction<EditingAiDraftState | undefined>> = update => setModal(current => {
+  const setDraftSheetOpen = useCallback((open: boolean) => setModal(current => open ? { kind: 'drafts' } : current?.kind === 'drafts' ? undefined : current), []);
+  const setEditingAiDraft = useCallback((update: React.SetStateAction<EditingAiDraftState | undefined>) => setModal(current => {
     const editing = current?.kind === 'draftEdit' ? current.state : undefined;
     const next = typeof update === 'function' ? update(editing) : update;
     return next ? { kind: 'draftEdit', state: next } : current?.kind === 'draftEdit' ? undefined : current;
-  });
+  }), []);
   const [draftActionBusy, setDraftActionBusy] = useState<DraftActionBusy>();
   const [applyDraftActivate, setApplyDraftActivate] = useState(true);
   const refreshAiDrafts = useCallback(async () => {
     await client.invalidateQueries({ queryKey: queryKeys.aiDrafts(projectId), exact: true });
   }, [client, projectId]);
 
-  async function handleApplyAiDraft(draft: GeneratedDraft, activate: boolean) {
+  const handleApplyAiDraft = useChapterCallback(async (draft: GeneratedDraft, activate: boolean) => {
     setDraftActionBusy({ draftId: draft.id, action: 'apply' });
     try {
       await applyAiDraft(projectId, draft.id, { activate });
@@ -46,9 +54,9 @@ export function useWritingDraftReview(projectId: string, unsavedGuard: ReturnTyp
     } finally {
       setDraftActionBusy(undefined);
     }
-  }
+  });
 
-  async function handleDiscardAiDraft(draft: GeneratedDraft) {
+  const handleDiscardAiDraft = useChapterCallback(async (draft: GeneratedDraft) => {
     setDraftActionBusy({ draftId: draft.id, action: 'discard' });
     try {
       await discardAiDraft(projectId, draft.id);
@@ -59,9 +67,9 @@ export function useWritingDraftReview(projectId: string, unsavedGuard: ReturnTyp
     } finally {
       setDraftActionBusy(undefined);
     }
-  }
+  });
 
-  async function saveAiDraftEdit() {
+  const saveAiDraftEdit = useChapterCallback(async () => {
     if (!editingAiDraft) return;
     const submitted = editingAiDraft;
     setDraftActionBusy({ draftId: editingAiDraft.draft.id, action: 'edit' });
@@ -83,9 +91,9 @@ export function useWritingDraftReview(projectId: string, unsavedGuard: ReturnTyp
     } finally {
       setDraftActionBusy(undefined);
     }
-  }
+  });
 
-  async function handleRegenerateAiDraft(draft: GeneratedDraft) {
+  const handleRegenerateAiDraft = useChapterCallback(async (draft: GeneratedDraft) => {
     const feedback = window.prompt('写下修改意见。此操作仅创建附带反馈的待审草稿，不会调用 AI 重新生成正文。', draft.feedback ?? '');
     if (feedback === null) return;
     if (!feedback.trim()) {
@@ -102,9 +110,9 @@ export function useWritingDraftReview(projectId: string, unsavedGuard: ReturnTyp
     } finally {
       setDraftActionBusy(undefined);
     }
-  }
+  });
 
-  return { modal, setModal, aiDrafts, aiDraftsLoading, draftSheetOpen, setDraftSheetOpen, editingAiDraft, setEditingAiDraft, draftActionBusy, applyDraftActivate, setApplyDraftActivate, refreshAiDrafts, handleApplyAiDraft, handleDiscardAiDraft, saveAiDraftEdit, handleRegenerateAiDraft };
+  return { modal, setModal, modalActions, aiDrafts, aiDraftsLoading, draftSheetOpen, setDraftSheetOpen, editingAiDraft, setEditingAiDraft, draftActionBusy, applyDraftActivate, setApplyDraftActivate, refreshAiDrafts, handleApplyAiDraft, handleDiscardAiDraft, saveAiDraftEdit, handleRegenerateAiDraft };
 }
 
 export function useWritingContext({ projectId, chapter, scene, sceneProfile, currentVersion, sceneCount,
@@ -162,7 +170,7 @@ export function useWritingDraftSync({ projectId, chapter, sceneId, bodyEditor, s
   refreshAiDrafts: () => Promise<void>; refreshScene: (id: string) => Promise<void>;
   setSceneTab: (tab: SceneDetailTab) => boolean; setActiveTab: (tab: DetailTab) => boolean;
 }) {
-  async function refreshAfterDraftApply(draft: GeneratedDraft, appliedDraft?: GeneratedDraft) {
+  const refreshAfterDraftApply = useChapterCallback(async (draft: GeneratedDraft, appliedDraft?: GeneratedDraft) => {
     if (!chapter) return;
     if (draft.targetType === 'chapter_scenes') setIndexRevision(value => value + 1);
     const metadata = (appliedDraft?.generationMetadata ?? draft.generationMetadata) as { appliedSceneIds?: string[] } | null | undefined;
@@ -177,10 +185,10 @@ export function useWritingDraftSync({ projectId, chapter, sceneId, bodyEditor, s
       setActiveTab('body');
     }
     if (draft.targetType === 'chapter_summary') setActiveTab('summaries');
-  }
-  async function syncDraftsChanged() {
+  });
+  const syncDraftsChanged = useChapterCallback(async () => {
     await refreshAiDrafts();
     notifyBookSpiritDraftsChanged(projectId);
-  }
+  });
   return { refreshAfterDraftApply, syncDraftsChanged };
 }

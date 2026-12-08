@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { Button, Popconfirm, Skeleton, Space, Typography } from '@douyinfe/semi-ui';
 import { IconPlus } from '@douyinfe/semi-icons';
 import { CanonMark, replayAnimation, SpiritLantern, SpiritPrimaryButton, SpiritSealTag, spiritMotion, VersionSourceMark } from '../../shared/ui/book-spirit';
@@ -18,7 +18,7 @@ export function ChapterFlowPanel({ sceneList, sceneResourcePanel, assemblyAction
   return <div className="writing-flow-grid"><div>{sceneList}</div><div>{sceneResourcePanel}</div>{assemblyActions}</div>;
 }
 
-export function WritingFlowPanel({ loading, scenes, allScenes, profiles, selectedScene, selectedSceneProfile, sceneTab, setSceneTab, sceneFilter, setSceneFilter, plans, versions, summaries, handoffs, inlineEditor, stampedResourceId, hasPendingBreakdownDraft, hasPendingScenePlanDraft, hasPendingSceneVersionDraft, hasPendingSceneSummaryDraft, hasPendingSceneHandoffDraft, onAiBreakdownChapter, onAiGenerateScenePlan, onAiGenerateSceneVersion, onAiGenerateSceneRecap, onSelectScene, onCreateScene, onEditScene, onDeleteScene, onCreateResource, onEditResource, onDeleteResource, onActivateResource, onLifecycle, projectId, chapterId }: {
+export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes, allScenes, profiles, selectedScene, selectedSceneProfile, sceneTab, setSceneTab, sceneFilter, setSceneFilter, plans, versions, summaries, handoffs, inlineEditor, stampedResourceId, hasPendingBreakdownDraft, hasPendingScenePlanDraft, hasPendingSceneVersionDraft, hasPendingSceneSummaryDraft, hasPendingSceneHandoffDraft, onAiBreakdownChapter, onAiGenerateScenePlan, onAiGenerateSceneVersion, onAiGenerateSceneRecap, onSelectScene, onCreateScene, onEditScene, onDeleteScene, onCreateResource, onEditResource, onDeleteResource, onActivateResource, onLifecycle, projectId, chapterId }: {
   projectId?: string;
   chapterId?: string;
   loading: boolean;
@@ -110,7 +110,7 @@ export function WritingFlowPanel({ loading, scenes, allScenes, profiles, selecte
       </div>}
     </section>}
   />;
-}
+});
 
 function sceneStatusLabel(status: string) {
   return ({ planned: '计划中', writing: '写作中', reviewing: '审阅中', done: '已收束' } as Record<string, string>)[status] ?? status;

@@ -84,5 +84,5 @@ export function useProjectSceneIndex({ projectId, chapters, chaptersLoading, ena
     void load(true);
   }, [load]);
 
-  return { scenes, loading, loaded, error, refresh };
+  return useMemo(() => ({ scenes, loading, loaded, error, refresh }), [scenes, loading, loaded, error, refresh]);
 }

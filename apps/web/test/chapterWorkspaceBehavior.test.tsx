@@ -34,6 +34,10 @@ const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zo
       .replace(/const\s*\[query,\s*setQuery\]/, 'globalThis.__t06NavigatorRenders = (globalThis.__t06NavigatorRenders ?? 0) + 1; const [query, setQuery]') };
     if (url.endsWith('/chapters/ChapterWorkspace.tsx')) return { ...result, source: String(result.source)
       .replace(/const initialLocation\s*=/, 'globalThis.__t06WorkspaceRenders = (globalThis.__t06WorkspaceRenders ?? 0) + 1; const initialLocation =') };
+    if (url.endsWith('/chapters/ChapterFlowPanel.tsx')) return { ...result, source: String(result.source)
+      .replace(/(function WritingFlowPanel\d*\([\s\S]*?\)\s*\{)/, '$1 globalThis.__t06FlowRenders = (globalThis.__t06FlowRenders ?? 0) + 1;') };
+    if (url.endsWith('/chapters/ChapterContextPanel.tsx')) return { ...result, source: String(result.source)
+      .replace(/const next\s*=\s*nextSuggestions/, 'globalThis.__t06ContextRenders = (globalThis.__t06ContextRenders ?? 0) + 1; const next = nextSuggestions') };
     if (url.endsWith('/utils/date-fns-extra.js')) {
       return { ...result, source: String(result.source).replace(/import \{.*?\} from 'date-fns-tz';/, `import tz from 'date-fns-tz';
 const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zonedTimeToUtc: dateFnsZonedTimeToUtc } = tz;`) };
@@ -63,6 +67,7 @@ const { ChapterNavigator } = await import('../src/features/chapters/ChapterNavig
 const { useProjectNavigation } = await import('../src/features/projects/workspace/useProjectNavigation');
 const { useChapterSceneResources } = await import('../src/features/chapters/hooks/useChapterSceneResources');
 const { useChapterWorkspaceReads } = await import('../src/features/chapters/hooks/useChapterWorkspaceReads');
+const { useChapterSelection } = await import('../src/features/chapters/hooks/useChapterWorkspaceReads');
 const { useUnsavedChangesGuard } = await import('../src/shared/hooks/useUnsavedChangesGuard');
 const bookSpiritBus = await import('../src/shared/book-spirit/bookSpiritBus');
 canvas.mock.restore();
@@ -161,7 +166,58 @@ const notes = () => screen.getByRole<HTMLInputElement>('textbox', { name: '版�
 const save = () => fireEvent.click(screen.getByRole('button', { name: '保存为新章节版本' }));
 const switchToB = () => fireEvent.click(screen.getByRole('button', { name: /Chapter B/ }));
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
-const renderMetrics = globalThis as typeof globalThis & { __t06NavigatorRenders: number; __t06WorkspaceRenders: number };
+const renderMetrics = globalThis as typeof globalThis & { __t06NavigatorRenders: number; __t06WorkspaceRenders: number; __t06FlowRenders: number; __t06ContextRenders: number };
+
+test('T06 memo panels skip unrelated modal state but react to selection and new resource writes', async () => {
+  const calls = setup({ withDraft: true, secondScene: true, sceneCurrentPlanId: 'memo-ready',
+    scenePlans: [{ id: 'memo-ready', sceneId: scene.id, goal: 'Memo resources settled', canonStatus: 'draft', createdAt: updatedAt, updatedAt }] });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  tab('写作流');
+  await screen.findAllByText('Memo resources settled');
+  assert.ok(renderMetrics.__t06FlowRenders > 0 && renderMetrics.__t06ContextRenders > 0);
+  const before = { flow: renderMetrics.__t06FlowRenders, context: renderMetrics.__t06ContextRenders };
+  fireEvent.click(screen.getByRole('button', { name: '编辑元信息' }));
+  const dialog = await screen.findByRole('dialog', { name: '编辑章节' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  assert.equal(renderMetrics.__t06FlowRenders - before.flow, 0);
+  assert.equal(renderMetrics.__t06ContextRenders - before.context, 0);
+  fireEvent.click(screen.getAllByRole('button', { name: /Scene B/ })[0]);
+  await waitFor(() => assert.ok(calls.some(call => call.path === '/scenes/scene-b/plans')));
+  assert.ok(renderMetrics.__t06FlowRenders > before.flow, 'memo responds to the current selected scene');
+  fireEvent.click(screen.getByRole('button', { name: /新增计划/ }));
+  const editor = await screen.findByRole('region', { name: '新增场景计划' });
+  fireEvent.change(within(editor).getByLabelText('目标'), { target: { value: 'Scene B latest plan' } });
+  fireEvent.click(within(editor).getByRole('button', { name: '保存' }));
+  await waitFor(() => assert.ok(calls.some(call => call.method === 'POST' && call.path === '/scenes/scene-b/plans')));
+  assert.equal(calls.some(call => call.method === 'POST' && call.path === '/scenes/scene-a/plans'), false);
+  tab('章节正文');
+  const stable = { navigator: renderMetrics.__t06NavigatorRenders, context: renderMetrics.__t06ContextRenders };
+  for (let index = 0; index < 10; index++) fireEvent.change(body(), { target: { value: `latest body ${index}` } });
+  assert.equal(renderMetrics.__t06NavigatorRenders, stable.navigator);
+  assert.equal(renderMetrics.__t06ContextRenders, stable.context);
+  console.log('T06 memo actual renders: modal Flow=0 Context=0; scene selection updates Flow; new plan writes scene-b; ten inputs Navigator=0 Context=0');
+});
+
+test('T06 stable selection callbacks read the newest committed tab and unsaved guard', async () => {
+  let latest!: ReturnType<typeof useChapterSelection>;
+  const onTab = mock.fn();
+  const confirm = mock.method(window, 'confirm', () => false);
+  function Harness({ tab }: { tab: 'flow' | 'body' }) {
+    const guard = useUnsavedChangesGuard();
+    latest = useChapterSelection({ activeTab: tab, sceneTab: 'plan', selectedChapterId: 'a', selectedSceneId: 'scene-a',
+      unsavedGuard: guard, setActiveTabLocal: onTab, setSceneTabLocal: () => {}, setSelectedChapterId: () => {},
+      setSelectedSceneId: () => {}, setSceneFilter: () => {}, closeInlineResource: () => {}, closeInlineSummary: () => {} });
+    return <button onClick={() => guard.markDirty('scene-resource')}>dirty selection</button>;
+  }
+  const { rerender } = render(<Harness tab="body" />);
+  const action = latest.setActiveTab;
+  rerender(<Harness tab="flow" />);
+  assert.equal(latest.setActiveTab, action);
+  fireEvent.click(screen.getByRole('button', { name: 'dirty selection' }));
+  assert.equal(action('body'), false);
+  assert.equal(confirm.mock.callCount(), 1);
+  assert.equal(onTab.mock.callCount(), 0);
+});
 
 test('T06 ten body edits render only the body subtree and returning chapters hits the cached profile', async () => {
   const calls = setup();
@@ -220,6 +276,51 @@ test('T06 failed chapter snapshot exposes error-only retry and recovers server b
   fireEvent.click(screen.getByRole('button', { name: '重试章节读取' }));
   await waitFor(() => assert.equal(body().value, 'Server A'));
   assert.equal(screen.queryByRole('button', { name: '重试章节读取' }), null);
+});
+
+test('T06 successful save retains its new body across failed profile sync and retries without another version', async () => {
+  let saved = false, failSync = true;
+  const nextVersion = { id: 'saved-new', chapterId: 'a', content: '作者已保存新正文', source: 'user', createdAt: updatedAt, updatedAt };
+  const calls = setup({ save: Promise.resolve(nextVersion), activate: () => { saved = true; return chapters[0]; },
+    getProfile: chapter => {
+      if (chapter.id !== 'a' || !saved) return profile(chapter);
+      if (failSync) throw new Error('independent refresh failure');
+      return { ...profile(chapter), currentVersion: nextVersion, versions: [nextVersion] };
+    } });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  fireEvent.change(body(), { target: { value: nextVersion.content } });
+  save();
+  await screen.findByRole('button', { name: '重试章节读取' });
+  assert.equal(body().value, nextVersion.content);
+  failSync = false;
+  save();
+  await waitFor(() => assert.equal(calls.filter(call => call.path === '/chapters/a/profile').length, 3));
+  assert.equal(calls.filter(call => call.method === 'POST' && call.path === '/chapters/a/versions').length, 1);
+  assert.equal(calls.filter(call => call.method === 'POST' && call.path.endsWith('/activate')).length, 1);
+  assert.equal(body().value, nextVersion.content);
+});
+
+test('T06 failed post-save sync preserves later edits and they create the next version', async () => {
+  const persisted = deferred<unknown>();
+  let activated = false, failSync = true;
+  const calls = setup({ save: persisted.promise, withNavigation: true, activate: () => { activated = true; return chapters[0]; },
+    getProfile: chapter => { if (activated && failSync) throw new Error('post-save sync unavailable'); return profile(chapter); } });
+  const confirm = mock.method(window, 'confirm', () => false);
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  fireEvent.change(body(), { target: { value: 'submitted body' } });
+  save();
+  await waitFor(() => assert.equal(calls.filter(call => call.path === '/chapters/a/versions').length, 1));
+  fireEvent.change(body(), { target: { value: 'later body' } });
+  await act(async () => persisted.resolve({ id: 'saved-new', chapterId: 'a', content: 'submitted body' }));
+  await screen.findAllByText('章节正文已保存，资料同步失败');
+  assert.equal(body().value, 'later body');
+  switchToB();
+  assert.equal(confirm.mock.callCount(), 1);
+  assert.equal(body().value, 'later body');
+  failSync = false;
+  save();
+  await waitFor(() => assert.equal(calls.filter(call => call.path === '/chapters/a/versions').length, 2));
+  assert.equal(calls.filter(call => call.path === '/chapters/a/versions')[1].body && (calls.filter(call => call.path === '/chapters/a/versions')[1].body as { content: string }).content, 'later body');
 });
 
 test('closing a fragment sheet clears its instruction before resuming an existing draft', async () => {

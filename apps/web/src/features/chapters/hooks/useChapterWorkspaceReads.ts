@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { Notification } from '@douyinfe/semi-ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { requestWorkspaceDetailChange } from '../../../shared/navigation/workspaceNavigationEvents';
@@ -28,6 +28,13 @@ type Options = {
 };
 type SceneRead = { scenes: Scene[]; profiles: Record<string, SceneProfile | undefined>; errors: Record<string, string> };
 
+/** Stable writing actions invoke the latest committed session, then retain its async scope. */
+export function useChapterCallback<Args extends unknown[], Result>(callback: (...args: Args) => Result) {
+  const latest = useRef(callback);
+  useLayoutEffect(() => { latest.current = callback; });
+  return useCallback((...args: Args) => latest.current(...args), []);
+}
+
 export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapterScope, selectedSceneRef, setSelectedChapterId, setSelectedSceneId, hasDirtyBody }: Options) {
   const client = useQueryClient();
   const dirtyBody = useRef(hasDirtyBody);
@@ -52,6 +59,9 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
   });
   const charactersQuery = useQuery({ queryKey: queryKeys.entities(projectId, 'characters'), queryFn: () => listCharacters(projectId) });
   const locationsQuery = useQuery({ queryKey: queryKeys.entities(projectId, 'locations'), queryFn: () => listLocations(projectId) });
+  const characters = useMemo(() => itemsFromResponse<Character>(charactersQuery.data), [charactersQuery.data]);
+  const locations = useMemo(() => itemsFromResponse<Location>(locationsQuery.data), [locationsQuery.data]);
+  const volumes = useMemo(() => volumesQuery.data ?? [], [volumesQuery.data]);
   const retainedChapter = useRef<Chapter>();
   const chapters = useMemo(() => {
     const items = chaptersQuery.data ?? [];
@@ -86,7 +96,9 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
     await Promise.all([client.invalidateQueries({ queryKey: queryKeys.chapters(projectId), exact: true }),
       client.invalidateQueries({ queryKey: queryKeys.volumes(projectId), exact: true }), refreshAllChapterProgress()]);
   }, [client, projectId, refreshAllChapterProgress]);
-  const refreshProfile = useCallback(async (id: string) => { await client.invalidateQueries({ queryKey: queryKeys.chapterProfile(projectId, id), exact: true }); }, [client, projectId]);
+  const refreshProfile = useCallback(async (id: string) => {
+    await client.invalidateQueries({ queryKey: queryKeys.chapterProfile(projectId, id), exact: true }, { throwOnError: true });
+  }, [client, projectId]);
   const refreshSelectedChapterScenes = useCallback(async (id: string, preferredId?: string) => {
     const scope = chapterScope.current, sceneAtStart = selectedSceneRef.current;
     await client.invalidateQueries({ queryKey: ['projects', projectId, 'scenes'], refetchType: 'none' });
@@ -103,11 +115,11 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
   }, [chapterScope, client, projectId]);
   const resetSelection = useCallback(() => {}, []);
   return {
-    list: { chapters, volumes: volumesQuery.data ?? [], loading: chaptersQuery.isPending || volumesQuery.isPending, selectedChapter, chapterProgress },
+    list: { chapters, volumes, loading: chaptersQuery.isPending || volumesQuery.isPending, selectedChapter, chapterProgress },
     detail: { profile, profileLoading: profileQuery.isPending, progressLoading: scenesQuery.isPending, chapterScenes, sceneProfiles,
       readError: chaptersQuery.error?.message ?? volumesQuery.error?.message ?? profileQuery.error?.message,
       sceneLoadErrors: scenesQuery.error ? { list: scenesQuery.error.message } : scenesQuery.data?.errors ?? {} },
-    catalogs: { characters: itemsFromResponse<Character>(charactersQuery.data), locations: itemsFromResponse<Location>(locationsQuery.data) },
+    catalogs: { characters, locations },
     actions: { refreshChapters, refreshProfile, refreshSelectedChapterScenes, refreshAllChapterProgress, resetSelection, setSceneProfiles },
   };
 }
@@ -126,7 +138,7 @@ export function useChapterMetadataSession({ projectId, chapterScope, selectedSce
   const latestModal = useRef(modal);
   latestModal.current = modal;
   useEffect(() => { setSaving(false); lock.current = undefined; }, [projectId, selectedChapter?.id]);
-  async function saveMetadata() {
+  const saveMetadata = useChapterCallback(async () => {
     if (!formApi || !modal || (modal.kind !== 'chapter' && modal.kind !== 'scene') || lock.current) return;
     const submitted = modal, scope = chapterScope.current, sceneAtStart = selectedSceneRef.current;
     const token = {}; lock.current = token; setSaving(true);
@@ -150,8 +162,8 @@ export function useChapterMetadataSession({ projectId, chapterScope, selectedSce
     } catch (error) {
       Notification.error({ title: modal.kind === 'chapter' ? '章节保存失败' : '场景保存失败', content: String((error as Error).message ?? error) });
     } finally { if (lock.current === token) { lock.current = undefined; setSaving(false); } }
-  }
-  async function removeChapter(chapter: Chapter) {
+  });
+  const removeChapter = useChapterCallback(async (chapter: Chapter) => {
     if (hasDirtyBody() && !window.confirm('当前正文有未保存的修改，确定要放弃吗？')) return;
     const scope = chapterScope.current;
     try {
@@ -160,14 +172,14 @@ export function useChapterMetadataSession({ projectId, chapterScope, selectedSce
       if (chapterScope.current === scope && !hasDirtyBody()) setSelectedChapterId(undefined);
       await refreshChapters(); void onChaptersChanged?.();
     } catch (error) { Notification.error({ title: '章节删除失败', content: String((error as Error).message ?? error) }); }
-  }
-  async function removeScene(scene: Scene) {
+  });
+  const removeScene = useChapterCallback(async (scene: Scene) => {
     try {
       await deleteScene(projectId, scene.id);
       Notification.success({ title: '场景已删除' });
       await refreshAfterSceneChange();
     } catch (error) { Notification.error({ title: '场景删除失败', content: String((error as Error).message ?? error) }); }
-  }
+  });
   return { saving, setSaving, setFormApi, saveMetadata, removeChapter, removeScene };
 }
 
@@ -179,34 +191,34 @@ export function useChapterSelection({ activeTab, sceneTab, selectedChapterId, se
   setSelectedSceneId: Options['setSelectedSceneId']; setSceneFilter: (filter: 'all') => void;
   closeInlineResource: () => void; closeInlineSummary: () => void;
 }) {
-  function setActiveTab(tab: DetailTab) {
+  const setActiveTab = useChapterCallback((tab: DetailTab) => {
     if (tab === activeTab) return true;
     if (activeTab === 'flow' && !unsavedGuard.confirmDiscard('scene-resource')) return false;
     if (activeTab === 'summaries' && !unsavedGuard.confirmDiscard('summary')) return false;
     if (!requestWorkspaceDetailChange({ chapterTab: tab })) return false;
     closeInlineResource(); closeInlineSummary(); setActiveTabLocal(tab);
     return true;
-  }
-  function setSceneTab(tab: SceneDetailTab) {
+  });
+  const setSceneTab = useChapterCallback((tab: SceneDetailTab) => {
     if (tab === sceneTab) return true;
     if (!unsavedGuard.confirmDiscard('scene-resource') || !requestWorkspaceDetailChange({ sceneTab: tab })) return false;
     closeInlineResource(); setSceneTabLocal(tab);
     return true;
-  }
-  function selectScene(id: string) {
+  });
+  const selectScene = useChapterCallback((id: string) => {
     if (id === selectedSceneId) return true;
     if (!unsavedGuard.confirmDiscard('scene-resource') || !requestWorkspaceDetailChange({ sceneId: id })) return false;
     closeInlineResource(); setSelectedSceneId(id);
     return true;
-  }
-  function selectChapter(id: string) {
+  });
+  const selectChapter = useChapterCallback((id: string) => {
     if (id === selectedChapterId) return true;
     if (!requestWorkspaceDetailChange({ chapterId: id, sceneId: undefined })) return false;
     closeInlineResource(); closeInlineSummary();
     setSelectedChapterId(id); setSelectedSceneId(undefined);
     return true;
-  }
-  function selectChapterScene(chapterId: string, sceneId: string) {
+  });
+  const selectChapterScene = useChapterCallback((chapterId: string, sceneId: string) => {
     if (chapterId === selectedChapterId) {
       if (activeTab === 'summaries' && !unsavedGuard.confirmDiscard('summary')) return false;
       if (sceneId !== selectedSceneId && !unsavedGuard.confirmDiscard('scene-resource')) return false;
@@ -219,11 +231,11 @@ export function useChapterSelection({ activeTab, sceneTab, selectedChapterId, se
     }
     setSceneFilter('all'); setActiveTabLocal('flow'); setSelectedSceneId(sceneId);
     return true;
-  }
-  function focusIssue(issue: import('../writingModels').WritingIssue) {
+  });
+  const focusIssue = useChapterCallback((issue: import('../writingModels').WritingIssue) => {
     if (issue.target === 'summaries') { setActiveTab('summaries'); return; }
     if (!setActiveTab('flow') || (issue.sceneId && !selectScene(issue.sceneId))) return;
     if (['plan', 'version', 'summary', 'handoff'].includes(issue.target)) setSceneTab(issue.target as SceneDetailTab);
-  }
+  });
   return { setActiveTab, setSceneTab, selectScene, selectChapter, selectChapterScene, focusIssue };
 }

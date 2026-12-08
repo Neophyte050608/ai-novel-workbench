@@ -4,6 +4,7 @@ import { activateChapterVersion, createChapterVersion, assembleChapterFromScenes
 import type { Chapter, ChapterProfile, ChapterVersion, AssembleChapterInput } from '../types';
 import type { SceneProgress, DetailTab } from '../writingModels';
 import type { useUnsavedChangesGuard } from '../../../shared/hooks/useUnsavedChangesGuard';
+import { useChapterCallback } from './useChapterWorkspaceReads';
 export const chapterBodyKey = 'chapter-body';
 type ChapterBuffer = { content: string; summary: string; dirty?: boolean };
 export function useChapterBodySession({ projectId, selectedChapter, profile, profileLoading, chapterScope, currentProgress, unsavedGuard, refreshChapters, refreshProfile, setActiveTab, clearInlineError, keepInlineError }: {
@@ -22,15 +23,25 @@ export function useChapterBodySession({ projectId, selectedChapter, profile, pro
   const [assembleActivate, setAssembleActivate] = useState(true);
   const [assembling, setAssembling] = useState(false);
   const saveLock = useRef<object>();
-  const pendingActivation = useRef<{ chapterId: string; content: string; summary: string; version: ChapterVersion }>();
+  const syncedVersion = useRef<string>();
+  const pendingActivation = useRef<{ chapterId: string; content: string; summary: string; version: ChapterVersion; activated: boolean }>();
   useLayoutEffect(() => {
     saveLock.current = undefined;
     pendingActivation.current = undefined;
+    syncedVersion.current = undefined;
   }, [projectId, selectedChapter?.id]);
   const replaceBody = useCallback((buffer?: ChapterBuffer) => {
     latestBody.current = buffer;
     setBodyBuffer(buffer);
   }, []);
+  useLayoutEffect(() => {
+    const buffer = latestBody.current;
+    if (syncedVersion.current && profile?.currentVersion?.id === syncedVersion.current
+      && buffer && !buffer.dirty && profile.currentVersion.content === buffer.content) {
+      replaceBody();
+      syncedVersion.current = undefined;
+    }
+  }, [profile?.currentVersion, replaceBody]);
 
   const draftContent = bodyBuffer?.content ?? profile?.currentVersion?.content ?? '';
   const draftSummary = bodyBuffer?.summary ?? '';
@@ -40,7 +51,7 @@ export function useChapterBodySession({ projectId, selectedChapter, profile, pro
     unsavedGuard.markDirty(chapterBodyKey);
   }
 
-  async function handleSaveVersion(activate: boolean) {
+  const handleSaveVersion = useChapterCallback(async (activate: boolean) => {
     if (!selectedChapter || (profileLoading && !profile) || saveLock.current) return;
     if (!draftContent.trim()) {
       Notification.warning({ title: '正文不能为空' });
@@ -52,30 +63,38 @@ export function useChapterBodySession({ projectId, selectedChapter, profile, pro
     saveLock.current = lock;
     setSavingVersion(true);
     clearInlineError();
+    let saved = false;
     try {
       const pending = pendingActivation.current;
-      const version = pending?.content === draftContent && pending.summary === draftSummary && pending.chapterId === selectedChapter.id
+      const reuse = pending?.content === draftContent && pending.summary === draftSummary && pending.chapterId === selectedChapter.id;
+      const version = reuse
         ? pending.version : await createChapterVersion(projectId, selectedChapter.id, { content: draftContent, changeSummary: draftSummary.trim() || undefined, source: 'user' });
-      if (activate && chapterScope.current === scope) pendingActivation.current = { chapterId: selectedChapter.id, content: draftContent, summary: draftSummary, version };
-      if (activate) await activateChapterVersion(projectId, selectedChapter.id, version.id);
-      if (chapterScope.current === scope) pendingActivation.current = undefined;
+      const persisted = { chapterId: selectedChapter.id, content: draftContent, summary: draftSummary, version, activated: Boolean(reuse && pending.activated) };
+      if (chapterScope.current === scope) pendingActivation.current = persisted;
+      if (activate && !persisted.activated) {
+        await activateChapterVersion(projectId, selectedChapter.id, version.id);
+        persisted.activated = true;
+      }
+      saved = true;
       Notification.success({ title: activate ? '章节正文版本已保存并设为当前' : '章节正文版本已保存' });
       if (chapterScope.current !== scope) return;
       await Promise.all([refreshChapters(), refreshProfile(selectedChapter.id)]);
       if (chapterScope.current === scope && latestBody.current === submitted) {
-        replaceBody();
+        syncedVersion.current = activate ? version.id : undefined;
+        replaceBody({ content: draftContent, summary: '' });
         resetDirty(chapterBodyKey);
       }
+      if (chapterScope.current === scope) pendingActivation.current = undefined;
     } catch (error) {
-      if (chapterScope.current === scope) keepInlineError('章节正文保存失败', error);
+      if (chapterScope.current === scope) keepInlineError(saved ? '章节正文已保存，资料同步失败' : '章节正文保存失败', error);
       else Notification.error({ title: '章节正文保存失败', content: String((error as Error).message ?? error) });
     } finally {
       if (saveLock.current === lock) saveLock.current = undefined;
       if (chapterScope.current === scope) setSavingVersion(false);
     }
-  }
+  });
 
-  async function handleActivateVersion(version: ChapterVersion) {
+  const handleActivateVersion = useChapterCallback(async (version: ChapterVersion) => {
     if (!selectedChapter || !confirmDiscard(chapterBodyKey)) return;
     const scope = chapterScope.current;
     const startingBuffer = latestBody.current;
@@ -91,16 +110,16 @@ export function useChapterBodySession({ projectId, selectedChapter, profile, pro
     } catch (error) {
       Notification.error({ title: '版本激活失败', content: String((error as Error).message ?? error) });
     }
-  }
+  });
 
-  function handlePreviewVersion(version: ChapterVersion) {
+  const handlePreviewVersion = useChapterCallback((version: ChapterVersion) => {
     unsavedGuard.guard(chapterBodyKey, () => {
       replaceBody({ content: version.content, summary: version.changeSummary ?? '' });
       setActiveTab('body');
     });
-  }
+  });
 
-  async function handleAssembleFromScenes() {
+  const handleAssembleFromScenes = useChapterCallback(async () => {
     if (!selectedChapter) return;
     const blockers = currentProgress?.hardBlockers ?? [];
     if (blockers.length > 0) {
@@ -129,7 +148,7 @@ export function useChapterBodySession({ projectId, selectedChapter, profile, pro
     } finally {
       if (chapterScope.current === scope) setAssembling(false);
     }
-  }
+  });
 
   const hasDirtyBody = Boolean(bodyBuffer?.dirty);
 

@@ -6,21 +6,18 @@ import { WritingFlowPanel } from './ChapterFlowPanel';
 import { ChapterSummaryPanel } from './ChapterSummaryPanel';
 import { ChapterVersionPanel } from './ChapterVersionPanel';
 import { AiDraftEntry, ContextPanel } from './ChapterContextPanel';
-import type { SceneAiMode } from './ChapterSceneAiDialog';
-import type { SceneBodyRecapDialogRequest } from './ChapterSceneBodyRecapDialog';
-import type { ChapterAiDialogMode } from './ChapterChapterAiDialog';
 import { SceneResourceForm } from './SceneResourceForm';
 import { InlinePaperEditor as ChapterInlineEditor } from '../../shared/ui/workbench/InlinePaperEditor';
 import { ChapterSummaryForm } from './ChapterSummaryForm';
 import { EmptyState, ChapterMetadataDialog, ChapterDraftDialogs, ChapterWorkspaceHero } from './ChapterWorkspaceParts';
 import { versionLabel } from './chapterDisplay';
-import { useChapterWorkspaceReads, useChapterSelection, useChapterMetadataSession } from './hooks/useChapterWorkspaceReads';
+import { useChapterWorkspaceReads, useChapterSelection, useChapterMetadataSession, useChapterCallback } from './hooks/useChapterWorkspaceReads';
 import { useChapterSceneResources } from './hooks/useChapterSceneResources';
 import { useChapterSummarySession } from './hooks/useChapterSummarySession';
 import { useProjectSceneIndex } from './hooks/useProjectSceneIndex';
 import { resolveDraftDialogTarget } from './writingDraftRouting';
 import { useWritingDraftReview, useWritingContext, useWritingDraftSync } from './hooks/useWritingDraftReview';
-import { filterScenes, safeStringify, resourceInitialValues } from './writingModels';
+import { filterScenes, safeStringify } from './writingModels';
 import type { DetailTab, SceneDetailTab, SceneResourceKind, NextSuggestion } from './writingModels';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Notification, Skeleton, Typography } from '@douyinfe/semi-ui';
@@ -33,12 +30,8 @@ import {
 } from '../../shared/book-spirit/bookSpiritBus';
 
 import type { GeneratedDraft } from '../ai-drafts/types';
-import type { Scene } from './sceneTypes';
-import type { Chapter } from './types';
 
 const { Text, Paragraph } = Typography;
-type EditingChapterState = { mode: 'create' } | { mode: 'edit'; chapter: Chapter };
-type EditingSceneState = { mode: 'create'; chapterId: string } | { mode: 'edit'; chapterId: string; scene: Scene };
 
 const resourceTitle: Record<SceneResourceKind, string> = { plan: '场景计划', version: '场景正文版本', summary: '场景摘要', handoff: '场景交接' };
 
@@ -51,14 +44,14 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   const chapterScope = useRef<typeof selectionScope>({ projectId, id: undefined });
   const [activeTab, setActiveTabLocal] = useState<DetailTab>(() => initialMatchesProject ? initialLocation.chapterTab ?? 'flow' : 'flow');
   const [sceneTab, setSceneTabLocal] = useState<SceneDetailTab>(() => initialMatchesProject ? initialLocation.sceneTab ?? 'plan' : 'plan');
-  function closeInlineResource() {
+  const closeInlineResource = useChapterCallback(() => {
     unsavedGuard.resetDirty('scene-resource');
     setEditingSceneResource(undefined);
-  }
-  function closeInlineSummary() {
+  });
+  const closeInlineSummary = useChapterCallback(() => {
     unsavedGuard.resetDirty('summary');
     setEditingSummary(undefined);
-  }
+  });
   const [selectedSceneId, setSelectedSceneId] = useState<string | undefined>(() => initialMatchesProject ? initialLocation.sceneId : undefined);
   const [navigatorMode, setNavigatorMode] = useState<ChapterNavigatorMode>('chapters');
   const [sceneIndexRevision, setSceneIndexRevision] = useState(0);
@@ -68,10 +61,15 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   const turnedChapter = useRef<string>();
   const editorSequence = useRef(0);
   const [stampedSummaryId, setStampedSummaryId] = useState<string>();
-  const [stampedSceneResourceId, setStampedSceneResourceId] = useState<string>();
   const [sceneFilter, setSceneFilter] = useState<'all' | 'blocked' | 'no-body' | 'no-summary' | 'no-handoff'>('all');
   const [inlineError, setInlineError] = useState<{ title: string; message: string }>();
+  const clearInlineError = useChapterCallback(() => setInlineError(undefined));
+  const keepInlineError = useChapterCallback((title: string, error: unknown) => {
+    const message = String((error as Error).message ?? error);
+    setInlineError({ title, message }); Notification.error({ title, content: message });
+  });
   const unsavedGuard = useUnsavedChangesGuard();
+  const resourceDirty = unsavedGuard.isDirty('scene-resource');
   const { setActiveTab, setSceneTab, selectScene, selectChapter, selectChapterScene, focusIssue } = useChapterSelection({
     activeTab, sceneTab, selectedChapterId, selectedSceneId, unsavedGuard,
     setActiveTabLocal, setSceneTabLocal, setSelectedChapterId, setSelectedSceneId, setSceneFilter,
@@ -79,21 +77,11 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   });
   const bodyEditor = useRef<ChapterBodyEditorHandle>(null);
   const hasDirtyBody = bodyEditor.current?.hasDirtyBody() ?? false;
-  const { modal, setModal, aiDrafts, aiDraftsLoading, setDraftSheetOpen, setEditingAiDraft, draftActionBusy, applyDraftActivate, setApplyDraftActivate, refreshAiDrafts, handleApplyAiDraft, handleDiscardAiDraft, saveAiDraftEdit, handleRegenerateAiDraft } = useWritingDraftReview(projectId, unsavedGuard, refreshAfterDraftApply);
+  const { modal, setModal, modalActions, aiDrafts, aiDraftsLoading, setDraftSheetOpen, setEditingAiDraft, draftActionBusy, applyDraftActivate, setApplyDraftActivate, refreshAiDrafts, handleApplyAiDraft, handleDiscardAiDraft, saveAiDraftEdit, handleRegenerateAiDraft } = useWritingDraftReview(projectId, unsavedGuard, refreshAfterDraftApply);
   const sceneAiMode = modal?.kind === 'sceneAi' ? modal.mode : undefined;
   const chapterAiMode = modal?.kind === 'chapterAi' ? modal.mode : undefined;
   const sceneBodyRecapDialog = modal?.kind === 'recap' ? modal.request : undefined;
-  const setEditingChapter: React.Dispatch<React.SetStateAction<EditingChapterState | undefined>> = update => setModal(current => {
-    const next = typeof update === 'function' ? update(current?.kind === 'chapter' ? current.state : undefined) : update;
-    return next ? { kind: 'chapter', state: next } : current?.kind === 'chapter' ? undefined : current;
-  });
-  const setEditingScene: React.Dispatch<React.SetStateAction<EditingSceneState | undefined>> = update => setModal(current => {
-    const next = typeof update === 'function' ? update(current?.kind === 'scene' ? current.state : undefined) : update;
-    return next ? { kind: 'scene', state: next } : current?.kind === 'scene' ? undefined : current;
-  });
-  const setSceneAiMode = (mode?: SceneAiMode) => setModal(current => mode ? { kind: 'sceneAi', mode } : current?.kind === 'sceneAi' ? undefined : current);
-  const setChapterAiMode = (mode?: ChapterAiDialogMode) => setModal(current => mode ? { kind: 'chapterAi', mode } : current?.kind === 'chapterAi' ? undefined : current);
-  const setSceneBodyRecapDialog = (request?: SceneBodyRecapDialogRequest) => setModal(current => request ? { kind: 'recap', request } : current?.kind === 'recap' ? undefined : current);
+  const { chapter: setEditingChapter, scene: setEditingScene, sceneAi: setSceneAiMode, chapterAi: setChapterAiMode, recap: setSceneBodyRecapDialog } = modalActions;
 
   const {
     list: { chapters, volumes, loading, selectedChapter, chapterProgress },
@@ -111,7 +99,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
 
   const { editingSummary, setEditingSummary, summarySaving, setSummaryFormApi, rollingUpSummary, saveSummary, markSummaryDirty, handleSummaryAction, handleRollupSummaryFromScenes } = useChapterSummarySession({ projectId, selectedChapter, chapterScope, unsavedGuard, clearInlineError, keepInlineError, refreshProfile, setActiveTab });
   const selectedScene = useMemo(() => chapterScenes.find((scene) => scene.id === selectedSceneId), [chapterScenes, selectedSceneId]);
-  const { selectedSceneProfile, sceneDetailError, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, editingSceneResource, setEditingSceneResource, setResourceFormApi, resourceSaveError, setResourceSaveError, refreshSelectedSceneDetail, saveSceneResource, handleResourceDelete, handleResourceLifecycle, handleActivateSceneResource } = useChapterSceneResources({ projectId, selectedChapterId, selectedSceneId, selectedScene, sceneProfiles, chapterScope, selectedSceneRef, unsavedGuard, setSaving, onProfileLoaded: (id, profile) => setSceneProfiles((current) => ({ ...current, [id]: profile })), refreshAfterSceneChange, activeTab: sceneTab, enabled: activeTab === 'flow' });
+  const { selectedSceneProfile, sceneDetailError, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, editingSceneResource, setEditingSceneResource, setResourceFormApi, resourceSaveError, refreshSelectedSceneDetail, saveSceneResource, handleResourceDelete, handleResourceLifecycle, handleActivateSceneResource, createResource, editResource, markResourceDirty, stampedResourceId } = useChapterSceneResources({ projectId, selectedChapterId, selectedSceneId, selectedScene, sceneProfiles, chapterScope, selectedSceneRef, unsavedGuard, setSaving, onProfileLoaded: (id, profile) => setSceneProfiles((current) => ({ ...current, [id]: profile })), refreshAfterSceneChange, activeTab: sceneTab, enabled: activeTab === 'flow' });
   const draftSync = useWritingDraftSync({
     projectId, chapter: selectedChapter, sceneId: selectedSceneId, bodyEditor, setIndexRevision: setSceneIndexRevision,
     refreshChapters, refreshProfile, refreshScenes: refreshSelectedChapterScenes, refreshProgress: refreshAllChapterProgress,
@@ -152,25 +140,16 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
   }, [selectedChapterId, profileLoading]);
 
 
-  async function refreshAfterSceneChange(preferredSceneId?: string) {
+  const refreshSceneChange = useChapterCallback(async (preferredSceneId?: string) => {
     if (!selectedChapter) return;
     setSceneIndexRevision((value) => value + 1);
     await Promise.all([refreshProfile(selectedChapter.id), refreshSelectedChapterScenes(selectedChapter.id, preferredSceneId), refreshAllChapterProgress(), refreshAiDrafts()]);
     if (preferredSceneId) await refreshSelectedSceneDetail(preferredSceneId);
-  }
+  });
+  function refreshAfterSceneChange(id?: string) { return refreshSceneChange(id); }
 
 
   const visibleScenes = useMemo(() => filterScenes(chapterScenes, sceneProfiles, sceneFilter), [chapterScenes, sceneProfiles, sceneFilter]);
-  function clearInlineError() {
-    setInlineError(undefined);
-  }
-
-  function keepInlineError(title: string, error: unknown) {
-    const message = String((error as Error).message ?? error);
-    setInlineError({ title, message });
-    Notification.error({ title, content: message });
-  }
-
   function closeSheet(key: string, close: () => void) {
     unsavedGuard.guard(key, close);
   }
@@ -179,7 +158,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     await draftSync.refreshAfterDraftApply(draft, appliedDraft);
   }
 
-  function openDraftEditorOrStructuredAi(draft: GeneratedDraft) {
+  const openDraftEditorOrStructuredAi = useChapterCallback((draft: GeneratedDraft) => {
     setWritingInput(undefined);
     const target = resolveDraftDialogTarget(draft, { selectedSceneId });
     if (target) {
@@ -192,17 +171,17 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
       return;
     }
     setEditingAiDraft({ draft, payloadText: safeStringify(draft.payload), textPreview: draft.textPreview ?? '', feedback: draft.feedback ?? '' });
-  }
+  });
 
-  function handleDraftRegenerateAction(draft: GeneratedDraft) {
+  const handleDraftRegenerateAction = useChapterCallback((draft: GeneratedDraft) => {
     if (resolveDraftDialogTarget(draft)) {
       openDraftEditorOrStructuredAi(draft);
       return;
     }
     void handleRegenerateAiDraft(draft);
-  }
+  });
 
-  function handleSuggestionAction(item: NextSuggestion) {
+  const handleSuggestionAction = useChapterCallback((item: NextSuggestion) => {
     if (item.kind === 'createScene') {
       if (selectedChapter) setEditingScene({ mode: 'create', chapterId: selectedChapter.id });
       return;
@@ -219,10 +198,24 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     if (item.sceneId) selectScene(item.sceneId);
     setActiveTab('flow');
     setSceneTab(item.sceneTab);
-  }
+  });
 
 
   const syncDraftsChanged = draftSync.syncDraftsChanged;
+  const createChapterEntry = useChapterCallback(() => setEditingChapter({ mode: 'create' }));
+  const createSceneEntry = useChapterCallback(() => { if (selectedChapter) setEditingScene({ mode: 'create', chapterId: selectedChapter.id }); });
+  const editSceneEntry = useChapterCallback((scene: import('./sceneTypes').Scene) => setEditingScene({ mode: 'edit', scene, chapterId: scene.chapterId }));
+  const breakdownEntry = useChapterCallback(() => setSceneAiMode('chapter_scenes'));
+  const planEntry = useChapterCallback(() => setSceneAiMode('scene_plan'));
+  const versionEntry = useChapterCallback(() => { setWritingInput(undefined); setSceneBodyRecapDialog({ mode: 'scene_version' }); });
+  const recapEntry = useChapterCallback((scope: 'summary' | 'handoff' | 'both') => { setWritingInput(undefined); setSceneBodyRecapDialog({ mode: 'scene_recap', scope }); });
+  const sceneVersionOptions = useMemo(() => sceneVersions.map(version => ({ value: version.id, label: versionLabel(version) })), [sceneVersions]);
+  const inlineResource = useMemo(() => editingSceneResource ? <ChapterInlineEditor key={editingSceneResource.formKey}
+    title={`${editingSceneResource.mode === 'create' ? '新增' : '编辑'}${resourceTitle[editingSceneResource.kind]}`}
+    dirty={resourceDirty} saving={saving} error={resourceSaveError} onSave={saveSceneResource} onClose={closeInlineResource}>
+    <SceneResourceForm editing={editingSceneResource} formApiSetter={setResourceFormApi} currentVersionId={editingSceneResource.currentVersionId}
+      sceneVersionOptions={sceneVersionOptions} sceneOptions={sceneOptions} onDirty={markResourceDirty} />
+  </ChapterInlineEditor> : undefined, [editingSceneResource, saving, resourceSaveError, saveSceneResource, closeInlineResource, setResourceFormApi, sceneVersionOptions, sceneOptions, markResourceDirty, resourceDirty]);
 
   return <div className="chapter-workspace spirit-chapter-workspace">
     <ChapterWorkspaceHero disabled={!selectedChapter || profileLoading}
@@ -245,7 +238,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
 
     <div className="spirit-chapter-layout">
       <aside className="spirit-chapter-nav-card chapter-workspace__chapters">
-        <ChapterNavigator chapters={chapters} volumes={volumes} progress={chapterProgress} selectedChapterId={selectedChapterId} selectedSceneId={selectedSceneId} loading={loading} onSelectChapter={selectChapter} onCreateChapter={() => setEditingChapter({ mode: 'create' })} navigatorMode={navigatorMode} onNavigatorModeChange={setNavigatorMode} sceneIndex={sceneIndex} onSelectChapterScene={selectChapterScene} />
+        <ChapterNavigator chapters={chapters} volumes={volumes} progress={chapterProgress} selectedChapterId={selectedChapterId} selectedSceneId={selectedSceneId} loading={loading} onSelectChapter={selectChapter} onCreateChapter={createChapterEntry} navigatorMode={navigatorMode} onNavigatorModeChange={setNavigatorMode} sceneIndex={sceneIndex} onSelectChapterScene={selectChapterScene} />
       </aside>
 
       <main className="spirit-chapter-main-card chapter-workspace__main">
@@ -271,47 +264,26 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
             versions={sceneVersions}
             summaries={sceneSummaries}
             handoffs={sceneHandoffs}
-            inlineEditor={editingSceneResource ? <ChapterInlineEditor key={editingSceneResource.formKey}
-              title={`${editingSceneResource.mode === 'create' ? '新增' : '编辑'}${resourceTitle[editingSceneResource.kind]}`}
-              dirty={unsavedGuard.isDirty('scene-resource')} saving={saving} error={resourceSaveError}
-              onSave={saveSceneResource} onClose={closeInlineResource}>
-              <SceneResourceForm editing={editingSceneResource} formApiSetter={setResourceFormApi}
-                currentVersionId={editingSceneResource.currentVersionId}
-                sceneVersionOptions={sceneVersions.map(version => ({ value: version.id, label: versionLabel(version) }))}
-                sceneOptions={sceneOptions} onDirty={() => {
-                  setResourceSaveError(undefined); unsavedGuard.markDirty('scene-resource');
-                  setEditingSceneResource(current => current ? { ...current } : current);
-                }} />
-            </ChapterInlineEditor> : undefined}
-            stampedResourceId={stampedSceneResourceId}
+            inlineEditor={inlineResource}
+            stampedResourceId={stampedResourceId}
             hasPendingBreakdownDraft={Boolean(pendingChapterScenesDraft)}
             hasPendingScenePlanDraft={Boolean(pendingScenePlanDraft)}
             hasPendingSceneVersionDraft={Boolean(pendingSceneVersionDraft)}
             hasPendingSceneSummaryDraft={Boolean(pendingSceneSummaryDraft)}
             hasPendingSceneHandoffDraft={Boolean(pendingSceneHandoffDraft)}
-            onAiBreakdownChapter={() => setSceneAiMode('chapter_scenes')}
-            onAiGenerateScenePlan={() => setSceneAiMode('scene_plan')}
-            onAiGenerateSceneVersion={() => { setWritingInput(undefined); setSceneBodyRecapDialog({ mode: 'scene_version' }); }}
-            onAiGenerateSceneRecap={(scope) => { setWritingInput(undefined); setSceneBodyRecapDialog({ mode: 'scene_recap', scope }); }}
+            onAiBreakdownChapter={breakdownEntry}
+            onAiGenerateScenePlan={planEntry}
+            onAiGenerateSceneVersion={versionEntry}
+            onAiGenerateSceneRecap={recapEntry}
             onSelectScene={selectScene}
-            onCreateScene={() => { if (selectedChapter) setEditingScene({ mode: 'create', chapterId: selectedChapter.id }); }}
-            onEditScene={(scene) => setEditingScene({ mode: 'edit', scene, chapterId: scene.chapterId })}
+            onCreateScene={createSceneEntry}
+            onEditScene={editSceneEntry}
             onDeleteScene={handleDeleteScene}
-            onCreateResource={(kind) => { setResourceSaveError(undefined); if (selectedScene) setEditingSceneResource({ kind, mode: 'create', sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId, formKey: `resource-${++editorSequence.current}` }); }}
-            onEditResource={(kind, item) => {
-              if (!selectedScene) return;
-              setResourceSaveError(undefined);
-              const editing = { kind, mode: 'edit' as const, item, sceneId: selectedScene.id, currentVersionId: selectedSceneProfile?.scene.currentVersionId };
-              setEditingSceneResource(kind === 'version' ? { ...editing, mode: 'create',
-                initialValues: { ...resourceInitialValues(editing), source: 'user', basedOnVersionId: item.id, changeSummary: '', wordCount: undefined, setCurrent: true },
-                formKey: `resource-${++editorSequence.current}` } : { ...editing, formKey: `resource-${++editorSequence.current}` });
-            }}
+            onCreateResource={createResource}
+            onEditResource={editResource}
             onDeleteResource={handleResourceDelete}
             onActivateResource={handleActivateSceneResource}
-            onLifecycle={async (kind, item, action) => {
-              const ok = await handleResourceLifecycle(kind, item, action);
-              if (ok && action === 'confirm') setStampedSceneResourceId(item.id);
-            }}
+            onLifecycle={handleResourceLifecycle}
           /> : null}
           <ChapterBodyEditorPane ref={bodyEditor} projectId={projectId} selectedChapter={selectedChapter} profile={profile}
             profileLoading={profileLoading} chapterScope={chapterScope} currentProgress={currentProgress} activeTab={activeTab}

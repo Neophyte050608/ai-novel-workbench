@@ -5,6 +5,7 @@ import { draftPayloadPreview, draftTargetLabel, nextSuggestions, type DraftActio
 import type { Chapter, ChapterProfile } from './types';
 import { EmptyState } from './ChapterWorkspaceParts';
 import { formatDate } from './chapterDisplay';
+import { memo } from 'react';
 
 const { Text, Paragraph } = Typography;
 
@@ -75,7 +76,7 @@ export function AiDraftPanel({ drafts, loading, busy, activate, setActivate, onA
   </div>;
 }
 
-export function ContextPanel({ chapter, profile, progress, onIssueClick, onSuggestionClick }: { chapter?: Chapter; profile?: ChapterProfile; progress?: SceneProgress; onIssueClick: (issue: WritingIssue) => void; onSuggestionClick: (item: NextSuggestion) => void }) {
+export const ContextPanel = memo(function ContextPanel({ chapter, profile, progress, onIssueClick, onSuggestionClick }: { chapter?: Chapter; profile?: ChapterProfile; progress?: SceneProgress; onIssueClick: (issue: WritingIssue) => void; onSuggestionClick: (item: NextSuggestion) => void }) {
   const next = nextSuggestions(chapter, profile, progress);
   return <Card title="书灵旁注" className="chapter-workspace__context" bodyStyle={{ padding: 12 }}>
     {!chapter ? <EmptyState title="未选择章节" description="选择章节后查看目标、阻塞和下一步。" /> : <div style={{ display: 'grid', gap: 14 }}>
@@ -99,7 +100,7 @@ export function ContextPanel({ chapter, profile, progress, onIssueClick, onSugge
       </section>
     </div>}
   </Card>;
-}
+});
 
 function IssueList({ issues, empty, onClick, color }: { issues: WritingIssue[]; empty: string; onClick: (issue: WritingIssue) => void; color: 'red' | 'orange' }) {
   if (issues.length === 0) return <Text type="tertiary" style={{ display: 'block', marginTop: 8 }}>{empty}</Text>;
