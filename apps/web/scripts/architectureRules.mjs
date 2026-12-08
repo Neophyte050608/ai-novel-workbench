@@ -2,7 +2,7 @@ import { dirname, join, normalize, relative } from 'node:path';
 import ts from 'typescript';
 
 const publicTargets = {
-  'chapters:ai-drafts': ['api', 'types', 'useGenerationStream'],
+  'chapters:ai-drafts': ['api', 'types', 'useGenerationStream', 'useAiDraftWorkflow'],
   'chapters:entities': ['api', 'types'],
   'chapters:scenes': ['api', 'types'],
   'relationships:entities': ['api', 'types', 'relationships', 'relationshipQuery'],
@@ -10,7 +10,7 @@ const publicTargets = {
   'relationships:chapters': ['api'],
   'entities:chapters': ['api', 'types'],
   'entities:ai-drafts': ['api', 'types'],
-  'planning:ai-drafts': ['api', 'types', 'useGenerationStream'],
+  'planning:ai-drafts': ['api', 'types', 'useGenerationStream', 'useAiDraftWorkflow'],
   'planning:chapters': ['api', 'types'],
   'projects:ai-drafts': ['api', 'types', 'useGenerationStream'],
   'projects:chapters': ['ChapterWorkspace'],

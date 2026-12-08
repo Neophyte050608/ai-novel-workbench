@@ -34,6 +34,7 @@ registerHooks({
 });
 Object.assign(globalThis, { React });
 Object.assign(globalThis, { ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
+Object.assign(globalThis, { EventSource: class { addEventListener() {} close() {} } });
 const bus = await import('../src/shared/book-spirit/bookSpiritBus');
 
 const originalFetch = globalThis.fetch;
@@ -123,10 +124,13 @@ test('AI shells migrate to tracing sheets while ordinary record editors keep the
   for (const name of ['planning/PlanningAiDialog', 'chapters/ChapterChapterAiDialog',
     'chapters/ChapterSceneAiDialog', 'chapters/ChapterSceneBodyRecapDialog', 'projects/dossier/ProjectDossier']) {
     const source = readFileSync(new URL(`../src/features/${name}.tsx`, import.meta.url), 'utf8');
-    assert.match(source, /SpiritTracingSheet/);
+    assert.match(source, /(?:SpiritTracingSheet|AiWorkflowSheet)/);
     assert.doesNotMatch(source, /SideSheet|Drawer/);
   }
   const source = readFileSync(new URL('../src/shared/ui/workbench/SpiritTracingSheet.tsx', import.meta.url), 'utf8');
+  const workflow = readFileSync(new URL('../src/shared/ui/workbench/AiWorkflowSheet.tsx', import.meta.url), 'utf8');
+  assert.match(workflow, /<SpiritTracingSheet/);
+  assert.doesNotMatch(workflow, /SideSheet|Drawer|features\//);
   assert.doesNotMatch(source, /SideSheet|Drawer/);
   assert.match(source, /<Modal/);
 });
@@ -238,4 +242,89 @@ test('edited planning drafts still save before applying selected indexes through
   assert.deepEqual(requests[1]?.body, { selectedIndexes: [0] });
   const payload = requests[0]?.body?.payload as { volumes: Array<{ title: string }> };
   assert.equal(payload.volumes[0].title, '作者改过的卷名');
+});
+
+test('chapter feedback regeneration saves edited prose before using the same draft as its source', async () => {
+  const { ChapterChapterAiDialog } = await import('../src/features/chapters/ChapterChapterAiDialog');
+  const chapter = { id: 'ch1', projectId: 'p1', title: '码头', orderIndex: 1 } as Chapter;
+  const draft: GeneratedDraft = { id: 'chapter-draft', projectId: 'p1', targetType: 'chapter_version',
+    targetId: 'ch1', draftType: 'create', status: 'pending', payload: { content: '原始正文' }, createdAt: '', updatedAt: '' };
+  const writes: Array<{ url: string; body: Record<string, unknown> }> = [];
+  globalThis.fetch = (async (input, init) => {
+    const url = String(input), body = JSON.parse(String(init?.body ?? '{}'));
+    if (!url.endsWith('/context')) writes.push({ url, body });
+    return new Response(JSON.stringify(url.endsWith('/context') ? { payload: {} } : url.endsWith('/stream')
+      ? { taskId: 'chapter-task' } : { ...draft, payload: body.payload, feedback: body.feedback }));
+  }) as typeof fetch;
+  render(<ChapterChapterAiDialog visible mode="chapter_version" projectId="p1" chapter={chapter}
+    confirmedSceneSummaryCount={0} hasDirtyBody={false} pendingVersionDraft={draft}
+    onClose={() => {}} onSwitchMode={() => {}} onDraftsChanged={async () => {}} onApplied={async () => {}} />);
+  fireEvent.change(screen.getByRole('textbox', { name: '章节正文草案内容' }), { target: { value: '作者修订后的正文' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '不满意？按反馈重写这份章节正文' }), { target: { value: '加强留白' } });
+  fireEvent.click(screen.getByRole('button', { name: '按反馈重写本章正文' }));
+  await waitFor(() => assert.equal(writes.length, 2));
+  assert.deepEqual(writes[0].body.payload && (writes[0].body.payload as { content: string }).content, '作者修订后的正文');
+  assert.equal(writes[1].body.sourceDraftId, draft.id);
+  assert.equal(writes[1].body.feedback, '加强留白');
+  assert.match(String(writes[1].body.requestKey), /^[\da-f-]{36}$/);
+});
+
+test('recap feedback preserves both edited forms and passes both draft sources with both scope', async () => {
+  const { ChapterSceneBodyRecapDialog } = await import('../src/features/chapters/ChapterSceneBodyRecapDialog');
+  const chapter = { id: 'ch1', projectId: 'p1' } as Chapter;
+  const scene = { id: 's1', projectId: 'p1', chapterId: 'ch1', title: '雨夜', orderIndex: 1 } as Scene;
+  const draft = (kind: string, payload: unknown): GeneratedDraft => ({
+    id: kind, projectId: 'p1', targetType: `scene_${kind}`, targetId: 's1',
+    draftType: 'create', status: 'pending', payload, createdAt: '', updatedAt: '',
+  });
+  const summary = draft('summary', { summary: '旧摘要' });
+  const handoff = draft('handoff', { nextSceneMust: ['旧交接'] });
+  const writes: Array<{ url: string; body: Record<string, unknown> }> = [];
+  globalThis.fetch = (async (input, init) => {
+    const url = String(input), body = JSON.parse(String(init?.body ?? '{}'));
+    if (!url.endsWith('/context')) writes.push({ url, body });
+    return new Response(JSON.stringify(url.endsWith('/context') ? { payload: {} } : url.endsWith('/stream')
+      ? { taskId: 'recap-task' } : { ...(url.endsWith('/summary') ? summary : handoff), payload: body.payload, feedback: body.feedback }));
+  }) as typeof fetch;
+  render(<ChapterSceneBodyRecapDialog visible projectId="p1" chapter={chapter} scene={scene} hasCurrentPlan
+    request={{ mode: 'scene_recap', scope: 'both' }} currentVersion={{ id: 'v1', content: '已激活正文' } as SceneVersion}
+    pendingSummaryDraft={summary} pendingHandoffDraft={handoff} onClose={() => {}} onSwitchRequest={() => {}}
+    onDraftsChanged={async () => {}} onApplied={async () => {}} />);
+  fireEvent.change(screen.getByRole('textbox', { name: '核心摘要 *' }), { target: { value: '新摘要' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '下一场必须接住（每行一条）' }), { target: { value: '新交接' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '需要调整？写下反馈让书灵重新提炼（自动保留你已编辑的条目）' }),
+    { target: { value: '细化风险' } });
+  fireEvent.click(screen.getByRole('button', { name: '按反馈重新提炼' }));
+  await waitFor(() => assert.equal(writes.length, 3));
+  assert.equal((writes[0].body.payload as { summary: string }).summary, '新摘要');
+  assert.deepEqual((writes[1].body.payload as { nextSceneMust: string[] }).nextSceneMust, ['新交接']);
+  assert.deepEqual(writes[2].body.sourceDraftIds, ['summary', 'handoff']);
+  assert.equal(writes[2].body.scope, 'both');
+  assert.equal(writes[2].body.feedback, '细化风险');
+});
+
+test('partial recap adoption removes the applied summary and preserves a failed handoff for retry', async () => {
+  const { ChapterSceneBodyRecapDialog } = await import('../src/features/chapters/ChapterSceneBodyRecapDialog');
+  const draft = (kind: string, payload: unknown): GeneratedDraft => ({
+    id: kind, projectId: 'p1', targetType: `scene_${kind}`, targetId: 's1',
+    draftType: 'create', status: 'pending', payload, createdAt: '', updatedAt: '',
+  });
+  let applied = 0;
+  let closed = 0;
+  globalThis.fetch = (async (input) => {
+    const url = String(input);
+    if (url.endsWith('/handoff/apply')) return new Response(JSON.stringify({ message: '交接暂时失败' }), { status: 500 });
+    return new Response(JSON.stringify(url.endsWith('/context') ? { payload: {} } : { ...draft('summary', {}), status: 'applied' }));
+  }) as typeof fetch;
+  render(<ChapterSceneBodyRecapDialog visible projectId="p1" chapter={{ id: 'ch1' } as Chapter}
+    scene={{ id: 's1', title: '雨夜', orderIndex: 1 } as Scene} hasCurrentPlan request={{ mode: 'scene_recap', scope: 'both' }}
+    currentVersion={{ id: 'v1', content: '正文' } as SceneVersion} pendingSummaryDraft={draft('summary', { summary: '摘要' })}
+    pendingHandoffDraft={draft('handoff', { nextSceneMust: ['交接'] })} onClose={() => { closed++; }}
+    onSwitchRequest={() => {}} onDraftsChanged={async () => {}} onApplied={async () => { applied++; }} />);
+  fireEvent.click(screen.getByRole('button', { name: '全部采纳为草稿（摘要 + 交接）' }));
+  await waitFor(() => assert.equal(applied, 1));
+  await waitFor(() => assert.equal(screen.queryByRole('heading', { name: '场景摘要草案' }), null));
+  assert.ok(screen.getByRole('heading', { name: '场景交接草案' }));
+  await waitFor(() => assert.equal((screen.getByRole('button', { name: '采纳交接为草稿' }) as HTMLButtonElement).disabled, false));
+  assert.equal(closed, 0);
 });

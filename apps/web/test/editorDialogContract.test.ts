@@ -10,7 +10,15 @@ test('business editors use shared centered dialogs, never SideSheet or Drawer', 
   const source = sources(new URL('../src/features/', import.meta.url)).join('\n');
   assert.doesNotMatch(source, /\bSideSheet\b|<Drawer\b/);
   assert.equal((source.match(/<EditorDialog\b/g) ?? []).length, 12);
-  assert.equal((source.match(/<SpiritTracingSheet\b/g) ?? []).length, 7);
+  const aiEditors = ['chapters/ChapterSceneAiDialog', 'chapters/ChapterChapterAiDialog',
+    'chapters/ChapterSceneBodyRecapDialog', 'planning/PlanningAiDialog'];
+  for (const editor of aiEditors) {
+    const surface = readFileSync(new URL(`../src/features/${editor}.tsx`, import.meta.url), 'utf8');
+    assert.match(surface, /<AiWorkflowSheet\b/);
+  }
+  assert.equal((source.match(/<SpiritTracingSheet\b/g) ?? []).length, 1);
+  const sheet = readFileSync(new URL('../src/shared/ui/workbench/AiWorkflowSheet.tsx', import.meta.url), 'utf8');
+  assert.match(sheet, /<SpiritTracingSheet\b/);
   const chapterEditor = readFileSync(new URL('../src/features/chapters/ChapterWorkspace.tsx', import.meta.url), 'utf8');
   assert.match(chapterEditor, /InlinePaperEditor/);
 });
