@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ChapterStatus, ChapterVersionSource, Prisma } from '@prisma/client';
 import type { Chapter, ChapterSummary, ChapterVersion } from '@prisma/client';
+import type { ChapterProgressItem } from '@ai-novel/shared-types';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AssembleChapterFromScenesDto } from './dto/assemble-chapter-from-scenes.dto';
 import { CreateChapterDto } from './dto/create-chapter.dto';
@@ -163,7 +164,7 @@ export class ChaptersService {
     return this.prisma.chapter.findMany({ where: { projectId, deletedAt: null }, orderBy: chapterOrderBy });
   }
 
-  async listChaptersProgress(projectId: string) {
+  async listChaptersProgress(projectId: string): Promise<{ items: ChapterProgressItem[] }> {
     await this.ensureProject(projectId);
     const [chapters, scenes, sceneSummaries, sceneHandoffs] = await Promise.all([
       // Keep confirmed chapter-summary existence in this SQL read so permission

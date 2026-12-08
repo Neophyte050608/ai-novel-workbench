@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException, OnModuleInit } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { GENERATION_TASK_TYPES, type GeneratedDraft, type GenerationProgress as SharedGenerationProgress, type JsonValue } from '@ai-novel/shared-types';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { lockGenerationRequest, lockProject } from '../../infrastructure/prisma/row-lock';
 import { stableJson } from './generation-input';
@@ -15,16 +16,36 @@ export type CreateProgressTaskScope = {
   sourceDraftUpdatedAt?: Date;
 };
 
-export type GenerationProgress = {
-  taskId: string;
-  sequence: number;
-  status: 'pending' | 'running' | 'saving' | 'succeeded' | 'failed' | 'canceled';
-  text: string;
-  startedAt: string;
-  error?: string;
-  drafts?: unknown[];
-  input?: Record<string, unknown>;
-};
+/** Stored JSON and internal Date drafts remain unknown until the caller narrows them. */
+export type GenerationProgress<TDraft = unknown> = SharedGenerationProgress<TDraft>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isProgress(value: unknown): value is GenerationProgress {
+  return isRecord(value) && typeof value.taskId === 'string'
+    && typeof value.sequence === 'number' && Number.isFinite(value.sequence)
+    && typeof value.status === 'string'
+    && ['pending', 'running', 'saving', 'succeeded', 'failed', 'canceled'].includes(value.status)
+    && typeof value.text === 'string' && typeof value.startedAt === 'string'
+    && (value.error === undefined || typeof value.error === 'string')
+    && (value.drafts === undefined || Array.isArray(value.drafts))
+    && (value.input === undefined || isRecord(value.input));
+}
+
+function isJson(value: unknown): value is JsonValue {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  return Array.isArray(value) ? value.every(isJson) : isRecord(value) && Object.values(value).every(isJson);
+}
+
+function progressJson(progress: GenerationProgress): Prisma.InputJsonObject {
+  // Match the existing Prisma/Nest JSON boundary without mutating internal Date drafts.
+  const value: unknown = JSON.parse(JSON.stringify(progress));
+  if (!isRecord(value) || !isJson(value)) throw new InternalServerErrorException('Invalid generation progress JSON');
+  return value;
+}
 
 @Injectable()
 export class GenerationProgressService implements OnModuleInit {
@@ -131,22 +152,24 @@ export class GenerationProgressService implements OnModuleInit {
   async read(taskId: string, client: Prisma.TransactionClient = this.prisma): Promise<GenerationProgress> {
     const event = await client.generationEvent.findUnique({ where: { id: `stream:${taskId}` } });
     if (!event) throw new NotFoundException('Streaming generation not found');
-    const state = event.payload as unknown as GenerationProgress;
+    const state: unknown = event.payload;
+    if (!isProgress(state)) throw new InternalServerErrorException('Invalid stored generation progress');
     const memory = this.bus.get(taskId);
     return memory && memory.sequence > state.sequence && !['succeeded', 'failed', 'canceled'].includes(state.status)
       ? { ...state, text: memory.text, sequence: memory.sequence }
       : state;
   }
 
-  async write(tx: Prisma.TransactionClient, progress: GenerationProgress) {
+  async write<TDraft>(tx: Prisma.TransactionClient, progress: GenerationProgress<TDraft>) {
     const memory = this.bus.get(progress.taskId);
     const text = memory && memory.sequence > progress.sequence && ['canceled', 'failed'].includes(progress.status)
       ? memory.text : progress.text;
     const next = { ...progress, text, sequence: Math.max(progress.sequence, memory?.sequence ?? 0) + 1 };
+    const payload = progressJson(next);
     await tx.generationEvent.upsert({
       where: { id: `stream:${progress.taskId}` },
-      create: { id: `stream:${progress.taskId}`, taskId: progress.taskId, type: 'streaming_progress', payload: next as unknown as Prisma.InputJsonObject },
-      update: { payload: next as unknown as Prisma.InputJsonObject },
+      create: { id: `stream:${progress.taskId}`, taskId: progress.taskId, type: 'streaming_progress', payload },
+      update: { payload },
     });
     return next;
   }
@@ -207,7 +230,7 @@ export class GenerationProgressService implements OnModuleInit {
     const state = !cached || cached.status === 'saving' ? await this.read(taskId) : cached;
     if (state.status !== 'succeeded') return state;
     const drafts = await this.drafts.listTaskDrafts(projectId, taskId, { activeOnly: true });
-    const result = { ...state, drafts };
+    const result: GenerationProgress<GeneratedDraft<Date>> = { ...state, drafts };
     if (cached?.status === 'saving') this.bus.publish(result);
     return result;
   }
@@ -238,21 +261,7 @@ export class GenerationProgressService implements OnModuleInit {
         projectId,
         type: projectId
           ? {
-              in: [
-                'generateProjectProfile',
-                'generateStoryEntities',
-                'generateVolumes',
-                'generateChapterPlans',
-                'generateChapterPlan',
-                'generateChapterScenes',
-                'generateScenePlan',
-                'generateScene',
-                'summarizeScene',
-                'generateChapter',
-                'polishChapter',
-                'rewriteChapter',
-                'summarizeChapter',
-              ],
+              in: [...GENERATION_TASK_TYPES],
             }
           : 'generateProjectProfile',
       },

@@ -148,6 +148,51 @@ function observe(stream: Awaited<ReturnType<GenerationProgressService['stream']>
   return { states, subscription, isCompleted: () => completed };
 }
 
+test('progress persistence serializes internal Date drafts without changing memory or nested JSON', async () => {
+  const f = fixture();
+  const { taskId } = await f.service.create(null, 'generateProjectProfile', {});
+  const timestamp = new Date('2026-12-09T01:02:03.456Z');
+  const draft = {
+    id: 'global', projectId: null, targetType: 'project_profile', draftType: 'create',
+    payload: { nested: [null, false, '2026-12-09'], createdAt: 'literal' },
+    status: 'pending', sourceAttemptId: 'attempt', outputIndex: null,
+    createdAt: timestamp, updatedAt: timestamp, appliedAt: timestamp, deletedAt: null,
+  };
+  const internal = await f.service.write(f.prisma, {
+    ...await f.service.read(taskId), status: 'succeeded', drafts: [draft],
+  });
+  assert.equal(internal.drafts?.[0], draft);
+  assert.equal(draft.createdAt, timestamp);
+  const json = f.events.get(`stream:${taskId}`).payload;
+  assert.deepEqual(json, JSON.parse(JSON.stringify(internal)));
+  assert.equal(json.drafts[0].createdAt, timestamp.toISOString());
+  assert.equal(json.drafts[0].appliedAt, timestamp.toISOString());
+  assert.equal(json.drafts[0].projectId, null);
+  assert.equal(json.drafts[0].outputIndex, null);
+  assert.deepEqual(json.drafts[0].payload, draft.payload);
+  assert.deepEqual(await f.service.read(taskId), json);
+  f.bus.onModuleDestroy();
+});
+
+test('unknown stored progress is checked before it is used as a shared snapshot', async () => {
+  const f = fixture();
+  const { taskId } = await f.service.create(null, 'generateProjectProfile', {});
+  const event = f.events.get(`stream:${taskId}`);
+  const valid = event.payload;
+  for (const value of [
+    null, [], { ...valid, taskId: 1 }, { ...valid, sequence: '1' },
+    { ...valid, status: 'invalid' }, { ...valid, text: null },
+    { ...valid, startedAt: new Date() }, { ...valid, error: 1 },
+    { ...valid, drafts: {} }, { ...valid, input: [] },
+  ]) {
+    event.payload = value;
+    await assert.rejects(f.service.read(taskId), /Invalid stored generation progress/);
+  }
+  event.payload = { ...valid, drafts: [{ legacy: true }], input: { nested: [null, true] } };
+  assert.deepEqual(await f.service.read(taskId), event.payload);
+  f.bus.onModuleDestroy();
+});
+
 test('50 full-text deltas make zero transactions or reads and success includes active ordered drafts', async (t) => {
   const { service, bus, counts, draftRows } = fixture();
   const { taskId } = await service.create(null, 'generateProjectProfile', {});
@@ -697,6 +742,30 @@ if (process.env.T02_TEST_DATABASE_URL) {
     };
     return { ...f, execution, input };
   }
+
+  test('PostgreSQL progress JSON preserves Date drafts, nullable scope and nested payload', async (t) => {
+    const f = await pgFixture(t);
+    const timestamp = new Date('2026-12-09T01:02:03.456Z');
+    const draft = await f.prisma.generatedDraft.create({ data: {
+      projectId: null, targetType: 'project_profile', draftType: 'create',
+      payload: { nested: [null, false, '2026-12-09'], createdAt: 'literal' },
+      sourceTaskId: f.taskId, outputIndex: null, appliedAt: timestamp,
+      createdAt: timestamp, updatedAt: timestamp,
+    } });
+    const terminal = await f.prisma.$transaction(async (tx) => f.service.write(tx, {
+      ...await f.service.read(f.taskId, tx), status: 'succeeded', drafts: [draft],
+    }));
+    const expected = JSON.parse(JSON.stringify(terminal));
+    const event = await f.prisma.generationEvent.findUniqueOrThrow({ where: { id: `stream:${f.taskId}` } });
+    assert.deepEqual(event.payload, expected);
+    assert.deepEqual(await f.service.read(f.taskId), expected);
+    assert.deepEqual(terminal.drafts?.[0].createdAt, timestamp);
+    assert.equal(expected.drafts[0].createdAt, timestamp.toISOString());
+    assert.equal(expected.drafts[0].appliedAt, timestamp.toISOString());
+    assert.equal(expected.drafts[0].projectId, null);
+    assert.equal(expected.drafts[0].outputIndex, null);
+    assert.deepEqual(expected.drafts[0].payload, draft.payload);
+  });
 
   test('PostgreSQL cancel final-write window rejects two deltas and rollback restores reception', async (t) => {
     for (const rollback of [false, true]) {

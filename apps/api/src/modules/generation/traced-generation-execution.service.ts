@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, HttpException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import type { GeneratedDraft } from '@ai-novel/shared-types';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { lockDraft, lockProject } from '../../infrastructure/prisma/row-lock';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
@@ -200,7 +201,8 @@ export class TracedGenerationExecutionService {
         const drafts = (Array.isArray(savedDrafts) ? savedDrafts : [savedDrafts])
           .filter((draft) => draft.deletedAt === null)
           .sort((a, b) => (a.outputIndex ?? Infinity) - (b.outputIndex ?? Infinity));
-        await this.progress.publish({ ...completedProgress, drafts }, projectId);
+        const terminal: GenerationProgress<GeneratedDraft<Date>> = { ...completedProgress, drafts };
+        await this.progress.publish(terminal, projectId);
       }
       return savedDrafts;
     } catch (error) {

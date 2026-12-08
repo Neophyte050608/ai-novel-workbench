@@ -30,8 +30,10 @@ test('scene generation stores indexed business references without new Prisma rel
   assert.match(schema, /generateScene\b/);
 });
 import { GENERATION_TASK_TYPES, GENERATION_OUTPUT_RULES, generationDraftRecords, type GenerationTaskType } from './generation.types';
+import { GENERATION_TASK_TYPES as SHARED_TASK_TYPES } from '@ai-novel/shared-types';
 
 test('active registry exhausts thirteen task targets, metadata and return shapes', () => {
+  assert.equal(GENERATION_TASK_TYPES, SHARED_TASK_TYPES);
   const scope = { projectId: 'p', taskId: 't', volumeId: 'v', planId: 'plan', chapterId: 'ch', sceneId: 's', sourceDraftId: 'old' };
   const output = { payload: { content: 'text' }, textPreview: 'text', metadata: { preserved: true } };
   const expected = [

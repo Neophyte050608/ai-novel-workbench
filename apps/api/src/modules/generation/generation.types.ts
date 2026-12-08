@@ -1,23 +1,9 @@
 import type { Prisma } from '@prisma/client';
 import type { DraftOutputRecordInput } from '../ai-drafts/ai-drafts.service';
+import type { GenerationTaskType } from '@ai-novel/shared-types';
 
-export const GENERATION_TASK_TYPES = [
-  'generateProjectProfile',
-  'generateStoryEntities',
-  'generateVolumes',
-  'generateChapterPlans',
-  'generateChapterPlan',
-  'generateChapterScenes',
-  'generateScenePlan',
-  'generateScene',
-  'summarizeScene',
-  'generateChapter',
-  'polishChapter',
-  'rewriteChapter',
-  'summarizeChapter',
-] as const;
-
-export type GenerationTaskType = (typeof GENERATION_TASK_TYPES)[number];
+export { GENERATION_TASK_TYPES } from '@ai-novel/shared-types';
+export type { GenerationTaskType, GenerationSseEvent } from '@ai-novel/shared-types';
 
 /** Only fields shared by planning, scene writing and story preparation. */
 export class BaseGenerationInputDto {
@@ -119,11 +105,3 @@ export function generationDraftRecords(type: GenerationTaskType, scope: Generati
     metadata: rule.round ? { ...entry.metadata, roundId: scope.taskId } : entry.metadata,
   }));
 }
-
-export type GenerationSseEvent =
-  | { type: 'started'; taskId: string }
-  | { type: 'context_ready'; contextSnapshotId: string }
-  | { type: 'delta'; content: string }
-  | { type: 'message'; message: string }
-  | { type: 'done'; resultId: string }
-  | { type: 'error'; code: string; message: string };

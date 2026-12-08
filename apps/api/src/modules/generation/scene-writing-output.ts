@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import type { SceneRecapScope, ChapterVersionGenerationMode } from '@ai-novel/shared-types';
+export type { SceneRecapScope, ChapterVersionGenerationMode } from '@ai-novel/shared-types';
 
 type RecordValue = Record<string, any>;
 type Output = { payload: Prisma.InputJsonObject; textPreview: string; metadata: Prisma.InputJsonObject };
@@ -229,7 +231,6 @@ export function parseSceneVersionOutput(text: string, context: RecordValue): Out
   };
 }
 
-export type SceneRecapScope = 'both' | 'summary' | 'handoff';
 
 export function parseSceneRecapOutput(text: string, context: RecordValue, scope: SceneRecapScope = 'both'): Output[] {
   const parsed = parseJsonObject(text);
@@ -339,7 +340,6 @@ export function parseSceneRecapOutput(text: string, context: RecordValue, scope:
   return outputs;
 }
 
-export type ChapterVersionGenerationMode = 'transition' | 'polish' | 'rewrite' | 'draft';
 
 export function parseChapterVersionOutput(text: string, context: RecordValue): Output {
   const parsed = parseJsonObject(text);
