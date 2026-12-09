@@ -1,16 +1,20 @@
 /* paperPrimitives: scoped styles and responsive variants. */
 
-.spirit-canon {
+.spirit-canon,
+.spirit-version-source {
   display: inline-grid;
   place-items: center;
+  font-family: var(--spirit-font-serif);
+  border-radius: 2px;
+  line-height: 1;
+}
+
+.spirit-canon {
   min-width: 18px;
   height: 18px;
   padding: 0 3px;
-  font-family: var(--spirit-font-serif);
   font-size: 10px;
-  border-radius: 2px;
   flex: none;
-  line-height: 1;
 }
 
 .spirit-canon--confirmed {
@@ -195,16 +199,11 @@
 }
 
 .spirit-version-source {
-  display: inline-grid;
-  place-items: center;
   width: 18px;
   height: 18px;
-  border-radius: 2px;
   border: 1px solid var(--spirit-border-strong);
   color: var(--spirit-ink-3);
-  font-family: var(--spirit-font-serif);
   font-size: 11px;
-  line-height: 1;
 }
 
 .spirit-version-source.is-ai {
@@ -241,13 +240,22 @@
 }
 
 .paper-header,
-.paper-toolbar {
+.paper-toolbar,
+.paper-meta-row {
   display: flex;
+}
+
+.paper-header,
+.paper-toolbar {
   justify-content: space-between;
 }
 
-.paper-meta-row {
+.paper-toolbar--center {
   display: flex;
+  align-items: center;
+}
+
+.paper-meta-row {
   flex-wrap: wrap;
 }
 
@@ -303,18 +311,16 @@
   margin-bottom: var(--spirit-space-2);
 }
 
-@media (max-width:600px) {
-  .paper-form-grid,
-  .spirit-form-grid {
-    grid-template-columns: 1fr;
-  }
-}
 /* Metadata rows keep their labels readable on narrow editor surfaces. */
 .semi-form .spirit-form-grid--three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-@media (max-width: 600px) {
+@media (max-width:600px) {
+  .paper-form-grid,
+  .spirit-form-grid {
+    grid-template-columns: 1fr;
+  }
   .semi-form .spirit-form-grid--three {
     grid-template-columns: minmax(0, 1fr);
   }

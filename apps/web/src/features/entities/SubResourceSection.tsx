@@ -162,7 +162,7 @@ function SubResourceSection({ projectId, parentId, config, snapshot, onChanged }
 function EntityStateTimeline({ items, config, lookupOptions, onEdit, onDelete }: { items: SubResourceRecord[]; config: SubResourceConfig; lookupOptions: Record<string, SelectOption[]>; onEdit: (item: SubResourceRecord) => void; onDelete: (item: SubResourceRecord) => void }) {
   const isLocation = config.kind === 'locationStates';
   const sorted = isLocation ? [...items].reverse() : [...items].sort((a, b) => Number(b.fields.orderIndex ?? 0) - Number(a.fields.orderIndex ?? 0));
-  return <div className="spirit-character-state-timeline">
+  return <div className="spirit-character-state-timeline paper-list">
     {sorted.map((item, index) => <article key={item.id} className="spirit-character-state-node" data-current={index === 0}>
       <span className="spirit-character-state-node__line" aria-hidden="true" />
       <div className="spirit-character-state-node__card">
@@ -177,7 +177,7 @@ function EntityStateTimeline({ items, config, lookupOptions, onEdit, onDelete }:
             <Popconfirm title={t('modules.deleteTitle')} content={t('modules.deleteContent')} onConfirm={() => onDelete(item)}><Button icon={<IconDelete />} type="danger" theme="borderless" aria-label={`删除${config.title} ${displayLookupValue(config.titleField, item.title, lookupOptions)}`} /></Popconfirm>
           </Space>
         </div>
-        {isLocation ? <LocationStateFacts fields={item.fields} /> : <><div className="spirit-character-state-node__facts">
+        {isLocation ? <LocationStateFacts fields={item.fields} /> : <><div className="spirit-character-state-node__facts paper-meta-row">
           <span>{subValue('位置', item.fields.location)}</span>
           <span>{subValue('情绪', item.fields.emotionalState)}</span>
           <span>{subValue('目标', item.fields.goal)}</span>
@@ -190,7 +190,7 @@ function EntityStateTimeline({ items, config, lookupOptions, onEdit, onDelete }:
 
 function LocationStateFacts({ fields }: { fields: SubResourceRecord['fields'] }) {
   return <>
-    <dl className="spirit-location-state-facts">
+    <dl className="spirit-location-state-facts paper-meta-row">
       <div><dt>存续</dt><dd>{locationLifecycleLabel(fields.lifecycleStatus) || '—'}</dd></div>
       <div><dt>危险</dt><dd><LocationDanger value={fields.dangerLevel} /></dd></div>
       <div><dt>控制情况</dt><dd>{isEmptySubValue(fields.controlSummary) ? '—' : String(fields.controlSummary)}</dd></div>

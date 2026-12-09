@@ -200,12 +200,12 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenChapter 
           ? spiritDropAttributes(projectId, 'planning-plan', `请书灵补写「${selectedPlan.title || '当前章纲'}」`,
             { section: 'planning', action: 'planning-ai', mode: 'chapter_plan', planId: selectedPlan.id }) : {}}>
         {editingPlan?.mode === 'edit' ? <>
-          <div className="spirit-planning-edit-bar">
+          <div className="spirit-planning-edit-bar paper-toolbar--center">
             <div><strong>{editingPlan.plan.title || '章节计划'} · {editingPlan.field ? '单项执笔' : '整页执笔态'}</strong><span>分卷与计划列表保持可见，修改后离开将提醒</span></div>
             <Button size="small" disabled={saving} onClick={state.requestExit}>退出执笔</Button>
             <Button size="small" theme="solid" loading={saving} disabled={saving} onClick={savePlan}>{editingPlan.field ? '保存此项' : '保存全部改动'}</Button>
           </div>
-          {state.confirmingExit && <section className="spirit-planning-exit-guard" aria-label="未保存计划修改"><strong>有未保存改动</strong><Button size="small" onClick={state.stayEditing}>继续执笔</Button><Button size="small" type="danger" onClick={state.discardEditing}>放弃并退出</Button></section>}
+          {state.confirmingExit && <section className="spirit-planning-exit-guard paper-toolbar--center" aria-label="未保存计划修改"><strong>有未保存改动</strong><Button size="small" onClick={state.stayEditing}>继续执笔</Button><Button size="small" type="danger" onClick={state.discardEditing}>放弃并退出</Button></section>}
           {state.editorError && <p role="alert">{state.editorError}</p>}
           {editingPlan.field ? <PlanDetail plan={selectedPlan ?? editingPlan.plan} volume={volumes.find((volume) => volume.id === editingPlan.plan.volumeId)}
             onEdit={() => openPlan({ mode: 'edit', plan: editingPlan.plan })}
@@ -308,7 +308,7 @@ function InfoBlock({ label, value, onEdit }: { label: string; value: unknown; on
 }
 
 function EmptyState({ title, description, action }: { title: string; description: string; action?: React.ReactNode }) {
-  return <div className="spirit-planning-empty paper-empty"><Text strong>{title}</Text><Text type="tertiary">{description}</Text>{action}</div>;
+  return <div className="spirit-planning-empty paper-empty paper-toolbar--center"><Text strong>{title}</Text><Text type="tertiary">{description}</Text>{action}</div>;
 }
 
 function SheetFooter({ onCancel, onSave, saving }: { onCancel: () => void; onSave: () => void; saving: boolean }) {

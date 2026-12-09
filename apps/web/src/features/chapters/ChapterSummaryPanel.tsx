@@ -55,7 +55,7 @@ function SummaryItem({ summary, currentSummaryId, currentVersionId, stamped, onE
         <Text type="tertiary" size="small">{formatDate(summary.createdAt)}</Text>
       </Space>
       <Paragraph style={{ margin: '8px 0', whiteSpace: 'pre-wrap' }}>{summary.summary}</Paragraph>
-      <dl className="spirit-scene-plan-grid spirit-scene-reading-fields">{([['keyEvents', '关键事件'], ['characterChanges', '人物变化'], ['newFacts', '新增事实']] as const).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{displayValue(summary[key]) || '未填写'}</dd></div>)}</dl>
+      <dl className="spirit-scene-plan-grid spirit-scene-reading-fields paper-list">{([['keyEvents', '关键事件'], ['characterChanges', '人物变化'], ['newFacts', '新增事实']] as const).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{displayValue(summary[key]) || '未填写'}</dd></div>)}</dl>
     </div>
     <Space wrap>
       <Button onClick={onEdit}>编辑</Button>

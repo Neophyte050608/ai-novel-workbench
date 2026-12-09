@@ -88,20 +88,20 @@ function ProjectShelfSummary({ project, genre, onEnter, onDelete }: { project: P
     <section className="spirit-shelf-stage spirit-library-frontpage" aria-label={`${project.title}的书案`}>
       <SheenCard className="spirit-shelf-hero">
         <div className="spirit-shelf-hero__copy">
-          <div className="spirit-shelf-hero__tags">
+          <div className="spirit-shelf-hero__tags paper-toolbar--center">
             <SpiritStamp>{statusLabel(project.status, project.status)}</SpiritStamp>
             <SpiritSealTag tone="gold">{genre?.name || t('projects.detail.noGenre')}</SpiritSealTag>
             {project.tags.slice(0, 4).map(({ tag }) => <SpiritSealTag key={tag.id}>{tag.name}</SpiritSealTag>)}
           </div>
           <h1>{project.title}</h1>
           <p>{displayText(summaryText)}</p>
-          <div className="spirit-shelf-hero__actions">
+          <div className="spirit-shelf-hero__actions paper-toolbar--center">
             <SpiritPrimaryButton size="large" onClick={onEnter}>进入小说工作台</SpiritPrimaryButton>
             <Popconfirm title={t('projects.detail.deleteTitle')} content={t('projects.detail.deleteContent')} onConfirm={() => onDelete(project.id)}>
               <Button size="large" theme="outline" type="danger" icon={<IconDelete />}>删除小说</Button>
             </Popconfirm>
           </div>
-          <div className="spirit-shelf-whisper">
+          <div className="spirit-shelf-whisper paper-toolbar--center">
             <span className="book-spirit-avatar book-spirit-avatar--sm" />
             <span><strong>书灵引墨：</strong>书案已铺好。进入工作台后，可以整理卷宗、排布章节，再开始执笔。</span>
           </div>
@@ -118,7 +118,7 @@ function ProjectShelfSummary({ project, genre, onEnter, onDelete }: { project: P
       <div className="spirit-shelf-bento">
         <SheenCard className="spirit-shelf-bento__card">
           <Text type="tertiary" size="small">作品规模概览</Text>
-          <div className="spirit-shelf-metrics">
+          <div className="spirit-shelf-metrics paper-meta-row">
             <span><strong>{chapterCount}</strong> 章</span>
             <span><strong>{characterCount}</strong> 人物</span>
             <span><strong>{worldItemCount}</strong> 设定</span>

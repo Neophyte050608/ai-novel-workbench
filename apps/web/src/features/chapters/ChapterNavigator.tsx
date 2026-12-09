@@ -58,7 +58,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
     {mode === 'scenes' && sceneIndex ? <>
       <div className="spirit-chapter-navigator__tools">
         <input className="spirit-chapter-search" aria-label="检索全书场景" placeholder="场景标题、目标、时间或章名" value={sceneQuery} onChange={(event) => setSceneQuery(event.target.value)} />
-        <div className="spirit-scene-index-meta">
+        <div className="spirit-scene-index-meta paper-toolbar--center">
           <Text type="tertiary" size="small">{sceneIndex.loading && !sceneIndex.loaded ? '正在读取全书场景…' : sceneQuery.trim() ? `命中 ${visibleScenes.length} / ${sortedScenes.length} 幕` : `全书 ${sortedScenes.length} 幕`}</Text>
         </div>
       </div>
@@ -84,10 +84,10 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
     </> : <>
       <div className="spirit-chapter-navigator__tools">
         <input className="spirit-chapter-search" placeholder="章号或标题，如 47" value={query} onChange={(event) => setQuery(event.target.value)} />
-        <div className="spirit-chapter-filter-chips" role="group" aria-label="章节筛选">
+        <div className="spirit-chapter-filter-chips paper-meta-row" role="group" aria-label="章节筛选">
           {(['all', 'blocked', 'unfinished'] as const).map((item) => <button key={item} type="button" className={filter === item ? 'is-active' : undefined} onClick={() => setFilter(item)}>{filterLabel(item)}</button>)}
         </div>
-        <div className="spirit-progress-legend" aria-label="四点图例">
+        <div className="spirit-progress-legend paper-meta-row" aria-label="四点图例">
           <LegendDot state="full" label="完整" />
           <LegendDot state="partial" label="部分" />
           <LegendDot state="missing" label="缺失" />
@@ -100,7 +100,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
           const isCollapsed = searching ? false : collapsed[key] ?? key !== selectedVolumeKey;
           return <section key={key} className="spirit-chapter-group">
             <button type="button" className="spirit-chapter-group__head" onClick={() => setCollapsed((current) => ({ ...current, [key]: !isCollapsed }))} aria-expanded={!isCollapsed}>
-              <span className="spirit-chapter-group__title">{group.title}</span>
+              <span className="spirit-chapter-group__title paper-section-title">{group.title}</span>
               <span className="spirit-chapter-group__meta">{groupMeta(group)}</span>
               <span className="spirit-chapter-group__bar"><span style={{ width: `${group.chapters.length ? Math.round((group.withCurrent / group.chapters.length) * 100) : 0}%` }} /></span>
               {isCollapsed ? <IconChevronRight /> : <IconChevronDown />}
@@ -113,7 +113,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
                 return <button type="button" key={chapter.id} ref={(el) => { rowRefs.current[chapter.id] = el; }} className={`spirit-chapter-row ${selected ? 'is-active' : ''} ${blocked ? 'is-blocked' : ''} ${chapter.id === numericMatch ? 'is-query-hit' : ''} paper-list-item`} onClick={() => onSelectChapter(chapter.id)}>
                   <span className="spirit-chapter-row__no">{chapter.orderIndex}</span>
                   <span className="spirit-chapter-row__body">
-                    <span className="spirit-chapter-row__title" title={chapter.title}>{chapter.title}</span>
+                    <span className="spirit-chapter-row__title paper-section-title" title={chapter.title}>{chapter.title}</span>
                     <span className="spirit-chapter-row__sub" title={chapterSubline(chapter)}>{chapterSubline(chapter)}</span>
                   </span>
                   <span className="spirit-chapter-row__right">
@@ -147,7 +147,7 @@ export function ChapterHeader({ chapter, hasVersion, progress, onEdit, onDelete,
         <Typography.Title heading={4} className="spirit-serif-heading" style={{ margin: 0 }}>
           第 {chapter.orderIndex} 章 · {chapter.title.replace(/^第\s*\d+\s*章\s*/, '')}
         </Typography.Title>
-        <div className="spirit-writing-progress" aria-label="章节写作进度">
+        <div className="spirit-writing-progress paper-meta-row" aria-label="章节写作进度">
           {rows.map(([label, value, tone]) => <span key={label} className={`spirit-writing-progress__item is-${tone}`}><span>{label}</span><b>{value}</b></span>)}
         </div>
       </div>
@@ -158,7 +158,7 @@ export function ChapterHeader({ chapter, hasVersion, progress, onEdit, onDelete,
         </Popconfirm>
       </Space>
     </section>
-    <div role="tablist" aria-label="章节详情" className="spirit-chapter-tabs">
+    <div role="tablist" aria-label="章节详情" className="spirit-chapter-tabs paper-meta-row">
       {([['flow', '写作流'], ['body', '章节正文'], ['summaries', '章节摘要'], ['versions', '版本记录'], ['overview', '概览']] as const)
         .map(([key, label]) => <button key={key} id={`chapter-tab-${key}`} role="tab" aria-selected={tab === key}
           aria-controls={`chapter-panel-${key}`} className="spirit-underline-tab" onClick={() => onTabChange(key)}>{label}</button>)}

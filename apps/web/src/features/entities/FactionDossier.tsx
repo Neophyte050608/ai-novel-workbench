@@ -21,7 +21,7 @@ export function FactionDossier({ selected, groups, editor, onEdit }: {
   const stage = selected.fields.latestState;
   return <div className="spirit-faction-dossier">
     <GroupedDetails groups={metadata} values={selected.fields} />
-    <section className="spirit-faction-writing-fields" aria-label="势力基础设定">
+    <section className="spirit-faction-writing-fields paper-list" aria-label="势力基础设定">
       {fields.map(([key, label]) => <div key={key} className="spirit-character-inline-field">
         {editor?.fieldKey === key ? <FactionFieldEditor editor={editor} groups={groups} /> : <>
           <Button size="small" theme="borderless" disabled={editor?.saving} aria-label={`修改${label}`} onClick={() => onEdit(key)}>改</Button>

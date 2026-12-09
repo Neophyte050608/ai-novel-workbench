@@ -1,5 +1,9 @@
 /* shelfPaper: scoped styles and responsive variants. */
 
+.book-spirit-app .spirit-shelf-orbit {
+  display: none;
+}
+
 .project-shelf-layout {
   display: grid;
   grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
@@ -218,9 +222,7 @@
 
 .spirit-shelf-hero__tags,
 .spirit-shelf-hero__actions {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 8px;
 }
 
@@ -243,8 +245,6 @@
 }
 
 .spirit-shelf-whisper {
-  display: flex;
-  align-items: center;
   gap: 10px;
   margin-top: 18px;
   padding: 11px 14px;
@@ -299,8 +299,6 @@
 }
 
 .spirit-shelf-metrics {
-  display: flex;
-  flex-wrap: wrap;
   gap: 18px;
   margin-top: 12px;
 }
@@ -337,7 +335,9 @@
   }
 }
 
-.book-spirit-app .spirit-shelf-orbit {
+.book-spirit-app .spirit-shelf-orbit,
+.book-spirit-app .spirit-shelf-hero::before,
+.book-spirit-app .spirit-shelf-hero__art::after {
   display: none;
 }
 
@@ -357,18 +357,10 @@
   transform: none !important;
 }
 
-.book-spirit-app .spirit-shelf-hero::before {
-  display: none;
-}
-
 .book-spirit-app .spirit-shelf-hero__art img {
   object-fit: contain;
   mask-image: none;
   -webkit-mask-image: none;
-}
-
-.book-spirit-app .spirit-shelf-hero__art::after {
-  display: none;
 }
 
 .book-spirit-app .spirit-shelf-hero__copy {
@@ -440,7 +432,10 @@
   box-shadow: none;
 }
 
-.spirit-library .spirit-sidebar-current {
+.spirit-library .spirit-sidebar-current,
+.spirit-library .spirit-project-pill__spine,
+.spirit-library .spirit-project-pill__body,
+.spirit-library-frontpage .spirit-shelf-hero__art {
   display: none;
 }
 
@@ -494,20 +489,12 @@
   overflow: visible;
 }
 
-.spirit-library .spirit-project-pill__spine {
-  display: none;
-}
-
 .spirit-book-spine-title {
   writing-mode: vertical-rl;
   font: 600 20px/1.5 var(--spirit-font-serif);
   letter-spacing: 4px;
   max-height: 190px;
   overflow: hidden;
-}
-
-.spirit-library .spirit-project-pill__body {
-  display: none;
 }
 
 .spirit-library-frontpage {
@@ -528,10 +515,6 @@
 
 .book-spirit-app .spirit-library-frontpage .spirit-shelf-hero__copy {
   padding: 0;
-}
-
-.spirit-library-frontpage .spirit-shelf-hero__art {
-  display: none;
 }
 
 .spirit-library-frontpage .spirit-shelf-hero h1 {

@@ -30,7 +30,7 @@ export function LocationFilters({ query, filter, onQuery, onFilter }: {
 }) {
   return <>
     <Input className="spirit-location-search" aria-label="搜索地点或别名" placeholder="搜索地点或别名" value={query} onChange={onQuery} showClear />
-    <div className="spirit-location-filters" role="group" aria-label="筛选地点">
+    <div className="spirit-location-filters paper-meta-row" role="group" aria-label="筛选地点">
       {filters.map(([key, label, value]) => {
         const active = filter[key] === value;
         return <Button key={key} size="small" aria-pressed={active} onClick={() => onFilter((current) => ({
@@ -127,7 +127,7 @@ function LocationOverview({ location, node, onSelect, editor, formGroups = [], o
       {attributes.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
     <section>
-      <h5 className="spirit-location-heading">环境与风物 <small>已填 {filled.length}/{environmentFields.length}</small></h5>
+      <h5 className="spirit-location-heading paper-meta-row">环境与风物 <small>已填 {filled.length}/{environmentFields.length}</small></h5>
       {filled.map(([key, label]) => <div key={key} className="spirit-location-inline-field">
         {editor?.fieldKey === key ? <LocationFieldEditor editor={editor} groups={formGroups} /> : <>
           {onEdit && <Button size="small" theme="borderless" disabled={editor?.saving} aria-label={`修改${label}`} onClick={() => onEdit(key)}>改</Button>}
@@ -140,7 +140,7 @@ function LocationOverview({ location, node, onSelect, editor, formGroups = [], o
         emptyActions={onEdit && <Button size="small" theme="borderless" aria-label={`补写${label}`} onClick={() => onEdit(key)}>补写</Button>} />)}</EmptyFieldsFold>
     </section>
     {node && node.children.length > 0 ? <section>
-      <h5 className="spirit-location-heading">下辖地点 <small>{node.children.length} 处直属 · 共 {node.descendantCount} 处</small></h5>
+      <h5 className="spirit-location-heading paper-meta-row">下辖地点 <small>{node.children.length} 处直属 · 共 {node.descendantCount} 处</small></h5>
       <div className="spirit-location-children">
         {node.children.map(({ record, descendantCount }) => <button key={record.id} type="button" className="spirit-location-child" onClick={() => onSelect(record.id)}>
           <span className="spirit-entity-tree-row__type" aria-hidden="true">{locationGlyph(record.type)}</span>

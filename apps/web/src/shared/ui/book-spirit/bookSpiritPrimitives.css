@@ -131,14 +131,18 @@
   z-index: 1;
 }
 
-.book-spirit-empty {
-  min-height: 360px;
+.book-spirit-empty,
+.spirit-ritual-stage {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 0.85fr);
   align-items: center;
   overflow: hidden;
   border: 1px solid var(--spirit-border);
   border-radius: var(--spirit-radius-paper);
+}
+
+.book-spirit-empty {
+  min-height: 360px;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 0.85fr);
   background: var(--spirit-surface);
   box-shadow: var(--spirit-shadow-sm);
 }
@@ -181,17 +185,12 @@
 
 .spirit-ritual-stage {
   position: relative;
-  display: grid;
   grid-template-columns: 120px minmax(0, 1fr);
   gap: 14px;
-  align-items: center;
   padding: 14px;
-  border: 1px solid var(--spirit-border);
-  border-radius: var(--spirit-radius-paper);
   background: radial-gradient(circle at 86% 14%, var(--spirit-lilac-soft), transparent 48%),
     radial-gradient(circle at 12% 18%, var(--spirit-gold-soft), transparent 44%),
     linear-gradient(135deg, var(--spirit-paper), var(--spirit-paper-2));
-  overflow: hidden;
   transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 

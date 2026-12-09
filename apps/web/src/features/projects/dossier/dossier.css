@@ -120,8 +120,6 @@
 }
 
 .spirit-dossier-toc__actions {
-  display: flex;
-  flex-wrap: wrap;
   gap: 4px;
   padding-top: 8px;
   border-top: 1px solid var(--spirit-border);
@@ -134,8 +132,6 @@
 }
 
 .spirit-dossier__banner-top {
-  display: flex;
-  align-items: center;
   gap: 14px;
 }
 
@@ -193,8 +189,6 @@
 }
 
 .spirit-dossier__taxonomy {
-  display: flex;
-  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -334,8 +328,6 @@
   position: sticky;
   top: 64px;
   z-index: 4;
-  display: flex;
-  align-items: center;
   flex-wrap: wrap;
   gap: 10px;
   padding: 12px 16px;
@@ -364,8 +356,6 @@
 }
 
 .spirit-dossier-exit-guard {
-  display: flex;
-  align-items: center;
   flex-wrap: wrap;
   gap: 10px;
   padding: 12px 16px;
@@ -393,24 +383,19 @@
   border-top: 1px solid var(--spirit-border);
 }
 
-.spirit-dossier-field:first-child {
+.spirit-dossier-field:first-child,
+.spirit-dossier-field .spirit-reading {
   border-top: 0;
 }
 
 .spirit-dossier-field-actions,
 .spirit-dossier__headline-actions {
-  display: flex;
   justify-content: flex-end;
-  flex-wrap: wrap;
   gap: 4px;
 }
 
 .spirit-dossier-field > .spirit-dossier-field-actions {
   padding-top: 8px;
-}
-
-.spirit-dossier-field .spirit-reading {
-  border-top: 0;
 }
 
 .spirit-dossier-field-ai.semi-button {
@@ -445,8 +430,6 @@
 }
 
 .spirit-dossier-field-editor__actions {
-  display: flex;
-  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;

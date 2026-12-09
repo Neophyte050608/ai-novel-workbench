@@ -1,5 +1,13 @@
 /* entityPaper: scoped styles and responsive variants. */
 
+.spirit-relationship-map-shell {
+  display: grid;
+}
+
+.spirit-relationship-map-shell__head {
+  display: flex;
+}
+
 .spirit-entity-filter {
   margin-bottom: 16px;
   padding: 10px 14px;
@@ -14,9 +22,6 @@
   min-width: 0;
   min-height: 620px;
   padding: 16px 18px;
-}
-
-.spirit-entity-list {
   position: sticky;
   top: 72px;
   max-height: calc(100vh - 96px);
@@ -82,7 +87,8 @@
   padding: 8px;
 }
 
-.spirit-character-directory .spirit-character-roster__rows {
+.spirit-character-directory .spirit-character-roster__rows,
+.spirit-character-directory .spirit-character-reading-fields {
   gap: 0;
 }
 
@@ -144,10 +150,6 @@
   font-family: var(--spirit-font-serif);
 }
 
-.spirit-character-directory .spirit-character-reading-fields {
-  gap: 0;
-}
-
 .spirit-character-directory .spirit-reading {
   grid-template-columns: 96px minmax(0, 1fr);
 }
@@ -170,8 +172,6 @@
 }
 
 .spirit-character-roster__summary {
-  display: flex;
-  align-items: center;
   gap: 6px;
   margin-bottom: 10px;
   color: var(--spirit-ink);
@@ -217,7 +217,6 @@
 }
 
 .spirit-character-tier__title {
-  font-family: var(--spirit-font-serif);
   font-weight: 700;
   color: var(--spirit-ink);
 }
@@ -306,16 +305,18 @@
   gap: 2px;
 }
 
-.spirit-character-row__name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.spirit-character-row__name,
+.spirit-entity-tree-row__name {
   min-width: 0;
-  font-family: var(--spirit-font-serif);
-  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.spirit-character-row__name {
+  gap: 6px;
+  font-family: var(--spirit-font-serif);
+  font-weight: 700;
 }
 
 .spirit-character-row__name mark {
@@ -337,9 +338,8 @@
   text-overflow: ellipsis;
 }
 
-.spirit-character-row__marks {
-  display: flex;
-  align-items: center;
+.spirit-character-row__marks,
+.spirit-character-importance {
   gap: 8px;
 }
 
@@ -451,12 +451,6 @@
   color: var(--spirit-ink);
 }
 
-.spirit-character-importance {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .spirit-character-setting,
 .spirit-character-current-state {
   padding: var(--spirit-space-1) 0 var(--spirit-space-4);
@@ -464,12 +458,10 @@
 }
 
 .spirit-character-reading-fields {
-  display: grid;
   gap: 12px;
 }
 
 .spirit-character-state-grid {
-  display: grid;
   grid-template-columns: repeat(2,minmax(0,1fr));
   gap: 10px;
 }
@@ -484,7 +476,6 @@
 }
 
 .spirit-character-state-timeline {
-  display: grid;
   gap: 12px;
 }
 
@@ -538,9 +529,7 @@
 }
 
 .spirit-character-state-node__facts {
-  display: flex;
   gap: 12px;
-  flex-wrap: wrap;
   margin-top: 8px;
   color: var(--spirit-ink-2);
   font-size: 13px;
@@ -558,8 +547,6 @@
 }
 
 .spirit-entity-tree__toolbar {
-  display: flex;
-  align-items: center;
   gap: 2px;
   justify-content: flex-end;
   margin-bottom: 2px;
@@ -628,8 +615,6 @@
 }
 
 .spirit-entity-tree-row__select {
-  display: flex;
-  align-items: center;
   gap: 6px;
   width: 100%;
   min-width: 0;
@@ -680,14 +665,6 @@ button.spirit-entity-tree-row__toggle:hover {
   color: var(--spirit-ink-2);
 }
 
-.spirit-entity-tree-row__name {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--spirit-font-serif);
-}
-
 .spirit-entity-tree-row__name mark {
   background: var(--spirit-gold-soft);
   color: var(--spirit-ink);
@@ -702,8 +679,6 @@ button.spirit-entity-tree-row__toggle:hover {
 }
 
 .spirit-entity-breadcrumb {
-  display: flex;
-  align-items: center;
   gap: 6px;
   flex-wrap: wrap;
   margin-bottom: 10px;
@@ -737,7 +712,6 @@ button.spirit-entity-tree-row__toggle:hover {
 }
 
 .spirit-entity-children__grid {
-  display: grid;
   grid-template-columns: repeat(2,minmax(0,1fr));
   gap: 10px;
   margin-top: 10px;
@@ -950,18 +924,17 @@ button.spirit-entity-tree-row__toggle:hover {
 }
 
 .spirit-character-directory .spirit-entity-list,
-.spirit-world-directory .spirit-entity-list {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 12px;
-}
-
+.spirit-world-directory .spirit-entity-list,
 .spirit-character-directory .spirit-entity-list > :is(.spirit-character-roster, .spirit-entity-tree),
 .spirit-world-directory .spirit-entity-list > :is(.spirit-character-roster, .spirit-entity-tree) {
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+.spirit-character-directory .spirit-entity-list,
+.spirit-world-directory .spirit-entity-list {
+  padding: 12px;
 }
 
 .spirit-character-directory .spirit-entity-list :is(.spirit-character-roster__scroll, .spirit-entity-tree__rows, .spirit-entity-roster__rows),
@@ -1148,8 +1121,6 @@ button.spirit-entity-tree-row__toggle:hover {
 }
 
 .spirit-location-filters {
-  display: flex;
-  flex-wrap: wrap;
   gap: 4px;
 }
 
@@ -1231,7 +1202,8 @@ button.spirit-entity-tree-row__toggle:hover {
   background: var(--spirit-cinnabar-soft);
 }
 
-[data-entity-kind=locations] .spirit-entity-breadcrumb {
+[data-entity-kind=locations] .spirit-entity-breadcrumb,
+[data-entity-kind=locations] :is(.spirit-module-head h3, .spirit-character-detail-head h4) {
   font-family: var(--spirit-font-serif);
 }
 
@@ -1245,10 +1217,6 @@ button.spirit-entity-tree-row__toggle:hover {
 .spirit-world-directory[data-entity-kind=locations] .spirit-character-detail-head__seal {
   border-radius: var(--spirit-radius-paper);
   background: repeating-linear-gradient(135deg, var(--spirit-paper-2) 0 6px, var(--spirit-gold-soft) 6px 8px);
-}
-
-[data-entity-kind=locations] :is(.spirit-module-head h3, .spirit-character-detail-head h4) {
-  font-family: var(--spirit-font-serif);
 }
 
 [data-entity-kind=locations] .spirit-character-detail-head :is(h4, .semi-typography) {
@@ -1317,9 +1285,7 @@ button.spirit-entity-tree-row__toggle:hover {
 }
 
 .spirit-location-heading {
-  display: flex;
   align-items: baseline;
-  flex-wrap: wrap;
   gap: 8px;
   margin: 16px 0 8px;
   padding-bottom: 6px;
@@ -1377,8 +1343,6 @@ button.spirit-entity-tree-row__toggle:hover {
 }
 
 .spirit-location-state-facts {
-  display: flex;
-  flex-wrap: wrap;
   gap: 8px 16px;
   margin: 8px 0 0;
   font-size: 13px;
@@ -1399,13 +1363,10 @@ button.spirit-entity-tree-row__toggle:hover {
 }
 
 .spirit-relationship-map-shell {
-  display: grid;
   gap: 12px;
 }
 
 .spirit-relationship-map-shell__head {
-  display: flex;
-  align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
@@ -1450,8 +1411,6 @@ button.spirit-entity-tree-row__toggle:hover {
 
 .spirit-character-edit-bar,
 .spirit-character-exit-guard {
-  display: flex;
-  align-items: center;
   flex-wrap: wrap;
   gap: 10px;
   padding: 12px 16px;
@@ -1586,7 +1545,7 @@ button.spirit-entity-tree-row__toggle:hover {
   outline: 2px solid var(--spirit-gold);
   outline-offset: 3px;
 }
-.spirit-faction-writing-fields { display: grid; gap: var(--spirit-space-4); }
+.spirit-faction-writing-fields { gap: var(--spirit-space-4); }
 .spirit-faction-current-stage {
   margin-top: var(--spirit-section-gap);
   border: 1px solid var(--spirit-gold-border);

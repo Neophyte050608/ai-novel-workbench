@@ -148,8 +148,8 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
   const errorEmpty = loadError ? <div role="alert"><Text type="danger">{t('modules.loadErrorTitle', { module: config.title })}：{loadError}</Text><Button onClick={() => { void retry(); }}>重试</Button></div> : undefined;
   const moduleNote = isLocation ? <>可通过档案顶部的路径或下辖地点跳转；搜索结果会保留地点的上级。</> : isCharacter ? <>人物按重要度分为核心、要角、配角和路人。可搜索名字、定位或设定，点击人物查看完整档案。</> : isFaction ? <>基础设定可原地修改，组织树和路径保留可见。阶段状态独立维护，成员、关系与规则在对应记录中编辑。</> : <>从左侧选择条目查看档案；可搜索、筛选，或新增记录。</>;
   const relations = selected ? <>
-    <section className="spirit-relationship-map-shell">
-      {!isLocation ? <div className="spirit-relationship-map-shell__head"><SpiritSealTag tone="gold">关系记录</SpiritSealTag><Text type="tertiary" size="small">{isCharacter ? '维护与当前档案相关的关系；全书人物连线请前往关系脉络。' : '维护这份档案关联的关系；专用成员、规则等记录保留在下方。'}</Text></div> : null}
+    <section className="spirit-relationship-map-shell paper-list">
+      {!isLocation ? <div className="spirit-relationship-map-shell__head paper-toolbar--center"><SpiritSealTag tone="gold">关系记录</SpiritSealTag><Text type="tertiary" size="small">{isCharacter ? '维护与当前档案相关的关系；全书人物连线请前往关系脉络。' : '维护这份档案关联的关系；专用成员、规则等记录保留在下方。'}</Text></div> : null}
       <EntityRelationsPanel key={JSON.stringify([projectId, config.kind, selected.id])} projectId={projectId} entityType={moduleEntityType[config.kind]} entityId={selected.id} entityName={selected.name} />
     </section>
     {!isLocation ? <><ReadonlyRelationSummary groups={selectedRelationSummaryGroups} values={selected.fields} /><SubResourceSections projectId={projectId} parentId={selected.id} configs={relationSubResources} onChanged={isFaction ? state.actions.profileChanged : undefined} /></> : null}
@@ -194,8 +194,8 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
           </div>
           <div className={`spirit-entity-band spirit-entity-band--${config.kind}`} aria-hidden="true" />
           {paperInline && <>
-            <div className="spirit-character-edit-bar"><div><strong>{selected.name} · {state.editor.fieldKey ? '单项执笔' : '整页执笔态'}</strong><span>{isLocation ? '地点树和路径保持可见' : isFaction ? '组织树和路径保持可见' : '人物名录保持可见'}，修改后离开将提醒</span></div><Button size="small" disabled={saving} onClick={state.actions.requestCancel}>退出执笔</Button><Button size="small" theme="solid" disabled={saving} loading={saving} onClick={handleSave}>{state.editor.fieldKey ? '保存此项' : '保存全部改动'}</Button></div>
-            {state.editor.confirming && <section className="spirit-character-exit-guard" aria-label={`未保存${isLocation ? '地点' : '人物'}修改`}><strong>有未保存改动</strong><Button size="small" onClick={state.actions.stayEditing}>继续执笔</Button><Button size="small" type="danger" onClick={state.actions.discardEditing}>放弃并退出</Button></section>}
+            <div className="spirit-character-edit-bar paper-toolbar--center"><div><strong>{selected.name} · {state.editor.fieldKey ? '单项执笔' : '整页执笔态'}</strong><span>{isLocation ? '地点树和路径保持可见' : isFaction ? '组织树和路径保持可见' : '人物名录保持可见'}，修改后离开将提醒</span></div><Button size="small" disabled={saving} onClick={state.actions.requestCancel}>退出执笔</Button><Button size="small" theme="solid" disabled={saving} loading={saving} onClick={handleSave}>{state.editor.fieldKey ? '保存此项' : '保存全部改动'}</Button></div>
+            {state.editor.confirming && <section className="spirit-character-exit-guard paper-toolbar--center" aria-label={`未保存${isLocation ? '地点' : '人物'}修改`}><strong>有未保存改动</strong><Button size="small" onClick={state.actions.stayEditing}>继续执笔</Button><Button size="small" type="danger" onClick={state.actions.discardEditing}>放弃并退出</Button></section>}
             {state.editor.error && <p role="alert">{state.editor.error}</p>}
           </>}
           {characterInline && !state.editor.fieldKey ? <CharacterFieldEditor editor={state.editor} /> : locationInline && !state.editor.fieldKey ? <LocationFieldEditor editor={state.editor} groups={formGroups} /> : factionInline && !state.editor.fieldKey ? <FactionFieldEditor editor={state.editor} groups={formGroups} /> : editing && !isCharacter && !isLocation && !isFaction ? <Form key={selected.id} initValues={selected.fields} getFormApi={setFormApi} labelPosition="top" onValueChange={markDirty}><GroupedForm groups={formGroups} nameLabel={config.nameLabel} namePlaceholder={config.namePlaceholder} /></Form> : isLocation ? <LocationDossier projectId={projectId} location={selected} node={selectedNode} activeTab={activeTab} onTab={setDetailTab} onSelect={handleSelectRecord} relations={relations} editor={locationInline ? state.editor : undefined} formGroups={formGroups} onEdit={state.actions.openField} onApplied={retry} completionTrigger={completionTrigger} /> : <>
@@ -254,7 +254,7 @@ function locationFormGroups(groups: ReturnType<typeof overviewDetailGroups>, hie
 
 function EntityBreadcrumb({ path, selected, showRoot, onSelect }: { path: EntityRecord[]; selected: EntityRecord; showRoot: boolean; onSelect: (id: string) => void }) {
   if (!path.length || (!showRoot && path.length === 1)) return null;
-  return <nav className="spirit-entity-breadcrumb" aria-label="层级路径">{path.map((record, index) => {
+  return <nav className="spirit-entity-breadcrumb paper-toolbar--center" aria-label="层级路径">{path.map((record, index) => {
     const isCurrent = record.id === selected.id;
     return <span key={record.id} className="spirit-entity-breadcrumb__segment">{index > 0 ? <span aria-hidden="true">/</span> : null}{isCurrent ? <span className="spirit-entity-breadcrumb__item is-current" aria-current="page">{record.name}</span> : <button type="button" className="spirit-entity-breadcrumb__item" onClick={() => onSelect(record.id)}>{record.name}</button>}</span>;
   })}</nav>;
@@ -264,7 +264,7 @@ function EntityOverview({ selected, node, groups, onSelect }: { selected: Entity
   return <>
     <GroupedDetails groups={groups} values={selected.fields} collapseEmpty />
     <StoryFieldStatusDetails value={selected.fields.fieldStatus} />
-    {node && node.children.length > 0 ? <section className="spirit-entity-children"><Title heading={5}>下属势力</Title><div className="spirit-entity-children__grid">{node.children.map(({ record: child, descendantCount }) => <button key={child.id} type="button" className="spirit-entity-child-card" onClick={() => onSelect(child.id)}><span className="spirit-entity-child-card__head paper-header"><span>{child.name}</span><span>{descendantCount}</span></span><span className="spirit-entity-child-card__meta"><span>{child.type || '—'}</span><span>下辖 {descendantCount}</span></span></button>)}</div></section> : null}
+    {node && node.children.length > 0 ? <section className="spirit-entity-children"><Title heading={5}>下属势力</Title><div className="spirit-entity-children__grid paper-list">{node.children.map(({ record: child, descendantCount }) => <button key={child.id} type="button" className="spirit-entity-child-card" onClick={() => onSelect(child.id)}><span className="spirit-entity-child-card__head paper-header"><span>{child.name}</span><span>{descendantCount}</span></span><span className="spirit-entity-child-card__meta"><span>{child.type || '—'}</span><span>下辖 {descendantCount}</span></span></button>)}</div></section> : null}
   </>;
 }
 
@@ -287,7 +287,7 @@ export function CharacterOverview({ selected, editor, onEdit }: { selected: Enti
     { label: '别名', value: Array.isArray(selected.fields.aliases) ? selected.fields.aliases.join('、') : selected.fields.aliases },
     { label: t('modules.fields.kind'), value: selected.type },
     { label: t('modules.fields.role'), value: selected.fields.role },
-    { label: t('modules.fields.importance'), value: <span className="spirit-character-importance"><ImportanceTicks value={selected.importance} /><Text size="small">{selected.importance ?? 0}</Text></span> },
+    { label: t('modules.fields.importance'), value: <span className="spirit-character-importance paper-toolbar--center"><ImportanceTicks value={selected.importance} /><Text size="small">{selected.importance ?? 0}</Text></span> },
     { label: t('modules.fields.lifeStatus'), value: selected.fields.lifeStatus ? statusLabel(String(selected.fields.lifeStatus), String(selected.fields.lifeStatus)) : undefined },
     { label: '正史', value: entityCanonStatus(selected) ? <EntityCanonMark status={entityCanonStatus(selected)!} withLabel /> : undefined },
     { label: t('modules.fields.location'), value: isEmptyDisplayValue(currentLocation) ? undefined : compactText(currentLocation) },
@@ -295,7 +295,7 @@ export function CharacterOverview({ selected, editor, onEdit }: { selected: Enti
   return <div className="spirit-character-overview">
     <StoryFieldStatusDetails value={selected.fields.fieldStatus} />
     <div className="spirit-character-attrs">{attrItems.map((item) => <div key={item.label} className="spirit-character-attr"><Text type="tertiary" size="small">{item.label}</Text><div>{renderMaybeEmpty(item.value)}</div></div>)}</div>
-    <section className="spirit-character-setting"><Title heading={5}>人物设定</Title><div className="spirit-character-reading-fields">{populatedFields.map((field) => <div key={field.key} className="spirit-character-inline-field">
+    <section className="spirit-character-setting"><Title heading={5}>人物设定</Title><div className="spirit-character-reading-fields paper-list">{populatedFields.map((field) => <div key={field.key} className="spirit-character-inline-field">
       {editor?.fieldKey === field.key ? <CharacterFieldEditor key={field.key} editor={editor} /> : <>
         {onEdit && <Button theme="borderless" size="small" disabled={editor?.saving} aria-label={`修改${field.label}`} onClick={() => onEdit(field.key)}>改</Button>}
         <div onDoubleClick={(event) => { if (onEdit && !editor?.saving && !(event.target as HTMLElement).closest('button')) onEdit(field.key); }}><ReadingField label={field.label} value={selected.fields[field.key] == null ? null : String(selected.fields[field.key])} /></div>
@@ -303,7 +303,7 @@ export function CharacterOverview({ selected, editor, onEdit }: { selected: Enti
     </div>)}</div><EmptyFieldsFold labels={missingFields.map((field) => field.label)}>{missingFields.map((field) => <div key={field.key} className="spirit-character-inline-field">
       {editor?.fieldKey !== field.key && <ReadingField label={field.label} value={null} emptyActions={onEdit && <Button theme="borderless" size="small" aria-label={`补写${field.label}`} onClick={() => onEdit(field.key)}>补写</Button>} />}
     </div>)}</EmptyFieldsFold></section>
-    {currentStateEntries.length > 0 ? <section className="spirit-character-current-state"><Title heading={5}>当前状态</Title><div className="spirit-character-state-grid">{currentStateEntries.map(([key, value]) => <div key={key}><Text type="tertiary" size="small">{stateKeyLabel(key)}</Text><Text style={{ whiteSpace: 'pre-wrap' }}>{compactText(value)}</Text></div>)}</div></section> : !isEmptyDisplayValue(currentState) && (typeof currentState !== 'object' || Array.isArray(currentState)) ? <section className="spirit-character-current-state"><Title heading={5}>当前状态</Title><Text style={{ whiteSpace: 'pre-wrap' }}>{compactText(currentState)}</Text></section> : null}
+    {currentStateEntries.length > 0 ? <section className="spirit-character-current-state"><Title heading={5}>当前状态</Title><div className="spirit-character-state-grid paper-list">{currentStateEntries.map(([key, value]) => <div key={key}><Text type="tertiary" size="small">{stateKeyLabel(key)}</Text><Text style={{ whiteSpace: 'pre-wrap' }}>{compactText(value)}</Text></div>)}</div></section> : !isEmptyDisplayValue(currentState) && (typeof currentState !== 'object' || Array.isArray(currentState)) ? <section className="spirit-character-current-state"><Title heading={5}>当前状态</Title><Text style={{ whiteSpace: 'pre-wrap' }}>{compactText(currentState)}</Text></section> : null}
   </div>;
 }
 

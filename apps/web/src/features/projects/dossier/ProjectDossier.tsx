@@ -159,7 +159,7 @@ function ProjectDossierReadOnly({
       ? spiritDropAttributes(project.id, 'dossier-field', `请书灵${empty ? '补写' : '润色'}「${label}」`,
         { section: 'info', action: 'dossier-field', fieldKey: key }) : {}
   );
-  const fieldActions = (key: DossierItem['key'], label: string, empty = false) => <div className="spirit-dossier-field-actions">
+  const fieldActions = (key: DossierItem['key'], label: string, empty = false) => <div className="spirit-dossier-field-actions paper-meta-row">
     <Button theme="borderless" size="small" disabled={!canEdit} aria-label={`${empty ? '补写' : '修改'}${label}`} onClick={() => editor.start(key)}>{key === 'title' ? '改书名' : key === 'subtitle' ? '改副标题' : empty ? '补写' : '改'}</Button>
     {profileEditableFields.some((field) => field.key === key) && <Button theme="borderless" size="small" className="spirit-dossier-field-ai" disabled={Boolean(editor.mode) || Boolean(suggestion.key)} aria-label={`请书灵${empty ? '补写' : '润色'}${label}`} onClick={() => void suggestion.generate(key as ProjectProfileDraftFieldKey)}>请书灵{empty ? '补写' : '润色'}</Button>}
   </div>;
@@ -169,12 +169,12 @@ function ProjectDossierReadOnly({
     <div className="spirit-dossier">
       <DossierToc groups={tocGroups} editing={fullEditing} observationKey={editor.mode} onExpandAll={() => setExpandedKeys(new Set(longFieldKeys))} onCollapseLong={() => setExpandedKeys(new Set())} />
       <div className="spirit-dossier__content">
-        {editor.mode && <div className="spirit-dossier-edit-bar">
+        {editor.mode && <div className="spirit-dossier-edit-bar paper-toolbar--center">
           <div><strong>小说卷宗 · {fullEditing ? '整页执笔态' : '单项执笔'}</strong><span>{editor.dirty ? '有未保存改动，离开将提醒' : '卷宗目录保持可见，可随时对照'}</span></div>
           {fullEditing && <Button theme="solid" loading={editor.saving} disabled={editor.saving} onClick={() => void editor.save()}>保存全部改动</Button>}
           <Button disabled={editor.saving} onClick={editor.exit}>退出执笔</Button>
         </div>}
-        {editor.confirming && <section className="spirit-dossier-exit-guard" role="region" aria-label="未保存修改">
+        {editor.confirming && <section className="spirit-dossier-exit-guard paper-toolbar--center" role="region" aria-label="未保存修改">
           <strong>有未保存改动</strong><span>放弃后恢复原文，是否退出当前执笔？</span>
           <Button size="small" onClick={editor.stay}>继续执笔</Button><Button size="small" type="danger" onClick={editor.discard}>放弃并退出</Button>
         </section>}
@@ -185,7 +185,7 @@ function ProjectDossierReadOnly({
         </div> : <>
         <div id="dossier-banner">
           <SheenCard className="spirit-dossier__banner paper-card">
-            <div className="spirit-dossier__banner-top">
+            <div className="spirit-dossier__banner-top paper-toolbar--center">
               <SpiritStamp>{statusLabel(project.status, project.status)}</SpiritStamp>
               <div className="spirit-dossier__completeness" aria-label={`完整度 ${completeness.filled}/20`}>
                 <span className="spirit-dossier__dots" aria-hidden="true">
@@ -194,7 +194,7 @@ function ProjectDossierReadOnly({
                 <span>完整度 {completeness.filled}/20</span>
               </div>
             </div>
-            <div className="spirit-dossier__headline-actions">
+            <div className="spirit-dossier__headline-actions paper-meta-row">
               <div {...fieldDrop('title', '小说名')}>{fieldActions('title', '小说名')}</div>
               <div {...fieldDrop('subtitle', '副标题', !project.subtitle)}>{fieldActions('subtitle', '副标题', !project.subtitle)}</div>
             </div>
@@ -203,7 +203,7 @@ function ProjectDossierReadOnly({
                 <span>{project.title || '未命名小说'}</span>
                 {project.subtitle ? <small className="spirit-dossier__subtitle">{project.subtitle}</small> : null}
               </h2>
-              <div className="spirit-dossier__taxonomy">
+              <div className="spirit-dossier__taxonomy paper-meta-row">
                 {project.genres.map(({ genre, isPrimary }) => <SpiritSealTag key={genre.id} tone={isPrimary ? 'cinnabar' : 'gold'}>{genre.name}</SpiritSealTag>)}
                 {project.tags.map(({ tag }) => <SpiritSealTag key={tag.id} tone="default">{tag.name}</SpiritSealTag>)}
               </div>

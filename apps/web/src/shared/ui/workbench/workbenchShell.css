@@ -97,7 +97,9 @@
 }
 
 .spirit-workbench-current-book__copy strong,
-.spirit-workbench-current-book__copy small {
+.spirit-workbench-current-book__copy small,
+.spirit-workbench-nav__left strong,
+.spirit-workbench-nav__left small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -221,9 +223,6 @@
 .spirit-workbench-nav__left strong,
 .spirit-workbench-nav__left small {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .spirit-workbench-nav__left strong {
@@ -287,19 +286,6 @@
 .spirit-workbench-spirit-lite .semi-button { color: var(--spirit-ink-3); padding: 0 4px; font-size: 11px; }
 .spirit-workbench-spirit-lite .semi-button:hover { background: var(--spirit-paper-2); color: var(--spirit-ink); }
 
-.spirit-workbench-companion {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--spirit-border);
-  border-radius: var(--spirit-radius-paper);
-  background: var(--spirit-paper);
-  color: var(--spirit-ink-3);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
 .spirit-workbench-content {
   min-width: 0;
   padding: 0;
@@ -336,10 +322,6 @@
   font-family: var(--spirit-font-serif);
 }
 
-.spirit-module-head__description {
-  display: block;
-}
-
 .spirit-module-head .spirit-module-head__title {
   font-size: 24px;
   font-weight: 600;
@@ -347,6 +329,7 @@
 }
 
 .spirit-module-head__description {
+  display: block;
   font-size: 12px;
   line-height: 1.7;
   color: var(--spirit-ink-3);
@@ -373,30 +356,6 @@
 
 .spirit-workbench-shell .spirit-workbench-nav {
   gap: 10px;
-}
-
-.spirit-workbench-shell .spirit-workbench-companion {
-  width: 100%;
-  border: 0;
-  border-top: 1px solid var(--spirit-border);
-  border-radius: 0;
-  background: transparent;
-  margin-top: 12px;
-  padding: 12px 8px 4px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: left;
-  cursor: pointer;
-  color: var(--spirit-ink-2);
-  font-size: 12px;
-  transition: color var(--spirit-motion-fast) var(--spirit-motion-ease), background var(--spirit-motion-fast) var(--spirit-motion-ease);
-}
-
-.spirit-workbench-shell .spirit-workbench-companion:hover {
-  color: var(--spirit-lilac-text);
-  background: var(--spirit-lilac-soft);
-  border-radius: 6px;
 }
 
 .spirit-module-head__actions {
@@ -549,10 +508,6 @@
   border-color: var(--spirit-cinnabar);
   color: var(--spirit-paper);
   transform: rotate(-4deg);
-}
-
-.book-spirit-app .spirit-workbench-thread {
-  opacity: .34;
 }
 
 .book-spirit-app .spirit-workbench-nav__left strong {

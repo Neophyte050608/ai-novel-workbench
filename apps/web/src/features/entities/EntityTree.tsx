@@ -80,7 +80,7 @@ export function EntityTree({ records, fullTree, selectedPath, visibleRecords, se
   }
 
   return <div className="spirit-entity-tree">
-    <div className="spirit-entity-tree__toolbar">
+    <div className="spirit-entity-tree__toolbar paper-toolbar--center">
       {isLocation ? <span className="spirit-location-tree-count" aria-live="polite">{hasActiveFilter ? `命中 ${filtered.matchedIds.size} 处` : `${records.length} 处地点 · ${fullTree.length} 个区域`}</span> : null}
       <Button theme="borderless" size="small" disabled={isLocation && (hasActiveFilter || !records.length)} onClick={expandAll}>全部展开</Button><Text type="tertiary" aria-hidden="true">·</Text><Button theme="borderless" size="small" disabled={isLocation && (hasActiveFilter || !records.length)} onClick={collapseAll}>收起</Button>
     </div>
@@ -118,9 +118,9 @@ function EntityTreeRow({ node, selectedId, query, config, expanded, expandedIds,
       {hasChildren && (!isLocation || !filterActive)
         ? <button type="button" className="spirit-entity-tree-row__toggle" aria-expanded={expanded} aria-controls={childrenId} aria-label={`${expanded ? '收起' : '展开'} ${node.record.name}`} onClick={() => onToggle(node.record.id)}>{chevron}</button>
         : <span className="spirit-entity-tree-row__toggle" aria-hidden="true">{hasChildren ? chevron : null}</span>}
-      <button type="button" className="spirit-entity-tree-row__select" aria-pressed={selected} onClick={() => onSelect(node.record.id)}>
+      <button type="button" className="spirit-entity-tree-row__select paper-toolbar--center" aria-pressed={selected} onClick={() => onSelect(node.record.id)}>
         <span className="spirit-entity-tree-row__type" aria-hidden="true" data-kind={config.kind}>{isLocation ? locationGlyph(node.record.type) : '势'}</span>
-        <span className="spirit-entity-tree-row__name">{highlightText(node.record.name, query, isMatched)}</span>
+        <span className="spirit-entity-tree-row__name paper-section-title">{highlightText(node.record.name, query, isMatched)}</span>
         {lifeStatusLabel ? <Tag size="small" className="spirit-character-row__life">{lifeStatusLabel}</Tag> : null}
         {canonStatus && (!isLocation || canonStatus !== 'confirmed') ? <EntityCanonMark status={canonStatus} /> : null}
         {node.descendantCount > 0 ? <span className="spirit-entity-tree-row__count" aria-label={`下辖 ${node.descendantCount} 处`}>{node.descendantCount}</span> : null}

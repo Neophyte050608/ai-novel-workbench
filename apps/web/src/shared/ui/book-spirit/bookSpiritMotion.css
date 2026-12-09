@@ -19,21 +19,6 @@
   }
 }
 
-@keyframes spirit-ripple {
-  0% {
-    transform: scale(0.86);
-    opacity: 0.5;
-  }
-  70% {
-    transform: scale(1.32);
-    opacity: 0.08;
-  }
-  100% {
-    transform: scale(1.38);
-    opacity: 0;
-  }
-}
-
 @keyframes spirit-ink-drop {
   0% {
     opacity: 0;
@@ -63,27 +48,6 @@
     opacity: 1;
     transform: translateY(0) scaleY(1);
     filter: blur(0);
-  }
-}
-
-@keyframes spirit-orbit-slow {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes spirit-mote-float {
-  0% {
-    opacity: 0;
-    transform: translateY(6px) scale(0.7);
-  }
-  35% {
-    opacity: 0.85;
-    transform: translateY(-8px) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-24px) scale(0.6);
   }
 }
 

@@ -205,7 +205,7 @@ function PlanningAiDialogBody({
                 第 {index + 1} {isVolumes ? '卷' : '章计划'}
               </Checkbox><Button size="small" theme="borderless" type="danger" icon={<IconDelete />} aria-label={`移除第 ${index + 1} ${isVolumes ? '卷' : '章计划'}`}
                 disabled={batchItemsCount <= 1} onClick={() => removeItem(index)} /></div>
-              {isVolumes ? <div className="spirit-planning-ai-fields">
+              {isVolumes ? <div className="spirit-planning-ai-fields paper-list">
                 <label className="spirit-planning-ai-field"><span>分卷名称</span><Input value={item.title} onChange={(value) => updateVolumeField(index, 'title', value)} placeholder="例如：第一卷 雾港暗潮" /></label>
                 <label className="spirit-planning-ai-field"><span>分卷目标</span><TextArea autosize={{ minRows: 2, maxRows: 5 }} value={item.goal ?? ''} onChange={(value) => updateVolumeField(index, 'goal', value)} /></label>
                 <label className="spirit-planning-ai-field"><span>卷纲梗概</span><TextArea autosize={{ minRows: 3, maxRows: 7 }} value={volumeItems[index].summary ?? ''} onChange={(value) => updateVolumeField(index, 'summary', value)} /></label>
@@ -220,7 +220,7 @@ function PlanningAiDialogBody({
               ? '例如：前两章节奏再紧凑些，把码头夜探提前到第二章' : '例如：补清主角在压力下的抉择理由，增加一条关于旧账本的伏笔约束'} />
             <Button onClick={handleRegenerateWithFeedback} disabled={Boolean(busyAction) || !feedback.trim()}>按反馈重新生成</Button></section>
         </div> : <div className="spirit-planning-ai-compose">
-          {!isSinglePlan && <div className="spirit-planning-ai-count-row"><label htmlFor="planning-ai-count"><Text strong>{isVolumes ? '期望规划卷数' : '期望拆解章数'}</Text>
+          {!isSinglePlan && <div className="spirit-planning-ai-count-row paper-toolbar--center"><label htmlFor="planning-ai-count"><Text strong>{isVolumes ? '期望规划卷数' : '期望拆解章数'}</Text>
             <Text type="tertiary" size="small" style={{ display: 'block' }}>{isVolumes ? '建议 2–4 卷起势，单次支持 1–6 卷。' : '建议按阶段每次拆解 3–8 章，单次支持 1–12 章。'}</Text></label>
             <InputNumber id="planning-ai-count" min={1} max={isVolumes ? 6 : 12} value={count} onChange={(value) => setCount(typeof value === 'number' ? value : isVolumes ? 3 : 5)} style={{ width: 110 }} /></div>}
           <div className="spirit-planning-ai-compose__actions paper-header">{activeDraft ? <Button theme="borderless" onClick={() => setFreshMode(false)}>返回已有待审草案</Button> : <span />}<Text type="tertiary">在上方递笺，结果先存为待审灵稿。</Text></div>
@@ -230,7 +230,7 @@ function PlanningAiDialogBody({
 }
 
 function renderPlanFields(item: ChapterPlanDraftItem | ChapterPlanDraftPayload, update: (key: keyof ChapterPlanDraftItem, value: string | string[]) => void, single: boolean) {
-  return <div className="spirit-planning-ai-fields spirit-planning-ai-fields--grid">
+  return <div className="spirit-planning-ai-fields spirit-planning-ai-fields--grid paper-list">
     <label className="spirit-planning-ai-field"><span>计划标题</span><Input value={item.title ?? ''} onChange={(value) => update('title', value)} placeholder={single ? undefined : '章节计划标题'} /></label>
     <label className="spirit-planning-ai-field"><span>POV / 视角</span><Input value={item.pov ?? ''} onChange={(value) => update('pov', value)} placeholder={single ? undefined : '例如：林砚（可选）'} /></label>
     <label className="spirit-planning-ai-field is-full"><span>章节目标</span><TextArea autosize={{ minRows: 2, maxRows: single ? 5 : 4 }} value={item.goal ?? ''} onChange={(value) => update('goal', value)} /></label>

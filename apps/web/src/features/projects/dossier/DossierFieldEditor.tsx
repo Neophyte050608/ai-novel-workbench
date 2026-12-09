@@ -21,7 +21,7 @@ export function DossierFieldEditor({ fieldKey, value, saving, error, onChange, o
           : field.long ? <TextArea {...accessibility} value={String(value ?? '')} onChange={onChange} autosize={{ minRows: 3, maxRows: 12 }} />
             : <Input {...accessibility} value={String(value ?? '')} onChange={onChange} />}
       {error && <p id={errorId} role="alert" className="spirit-dossier-error">{error}</p>}
-      <div className="spirit-dossier-field-editor__actions">
+      <div className="spirit-dossier-field-editor__actions paper-toolbar--center">
         <Button theme="solid" size="small" loading={saving} disabled={saving} onClick={onSave}>保存此项</Button>
         <Button size="small" disabled={saving} onClick={onCancel}>取消</Button>
         <span>只保存这一项，其他卷宗内容保持原样</span>

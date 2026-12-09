@@ -53,7 +53,7 @@ export function DossierToc({ groups, onExpandAll, onCollapseLong, editing, obser
           </section>
         ))}
       </div>
-      {!editing && <div className="spirit-dossier-toc__actions">
+      {!editing && <div className="spirit-dossier-toc__actions paper-meta-row">
         <Button theme="borderless" size="small" onClick={onExpandAll}>全部展开</Button>
         <Button theme="borderless" size="small" onClick={onCollapseLong}>折叠长文</Button>
       </div>}

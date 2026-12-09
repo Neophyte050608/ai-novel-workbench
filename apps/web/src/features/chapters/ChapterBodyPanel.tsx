@@ -34,14 +34,14 @@ export function ChapterBodyPanel({ content, setContent, changeSummary, setChange
   onOpenChapterVersionAi?: (input?: BookSpiritWritingInput) => void;
   onOpenChapterSummaryAi?: (input?: BookSpiritWritingInput) => void;
 }) {
-  return <div className="spirit-chapter-body-stack">
+  return <div className="spirit-chapter-body-stack paper-list">
     <section className="spirit-manuscript-sheet"
       {...projectId && chapterId && !saving && !assembling ? spiritDropAttributes(projectId, 'chapter-body',
         content.trim() ? '润色当前正文' : '按计划起草正文', {
           section: 'chapters', action: 'chapter-ai', mode: 'chapter_version', chapterId,
           writeMode: content.trim() ? 'polish' : 'draft', originalText: content,
         }) : {}}>
-      <div className="spirit-manuscript-sheet__meta">
+      <div className="spirit-manuscript-sheet__meta paper-toolbar--center">
         <div className="spirit-manuscript-sheet__meta-info paper-meta-row">
           <SpiritSealTag tone="gold">字数 {countWords(content)}</SpiritSealTag>
           {currentVersion ? <Text type="tertiary" size="small">当前章节正文：{shortId(currentVersion.id)} · {formatDate(currentVersion.updatedAt || currentVersion.createdAt)}</Text> : <Text type="tertiary" size="small">暂无当前章节正文，可直接编辑保存或让书灵起草。</Text>}
