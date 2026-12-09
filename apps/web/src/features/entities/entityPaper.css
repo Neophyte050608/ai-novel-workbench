@@ -275,7 +275,8 @@
   padding: 10px 14px;
 }
 
-.spirit-character-detail-head h4 {
+.spirit-character-directory .spirit-character-detail-head h4,
+.spirit-world-directory .spirit-character-detail-head h4 {
   font-size: 24px;
 }
 
@@ -400,7 +401,7 @@
   padding-top: 16px;
 }
 
-.spirit-character-setting h5 {
+.spirit-character-directory .spirit-character-setting h5 {
   margin: 14px 0 2px;
   font-size: 15px;
   font-family: var(--spirit-font-serif);
@@ -971,6 +972,12 @@
 
   .spirit-location-tabs .semi-tabs-bar.semi-tabs-bar-line .semi-tabs-tab {
     padding-inline: 6px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .spirit-world-directory .spirit-entity-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
