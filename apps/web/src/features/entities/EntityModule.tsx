@@ -172,7 +172,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
       </Space>
     </SheenCard> : null}
     <div className="spirit-entity-layout paper-split">
-      <SheenCard className="spirit-entity-list paper-card">
+      <SheenCard className="spirit-entity-list paper-card paper-list--column">
         {isLocation ? <LocationFilters query={query} filter={filter} onQuery={setQuery} onFilter={setFilter} /> : null}
         {errorEmpty ?? (usesEntityTree && (!loading || records.length > 0)
           ? <EntityTree records={records} fullTree={hierarchy} selectedPath={selectedPath} visibleRecords={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} config={config} onSelect={handleSelectRecord} empty={listEmpty} />

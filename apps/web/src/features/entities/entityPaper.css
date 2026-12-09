@@ -559,12 +559,6 @@
   text-overflow: ellipsis;
 }
 
-.spirit-entity-directory .spirit-entity-list, .spirit-entity-directory .spirit-entity-list > .spirit-character-roster, .spirit-entity-directory .spirit-entity-list > .spirit-entity-tree {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
 .spirit-character-row__body, .spirit-world-directory .spirit-character-tabs, .spirit-entity-tree__toolbar {
   gap: 2px;
 }

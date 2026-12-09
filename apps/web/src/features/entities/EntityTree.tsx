@@ -79,7 +79,7 @@ export function EntityTree({ records, fullTree, selectedPath, visibleRecords, se
     });
   }
 
-  return <div className="spirit-entity-tree paper-list paper-list--compact">
+  return <div className="spirit-entity-tree paper-list paper-list--compact paper-list--column">
     <div className="spirit-entity-tree__toolbar paper-toolbar--center">
       {isLocation ? <span className="spirit-location-tree-count" aria-live="polite">{hasActiveFilter ? `命中 ${filtered.matchedIds.size} 处` : `${records.length} 处地点 · ${fullTree.length} 个区域`}</span> : null}
       <Button theme="borderless" size="small" disabled={isLocation && (hasActiveFilter || !records.length)} onClick={expandAll}>全部展开</Button><Text type="tertiary" aria-hidden="true">·</Text><Button theme="borderless" size="small" disabled={isLocation && (hasActiveFilter || !records.length)} onClick={collapseAll}>收起</Button>

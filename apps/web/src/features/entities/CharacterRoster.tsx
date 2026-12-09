@@ -71,7 +71,7 @@ export function CharacterRoster({ records, selectedId, query, hasActiveFilter, t
 
   const flatRows = <div className="spirit-character-roster__rows paper-list paper-list--rows">{sortedRecords.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} refNode={setRowRef} />)}</div>;
 
-  return <div className="spirit-character-roster" tabIndex={0} onKeyDown={handleKeyDown}>
+  return <div className="spirit-character-roster paper-list--column" tabIndex={0} onKeyDown={handleKeyDown}>
     <div className="spirit-character-roster__summary paper-toolbar--center">
       <Text strong>{t('characterRoster.total', { count: totalCount })}</Text>
       {hasActiveFilter ? <><Text type="tertiary"> · {t('characterRoster.filtered', { count: records.length })}</Text><Button theme="borderless" size="small" onClick={onClear}>{t('actions.clear')}</Button></> : null}
