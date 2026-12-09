@@ -66,7 +66,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
         <Text type="danger" size="small">全书场景加载失败：{sceneIndex.error}</Text>
         <Button size="small" onClick={sceneIndex.refresh}>重试全书场景</Button>
       </div> : null}
-      {sceneIndex.loading && !sceneIndex.loaded ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : sortedScenes.length === 0 && sceneIndex.loaded ? <Text type="tertiary">全书暂无场景，可先在章节写作流中拆解或新增场景。</Text> : visibleScenes.length === 0 ? <Text type="tertiary">当前检索无结果，当前章节与未保存输入继续保留。</Text> : <div className="spirit-scene-index-list paper-list paper-list--column">
+      {sceneIndex.loading && !sceneIndex.loaded ? <Skeleton placeholder={<Skeleton.Paragraph rows={6} />} loading /> : sortedScenes.length === 0 && sceneIndex.loaded ? <Text type="tertiary">全书暂无场景，可先在章节写作流中拆解或新增场景。</Text> : visibleScenes.length === 0 ? <Text type="tertiary">当前检索无结果，当前章节与未保存输入继续保留。</Text> : <div className="spirit-scene-index-list paper-list paper-list--column paper-list--rows">
         {visibleScenes.map((scene) => {
           const chapter = chapterById.get(scene.chapterId);
           const selected = scene.chapterId === selectedChapterId && scene.id === selectedSceneId;
@@ -98,7 +98,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
         {visibleGroups.length === 0 ? <Text type="tertiary">没有符合条件的章节。</Text> : visibleGroups.map((group) => {
           const key = group.volumeId ?? 'unassigned';
           const isCollapsed = searching ? false : collapsed[key] ?? key !== selectedVolumeKey;
-          return <section key={key} className="spirit-chapter-group paper-list">
+          return <section key={key} className="spirit-chapter-group paper-list paper-list--rows">
             <button type="button" className="spirit-chapter-group__head paper-list paper-list-item" onClick={() => setCollapsed((current) => ({ ...current, [key]: !isCollapsed }))} aria-expanded={!isCollapsed}>
               <span className="spirit-chapter-group__title paper-section-title">{group.title}</span>
               <span className="spirit-chapter-group__meta">{groupMeta(group)}</span>
@@ -147,7 +147,7 @@ export function ChapterHeader({ chapter, hasVersion, progress, onEdit, onDelete,
         <Typography.Title heading={4} className="spirit-serif-heading" style={{ margin: 0 }}>
           第 {chapter.orderIndex} 章 · {chapter.title.replace(/^第\s*\d+\s*章\s*/, '')}
         </Typography.Title>
-        <div className="spirit-writing-progress paper-meta-row" aria-label="章节写作进度">
+        <div className="spirit-writing-progress paper-meta-row paper-list--rows" aria-label="章节写作进度">
           {rows.map(([label, value, tone]) => <span key={label} className={`spirit-writing-progress__item is-${tone} paper-card paper-card--inset paper-card--flat paper-section-title`}><span>{label}</span><b>{value}</b></span>)}
         </div>
       </div>

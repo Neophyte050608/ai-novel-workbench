@@ -69,7 +69,7 @@ export function CharacterRoster({ records, selectedId, query, hasActiveFilter, t
     onSelect(sortedRecords[nextIndex].id);
   }
 
-  const flatRows = <div className="spirit-character-roster__rows paper-list">{sortedRecords.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} refNode={setRowRef} />)}</div>;
+  const flatRows = <div className="spirit-character-roster__rows paper-list paper-list--rows">{sortedRecords.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} refNode={setRowRef} />)}</div>;
 
   return <div className="spirit-character-roster" tabIndex={0} onKeyDown={handleKeyDown}>
     <div className="spirit-character-roster__summary paper-toolbar--center">
@@ -84,13 +84,13 @@ export function CharacterRoster({ records, selectedId, query, hasActiveFilter, t
         <p>{String(record.fields.personality || record.fields.motivation || '尚无性格与动机')}</p>
       </button>)}</div> : sort === 'importance' ? groups.map((group) => {
         const isCollapsed = !searchActive && collapsed.has(group.tier.key);
-        return <section key={group.tier.key} className="spirit-character-tier paper-list" data-tier={group.tier.key}>
+        return <section key={group.tier.key} className="spirit-character-tier paper-list paper-list--rows" data-tier={group.tier.key}>
           <button type="button" className="spirit-character-tier__head paper-list paper-list-item" onClick={() => toggleTier(group.tier.key)} aria-expanded={!isCollapsed}>
             <span className="spirit-character-tier__title paper-section-title">{tierLabels[group.tier.key]}</span>
             <span className="spirit-character-tier__meta paper-meta-row--label">{t('characterRoster.tierMeta', { min: group.tier.min, max: group.tier.max, count: group.records.length })}</span>
             <span className="spirit-character-tier__chevron" aria-hidden="true">{isCollapsed ? <IconChevronRight /> : <IconChevronDown />}</span>
           </button>
-          {!isCollapsed ? <div className="spirit-character-roster__rows paper-list">{group.records.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} refNode={setRowRef} core={group.tier.key === 'core'} />)}</div> : null}
+          {!isCollapsed ? <div className="spirit-character-roster__rows paper-list paper-list--rows">{group.records.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} refNode={setRowRef} core={group.tier.key === 'core'} />)}</div> : null}
         </section>;
       }) : flatRows}
     </div>
@@ -118,7 +118,7 @@ type GenericEntityRosterProps = {
 
 export function GenericEntityRoster({ records, selectedId, query, sort, onSelect }: GenericEntityRosterProps) {
   const sortedRecords = useMemo(() => sortRoster(records, sort), [records, sort]);
-  return <div className="spirit-character-roster__rows spirit-entity-roster__rows paper-list">{sortedRecords.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} glyph={firstGrapheme(record.name)} summaryMode="entity" />)}</div>;
+  return <div className="spirit-character-roster__rows spirit-entity-roster__rows paper-list paper-list--rows">{sortedRecords.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} glyph={firstGrapheme(record.name)} summaryMode="entity" />)}</div>;
 }
 
 function CharacterRosterRow({ record, selected, query, onSelect, refNode, core = false, glyph, summaryMode = 'character' }: RosterRowProps) {

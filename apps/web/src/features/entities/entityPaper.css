@@ -63,7 +63,7 @@
   font: inherit;
 }
 
-.spirit-character-tier, .spirit-entity-child-card {
+.spirit-entity-child-card {
   gap: 6px;
 }
 
@@ -118,15 +118,6 @@
   --entity-mark-size: 28px;
   --entity-mark-font: 13px;
   --entity-mark-paper: var(--spirit-paper);
-}
-
-.spirit-character-directory .spirit-character-row__name {
-  font-size: 14.5px;
-  font-weight: 500;
-}
-
-.spirit-character-directory .spirit-character-row__meta {
-  font-size: 11.5px;
 }
 
 .spirit-character-directory .spirit-character-attr:nth-child(3n) {
@@ -191,6 +182,19 @@
   position: relative;
   gap: 10px;
   align-items: center;
+}
+
+.spirit-character-row__name {
+  font-weight: 700;
+}
+
+.spirit-character-directory .spirit-character-row__name {
+  font-size: 14.5px;
+  font-weight: 500;
+}
+
+.spirit-character-directory .spirit-character-row__meta {
+  font-size: 11.5px;
 }
 
 .spirit-character-row::before {
@@ -403,7 +407,7 @@
   cursor: pointer;
 }
 
-.spirit-character-row__name, .spirit-character-tier__title, .spirit-entity-tree-row.is-matched .spirit-entity-tree-row__name, .spirit-entity-breadcrumb__item.is-current, .spirit-entity-child-card__head {
+.spirit-character-tier__title, .spirit-entity-tree-row.is-matched .spirit-entity-tree-row__name, .spirit-entity-breadcrumb__item.is-current, .spirit-entity-child-card__head {
   font-weight: 700;
 }
 
@@ -461,13 +465,13 @@
 
 @media (prefers-reduced-motion:reduce) {
 
-.spirit-character-directory * {
+:is(.spirit-character-directory, .spirit-world-directory) * {
     transition: none !important;
     animation: none !important;
   }
 }
 
-.spirit-world-directory .spirit-subresource-record, .spirit-character-directory .spirit-subresource-record {
+:is(.spirit-world-directory, .spirit-character-directory) .spirit-subresource-record {
   border-radius: 3px !important;
   background: var(--spirit-canvas-soft) !important;
   border-color: var(--spirit-border) !important;
@@ -485,14 +489,6 @@
 
 .spirit-world-directory .spirit-entity-detail {
     padding: 14px;
-  }
-}
-
-@media (prefers-reduced-motion:reduce) {
-
-.spirit-world-directory * {
-    animation: none !important;
-    transition: none !important;
   }
 }
 
@@ -678,7 +674,7 @@
     max-width: 100%;
   }
 
-.book-spirit-app .spirit-world-directory .spirit-entity-detail>div:first-child, .book-spirit-app .spirit-character-directory .spirit-entity-detail>div:first-child {
+.book-spirit-app :is(.spirit-world-directory, .spirit-character-directory) .spirit-entity-detail>div:first-child {
     flex-wrap: wrap;
   }
 }
@@ -789,7 +785,7 @@
   font-family: var(--spirit-font-serif);
 }
 
-.spirit-character-roster__summary, .spirit-world-directory .spirit-character-roster__rows, .spirit-character-row__name, .spirit-entity-breadcrumb, .spirit-entity-breadcrumb__segment {
+.spirit-character-roster__summary, .spirit-character-row__name, .spirit-entity-breadcrumb, .spirit-entity-breadcrumb__segment {
   gap: 6px;
 }
 

@@ -87,7 +87,7 @@ export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes
             <Popconfirm title="确认删除这个场景？" content="删除后会从本章场景列表移除。" onConfirm={() => onDeleteScene(selectedScene)}><Button size="small" type="danger" theme="borderless">删除</Button></Popconfirm>
           </Space>
         </div>
-        <div className="spirit-scene-meta-line paper-meta-row">
+        <div className="spirit-scene-meta-line paper-meta-row paper-list--rows">
           <span><i>状态</i>{sceneStatusLabel(selectedScene.status)}</span>
           <span><i>POV</i>{entityLabel(selectedSceneProfile?.povCharacter, selectedScene.povCharacterId) ?? '未定'}</span>
           <span><i>地点</i>{entityLabel(selectedSceneProfile?.primaryLocation, selectedScene.primaryLocationId) ?? '未定'}</span>
