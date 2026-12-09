@@ -118,7 +118,7 @@ function EntityTreeRow({ node, selectedId, query, config, expanded, expandedIds,
       {hasChildren && (!isLocation || !filterActive)
         ? <button type="button" className="spirit-entity-tree-row__toggle paper-list" aria-expanded={expanded} aria-controls={childrenId} aria-label={`${expanded ? '收起' : '展开'} ${node.record.name}`} onClick={() => onToggle(node.record.id)}>{chevron}</button>
         : <span className="spirit-entity-tree-row__toggle paper-list" aria-hidden="true">{hasChildren ? chevron : null}</span>}
-      <button type="button" className="spirit-entity-tree-row__select paper-toolbar--center" aria-pressed={selected} onClick={() => onSelect(node.record.id)}>
+      <button type="button" className="spirit-entity-tree-row__select paper-toolbar--center paper-list--rows" aria-pressed={selected} onClick={() => onSelect(node.record.id)}>
         <span className="spirit-entity-tree-row__type paper-section-title paper-list" aria-hidden="true" data-kind={config.kind}>{isLocation ? locationGlyph(node.record.type) : '势'}</span>
         <span className="spirit-entity-tree-row__name paper-section-title">{highlightText(node.record.name, query, isMatched)}</span>
         {lifeStatusLabel ? <Tag size="small" className="spirit-character-row__life">{lifeStatusLabel}</Tag> : null}

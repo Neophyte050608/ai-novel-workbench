@@ -163,10 +163,10 @@ function EntityStateTimeline({ items, config, lookupOptions, onEdit, onDelete }:
   const isLocation = config.kind === 'locationStates';
   const sorted = isLocation ? [...items].reverse() : [...items].sort((a, b) => Number(b.fields.orderIndex ?? 0) - Number(a.fields.orderIndex ?? 0));
   return <div className="spirit-character-state-timeline paper-list paper-list--sections">
-    {sorted.map((item, index) => <article key={item.id} className="spirit-character-state-node paper-list" data-current={index === 0}>
+    {sorted.map((item, index) => <article key={item.id} className="spirit-character-state-node paper-list paper-list--records" data-current={index === 0}>
       <span className="spirit-character-state-node__line" aria-hidden="true" />
       <div className="spirit-character-state-node__card paper-card paper-card--flat">
-        <div className="spirit-character-state-node__head paper-header">
+        <div className="spirit-character-state-node__head paper-header paper-list--sections">
           <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
             <Text strong>{displayLookupValue(config.titleField, item.title, lookupOptions)}</Text>
             {index === 0 ? <Tag size="small" color={isLocation ? 'amber' : 'green'}>当前</Tag> : null}
@@ -177,7 +177,7 @@ function EntityStateTimeline({ items, config, lookupOptions, onEdit, onDelete }:
             <Popconfirm title={t('modules.deleteTitle')} content={t('modules.deleteContent')} onConfirm={() => onDelete(item)}><Button icon={<IconDelete />} type="danger" theme="borderless" aria-label={`删除${config.title} ${displayLookupValue(config.titleField, item.title, lookupOptions)}`} /></Popconfirm>
           </Space>
         </div>
-        {isLocation ? <LocationStateFacts fields={item.fields} /> : <><div className="spirit-character-state-node__facts paper-meta-row">
+        {isLocation ? <LocationStateFacts fields={item.fields} /> : <><div className="spirit-character-state-node__facts paper-meta-row paper-list--sections">
           <span>{subValue('位置', item.fields.location)}</span>
           <span>{subValue('情绪', item.fields.emotionalState)}</span>
           <span>{subValue('目标', item.fields.goal)}</span>

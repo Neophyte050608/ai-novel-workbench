@@ -58,11 +58,11 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
     {mode === 'scenes' && sceneIndex ? <>
       <div className="spirit-chapter-navigator__tools paper-list paper-list--compact">
         <input className="spirit-chapter-search paper-card paper-card--flat" aria-label="检索全书场景" placeholder="场景标题、目标、时间或章名" value={sceneQuery} onChange={(event) => setSceneQuery(event.target.value)} />
-        <div className="spirit-scene-index-meta paper-toolbar--center">
+        <div className="spirit-scene-index-meta paper-toolbar--center paper-list--compact">
           <Text type="tertiary" size="small">{sceneIndex.loading && !sceneIndex.loaded ? '正在读取全书场景…' : sceneQuery.trim() ? `命中 ${visibleScenes.length} / ${sortedScenes.length} 幕` : `全书 ${sortedScenes.length} 幕`}</Text>
         </div>
       </div>
-      {sceneIndex.error ? <div role="alert" className="spirit-scene-index-error paper-list">
+      {sceneIndex.error ? <div role="alert" className="spirit-scene-index-error paper-list paper-list--rows">
         <Text type="danger" size="small">全书场景加载失败：{sceneIndex.error}</Text>
         <Button size="small" onClick={sceneIndex.refresh}>重试全书场景</Button>
       </div> : null}
@@ -72,7 +72,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
           const selected = scene.chapterId === selectedChapterId && scene.id === selectedSceneId;
           const subline = scene.goal || scene.storyTimeLabel || '未填写场景目标';
           return <button type="button" key={scene.id} className={`spirit-scene-index-row ${selected ? 'is-active' : ''} paper-card paper-card--flat paper-list paper-list-item`} onClick={() => onSelectChapterScene?.(scene.chapterId, scene.id)}>
-            <span className="spirit-scene-index-row__head paper-header">
+            <span className="spirit-scene-index-row__head paper-header paper-list--compact">
               <span className="spirit-scene-index-row__title" title={scene.title || `场景 #${scene.orderIndex}`}>#{scene.orderIndex} {scene.title || '未命名场景'}</span>
               <span className="spirit-scene-index-row__status">{sceneIndexStatusLabel(scene.status)}</span>
             </span>
@@ -94,7 +94,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
           <LegendDot state="none" label="未知/无" />
         </div>
       </div>
-      <div className="spirit-chapter-groups paper-list">
+      <div className="spirit-chapter-groups paper-list paper-list--records">
         {visibleGroups.length === 0 ? <Text type="tertiary">没有符合条件的章节。</Text> : visibleGroups.map((group) => {
           const key = group.volumeId ?? 'unassigned';
           const isCollapsed = searching ? false : collapsed[key] ?? key !== selectedVolumeKey;
@@ -148,7 +148,7 @@ export function ChapterHeader({ chapter, hasVersion, progress, onEdit, onDelete,
           第 {chapter.orderIndex} 章 · {chapter.title.replace(/^第\s*\d+\s*章\s*/, '')}
         </Typography.Title>
         <div className="spirit-writing-progress paper-meta-row paper-list--rows" aria-label="章节写作进度">
-          {rows.map(([label, value, tone]) => <span key={label} className={`spirit-writing-progress__item is-${tone} paper-card paper-card--inset paper-card--flat paper-section-title`}><span>{label}</span><b>{value}</b></span>)}
+          {rows.map(([label, value, tone]) => <span key={label} className={`spirit-writing-progress__item is-${tone} paper-list--rows paper-card paper-card--inset paper-card--flat paper-section-title`}><span>{label}</span><b>{value}</b></span>)}
         </div>
       </div>
       <Space wrap className="spirit-chapter-tools">

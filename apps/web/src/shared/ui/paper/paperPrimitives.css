@@ -341,3 +341,7 @@
 .paper-list--rows {
   gap: 6px;
 }
+
+.paper-list--records {
+  gap: 10px;
+}
