@@ -4,24 +4,6 @@
   align-items: flex-start;
 }
 
-.planning-workspace__card {
-  min-height: 600px;
-}
-
-@media (max-width: 1280px) {
-
-.planning-workspace__grid > .planning-workspace__card:first-child {
-    min-height: auto;
-  }
-}
-
-@media (max-width: 1080px) {
-
-.planning-workspace__card {
-    min-height: auto;
-  }
-}
-
 .spirit-planning-workspace .planning-workspace__card {
   border-color: var(--spirit-border) !important;
   background: var(--spirit-surface) !important;
@@ -36,17 +18,12 @@
   align-items: center;
 }
 
-.spirit-planning-workspace .planning-workspace__grid.spirit-planning-layout {
-  grid-template-columns: minmax(190px,240px) minmax(250px,320px) minmax(0,1fr);
-}
-
 .spirit-planning-layout {
   grid-template-columns: minmax(190px,240px) minmax(250px,320px) minmax(0,1fr);
   gap: 20px;
 }
 
 .spirit-planning-paper {
-  min-height: 600px;
   padding: 14px 12px;
 }
 
@@ -57,8 +34,9 @@
   overflow: auto;
 }
 
-.spirit-planning-detail-paper {
-  padding: 24px 32px 26px;
+/* The first column's intrinsic height wins over the shared paper minimum. */
+.spirit-planning-workspace .planning-workspace__grid > .planning-workspace__card:first-child {
+  min-height: auto;
 }
 
 .spirit-planning-paper__head {
@@ -68,7 +46,6 @@
 }
 
 .spirit-planning-paper__head--stacked {
-  align-items: flex-start;
   gap: var(--spirit-space-3);
 }
 
@@ -158,10 +135,6 @@
 
 @media (max-width:1250px) {
 
-.spirit-planning-layout {
-    grid-template-columns: minmax(190px,240px) minmax(0,1fr);
-  }
-
 .spirit-planning-detail-paper {
     grid-column: 1/-1;
   }
@@ -174,14 +147,6 @@
 
 @media (max-width:700px) {
 
-.spirit-planning-layout {
-    grid-template-columns: 1fr;
-  }
-
-.spirit-planning-paper {
-    min-height: 0;
-  }
-
 .spirit-planning-volume-paper {
     position: static;
     max-height: none;
@@ -189,7 +154,6 @@
 
 .spirit-planning-detail-paper {
     grid-column: auto;
-    padding: 18px;
   }
 
 .spirit-planning-actions {
