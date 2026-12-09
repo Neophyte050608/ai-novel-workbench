@@ -410,14 +410,6 @@
   }
 }
 
-@media (prefers-reduced-motion:reduce) {
-  .spirit-condense {
-    animation: none !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
-  }
-}
-
 @keyframes spirit-page-land {
   from {
     opacity: 0;
