@@ -1,13 +1,7 @@
 /* workbenchShell: scoped styles and responsive variants. */
 
-.spirit-workbench-content {
-  background: transparent;
-}
-
 .spirit-workbench-shell {
   gap: 20px;
-  min-height: calc(100vh - 32px);
-  background: var(--spirit-canvas);
   overflow: visible;
   align-content: start;
 }
@@ -53,7 +47,6 @@
 .spirit-workbench-current-book {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  padding: 14px 12px 16px;
 }
 
 .spirit-workbench-current-book__seal {
@@ -82,7 +75,7 @@
 }
 
 .spirit-workbench-nav {
-  gap: 14px;
+  gap: 10px;
 }
 
 .spirit-workbench-nav__group-title {
@@ -200,6 +193,7 @@
 }
 
 .spirit-workbench-content {
+  background: transparent;
   padding: 0;
 }
 
@@ -220,11 +214,14 @@
 }
 
 .spirit-workbench-spirit-lite__copy strong {
-  display: block; font: 600 12px var(--spirit-font-serif);
+  display: block;
+  font: 600 12px var(--spirit-font-serif);
 }
 
 .spirit-workbench-spirit-lite__copy small {
-  display: block; font-size: 10px; margin-top: 3px;
+  display: block;
+  font-size: 10px;
+  margin-top: 3px;
 }
 
 .spirit-workbench-spirit-lite .semi-button { color: var(--spirit-ink-3); padding: 0 4px; font-size: 11px;

@@ -191,6 +191,7 @@ test('T06 memo panels skip unrelated modal state but react to selection and new 
   await waitFor(() => assert.ok(calls.some(call => call.method === 'POST' && call.path === '/scenes/scene-b/plans')));
   assert.equal(calls.some(call => call.method === 'POST' && call.path === '/scenes/scene-a/plans'), false);
   tab('章节正文');
+  await screen.findByRole('textbox', { name: '章节正文' });
   const stable = { navigator: renderMetrics.__t06NavigatorRenders, context: renderMetrics.__t06ContextRenders };
   for (let index = 0; index < 10; index++) fireEvent.change(body(), { target: { value: `latest body ${index}` } });
   assert.equal(renderMetrics.__t06NavigatorRenders, stable.navigator);

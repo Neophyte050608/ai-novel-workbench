@@ -12,10 +12,6 @@
   }
 }
 
-.spirit-writing-progress {
-  margin-top: 0;
-}
-
 .spirit-scene-goal {
   max-width: 72ch;
   line-height: 1.85;
@@ -27,13 +23,6 @@
 
 .writing-flow-grid {
   align-items: start;
-}
-
-@media (max-width: 1280px) {
-
-.chapter-workspace__context {
-    min-height: auto;
-  }
 }
 
 .spirit-chapter-workspace .spirit-sheen-card::before, .spirit-chapter-workspace .book-spirit-empty__art, .spirit-chapter-workspace .book-spirit-hero-art, .spirit-chapter-workspace .spirit-ritual-motes, .spirit-chapter-workspace .spirit-ritual-halo, .spirit-chapter-workspace .spirit-ink-drop {
@@ -436,7 +425,6 @@
 
 .spirit-scene-create {
   flex: 0 0 auto;
-  margin-left: auto;
 }
 
 .spirit-scene-ai-mode-card {
@@ -473,7 +461,6 @@
 }
 
 .spirit-scene-ai-prose-textarea {
-  box-sizing: border-box;
   width: 100%;
   padding: 16px 18px;
   resize: vertical;
@@ -523,7 +510,6 @@
 .spirit-chapter-head {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px 14px;
-  margin-bottom: 0;
 }
 
 .spirit-chapter-head__title, .spirit-scene-paper-node {
@@ -546,7 +532,6 @@
 }
 
 .spirit-writing-progress__item b {
-  font-family: var(--spirit-font-serif);
   font-weight: 600;
 }
 
@@ -635,7 +620,6 @@
 .spirit-chapter-main-card .spirit-manuscript-sheet {
   box-shadow: none;
   padding: 36px 52px 20px;
-  border-top-left-radius: var(--spirit-radius-paper);
 }
 
 .spirit-chapter-main-card .spirit-manuscript-sheet__meta {
@@ -667,7 +651,6 @@
   border: 0 !important;
   padding: 0 !important;
   resize: vertical;
-  min-height: 52vh;
   font-family: var(--spirit-font-serif) !important;
   font-size: 18px !important;
   line-height: 2.05 !important;
