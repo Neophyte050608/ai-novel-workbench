@@ -20,11 +20,11 @@ export function ProjectShelf({ projects, selectedProject = projects[0], loading,
 }) {
   return (
     <div className="spirit-library">
-      <section className="spirit-library-welcome paper-card">
+      <section className="spirit-library-welcome paper-card paper-list">
         <div><span className="spirit-library-eyebrow">书灵案头</span><h1>今夜，写哪一本？</h1><p>每一本书都在架上等你。把散落的灵感放到案头，继续写下自己的故事。</p><Button theme="solid" type="primary" icon={<IconPlus />} onClick={onCreate}>与书灵开一本新书</Button></div>
         <div className="spirit-library-welcome-art"><BookSpiritHeroArt variant="hero" /></div>
       </section>
-      <div className="project-shelf-layout">
+      <div className="project-shelf-layout paper-list">
       <aside className="project-shelf-sidebar spirit-sidebar">
         <div className="spirit-sidebar-current">
           <Text type="tertiary" size="small">当前小说</Text>
@@ -40,8 +40,8 @@ export function ProjectShelf({ projects, selectedProject = projects[0], loading,
               const genre = primaryGenre(project);
               const active = project.id === selectedProject?.id;
               return (
-                <button key={project.id} type="button" aria-label={project.title} aria-pressed={active} onClick={() => onSelect(project.id)} className={`spirit-project-pill ${active ? 'is-active' : ''}`}>
-                  <span className="spirit-project-pill__cover" aria-hidden="true">
+                <button key={project.id} type="button" aria-label={project.title} aria-pressed={active} onClick={() => onSelect(project.id)} className={`spirit-project-pill ${active ? 'is-active' : ''} paper-list`}>
+                  <span className="spirit-project-pill__cover paper-list" aria-hidden="true">
                     <span className="spirit-project-pill__spine" />
                     <strong className="spirit-book-spine-title">{project.title}</strong>
                   </span>
@@ -85,17 +85,17 @@ function ProjectShelfSummary({ project, genre, onEnter, onDelete }: { project: P
   const aiTaskCount = project._count?.generationTasks ?? 0;
 
   return (
-    <section className="spirit-shelf-stage spirit-library-frontpage" aria-label={`${project.title}的书案`}>
-      <SheenCard className="spirit-shelf-hero">
+    <section className="spirit-shelf-stage spirit-library-frontpage paper-list" aria-label={`${project.title}的书案`}>
+      <SheenCard className="spirit-shelf-hero paper-list">
         <div className="spirit-shelf-hero__copy">
-          <div className="spirit-shelf-hero__tags paper-toolbar--center">
+          <div className="spirit-shelf-hero__tags paper-toolbar--center paper-meta-row">
             <SpiritStamp>{statusLabel(project.status, project.status)}</SpiritStamp>
             <SpiritSealTag tone="gold">{genre?.name || t('projects.detail.noGenre')}</SpiritSealTag>
             {project.tags.slice(0, 4).map(({ tag }) => <SpiritSealTag key={tag.id}>{tag.name}</SpiritSealTag>)}
           </div>
           <h1>{project.title}</h1>
           <p>{displayText(summaryText)}</p>
-          <div className="spirit-shelf-hero__actions paper-toolbar--center">
+          <div className="spirit-shelf-hero__actions paper-toolbar--center paper-meta-row">
             <SpiritPrimaryButton size="large" onClick={onEnter}>进入小说工作台</SpiritPrimaryButton>
             <Popconfirm title={t('projects.detail.deleteTitle')} content={t('projects.detail.deleteContent')} onConfirm={() => onDelete(project.id)}>
               <Button size="large" theme="outline" type="danger" icon={<IconDelete />}>删除小说</Button>
@@ -115,7 +115,7 @@ function ProjectShelfSummary({ project, genre, onEnter, onDelete }: { project: P
           <BookSpiritHeroArt variant="hero" />
         </div>
       </SheenCard>
-      <div className="spirit-shelf-bento">
+      <div className="spirit-shelf-bento paper-list">
         <SheenCard className="spirit-shelf-bento__card">
           <Text type="tertiary" size="small">作品规模概览</Text>
           <div className="spirit-shelf-metrics paper-meta-row">
