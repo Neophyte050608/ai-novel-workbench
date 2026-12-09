@@ -382,9 +382,7 @@
 }
 
 .spirit-chapter-row__title {
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.25;
+  font: 600 13.5px/1.25 var(--spirit-font-serif);
 }
 
 .spirit-scene-ai-trigger {
@@ -859,15 +857,12 @@
 
 .spirit-scene-plan-grid dt {
   color: var(--spirit-gold-text);
-  font-family: var(--spirit-font-serif);
-  font-size: 11px;
+  font: 11px var(--spirit-font-serif);
 }
 
 .spirit-scene-plan-grid dd {
   margin: 2px 0 0;
-  font-family: var(--spirit-font-serif);
-  font-size: 14px;
-  line-height: 1.75;
+  font: 14px/1.75 var(--spirit-font-serif);
   white-space: pre-wrap;
 }
 
@@ -917,10 +912,8 @@
 }
 
 .spirit-chapter-aside .chapter-workspace__context .semi-card-title {
-  font-family: var(--spirit-font-serif);
+  font: 12px var(--spirit-font-serif);
   color: var(--spirit-gold-text);
-  font-size: 12px;
-  font-weight: 400;
 }
 
 .spirit-chapter-aside .chapter-workspace__context .semi-card-body {
@@ -956,9 +949,7 @@
 }
 
 .spirit-chapter-version-paper .semi-typography-paragraph {
-  font-family: var(--spirit-font-serif);
-  font-size: 14px;
-  line-height: 1.85;
+  font: 14px/1.85 var(--spirit-font-serif);
 }
 
 .spirit-chapter-summary-paper.is-archived {
@@ -995,9 +986,7 @@
 }
 
 .spirit-chapter-summary-paper .semi-typography-paragraph, .spirit-chapter-overview-paper .semi-typography-paragraph {
-  font-family: var(--spirit-font-serif);
-  font-size: 15px;
-  line-height: 1.9;
+  font: 15px/1.9 var(--spirit-font-serif);
 }
 
 .spirit-chapter-overview-paper .semi-typography-paragraph {
