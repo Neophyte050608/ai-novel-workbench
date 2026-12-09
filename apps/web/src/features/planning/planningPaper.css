@@ -256,9 +256,6 @@
 
 .spirit-planning-edit-bar > div {
   gap: 4px;
-}
-
-.spirit-planning-edit-bar > div {
   flex: 1;
   display: grid;
   min-width: 160px;
