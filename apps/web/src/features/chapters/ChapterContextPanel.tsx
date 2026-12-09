@@ -105,7 +105,7 @@ export const ContextPanel = memo(function ContextPanel({ chapter, profile, progr
 function IssueList({ issues, empty, onClick, color }: { issues: WritingIssue[]; empty: string; onClick: (issue: WritingIssue) => void; color: 'red' | 'orange' }) {
   if (issues.length === 0) return <Text type="tertiary" style={{ display: 'block', marginTop: 8 }}>{empty}</Text>;
   return <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
-    {issues.map((issue) => <button key={issue.key} type="button" onClick={() => onClick(issue)} className={`spirit-issue-slip spirit-issue-slip--${color}`}>
+    {issues.map((issue) => <button key={issue.key} type="button" onClick={() => onClick(issue)} className={`spirit-issue-slip spirit-issue-slip--${color} paper-list-item`}>
       <SpiritSealTag tone={color === 'red' ? 'cinnabar' : 'gold'}>{color === 'red' ? '阻塞' : '提醒'}</SpiritSealTag>
       <Text style={{ marginLeft: 8 }}>{issue.message}</Text>
     </button>)}

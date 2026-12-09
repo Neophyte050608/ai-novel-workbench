@@ -79,7 +79,7 @@ export function EntityTree({ records, fullTree, selectedPath, visibleRecords, se
     });
   }
 
-  return <div className="spirit-entity-tree">
+  return <div className="spirit-entity-tree paper-list paper-list--compact">
     <div className="spirit-entity-tree__toolbar paper-toolbar--center">
       {isLocation ? <span className="spirit-location-tree-count" aria-live="polite">{hasActiveFilter ? `命中 ${filtered.matchedIds.size} 处` : `${records.length} 处地点 · ${fullTree.length} 个区域`}</span> : null}
       <Button theme="borderless" size="small" disabled={isLocation && (hasActiveFilter || !records.length)} onClick={expandAll}>全部展开</Button><Text type="tertiary" aria-hidden="true">·</Text><Button theme="borderless" size="small" disabled={isLocation && (hasActiveFilter || !records.length)} onClick={collapseAll}>收起</Button>
@@ -113,13 +113,13 @@ function EntityTreeRow({ node, selectedId, query, config, expanded, expandedIds,
   const selected = selectedId === node.record.id;
   const chevron = expanded ? <IconChevronDown /> : <IconChevronRight />;
   return <li>
-    <div className={['spirit-entity-tree-row', selected ? 'is-selected' : '', filterActive && !isMatched ? 'is-ancestor' : '', filterActive && isMatched ? 'is-matched' : ''].filter(Boolean).join(' ')} style={{ '--tree-indent': `${node.depth * 16}px` } as CSSProperties} data-nested={node.depth > 0}>
+    <div className={['spirit-entity-tree-row paper-list', selected ? 'is-selected' : '', filterActive && !isMatched ? 'is-ancestor' : '', filterActive && isMatched ? 'is-matched' : ''].filter(Boolean).join(' ')} style={{ '--tree-indent': `${node.depth * 16}px` } as CSSProperties} data-nested={node.depth > 0}>
       <span className="spirit-entity-tree-row__indent" aria-hidden="true" />
       {hasChildren && (!isLocation || !filterActive)
-        ? <button type="button" className="spirit-entity-tree-row__toggle" aria-expanded={expanded} aria-controls={childrenId} aria-label={`${expanded ? '收起' : '展开'} ${node.record.name}`} onClick={() => onToggle(node.record.id)}>{chevron}</button>
-        : <span className="spirit-entity-tree-row__toggle" aria-hidden="true">{hasChildren ? chevron : null}</span>}
+        ? <button type="button" className="spirit-entity-tree-row__toggle paper-list" aria-expanded={expanded} aria-controls={childrenId} aria-label={`${expanded ? '收起' : '展开'} ${node.record.name}`} onClick={() => onToggle(node.record.id)}>{chevron}</button>
+        : <span className="spirit-entity-tree-row__toggle paper-list" aria-hidden="true">{hasChildren ? chevron : null}</span>}
       <button type="button" className="spirit-entity-tree-row__select paper-toolbar--center" aria-pressed={selected} onClick={() => onSelect(node.record.id)}>
-        <span className="spirit-entity-tree-row__type" aria-hidden="true" data-kind={config.kind}>{isLocation ? locationGlyph(node.record.type) : '势'}</span>
+        <span className="spirit-entity-tree-row__type paper-section-title paper-list" aria-hidden="true" data-kind={config.kind}>{isLocation ? locationGlyph(node.record.type) : '势'}</span>
         <span className="spirit-entity-tree-row__name paper-section-title">{highlightText(node.record.name, query, isMatched)}</span>
         {lifeStatusLabel ? <Tag size="small" className="spirit-character-row__life">{lifeStatusLabel}</Tag> : null}
         {canonStatus && (!isLocation || canonStatus !== 'confirmed') ? <EntityCanonMark status={canonStatus} /> : null}

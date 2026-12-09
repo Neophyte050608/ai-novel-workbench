@@ -123,7 +123,7 @@ function LocationOverview({ location, node, onSelect, editor, formGroups = [], o
       {onEdit && <Button size="small" theme="borderless" disabled={editor?.saving} aria-label={`${hasText(fields.summary) ? '修改' : '补写'}地点概述`} onClick={() => onEdit('summary')}>{hasText(fields.summary) ? '改概述' : '补写概述'}</Button>}
       {hasText(fields.summary) ? <p className="spirit-location-summary">{String(fields.summary)}</p> : null}
     </div>}
-    <dl className="spirit-location-attributes">
+    <dl className="spirit-location-attributes paper-list">
       {attributes.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
     <section>
@@ -141,9 +141,9 @@ function LocationOverview({ location, node, onSelect, editor, formGroups = [], o
     </section>
     {node && node.children.length > 0 ? <section>
       <h5 className="spirit-location-heading paper-meta-row">下辖地点 <small>{node.children.length} 处直属 · 共 {node.descendantCount} 处</small></h5>
-      <div className="spirit-location-children">
-        {node.children.map(({ record, descendantCount }) => <button key={record.id} type="button" className="spirit-location-child" onClick={() => onSelect(record.id)}>
-          <span className="spirit-entity-tree-row__type" aria-hidden="true">{locationGlyph(record.type)}</span>
+      <div className="spirit-location-children paper-list paper-list--compact">
+        {node.children.map(({ record, descendantCount }) => <button key={record.id} type="button" className="spirit-location-child paper-card paper-card--flat paper-card--inset paper-list paper-list-item" onClick={() => onSelect(record.id)}>
+          <span className="spirit-entity-tree-row__type paper-section-title paper-list" aria-hidden="true">{locationGlyph(record.type)}</span>
           <strong>{record.name}</strong>
           <span className="spirit-location-child__meta">{[
             locationTypeLabel(record.type), descendantCount > 0 ? `下辖 ${descendantCount} 处` : '',

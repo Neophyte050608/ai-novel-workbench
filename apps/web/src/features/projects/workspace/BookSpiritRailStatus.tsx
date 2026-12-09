@@ -22,8 +22,8 @@ export function BookSpiritRailStatus({ projectId, onSectionChange, ...shell }: O
   }, [onSectionChange, projectId, shell.activeKey]);
   const label = mood === 'writing' ? '正在执笔推演' : prefs.minimized ? '灵印静写' : prefs.position ? '随案驻留' : '案头伴写';
   return <>
-    <WorkbenchShell {...shell} companion={<div className="spirit-workbench-spirit-lite" data-book-spirit-trigger="true">
-      <button type="button" className="spirit-workbench-spirit-lite__call" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+    <WorkbenchShell {...shell} companion={<div className="spirit-workbench-spirit-lite paper-toolbar--center" data-book-spirit-trigger="true">
+      <button type="button" className="spirit-workbench-spirit-lite__call paper-toolbar--center paper-list-item" aria-expanded={open} onClick={() => setOpen(value => !value)}>
         <span className="spirit-workbench-spirit-lite__dot" aria-hidden="true" />
         <span className="spirit-workbench-spirit-lite__copy"><strong>案头书灵 · Ctrl+K</strong><small>{label} · {pending} 笺待审</small></span>
       </button>

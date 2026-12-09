@@ -36,12 +36,12 @@ export function ChapterWorkspaceHero({ disabled, actionLabel, onAi, onCreate }: 
 }) {
   return <>
     <section className="spirit-module-head spirit-chapter-hero">
-      <div className="spirit-module-head__copy">
-        <span className="spirit-module-head__kicker">执笔创作</span>
-        <Typography.Title heading={3} className="spirit-module-head__title" style={{ margin: 0 }}>章节执笔</Typography.Title>
-        <Text type="tertiary" className="spirit-module-head__description">选择章节或检索全书场景，整理计划、撰写正文，再补齐摘要和交接，装配成完整章节。</Text>
+      <div className="spirit-module-head__copy paper-list">
+        <span className="spirit-module-head__kicker paper-section-title">执笔创作</span>
+        <Typography.Title heading={3} className="spirit-module-head__title paper-section-title" style={{ margin: 0 }}>章节执笔</Typography.Title>
+        <Text type="tertiary" className="spirit-module-head__description paper-meta-row--label">选择章节或检索全书场景，整理计划、撰写正文，再补齐摘要和交接，装配成完整章节。</Text>
       </div>
-      <div className="spirit-module-head__actions">
+      <div className="spirit-module-head__actions paper-toolbar--center paper-meta-row">
         <Button className="spirit-ai-button" disabled={disabled} onClick={onAi}>请书灵{actionLabel}</Button>
         <SpiritPrimaryButton icon={<IconPlus />} onClick={onCreate}>新增章节</SpiritPrimaryButton>
       </div>

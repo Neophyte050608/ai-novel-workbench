@@ -58,7 +58,7 @@ export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes
 }) {
   return <ChapterFlowPanel
     sceneList={<section className="scene-list-card spirit-scene-strip-card spirit-scene-workbench" aria-label="本章场景">
-      <div className="spirit-scene-filter-row paper-toolbar--center">
+      <div className="spirit-scene-filter-row paper-toolbar--center paper-meta-row">
         <div className="spirit-scene-filter-chips paper-meta-row" role="group" aria-label="场景筛选">
           <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'all'} onClick={() => setSceneFilter('all')}>全部</Button>
           <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'blocked'} onClick={() => setSceneFilter('blocked')}>有阻塞</Button>
@@ -75,7 +75,7 @@ export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes
         {scenes.map((scene, index) => <span key={scene.id} className="spirit-scene-paper-node"><SceneCard scene={scene} selected={scene.id === selectedScene?.id} profile={profiles[scene.id]} onClick={() => onSelectScene(scene.id)} />{index < scenes.length - 1 ? <SceneConnector solid={Boolean(profiles[scene.id]?.latestHandoff)} /> : null}</span>)}
       </div>}
     </section>}
-    sceneResourcePanel={<section className="scene-detail-card spirit-scene-paper-detail" aria-label="当前场景详情">
+    sceneResourcePanel={<section className="scene-detail-card spirit-scene-paper-detail paper-card paper-card--flat" aria-label="当前场景详情">
       {!selectedScene ? (allScenes.length > 0 ? <EmptyState title="未选择场景" description="从场景列表选择场景。" /> : null) : <div>
         <div className="spirit-scene-paper-detail__head paper-header">
           <div className="spirit-scene-paper-detail__title">
@@ -96,7 +96,7 @@ export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes
           <span><i>当前正文</i>{selectedSceneProfile?.currentVersion ? '已写入' : '待写'}</span>
         </div>
         <div role="tablist" aria-label="场景详情" className="spirit-scene-tabs spirit-writing-stage-tabs paper-meta-row">
-          {sceneTabs.map((tab) => <button key={tab} id={`scene-tab-${tab}`} role="tab" aria-selected={sceneTab === tab} aria-controls={`scene-panel-${tab}`} className="spirit-underline-tab" onClick={() => setSceneTab(tab)}>{sceneTabLabel(tab)}</button>)}
+          {sceneTabs.map((tab) => <button key={tab} id={`scene-tab-${tab}`} role="tab" aria-selected={sceneTab === tab} aria-controls={`scene-panel-${tab}`} className="spirit-underline-tab paper-section-title" onClick={() => setSceneTab(tab)}>{sceneTabLabel(tab)}</button>)}
         </div>
         <div id={`scene-panel-${sceneTab}`} role="tabpanel" aria-labelledby={`scene-tab-${sceneTab}`} className="spirit-scene-resource-paper">
         {inlineEditor}
@@ -123,7 +123,7 @@ function SceneCard({ scene, profile, selected, onClick }: { scene: Scene; profil
   const hasHandoff = Boolean(profile?.latestHandoff);
   const unknown = !profile;
   const slipStatus = unknown ? 'is-draft' : !hasBody ? 'is-blocked' : hasSummary && hasHandoff ? 'is-canon' : 'is-draft';
-  return <button type="button" aria-label={`#${scene.orderIndex} ${scene.title || '未命名场景'}`} onClick={onClick} className={`spirit-scene-slip ${slipStatus} ${selected ? 'is-active' : ''}`}>
+  return <button type="button" aria-label={`#${scene.orderIndex} ${scene.title || '未命名场景'}`} onClick={onClick} className={`spirit-scene-slip ${slipStatus} ${selected ? 'is-active' : ''} paper-card paper-card--surface paper-list-item`}>
     <span className="spirit-scene-slip__meta">#{scene.orderIndex} · {entityLabel(profile?.povCharacter, scene.povCharacterId) ?? 'POV 未定'}</span>
     <span className="spirit-scene-slip__title paper-section-title" title={scene.title || '未命名场景'}>{scene.title || '未命名场景'}</span>
     <div className="spirit-lantern-row" style={{ marginTop: 10 }}>
@@ -154,7 +154,7 @@ function ScenePlanPanel({ plans, currentPlanId, hasPendingDraft, onAiGenerate, o
           <dt>{label}</dt><dd>{plan[key]?.trim() || '未填写'}</dd>
         </div>)}
       </dl>
-      <div className="spirit-scene-plan-footer paper-header">
+      <div className="spirit-scene-plan-footer paper-header paper-meta-row">
         <Text type="tertiary" size="small">{planLabel(plan)} · 当前计划</Text>
         <Space wrap>
           <Button size="small" onClick={() => onEdit(plan)}>编辑</Button>
@@ -197,8 +197,8 @@ function SceneVersionPanel({ versions, currentVersionId, hasCurrentVersion, hasP
     ) : undefined}
   >
     {versions.map((version) => <ResourceItem key={version.id} title={versionLabel(version)} summary={version.changeSummary} source={version.source} current={currentVersionId === version.id} currentLabel="当前正文" tags={[`${version.wordCount ?? countWords(version.content)} 字`]} editLabel="修订为新版本" onEdit={() => onEdit(version)} onDelete={() => onDelete(version)} extra={<Button size="small" disabled={currentVersionId === version.id} onClick={() => onActivate(version)}>设为当前正文</Button>}>
-      {currentVersionId === version.id ? <div data-spirit-selection-prose className="spirit-scene-reading-body">{version.content}</div>
-        : <details className="spirit-scene-history-body"><summary>展开正文</summary><div className="spirit-scene-reading-body">{version.content}</div></details>}
+      {currentVersionId === version.id ? <div data-spirit-selection-prose className="spirit-scene-reading-body paper-section-title paper-section-title--reading">{version.content}</div>
+        : <details className="spirit-scene-history-body"><summary>展开正文</summary><div className="spirit-scene-reading-body paper-section-title paper-section-title--reading">{version.content}</div></details>}
     </ResourceItem>)}
     </ResourcePanel>
     </SpiritSelectionSurface>
@@ -252,7 +252,7 @@ function ResourceItem({ title, summary, status, source, current, currentLabel, t
   useEffect(() => { if (stamped) replayAnimation(markRef.current, spiritMotion.stamp); }, [stamped]);
   const confirmed = status === 'confirmed' || current;
   const archived = status === 'archived';
-  return <article className={`spirit-memory-slip ${confirmed ? 'is-canon' : 'is-draft'}`}>
+  return <article className={`spirit-memory-slip ${confirmed ? 'is-canon' : 'is-draft'} paper-card paper-card--surface paper-card--flat paper-list paper-list--sections`}>
     {current ? <span className="spirit-current-ribbon" aria-label={currentLabel ?? '当前'} /> : null}
     <div style={{ minWidth: 0 }}>
       <Space wrap spacing={6}>

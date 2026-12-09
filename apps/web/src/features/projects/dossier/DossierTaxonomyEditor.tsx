@@ -21,7 +21,7 @@ export function DossierTaxonomyEditor({ project, genreIds, tagIds, onChange }: {
   const unavailableGenres = loaded ? project.genres.filter((item) => genreIds.includes(item.genre.id) && !genres.some((genre) => genre.id === item.genre.id)) : [];
   const unavailableTags = loaded ? project.tags.filter((item) => tagIds.includes(item.tag.id) && !tags.some((tag) => tag.id === item.tag.id)) : [];
   const toggle = (values: string[], id: string) => values.includes(id) ? values.filter((value) => value !== id) : [...values, id];
-  return <div className="spirit-dossier-taxonomy-editor">
+  return <div className="spirit-dossier-taxonomy-editor paper-list">
     <fieldset><legend>作品类型</legend><p>首位为主类型，可点击已选类型的「设为主类型」调整。</p>
       <div>{genres.map((genre) => <span key={genre.id}>
         <Button size="small" aria-pressed={genreIds.includes(genre.id)} theme={genreIds.includes(genre.id) ? 'solid' : 'outline'} onClick={() => onChange('genreIds', toggle(genreIds, genre.id))}>{genreIds[0] === genre.id ? '主 · ' : ''}{genre.name}</Button>

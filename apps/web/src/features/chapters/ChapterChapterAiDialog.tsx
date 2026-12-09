@@ -162,7 +162,7 @@ function ChapterChapterAiDialogBody({
         {stream.active ? '停止生成' : inReview ? isVersion ? '按批注重写' : '按批注重拟' : isVersion ? '请书灵落笔' : '开始提炼章节摘要'}
       </Button>
     </div>}
-    footerActions={inReview ? <div className="spirit-scene-ai-footer paper-toolbar--review paper-toolbar--center"><Space wrap>
+    footerActions={inReview ? <div className="spirit-scene-ai-footer paper-toolbar--review paper-toolbar--center paper-meta-row"><Space wrap>
       <Popconfirm title={isVersion ? '确认丢弃这份章节正文草案？' : '确认丢弃这份章节摘要草案？'}
         content={isVersion ? '丢弃后不会写入章节版本，你可以随时重新生成。' : '丢弃后不会写入章节摘要列表，你可以随时重新提炼。'} onConfirm={handleDiscardDraft}>
         <Button type="danger" theme="borderless" loading={busyAction === 'discard'} disabled={Boolean(busyAction)}>丢弃草案</Button>
@@ -197,25 +197,25 @@ function ChapterChapterAiDialogBody({
         returnLabel={activeDraft ? isVersion ? '返回待审正文草案' : '返回待审摘要草案' : '返回重新设定'}
         groups={(isVersion ? chapterVersionPreviewGroups : chapterSummaryPreviewGroups)(stream.progress?.text ?? '')} sources={sources}
         sourceDescription={isVersion ? '系统仅带入本章章纲、当前章节正文、场景上下文与前序已确认章节摘要。' : '系统仅带入本章当前激活正文与已确认场景摘要，结果先存为 draft 草稿。'} />
-        : inReview ? <div className="spirit-scene-ai-review">
+        : inReview ? <div className="spirit-scene-ai-review paper-list">
           {isVersion ? <>
-            <div className="spirit-scene-ai-review-head paper-toolbar--center"><div><Title heading={6}>审阅章节正文草案</Title>
+            <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row"><div><Title heading={6}>审阅章节正文草案</Title>
               <Text type="tertiary" size="small">当前草案约 {currentDraftWords} 字；可直接修改文字，满意后再采纳为新的章节正文版本。</Text>
             </div><SpiritSealTag tone="gold">约 {currentDraftWords} 字</SpiritSealTag></div>
-            <div className="spirit-scene-ai-field paper-form-row--ai-field"><span>版本说明（写入新章节版本记录）</span>
+            <div className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>版本说明（写入新章节版本记录）</span>
               <Input value={versionForm.changeSummary ?? ''}
                 onChange={(value) => { setVersionForm({ ...versionForm, changeSummary: value }); setDirty(true); }}
                 placeholder="例如：AI 顺滑场景过渡并统一本章冷峻文风" />
             </div>
-            <div className="spirit-scene-ai-field paper-form-row--ai-field"><span>章节正文内容</span><textarea aria-label="章节正文草案内容" className="spirit-scene-ai-prose-textarea paper-form-row--prose" value={versionForm.content}
+            <div className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>章节正文内容</span><textarea aria-label="章节正文草案内容" className="spirit-scene-ai-prose-textarea paper-form-row--prose paper-card paper-card--flat paper-section-title" value={versionForm.content}
               onChange={(event) => { setVersionForm({ ...versionForm, content: event.target.value }); setDirty(true); }} rows={18} /></div>
           </> : <>
             <div className="spirit-scene-ai-canon-note"><SpiritSealTag tone="gold">草稿保护</SpiritSealTag><Text size="small" type="secondary">采纳后会写入为草稿态（draft）章节摘要，不会自动设为已确认正史，也不会自动写入长期记忆册。请在章节摘要列表核对后手动确认。</Text></div>
-            <div className="spirit-scene-ai-field paper-form-row--ai-field"><span>章节摘要正文</span>
+            <div className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>章节摘要正文</span>
               <TextArea autosize={{ minRows: 4, maxRows: 10 }} value={summaryForm.summary}
                 onChange={(value) => { setSummaryForm({ ...summaryForm, summary: value }); setDirty(true); }} placeholder="浓缩概括本章推进与结果" />
             </div>
-            <div className="spirit-scene-ai-grid paper-form-grid--ai-fields paper-list">{chapterSummaryListFieldMeta.map(({ key, label, placeholder }) => <div key={key} className={`spirit-scene-ai-field ${key === 'newFacts' ? 'is-full' : ''} paper-form-row--ai-field`}><span>{label}（每行一条）</span>
+            <div className="spirit-scene-ai-grid paper-form-grid--ai-fields paper-list">{chapterSummaryListFieldMeta.map(({ key, label, placeholder }) => <div key={key} className={`spirit-scene-ai-field ${key === 'newFacts' ? 'is-full' : ''} paper-form-row--ai-field paper-list paper-list--fields`}><span>{label}（每行一条）</span>
               <TextArea autosize={{ minRows: 3, maxRows: 8 }} value={listText[key]} onChange={(value) => { setListText({ ...listText, [key]: value }); setDirty(true); }} placeholder={placeholder} />
             </div>)}</div>
           </>}
@@ -225,18 +225,18 @@ function ChapterChapterAiDialogBody({
         </div> : !isVersion && !canSummarize ? <section className="spirit-scene-ai-next-step paper-card--next-step"><BookSpiritAvatar size="sm" mood="idle" /><div><Title heading={6}>当前还缺少可提炼的章节素材</Title>
           <Text type="tertiary" size="small">AI 提炼章节摘要至少需要「已激活的章节正文」或「至少 1 份已确认的场景摘要」。请先装配/保存章节正文，或让书灵起草本章正文。</Text>
           <Space wrap><SpiritPrimaryButton onClick={() => onSwitchMode('chapter_version')}>先去 AI 起草章节正文</SpiritPrimaryButton><Button onClick={onClose}>返回章节面板</Button></Space>
-        </div></section> : <div className="spirit-scene-ai-compose">
-          {isVersion && <><div className="spirit-scene-ai-mode-section"><Text strong>处理方式</Text><div className="spirit-scene-ai-mode-grid is-four paper-list--ai-modes paper-list" role="radiogroup" aria-label="章节正文生成方式">
+        </div></section> : <div className="spirit-scene-ai-compose paper-list">
+          {isVersion && <><div className="spirit-scene-ai-mode-section paper-list paper-list--compact"><Text strong>处理方式</Text><div className="spirit-scene-ai-mode-grid is-four paper-list--ai-modes paper-list" role="radiogroup" aria-label="章节正文生成方式">
             {chapterVersionModeOptions.map((option) => <button key={option.value} type="button" role="radio" aria-checked={effectiveWriteMode === option.value} disabled={option.needsCurrent && !hasCurrentVersion}
-              onClick={() => setWriteMode(option.value)} className={`spirit-scene-ai-mode-card ${effectiveWriteMode === option.value ? 'is-active' : ''} paper-list-item--ai-mode`}>
-              <span className="spirit-scene-ai-mode-card__title">{option.label}</span><span className="spirit-scene-ai-mode-card__hint paper-list-item__hint">{option.needsCurrent && !hasCurrentVersion ? '需先保存或装配当前章节正文后可用' : option.hint}</span>
-            </button>)}</div></div><div className="spirit-scene-ai-count-row paper-form-row--count paper-toolbar--center"><div><Text strong>目标字数</Text><Text type="tertiary" size="small" style={{ display: 'block' }}>过渡衔接与润色默认贴近当前章节体量（500–12000 字）</Text></div>
+              onClick={() => setWriteMode(option.value)} className={`spirit-scene-ai-mode-card ${effectiveWriteMode === option.value ? 'is-active' : ''} paper-list-item--ai-mode paper-card paper-card--surface paper-card--flat paper-list paper-list-item`}>
+              <span className="spirit-scene-ai-mode-card__title">{option.label}</span><span className="spirit-scene-ai-mode-card__hint paper-list-item__hint paper-meta-row--label">{option.needsCurrent && !hasCurrentVersion ? '需先保存或装配当前章节正文后可用' : option.hint}</span>
+            </button>)}</div></div><div className="spirit-scene-ai-count-row paper-form-row--count paper-toolbar--center paper-meta-row"><div><Text strong>目标字数</Text><Text type="tertiary" size="small" style={{ display: 'block' }}>过渡衔接与润色默认贴近当前章节体量（500–12000 字）</Text></div>
             <InputNumber min={500} max={12000} step={200} value={targetWordCount} onChange={(value) => {
               const numeric = Number(value);
               if (Number.isFinite(numeric)) setTargetWordCount(Math.min(12000, Math.max(500, Math.round(numeric))));
             }} style={{ width: 140 }} />
           </div></>}
-          <div className="spirit-scene-ai-compose-actions paper-toolbar--center">{activeDraft ? <Button theme="borderless" onClick={() => setFreshMode(false)}>{isVersion ? '返回已有待审正文草案' : '返回已有待审摘要草案'}</Button> : <span />}
+          <div className="spirit-scene-ai-compose-actions paper-toolbar--center paper-meta-row">{activeDraft ? <Button theme="borderless" onClick={() => setFreshMode(false)}>{isVersion ? '返回已有待审正文草案' : '返回已有待审摘要草案'}</Button> : <span />}
             {isVersion ? <SpiritPrimaryButton onClick={handleStartFresh}>{effectiveWriteMode === 'transition' ? '开始 AI 衔接润色' : effectiveWriteMode === 'polish' ? '开始通篇润色' : effectiveWriteMode === 'rewrite' ? '开始按意见重写' : '开始起草章节正文'}</SpiritPrimaryButton>
               : <Text type="tertiary">在上方递笺，摘要先存为待审灵稿。</Text>}
           </div>

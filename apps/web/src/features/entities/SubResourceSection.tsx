@@ -162,10 +162,10 @@ function SubResourceSection({ projectId, parentId, config, snapshot, onChanged }
 function EntityStateTimeline({ items, config, lookupOptions, onEdit, onDelete }: { items: SubResourceRecord[]; config: SubResourceConfig; lookupOptions: Record<string, SelectOption[]>; onEdit: (item: SubResourceRecord) => void; onDelete: (item: SubResourceRecord) => void }) {
   const isLocation = config.kind === 'locationStates';
   const sorted = isLocation ? [...items].reverse() : [...items].sort((a, b) => Number(b.fields.orderIndex ?? 0) - Number(a.fields.orderIndex ?? 0));
-  return <div className="spirit-character-state-timeline paper-list">
-    {sorted.map((item, index) => <article key={item.id} className="spirit-character-state-node" data-current={index === 0}>
+  return <div className="spirit-character-state-timeline paper-list paper-list--sections">
+    {sorted.map((item, index) => <article key={item.id} className="spirit-character-state-node paper-list" data-current={index === 0}>
       <span className="spirit-character-state-node__line" aria-hidden="true" />
-      <div className="spirit-character-state-node__card">
+      <div className="spirit-character-state-node__card paper-card paper-card--flat">
         <div className="spirit-character-state-node__head paper-header">
           <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
             <Text strong>{displayLookupValue(config.titleField, item.title, lookupOptions)}</Text>

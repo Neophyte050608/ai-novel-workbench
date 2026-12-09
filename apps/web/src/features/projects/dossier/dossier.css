@@ -12,16 +12,8 @@
 /* dossier: scoped styles and responsive variants. */
 
 .spirit-dossier {
-  display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
   align-items: start;
-  gap: 20px;
-}
-
-.spirit-dossier__content {
-  display: grid;
-  gap: 20px;
-  min-width: 0;
 }
 
 .spirit-dossier-toc {
@@ -29,7 +21,6 @@
   top: 72px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
   max-height: calc(100vh - 96px);
   overflow: auto;
   padding: 14px 12px;
@@ -37,46 +28,29 @@
 
 .spirit-dossier-toc__head {
   align-items: baseline;
-  gap: 8px;
   padding-bottom: 4px;
 }
 
-.spirit-dossier-toc__kicker {
+.spirit-dossier-toc__group-head, .spirit-dossier-toc__kicker {
   color: var(--spirit-gold-text);
   font: 600 12px/1.4 var(--spirit-font-serif);
+}
+
+.spirit-dossier-toc__kicker {
   letter-spacing: .04em;
 }
 
 .spirit-dossier-toc__count {
-  color: var(--spirit-ink-3);
-  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
-.spirit-dossier-toc__groups {
-  gap: 10px;
-}
-
-.spirit-dossier-toc__group {
-  display: grid;
-  gap: 8px;
-}
-
-.spirit-dossier-toc__group-head {
-  gap: 8px;
-  color: var(--spirit-gold-text);
-  font: 600 12px/1.4 var(--spirit-font-serif);
-}
-
 .spirit-dossier-toc__items {
-  display: grid;
   gap: 2px;
 }
 
 .spirit-dossier-toc__item {
-  display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) auto;
   align-items: center;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
   gap: 7px;
   width: 100%;
   padding: 6px 7px;
@@ -86,8 +60,7 @@
   background: transparent;
 }
 
-.spirit-dossier-toc__item:hover,
-.spirit-dossier-toc__item.is-active {
+.spirit-dossier-toc__item:hover, .spirit-dossier-toc__item.is-active {
   background: var(--spirit-gold-soft);
   color: var(--spirit-ink);
 }
@@ -99,14 +72,16 @@
   border-radius: 50%;
 }
 
-.spirit-dossier-toc__item.is-filled .spirit-dossier-toc__lamp {
+.spirit-dossier-toc__item.is-filled .spirit-dossier-toc__lamp, .spirit-dossier__dots i.is-filled {
   border-color: var(--spirit-gold);
   background: var(--spirit-gold-bright);
+}
+
+.spirit-dossier-toc__item.is-filled .spirit-dossier-toc__lamp {
   box-shadow: 0 0 12px var(--spirit-gold-soft);
 }
 
 .spirit-dossier-toc__label {
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -114,20 +89,22 @@
 }
 
 .spirit-dossier-toc__chars {
+  font-variant-numeric: tabular-nums;
   color: var(--spirit-ink-3);
   font-size: 11px;
-  font-variant-numeric: tabular-nums;
+}
+
+.spirit-dossier-field > .spirit-dossier-field-actions {
+  padding-top: 8px;
 }
 
 .spirit-dossier-toc__actions {
-  gap: 4px;
   padding-top: 8px;
+  gap: 4px;
   border-top: 1px solid var(--spirit-border);
 }
 
 .spirit-dossier__banner {
-  display: grid;
-  gap: 12px;
   padding: 24px 32px;
 }
 
@@ -135,17 +112,9 @@
   gap: 14px;
 }
 
-.spirit-dossier__banner-main {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-
 .spirit-dossier__banner h2 {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
   gap: 14px;
+  align-items: baseline;
   margin: 10px 0 0;
   color: var(--spirit-ink);
   font-family: var(--spirit-font-serif);
@@ -162,16 +131,14 @@
 }
 
 .spirit-dossier__completeness {
+  align-items: center;
   margin-left: auto;
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
   color: var(--spirit-gold-text);
   font-size: 12px;
 }
 
 .spirit-dossier__dots {
-  display: grid;
   grid-template-columns: repeat(20, 5px);
   gap: 3px;
 }
@@ -181,11 +148,6 @@
   height: 5px;
   border: 1px solid var(--spirit-gold-border);
   border-radius: 50%;
-}
-
-.spirit-dossier__dots i.is-filled {
-  background: var(--spirit-gold-bright);
-  border-color: var(--spirit-gold);
 }
 
 .spirit-dossier__taxonomy {
@@ -200,11 +162,7 @@
   border-top: 1px solid var(--spirit-border);
 }
 
-.spirit-dossier__metadata div {
-  min-width: 0;
-}
-
-.spirit-dossier__metadata dt {
+.spirit-dossier__metadata dt, .spirit-dossier__group-head span {
   color: var(--spirit-ink-3);
   font-size: 12px;
 }
@@ -216,13 +174,7 @@
   font-size: 16px;
 }
 
-.spirit-dossier__groups {
-  gap: 20px;
-}
-
 .spirit-dossier__group-card {
-  display: grid;
-  gap: 12px;
   padding: 18px 32px 8px;
 }
 
@@ -239,11 +191,6 @@
   font: 600 17px/1.5 var(--spirit-font-serif);
 }
 
-.spirit-dossier__group-head span {
-  color: var(--spirit-ink-3);
-  font-size: 12px;
-}
-
 .spirit-dossier__field-list {
   gap: 0;
 }
@@ -253,11 +200,40 @@
 }
 
 @media (max-width: 980px) {
-  .spirit-dossier {
+
+.spirit-dossier {
     grid-template-columns: 1fr;
   }
-  .spirit-dossier-toc {
+
+.spirit-dossier-toc {
     position: static;
+  }
+}
+
+@media (max-width: 600px) {
+
+.spirit-dossier {
+    gap: 12px;
+  }
+
+.spirit-dossier-toc {
+    overflow-x: auto;
+    padding: 10px;
+  }
+
+.spirit-dossier-toc__groups {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(190px, 1fr);
+    overflow: visible;
+  }
+
+.spirit-dossier__banner, .spirit-dossier__group-card {
+    padding: 18px;
+  }
+
+.spirit-dossier__metadata {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
   }
 }
 
@@ -265,32 +241,14 @@
   .spirit-dossier {
     gap: 12px;
   }
-  .spirit-dossier-toc {
-    overflow-x: auto;
-    padding: 10px;
-  }
-  .spirit-dossier-toc__groups {
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(190px, 1fr);
-    overflow: visible;
-  }
-  .spirit-dossier__banner,
-.spirit-dossier__group-card {
-    padding: 18px;
-  }
-  .spirit-dossier__metadata {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
 }
 
-.book-spirit-app :is(.spirit-workbench-content,.project-shelf-layout>main,.spirit-dossier,.spirit-scene-studio) {
+.book-spirit-app .spirit-workbench-content, .book-spirit-app .project-shelf-layout>main, .book-spirit-app .spirit-dossier, .book-spirit-app .spirit-scene-studio {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .spirit-dossier__reading {
-  min-width: 0;
   padding-bottom: var(--spirit-space-5);
   border-bottom: 1px solid var(--spirit-border);
 }
@@ -302,6 +260,7 @@
 }
 
 .spirit-dossier__reading .semi-typography-paragraph {
+  overflow-wrap: anywhere;
   max-width: none;
   width: 100%;
   box-sizing: border-box;
@@ -309,27 +268,24 @@
   font-size: 15px;
   line-height: 1.95;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .book-spirit-app .spirit-dossier__banner h2 {
-  font: 600 clamp(24px,2.4vw,34px)/1.5 var(--spirit-font-serif);
   overflow-wrap: anywhere;
+  font: 600 clamp(24px,2.4vw,34px)/1.5 var(--spirit-font-serif);
 }
 
 .book-spirit-app .spirit-dossier__banner .spirit-dossier__subtitle {
+  overflow-wrap: anywhere;
   font-size: 16px;
   color: var(--spirit-ink);
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .spirit-dossier-edit-bar {
   position: sticky;
   top: 64px;
   z-index: 4;
-  flex-wrap: wrap;
-  gap: 10px;
   padding: 12px 16px;
   border: 1px solid var(--spirit-gold-border);
   border-left: 3px solid var(--spirit-gold);
@@ -341,7 +297,6 @@
 .spirit-dossier-edit-bar > div {
   display: grid;
   gap: 3px;
-  flex: 1;
   min-width: 150px;
 }
 
@@ -349,23 +304,18 @@
   font: 600 15px/1.5 var(--spirit-font-serif);
 }
 
-.spirit-dossier-edit-bar span,
-.spirit-dossier-field-editor__actions > span {
-  color: var(--spirit-ink-2);
-  font-size: 12px;
-}
-
 .spirit-dossier-exit-guard {
-  flex-wrap: wrap;
-  gap: 10px;
   padding: 12px 16px;
   border: 1px solid var(--spirit-cinnabar-border);
   border-radius: var(--spirit-radius-paper);
   background: var(--spirit-cinnabar-soft);
 }
 
-.spirit-dossier-exit-guard > span {
+.spirit-dossier-edit-bar > div, .spirit-dossier-suggestion header > div, .spirit-dossier-exit-guard > span {
   flex: 1;
+}
+
+.spirit-dossier-exit-guard > span {
   font-size: 13px;
   min-width: 160px;
 }
@@ -374,7 +324,7 @@
   padding-bottom: 24px;
 }
 
-.spirit-dossier :is([id^="dossier-field-"], #dossier-banner) {
+.spirit-dossier [id^="dossier-field-"], .spirit-dossier #dossier-banner {
   scroll-margin-top: 140px;
 }
 
@@ -383,19 +333,13 @@
   border-top: 1px solid var(--spirit-border);
 }
 
-.spirit-dossier-field:first-child,
-.spirit-dossier-field .spirit-reading {
+.spirit-dossier-field:first-child, .spirit-dossier-field .spirit-reading {
   border-top: 0;
 }
 
-.spirit-dossier-field-actions,
-.spirit-dossier__headline-actions {
+.spirit-dossier-field-actions {
   justify-content: flex-end;
   gap: 4px;
-}
-
-.spirit-dossier-field > .spirit-dossier-field-actions {
-  padding-top: 8px;
 }
 
 .spirit-dossier-field-ai.semi-button {
@@ -403,6 +347,7 @@
 }
 
 .spirit-dossier__headline-actions {
+  gap: 4px;
   justify-content: flex-start;
 }
 
@@ -411,10 +356,12 @@
   margin-top: 6px;
 }
 
-.spirit-dossier-field-editor {
-  display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
+.spirit-dossier, .spirit-dossier__groups, .spirit-dossier__content, .spirit-dossier-field-editor {
   gap: 20px;
+}
+
+.spirit-dossier-field-editor {
+  grid-template-columns: 120px minmax(0, 1fr);
   padding: 16px 0;
 }
 
@@ -425,27 +372,17 @@
   background: var(--spirit-paper);
 }
 
-.spirit-dossier-field-editor__body {
-  min-width: 0;
-}
-
 .spirit-dossier-field-editor__actions {
-  flex-wrap: wrap;
-  gap: 8px;
   margin-top: 10px;
 }
 
-.spirit-dossier-field-editor .semi-input-textarea,
-.spirit-dossier-suggestion .semi-input-textarea {
+.spirit-dossier-field-editor .semi-input-textarea, .spirit-dossier-suggestion .semi-input-textarea {
   font-family: var(--spirit-font-serif);
   font-size: 15px;
   line-height: 1.9;
 }
 
 .spirit-dossier-suggestion {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
   margin: 8px 0 18px;
   padding: 16px;
   border: 1px solid var(--spirit-lilac-border);
@@ -454,16 +391,23 @@
   background: var(--spirit-lilac-soft);
 }
 
-.spirit-dossier-suggestion header,
-.spirit-dossier-suggestion footer {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+.spirit-dossier__banner-main, .spirit-dossier-toc, .spirit-dossier-toc__groups, .spirit-dossier-edit-bar, .spirit-dossier-exit-guard, .spirit-dossier-suggestion header, .spirit-dossier-suggestion footer {
   gap: 10px;
 }
 
-.spirit-dossier-suggestion header > div {
-  flex: 1;
+.spirit-dossier-suggestion header, .spirit-dossier-suggestion footer {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.spirit-dossier-toc__head, .spirit-dossier-toc__group-head, .spirit-dossier__completeness, .spirit-dossier-field-editor__actions, .spirit-dossier-taxonomy-editor fieldset > div {
+  gap: 8px;
+}
+
+.spirit-dossier-taxonomy-editor fieldset > div, .spirit-dossier__banner h2 {
+  display: flex;
+  flex-wrap: wrap;
 }
 
 .spirit-dossier-suggestion p {
@@ -472,24 +416,25 @@
   font-size: 13px;
 }
 
-.spirit-dossier-error,
-.spirit-dossier-suggestion .spirit-dossier-error {
+.spirit-dossier-error, .spirit-dossier-suggestion .spirit-dossier-error {
   color: var(--spirit-cinnabar);
   margin: 8px 0;
 }
 
 .spirit-dossier-taxonomy-editor {
-  display: grid;
   gap: 16px;
   padding-top: 20px;
   border-top: 1px solid var(--spirit-border);
+}
+
+.spirit-dossier__content, .spirit-dossier__metadata div, .spirit-dossier-field-editor__body, .spirit-dossier-toc__label, .spirit-dossier__banner-main, .spirit-dossier__reading, .spirit-dossier-suggestion, .spirit-dossier-taxonomy-editor fieldset {
+  min-width: 0;
 }
 
 .spirit-dossier-taxonomy-editor fieldset {
   border: 0;
   margin: 0;
   padding: 0;
-  min-width: 0;
 }
 
 .spirit-dossier-taxonomy-editor legend {
@@ -497,35 +442,39 @@
   margin-bottom: 8px;
 }
 
-.spirit-dossier-taxonomy-editor p {
-  margin: 0 0 8px;
+.spirit-dossier-edit-bar span, .spirit-dossier-field-editor__actions > span, .spirit-dossier-taxonomy-editor p {
   color: var(--spirit-ink-2);
   font-size: 12px;
 }
 
-.spirit-dossier-taxonomy-editor fieldset > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.spirit-dossier-taxonomy-editor p {
+  margin: 0 0 8px;
 }
 
-.spirit-dossier :is(button, input, textarea):focus-visible {
+.spirit-dossier button:focus-visible, .spirit-dossier input:focus-visible, .spirit-dossier textarea:focus-visible {
   outline: 2px solid var(--spirit-gold);
   outline-offset: 3px;
 }
 
 @media (max-width: 600px) {
-  .spirit-dossier-field-editor {
-    grid-template-columns: minmax(0, 1fr);
+
+.spirit-dossier__headline-actions {
     gap: 8px;
   }
-  .spirit-dossier-edit-bar {
+
+.spirit-dossier-field-editor {
+    gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+.spirit-dossier-edit-bar {
     top: 0;
   }
-  .spirit-dossier__headline-actions {
-    gap: 8px;
-  }
-  .spirit-dossier .spirit-reading__ops {
+
+.spirit-dossier .spirit-reading__ops {
     opacity: 1;
+  }
+  .spirit-dossier {
+    gap: 12px;
   }
 }

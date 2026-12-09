@@ -166,29 +166,29 @@ function ProjectDossierReadOnly({
   const renderEditor = (key: DossierItem['key']) => <DossierFieldEditor key={key} fieldKey={key} value={editor.values[key]} saving={editor.saving} error={editor.error} onChange={(value) => editor.update(key, value)} onSave={() => void editor.save()} onCancel={editor.exit} />;
 
   return (
-    <div className="spirit-dossier">
+    <div className="spirit-dossier paper-list">
       <DossierToc groups={tocGroups} editing={fullEditing} observationKey={editor.mode} onExpandAll={() => setExpandedKeys(new Set(longFieldKeys))} onCollapseLong={() => setExpandedKeys(new Set())} />
-      <div className="spirit-dossier__content">
-        {editor.mode && <div className="spirit-dossier-edit-bar paper-toolbar--center">
+      <div className="spirit-dossier__content paper-list">
+        {editor.mode && <div className="spirit-dossier-edit-bar paper-toolbar--center paper-meta-row">
           <div><strong>小说卷宗 · {fullEditing ? '整页执笔态' : '单项执笔'}</strong><span>{editor.dirty ? '有未保存改动，离开将提醒' : '卷宗目录保持可见，可随时对照'}</span></div>
           {fullEditing && <Button theme="solid" loading={editor.saving} disabled={editor.saving} onClick={() => void editor.save()}>保存全部改动</Button>}
           <Button disabled={editor.saving} onClick={editor.exit}>退出执笔</Button>
         </div>}
-        {editor.confirming && <section className="spirit-dossier-exit-guard paper-toolbar--center" role="region" aria-label="未保存修改">
+        {editor.confirming && <section className="spirit-dossier-exit-guard paper-toolbar--center paper-meta-row" role="region" aria-label="未保存修改">
           <strong>有未保存改动</strong><span>放弃后恢复原文，是否退出当前执笔？</span>
           <Button size="small" onClick={editor.stay}>继续执笔</Button><Button size="small" type="danger" onClick={editor.discard}>放弃并退出</Button>
         </section>}
-        {fullEditing ? <div className="spirit-dossier__group-card spirit-dossier__edit-sheet paper-card">
+        {fullEditing ? <div className="spirit-dossier__group-card spirit-dossier__edit-sheet paper-card paper-list paper-list--sections">
           {editor.error && <p role="alert" className="spirit-dossier-error">{editor.error}</p>}
           <Form key={project.id} initValues={editor.formInitialValues} labelPosition="top" onValueChange={(values) => editor.updateValues({ ...editor.values, ...Object.fromEntries(projectInfoGroups.flatMap((group) => group.fields.filter((field) => field.key in values).map((field) => [field.key, values[field.key]]))) })}><ProjectDossierFields /></Form>
           <DossierTaxonomyEditor project={project} genreIds={editor.values.genreIds as string[]} tagIds={editor.values.tagIds as string[]} onChange={editor.update} />
         </div> : <>
         <div id="dossier-banner">
-          <SheenCard className="spirit-dossier__banner paper-card">
+          <SheenCard className="spirit-dossier__banner paper-card paper-list paper-list--sections">
             <div className="spirit-dossier__banner-top paper-toolbar--center">
               <SpiritStamp>{statusLabel(project.status, project.status)}</SpiritStamp>
               <div className="spirit-dossier__completeness" aria-label={`完整度 ${completeness.filled}/20`}>
-                <span className="spirit-dossier__dots" aria-hidden="true">
+                <span className="spirit-dossier__dots paper-list" aria-hidden="true">
                   {Array.from({ length: completeness.total }, (_, index) => <i key={index} className={index < completeness.filled ? 'is-filled' : undefined} />)}
                 </span>
                 <span>完整度 {completeness.filled}/20</span>
@@ -198,7 +198,7 @@ function ProjectDossierReadOnly({
               <div {...fieldDrop('title', '小说名')}>{fieldActions('title', '小说名')}</div>
               <div {...fieldDrop('subtitle', '副标题', !project.subtitle)}>{fieldActions('subtitle', '副标题', !project.subtitle)}</div>
             </div>
-            <div className="spirit-dossier__banner-main">
+            <div className="spirit-dossier__banner-main paper-list">
               <h2>
                 <span>{project.title || '未命名小说'}</span>
                 {project.subtitle ? <small className="spirit-dossier__subtitle">{project.subtitle}</small> : null}
@@ -225,7 +225,7 @@ function ProjectDossierReadOnly({
             {projectInfoGroups.map((group) => {
               const tocGroup = tocGroups.find((candidate) => candidate.title === group.title);
               return (
-                <section key={group.title} className="spirit-dossier__group-card paper-card">
+                <section key={group.title} className="spirit-dossier__group-card paper-card paper-list paper-list--sections">
                   <header className="spirit-dossier__group-head paper-header">
                     <h3>{group.title}</h3>
                     <span>已填 {tocGroup?.filledCount ?? 0}/{tocGroup?.total ?? group.fields.length}</span>

@@ -110,14 +110,14 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenChapter 
     setEditingPlan(next);
   }
 
-  return <div className="planning-workspace spirit-planning-workspace">
+  return <div className="planning-workspace spirit-planning-workspace paper-list">
     <section className="spirit-module-head spirit-planning-head">
-      <div className="spirit-module-head__copy">
-        <span className="spirit-module-head__kicker">谋篇立卷</span>
-        <Title heading={3} className="spirit-module-head__title" style={{ margin: '0' }}>卷章规划</Title>
-        <Text type="tertiary" className="spirit-module-head__description">把故事铺成分卷与章节计划，整理目标、大纲和约束，再将准备好的计划创建为章节。</Text>
+      <div className="spirit-module-head__copy paper-list">
+        <span className="spirit-module-head__kicker paper-section-title">谋篇立卷</span>
+        <Title heading={3} className="spirit-module-head__title paper-section-title" style={{ margin: '0' }}>卷章规划</Title>
+        <Text type="tertiary" className="spirit-module-head__description paper-meta-row--label">把故事铺成分卷与章节计划，整理目标、大纲和约束，再将准备好的计划创建为章节。</Text>
       </div>
-      <Space className="spirit-module-head__actions spirit-planning-actions">
+      <Space className="spirit-module-head__actions spirit-planning-actions paper-toolbar--center paper-meta-row">
         <Switch aria-label="显示归档计划" checked={includeArchived} onChange={(value) => changeDetail({ includeArchived: value })} />
         <Text type="tertiary">显示归档计划</Text>
         <Button className="spirit-ai-button" disabled={Boolean(editingPlan || editingVolume || aiMode)}
@@ -181,7 +181,7 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenChapter 
         {plansLoading && plans.length === 0 ? <Skeleton placeholder={<Skeleton.Paragraph rows={7} />} loading /> : plans.length === 0 ? <EmptyState
           title="暂无章节计划"
           description="点击新增章节计划，或让书灵按当前分卷拆解一批章节计划。"
-        /> : <div className="spirit-plan-axis" style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
+        /> : <div className="spirit-plan-axis paper-list" style={{ display: 'grid', gap: 'var(--spirit-space-3)' }}>
           {plans.map((plan) => <button key={plan.id} type="button" className="spirit-plan-row" aria-pressed={plan.id === selectedPlan?.id} onClick={() => changeDetail({ planId: plan.id })} style={{ textAlign: 'left', padding: 'var(--spirit-space-3)', borderRadius: 'var(--spirit-radius-paper)', border: `1px solid ${plan.id === selectedPlan?.id ? 'var(--semi-color-primary-light-active)' : 'var(--semi-color-border)'}`, background: plan.id === selectedPlan?.id ? 'var(--semi-color-primary-light-default)' : 'var(--semi-color-bg-0)', cursor: 'pointer' }}>
             <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
               <Text strong>{plan.title || `计划 #${plan.orderIndex}`}</Text>
@@ -200,12 +200,12 @@ export function PlanningWorkspace({ projectId, onChaptersChanged, onOpenChapter 
           ? spiritDropAttributes(projectId, 'planning-plan', `请书灵补写「${selectedPlan.title || '当前章纲'}」`,
             { section: 'planning', action: 'planning-ai', mode: 'chapter_plan', planId: selectedPlan.id }) : {}}>
         {editingPlan?.mode === 'edit' ? <>
-          <div className="spirit-planning-edit-bar paper-toolbar--center">
+          <div className="spirit-planning-edit-bar paper-toolbar--center paper-meta-row">
             <div><strong>{editingPlan.plan.title || '章节计划'} · {editingPlan.field ? '单项执笔' : '整页执笔态'}</strong><span>分卷与计划列表保持可见，修改后离开将提醒</span></div>
             <Button size="small" disabled={saving} onClick={state.requestExit}>退出执笔</Button>
             <Button size="small" theme="solid" loading={saving} disabled={saving} onClick={savePlan}>{editingPlan.field ? '保存此项' : '保存全部改动'}</Button>
           </div>
-          {state.confirmingExit && <section className="spirit-planning-exit-guard paper-toolbar--center" aria-label="未保存计划修改"><strong>有未保存改动</strong><Button size="small" onClick={state.stayEditing}>继续执笔</Button><Button size="small" type="danger" onClick={state.discardEditing}>放弃并退出</Button></section>}
+          {state.confirmingExit && <section className="spirit-planning-exit-guard paper-toolbar--center paper-meta-row" aria-label="未保存计划修改"><strong>有未保存改动</strong><Button size="small" onClick={state.stayEditing}>继续执笔</Button><Button size="small" type="danger" onClick={state.discardEditing}>放弃并退出</Button></section>}
           {state.editorError && <p role="alert">{state.editorError}</p>}
           {editingPlan.field ? <PlanDetail plan={selectedPlan ?? editingPlan.plan} volume={volumes.find((volume) => volume.id === editingPlan.plan.volumeId)}
             onEdit={() => openPlan({ mode: 'edit', plan: editingPlan.plan })}

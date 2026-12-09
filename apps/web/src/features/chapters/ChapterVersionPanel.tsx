@@ -11,7 +11,7 @@ export function ChapterVersionPanel({ versions, currentVersionId, onPreview, onA
   return <div className="spirit-chapter-version-stack" style={{ display: 'grid', gap: 10 }}>
     {versions.map((version) => {
       const current = version.id === currentVersionId;
-      return <article key={version.id} className={`spirit-memory-slip spirit-chapter-version-paper ${current ? 'is-current' : ''} ${version.source === 'ai' ? 'is-ai' : ''}`}>
+      return <article key={version.id} className={`spirit-memory-slip spirit-chapter-version-paper ${current ? 'is-current' : ''} ${version.source === 'ai' ? 'is-ai' : ''} paper-card paper-card--surface paper-card--flat paper-list paper-list--sections`}>
         {current ? <span className="spirit-current-ribbon" aria-label="当前章节正文" /> : null}
         <div style={{ minWidth: 0 }}>
           <Space wrap spacing={8}>

@@ -1,86 +1,31 @@
 /* planningPaper: scoped styles and responsive variants. */
 
-.planning-workspace {
-  min-width: 0;
-}
-
-.planning-workspace__grid {
-  grid-template-columns: minmax(210px, 0.72fr) minmax(260px, 1fr) minmax(320px, 1.28fr);
-  gap: 16px;
+.spirit-planning-paper__head.spirit-planning-paper__head--stacked {
+  align-items: flex-start;
 }
 
 .planning-workspace__card {
-  border-radius: var(--spirit-radius-paper);
   min-height: 600px;
-  min-width: 0;
 }
 
 @media (max-width: 1280px) {
-  .planning-workspace__grid {
-    grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.2fr);
-  }
-  .planning-workspace__grid > .planning-workspace__card:first-child {
-    grid-column: 1 / -1;
+
+.planning-workspace__grid > .planning-workspace__card:first-child {
     min-height: auto;
   }
 }
 
 @media (max-width: 1080px) {
-  .planning-workspace__grid {
-    grid-template-columns: 1fr;
-  }
-  .planning-workspace__card {
+
+.planning-workspace__card {
     min-height: auto;
   }
-}
-
-.spirit-planning-workspace .planning-workspace__grid {
-  grid-template-columns: 240px 340px minmax(0, 1fr);
 }
 
 .spirit-planning-workspace .planning-workspace__card {
   border-color: var(--spirit-border) !important;
   background: var(--spirit-surface) !important;
   box-shadow: var(--spirit-shadow-sm);
-}
-
-.spirit-plan-axis {
-  position: relative;
-  display: grid;
-  gap: 10px;
-  padding-left: 18px;
-}
-
-.spirit-plan-axis::before {
-  content: '';
-  position: absolute;
-  left: 6px;
-  top: 12px;
-  bottom: 12px;
-  width: 2px;
-  background: linear-gradient(180deg, var(--spirit-jade), var(--spirit-gold), var(--spirit-cinnabar));
-}
-
-.spirit-plan-axis > * {
-  position: relative;
-}
-
-.spirit-plan-axis > *::before {
-  content: '';
-  position: absolute;
-  left: -17px;
-  top: 18px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--spirit-surface);
-  border: 2px solid var(--spirit-gold);
-}
-
-.spirit-planning-workspace {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
 }
 
 .spirit-planning-head {
@@ -91,19 +36,21 @@
   align-items: center;
 }
 
+.spirit-planning-workspace .planning-workspace__grid.spirit-planning-layout {
+  grid-template-columns: minmax(190px,240px) minmax(250px,320px) minmax(0,1fr);
+}
+
 .spirit-planning-layout {
   grid-template-columns: minmax(190px,240px) minmax(250px,320px) minmax(0,1fr);
   gap: 20px;
 }
 
 .spirit-planning-paper {
-  min-width: 0;
   min-height: 600px;
   padding: 14px 12px;
 }
 
-.spirit-planning-volume-paper,
-.spirit-planning-plan-list-paper {
+.spirit-planning-volume-paper, .spirit-planning-plan-list-paper {
   position: sticky;
   top: 72px;
   max-height: calc(100vh - 96px);
@@ -115,8 +62,6 @@
 }
 
 .spirit-planning-paper__head {
-  align-items: center;
-  gap: 12px;
   margin-bottom: 14px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--spirit-border);
@@ -127,9 +72,13 @@
   gap: var(--spirit-space-3);
 }
 
-.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row) {
-  font: inherit;
+.spirit-plan-detail {
   color: var(--spirit-ink);
+}
+
+.spirit-planning-workspace .spirit-volume-row, .spirit-planning-workspace .spirit-plan-row {
+  color: var(--spirit-ink);
+  font: inherit;
   border-radius: var(--spirit-radius-paper) !important;
   background: transparent !important;
   border-color: transparent !important;
@@ -137,19 +86,18 @@
   overflow-wrap: anywhere;
 }
 
-.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row)[aria-pressed=true] {
+.spirit-planning-workspace .spirit-volume-row[aria-pressed=true], .spirit-planning-workspace .spirit-plan-row[aria-pressed=true] {
   border-color: var(--spirit-gold-border) !important;
   background: var(--spirit-paper-2) !important;
   box-shadow: inset 3px 0 0 var(--spirit-gold);
 }
 
-.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row):hover {
+.spirit-planning-workspace .spirit-volume-row:hover, .spirit-planning-workspace .spirit-plan-row:hover {
   background: var(--spirit-surface-hover) !important;
 }
 
-.spirit-planning-workspace :is(.spirit-volume-row,.spirit-plan-row):focus-visible {
-  outline: 2px solid var(--spirit-gold);
-  outline-offset: 3px;
+.spirit-planning-workspace .spirit-plan-axis > * {
+  position: relative;
 }
 
 .spirit-planning-workspace .spirit-plan-axis {
@@ -168,31 +116,26 @@
   opacity: .65;
 }
 
-.spirit-planning-workspace .spirit-plan-axis>* {
-  position: relative;
-}
-
-.spirit-planning-workspace .spirit-plan-axis>*::before {
+.spirit-planning-workspace .spirit-plan-axis > *::before {
   content: '';
   position: absolute;
   left: -15px;
   top: 18px;
   width: 7px;
   height: 7px;
-  border: 1px solid var(--spirit-gold);
   border-radius: 50%;
   background: var(--spirit-paper);
-}
-
-.spirit-plan-detail {
-  min-width: 0;
-  color: var(--spirit-ink);
+  border: 1px solid var(--spirit-gold);
 }
 
 .spirit-plan-detail>div:first-child {
   flex-wrap: wrap;
   padding-bottom: 18px;
   border-bottom: 1px solid var(--spirit-border);
+}
+
+.spirit-planning-empty > .semi-typography:first-child {
+  font-family: var(--spirit-font-serif);
 }
 
 .spirit-plan-detail h4 {
@@ -214,41 +157,50 @@
 }
 
 @media (max-width:1250px) {
-  .spirit-planning-layout {
+
+.spirit-planning-layout {
     grid-template-columns: minmax(190px,240px) minmax(0,1fr);
   }
-  .spirit-planning-detail-paper {
+
+.spirit-planning-detail-paper {
     grid-column: 1/-1;
   }
-  .spirit-planning-plan-list-paper {
+
+.spirit-planning-plan-list-paper {
     position: static;
     max-height: none;
   }
 }
 
 @media (max-width:700px) {
-  .spirit-planning-layout {
+
+.spirit-planning-layout {
     grid-template-columns: 1fr;
   }
-  .spirit-planning-paper {
+
+.spirit-planning-paper {
     min-height: 0;
   }
-  .spirit-planning-volume-paper {
+
+.spirit-planning-volume-paper {
     position: static;
     max-height: none;
   }
-  .spirit-planning-detail-paper {
+
+.spirit-planning-detail-paper {
     grid-column: auto;
     padding: 18px;
   }
-  .spirit-planning-actions {
+
+.spirit-planning-actions {
     flex-wrap: wrap;
     justify-content: flex-start;
   }
 }
 
 @media (prefers-reduced-motion:reduce) {
-  .spirit-planning-workspace * {
+
+.spirit-planning-workspace * {
     animation: none !important;
     transition: none !important;
   }
@@ -256,10 +208,6 @@
 
 .spirit-planning-workspace {
   container-type: inline-size;
-}
-
-.spirit-planning-workspace .planning-workspace__grid.spirit-planning-layout {
-  grid-template-columns: minmax(190px,240px) minmax(250px,320px) minmax(0,1fr);
 }
 
 .spirit-planning-workspace .spirit-planning-paper {
@@ -287,14 +235,6 @@
   line-height: 1.8;
 }
 
-.spirit-planning-empty > .semi-typography:first-child {
-  font-family: var(--spirit-font-serif);
-}
-
-.spirit-planning-workspace .spirit-plan-detail > div:first-child {
-  gap: 10px;
-}
-
 .spirit-planning-workspace .spirit-plan-info {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
@@ -308,77 +248,90 @@
 }
 
 @container (max-width: 1040px) {
-  .spirit-planning-workspace .planning-workspace__grid.spirit-planning-layout {
+
+.spirit-planning-workspace .planning-workspace__grid.spirit-planning-layout {
     grid-template-columns: 220px minmax(0, 1fr);
   }
-  .spirit-planning-workspace .spirit-planning-detail-paper {
+
+.spirit-planning-workspace .spirit-planning-detail-paper {
     grid-column: 1 / -1;
   }
 }
 
 @container (max-width: 620px) {
-  .spirit-planning-workspace .planning-workspace__grid.spirit-planning-layout,
-.spirit-planning-workspace .spirit-plan-info {
+
+.spirit-planning-workspace .planning-workspace__grid.spirit-planning-layout, .spirit-planning-workspace .spirit-plan-info {
     grid-template-columns: minmax(0, 1fr);
   }
-  .spirit-planning-workspace .spirit-planning-detail-paper {
+
+.spirit-planning-workspace .spirit-planning-detail-paper {
     grid-column: auto;
   }
 }
 
-.book-spirit-app :is(.planning-workspace__card) {
+.book-spirit-app .planning-workspace__card {
   background: var(--spirit-paper) !important;
   box-shadow: none;
   border-radius: var(--spirit-radius);
 }
 
-.spirit-planning-edit-bar,
-.spirit-planning-exit-guard {
-  flex-wrap: wrap;
-  gap: 10px;
+.spirit-planning-edit-bar {
   padding: 12px 16px;
   margin-bottom: 18px;
   border: 1px solid var(--spirit-gold-border);
   border-left: 3px solid var(--spirit-gold);
-  border-radius: var(--spirit-radius-paper);
   background: var(--spirit-paper);
-}
-
-.spirit-planning-edit-bar {
   position: sticky;
   top: 64px;
   z-index: 3;
 }
 
-.spirit-planning-edit-bar > div {
-  display: grid;
+.spirit-planning-ai-banner__copy {
   flex: 1;
-  min-width: 160px;
+}
+
+.spirit-planning-edit-bar > div {
   gap: 4px;
+}
+
+.spirit-planning-edit-bar > div {
+  flex: 1;
+  display: grid;
+  min-width: 160px;
 }
 
 .spirit-planning-edit-bar strong {
   font: 600 15px/1.5 var(--spirit-font-serif);
 }
 
-.spirit-planning-edit-bar span {
+.spirit-planning-edit-bar span, .spirit-planning-ai-field > span {
   font-size: 12px;
   color: var(--spirit-ink-2);
 }
 
+.spirit-planning-workspace .spirit-plan-axis, .spirit-planning-workspace .spirit-plan-detail > div:first-child, .spirit-planning-ai-fields, .spirit-planning-edit-bar, .spirit-planning-exit-guard {
+  gap: 10px;
+}
+
 .spirit-planning-exit-guard {
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  border: 1px solid var(--spirit-gold-border);
+  border-left: 3px solid var(--spirit-gold);
   border-color: var(--spirit-cinnabar-border);
   background: var(--spirit-cinnabar-soft);
 }
 
-.spirit-plan-info > .spirit-plan-field-edit {
-  justify-self: end;
+.planning-workspace, .planning-workspace__card, .spirit-planning-workspace, .spirit-planning-paper, .spirit-plan-detail, .spirit-planning-workspace .spirit-plan-info > div {
+  min-width: 0;
+}
+
+.spirit-planning-workspace .spirit-plan-info > div, .spirit-plan-info > .spirit-plan-field-edit, .spirit-planning-ai-field.is-full {
   grid-column: 1 / -1;
 }
 
-.spirit-planning-workspace .spirit-plan-info > div {
-  grid-column: 1 / -1;
-  min-width: 0;
+.spirit-plan-info > .spirit-plan-field-edit {
+  justify-self: end;
 }
 
 .spirit-plan-info .spirit-reading {
@@ -397,16 +350,18 @@
   font-size: 13px;
 }
 
-.spirit-planning-workspace :is(input, textarea, button):focus-visible {
+.spirit-planning-workspace .spirit-volume-row:focus-visible, .spirit-planning-workspace .spirit-plan-row:focus-visible, .spirit-planning-workspace input:focus-visible, .spirit-planning-workspace textarea:focus-visible, .spirit-planning-workspace button:focus-visible {
   outline: 2px solid var(--spirit-gold);
   outline-offset: 3px;
 }
 
 @container (max-width: 620px) {
-  .spirit-plan-info .spirit-reading {
+
+.spirit-plan-info .spirit-reading {
     grid-template-columns: minmax(0, 1fr);
   }
-  .spirit-planning-edit-bar {
+
+.spirit-planning-edit-bar {
     top: 0;
   }
 }
@@ -416,66 +371,25 @@
   gap: 6px;
 }
 
-.spirit-planning-ai-body,
-.spirit-planning-ai-compose,
-.spirit-planning-ai-review {
-  display: grid;
-  gap: 16px;
-}
-
 .spirit-planning-ai-banner {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
   padding: 12px 14px;
   border: 1px solid var(--spirit-lilac-border);
-  border-radius: var(--spirit-radius-paper);
   background: var(--spirit-lilac-soft);
 }
 
-.spirit-planning-ai-banner__copy,
-.spirit-planning-ai-field {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-}
-
-.spirit-planning-ai-banner__copy {
-  flex: 1;
+.spirit-planning-workspace, .spirit-planning-ai-body, .spirit-planning-ai-compose, .spirit-planning-ai-review, .spirit-planning-ai-count-row {
+  gap: 16px;
 }
 
 .spirit-planning-ai-count-row {
   justify-content: space-between;
-  gap: 16px;
   padding: 12px 14px;
-  border: 1px solid var(--spirit-border);
-  border-radius: var(--spirit-radius-paper);
-  background: var(--spirit-paper-2);
 }
 
-.spirit-planning-ai-compose__actions {
-  align-items: center;
+.spirit-planning-ai-banner {
   gap: 12px;
-}
-
-.spirit-planning-ai-review__head,
-.spirit-planning-ai-footer {
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.spirit-planning-ai-cards {
-  gap: 12px;
-}
-
-.spirit-planning-ai-card {
-  display: grid;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--spirit-border);
-  border-radius: var(--spirit-radius-paper);
-  background: var(--spirit-paper);
 }
 
 .spirit-planning-ai-card.is-selected {
@@ -489,34 +403,30 @@
 }
 
 .spirit-planning-ai-single {
-  padding: 14px 16px;
   border: 1px solid var(--spirit-lilac-border);
-  border-radius: var(--spirit-radius-paper);
   background: var(--spirit-paper);
-}
-
-.spirit-planning-ai-fields {
-  gap: 10px;
 }
 
 .spirit-planning-ai-fields--grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.spirit-planning-ai-field.is-full {
-  grid-column: 1 / -1;
+.planning-workspace__card, .spirit-planning-edit-bar, .spirit-planning-exit-guard, .spirit-planning-ai-banner, .spirit-planning-ai-single, .spirit-planning-ai-feedback {
+  border-radius: var(--spirit-radius-paper);
 }
 
-.spirit-planning-ai-field > span {
-  font-size: 12px;
-  color: var(--spirit-ink-2);
+.spirit-planning-ai-card, .spirit-planning-ai-single, .spirit-planning-ai-feedback {
+  padding: 14px 16px;
 }
 
 .spirit-planning-ai-feedback {
-  padding: 14px 16px;
   border: 1px dashed var(--spirit-lilac-border);
-  border-radius: var(--spirit-radius-paper);
   background: var(--spirit-paper-2);
+}
+
+.spirit-planning-paper__head, .spirit-planning-ai-compose__actions, .spirit-planning-ai-review__head, .spirit-planning-ai-footer {
+  align-items: center;
+  gap: 12px;
 }
 
 .spirit-planning-ai-footer {
@@ -524,10 +434,12 @@
 }
 
 @media (max-width: 680px) {
-  .spirit-planning-ai-fields--grid {
+
+.spirit-planning-ai-fields--grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .spirit-planning-ai-count-row {
+
+.spirit-planning-ai-count-row {
     flex-direction: column;
     align-items: flex-start;
   }

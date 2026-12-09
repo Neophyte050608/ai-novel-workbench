@@ -171,16 +171,16 @@ function ChapterSceneAiDialogBody({
         {isBreakdown ? `应用所选 ${selectedIndexes.length} 场到本章` : '应用到本场计划'}
       </SpiritPrimaryButton>,
     } : undefined}>
-      {showStreamView ? null : showReviewView ? <div className="spirit-scene-ai-review">
+      {showStreamView ? null : showReviewView ? <div className="spirit-scene-ai-review paper-list">
           {isBreakdown ? <>
-            <div className="spirit-scene-ai-review-head paper-toolbar--center"><div><Title heading={6}>拆解候选（已选 {selectedIndexes.length}/{sceneItems.length} 场）</Title>
+            <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row"><div><Title heading={6}>拆解候选（已选 {selectedIndexes.length}/{sceneItems.length} 场）</Title>
               <Text type="tertiary" size="small">勾选需要追加到本章的场景，并可直接修改标题、POV、地点与计划节拍。</Text></div>
               <Button size="small" icon={<IconPlus />} onClick={() => {
                 setSceneItems([...sceneItems, createEmptyChapterSceneItem(sceneItems.length)]);
                 setSelectedIndexes([...selectedIndexes, sceneItems.length]); setDirty(true);
               }}>补加一场</Button>
             </div>
-            <div className="spirit-scene-ai-cards paper-list">{sceneItems.map((item, index) => <article key={index} className={`spirit-scene-ai-card ${selectedIndexes.includes(index) ? 'is-selected' : 'is-skipped'}`}>
+            <div className="spirit-scene-ai-cards paper-list">{sceneItems.map((item, index) => <article key={index} className={`spirit-scene-ai-card ${selectedIndexes.includes(index) ? 'is-selected' : 'is-skipped'} paper-card paper-card--surface paper-card--flat paper-list`}>
               <div className="spirit-scene-ai-card__head paper-header">
                 <Checkbox checked={selectedIndexes.includes(index)}
                   onChange={(event) => setSelectedIndexes(event.target.checked
@@ -193,12 +193,12 @@ function ChapterSceneAiDialogBody({
                 }}>移除</Button>}
               </div>
               <div className="spirit-scene-ai-grid paper-form-grid--ai-fields paper-list">
-                <label className="spirit-scene-ai-field paper-form-row--ai-field"><span>场景标题</span><Input value={item.title} onChange={(value) => updateSceneItem(index, { title: value })} placeholder="例如：雨夜潜入旧码头的货栈" /></label>
-                <label className="spirit-scene-ai-field paper-form-row--ai-field"><span>故事时间</span><Input value={item.storyTimeLabel ?? ''} onChange={(value) => updateSceneItem(index, { storyTimeLabel: value })} placeholder="可选，如：当晚子时" /></label>
+                <label className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>场景标题</span><Input value={item.title} onChange={(value) => updateSceneItem(index, { title: value })} placeholder="例如：雨夜潜入旧码头的货栈" /></label>
+                <label className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>故事时间</span><Input value={item.storyTimeLabel ?? ''} onChange={(value) => updateSceneItem(index, { storyTimeLabel: value })} placeholder="可选，如：当晚子时" /></label>
                 {(['povCharacter', 'primaryLocation'] as const).map((field) => {
                   const options = field === 'povCharacter' ? characterOptions : locationOptions;
                   const name = item[`${field}Name`];
-                  return <label key={field} className="spirit-scene-ai-field paper-form-row--ai-field"><span>{field === 'povCharacter' ? 'POV 人物' : '主要地点'}</span>
+                  return <label key={field} className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>{field === 'povCharacter' ? 'POV 人物' : '主要地点'}</span>
                     <Select value={item[`${field}Id`] ?? undefined} showClear style={{ width: '100%' }}
                       placeholder={name ? `建议：${name}（未关联档案）` : field === 'povCharacter' ? '选择已建档人物' : '选择已建档地点'}
                       onChange={(value) => { const id = typeof value === 'string' ? value : null; updateSceneItem(index, { [`${field}Id`]: id, [`${field}Name`]: options.find((opt) => opt.value === id)?.label ?? null }); }}>
@@ -206,15 +206,15 @@ function ChapterSceneAiDialogBody({
                     </Select></label>;
                 })}
               </div>
-              {scenePlanFieldMeta.filter(({ key }) => ['goal', 'outline', 'conflict', 'choice', 'consequence', 'nextHook'].includes(key)).map(({ key, label }) => <label key={key} className="spirit-scene-ai-field paper-form-row--ai-field">
+              {scenePlanFieldMeta.filter(({ key }) => ['goal', 'outline', 'conflict', 'choice', 'consequence', 'nextHook'].includes(key)).map(({ key, label }) => <label key={key} className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields">
                 <span>{key === 'outline' ? '情节大纲' : key === 'choice' ? '人物抉择' : label}</span>
                 <TextArea autosize={{ minRows: 2, maxRows: key === 'outline' ? 6 : key === 'goal' ? 5 : 4 }}
                   value={item[key] ?? ''} onChange={(value) => updateSceneItem(index, { [key]: value })} />
               </label>)}
             </article>)}</div>
-          </> : <div className="spirit-scene-ai-plan-form">
-            <div className="spirit-scene-ai-review-head paper-toolbar--center"><Title heading={6}>审阅场景计划草案</Title><Checkbox checked={activatePlan} onChange={(event) => setActivatePlan(Boolean(event.target.checked))}>应用后设为当前计划</Checkbox></div>
-            <div className="spirit-scene-ai-grid paper-form-grid--ai-fields paper-list">{scenePlanFieldMeta.map(({ key, label, multiline }) => <label key={key} className={`spirit-scene-ai-field ${key === 'outline' || key === 'goal' ? 'is-full' : ''} paper-form-row--ai-field`}>
+          </> : <div className="spirit-scene-ai-plan-form paper-list">
+            <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row"><Title heading={6}>审阅场景计划草案</Title><Checkbox checked={activatePlan} onChange={(event) => setActivatePlan(Boolean(event.target.checked))}>应用后设为当前计划</Checkbox></div>
+            <div className="spirit-scene-ai-grid paper-form-grid--ai-fields paper-list">{scenePlanFieldMeta.map(({ key, label, multiline }) => <label key={key} className={`spirit-scene-ai-field ${key === 'outline' || key === 'goal' ? 'is-full' : ''} paper-form-row--ai-field paper-list paper-list--fields`}>
               <span>{label}</span>{multiline ? <TextArea autosize={{ minRows: key === 'outline' ? 4 : 2, maxRows: 8 }}
                 value={planForm[key] ?? ''} onChange={(value) => { setPlanForm({ ...planForm, [key]: value }); setDirty(true); }} />
                 : <Input value={planForm[key] ?? ''} onChange={(value) => { setPlanForm({ ...planForm, [key]: value }); setDirty(true); }} />}
@@ -223,13 +223,13 @@ function ChapterSceneAiDialogBody({
           <section className="spirit-scene-ai-feedback-box paper-form-row--feedback"><AiInstructionInput label="不满意？写下修改意见让书灵按反馈重写（自动保留你已编辑的内容）" value={feedback} onChange={setFeedback} rows={3} disabled={Boolean(busyAction)}
             placeholder={isBreakdown ? '例如：把第二场和第三场合并，加强码头暗哨发现主角时的压迫感' : '例如：把冲突改得更克制，让主角主动设局而不是被动应对'} />
             <Button onClick={handleRegenerateWithFeedback} disabled={Boolean(busyAction) || !feedback.trim()}>按反馈重新生成</Button></section>
-        </div> : <div className="spirit-scene-ai-compose">
-          {isBreakdown && <div className="spirit-scene-ai-count-row paper-form-row--count paper-toolbar--center"><label htmlFor="chapter-scene-count">
+        </div> : <div className="spirit-scene-ai-compose paper-list">
+          {isBreakdown && <div className="spirit-scene-ai-count-row paper-form-row--count paper-toolbar--center paper-meta-row"><label htmlFor="chapter-scene-count">
             <Text strong>期望拆解场数</Text>
             <Text type="tertiary" size="small" style={{ display: 'block' }}>建议单章 2–4 场，每场带明确冲突与承接钩子（1–6 场）。</Text>
           </label>
             <InputNumber id="chapter-scene-count" min={1} max={6} value={count} onChange={(value) => setCount(typeof value === 'number' ? value : 3)} style={{ width: 110 }} /></div>}
-          <div className="spirit-scene-ai-compose-actions paper-toolbar--center">{activeDraft ? <Button theme="borderless" onClick={() => setFreshMode(false)}>返回已有待审草案</Button> : <span />}<Text type="tertiary">在上方递笺，结果先存为待审灵稿。</Text></div>
+          <div className="spirit-scene-ai-compose-actions paper-toolbar--center paper-meta-row">{activeDraft ? <Button theme="borderless" onClick={() => setFreshMode(false)}>返回已有待审草案</Button> : <span />}<Text type="tertiary">在上方递笺，结果先存为待审灵稿。</Text></div>
         </div>}
   </AiWorkflowSheet>;
 }

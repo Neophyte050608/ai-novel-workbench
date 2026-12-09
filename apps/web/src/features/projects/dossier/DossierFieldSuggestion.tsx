@@ -3,7 +3,7 @@ import { BookSpiritAvatar } from '../../../shared/ui/book-spirit';
 import type { useDossierFieldSuggestion } from './useDossierFieldSuggestion';
 
 export function DossierFieldSuggestion({ label, state }: { label: string; state: ReturnType<typeof useDossierFieldSuggestion> }) {
-  return <section className="spirit-dossier-suggestion" aria-label={`${label}书灵建议`} aria-busy={Boolean(state.busy)}>
+  return <section className="spirit-dossier-suggestion paper-list paper-list--sections" aria-label={`${label}书灵建议`} aria-busy={Boolean(state.busy)}>
     <header><BookSpiritAvatar size="sm" mood={state.busy === 'generate' ? 'writing' : state.error ? 'alert' : 'idle'} />
       <div><strong>书灵 · {label}</strong><p role="status">{state.busy === 'generate' ? '正在构思建议，原文保留在上方' : '先审阅灵稿，再落墨采用'}</p></div>
       <Button theme="borderless" size="small" disabled={Boolean(state.busy)} onClick={state.close} aria-label={`收起${label}建议`}>收起</Button>

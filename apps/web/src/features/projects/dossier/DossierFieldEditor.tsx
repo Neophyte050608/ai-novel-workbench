@@ -13,7 +13,7 @@ export function DossierFieldEditor({ fieldKey, value, saving, error, onChange, o
   const errorId = `${inputId}-error`;
   useEffect(() => { host.current?.querySelector<HTMLElement>('textarea, input, [role="combobox"]')?.focus({ preventScroll: true }); }, []);
   const accessibility = { id: inputId, 'aria-label': field.label, 'aria-invalid': Boolean(error), 'aria-describedby': error ? errorId : undefined };
-  return <section id={`dossier-field-${fieldKey}`} className="spirit-dossier-field-editor" aria-label={`编辑${field.label}`} ref={host}>
+  return <section id={`dossier-field-${fieldKey}`} className="spirit-dossier-field-editor paper-list" aria-label={`编辑${field.label}`} ref={host}>
     <div className="spirit-reading__label"><label htmlFor={inputId}>{field.label}</label><span className="spirit-reading__count">{Array.from(String(value ?? '')).length} 字</span></div>
     <div className="spirit-dossier-field-editor__body">
       {field.options ? <Select {...accessibility} value={String(value ?? '')} optionList={field.options} onChange={onChange} style={{ width: '100%' }} />
@@ -21,7 +21,7 @@ export function DossierFieldEditor({ fieldKey, value, saving, error, onChange, o
           : field.long ? <TextArea {...accessibility} value={String(value ?? '')} onChange={onChange} autosize={{ minRows: 3, maxRows: 12 }} />
             : <Input {...accessibility} value={String(value ?? '')} onChange={onChange} />}
       {error && <p id={errorId} role="alert" className="spirit-dossier-error">{error}</p>}
-      <div className="spirit-dossier-field-editor__actions paper-toolbar--center">
+      <div className="spirit-dossier-field-editor__actions paper-toolbar--center paper-meta-row">
         <Button theme="solid" size="small" loading={saving} disabled={saving} onClick={onSave}>保存此项</Button>
         <Button size="small" disabled={saving} onClick={onCancel}>取消</Button>
         <span>只保存这一项，其他卷宗内容保持原样</span>

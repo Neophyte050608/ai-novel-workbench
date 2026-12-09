@@ -26,7 +26,7 @@ export function ChapterSummaryPanel({ summaries, currentSummary, currentVersionI
     {summaries.length === 0 ? <EmptyState title="暂无章节摘要" description="可让书灵 AI 提炼章节摘要，也可手动新增或按规则从已确认场景摘要汇总。" /> : <div style={{ display: 'grid', gap: 10 }}>
       {summaries.map((summary) => <SummaryItem key={summary.id} summary={summary} currentSummaryId={currentSummary?.id} currentVersionId={currentVersionId} stamped={summary.id === stampedSummaryId} onEdit={() => onEdit(summary)} onAction={(action) => onAction(summary, action)} />)}
     </div>}
-    <div className="spirit-chapter-summary-actions">
+    <div className="spirit-chapter-summary-actions paper-list paper-list--compact">
       <Space wrap>
         {onOpenSummaryAi ? (
           <Button className="spirit-scene-ai-trigger" onClick={onOpenSummaryAi}>
@@ -46,7 +46,7 @@ function SummaryItem({ summary, currentSummaryId, currentVersionId, stamped, onE
   useEffect(() => { if (stamped) replayAnimation(markRef.current, spiritMotion.stamp); }, [stamped]);
   const confirmed = summary.canonStatus === 'confirmed';
   const archived = summary.canonStatus === 'archived';
-  return <article className={`spirit-memory-slip spirit-chapter-summary-paper ${archived ? 'is-archived' : confirmed ? 'is-canon' : 'is-draft'}`}>
+  return <article className={`spirit-memory-slip spirit-chapter-summary-paper ${archived ? 'is-archived' : confirmed ? 'is-canon' : 'is-draft'} paper-card paper-card--surface paper-card--flat paper-list paper-list--sections`}>
     <div style={{ minWidth: 0 }}>
       <Space wrap spacing={8}>
         {confirmed || archived ? <span ref={confirmed ? markRef : undefined} className="spirit-memory-slip__canon"><CanonMark status={summary.canonStatus} withLabel /></span> : <span className="spirit-memory-slip__draft-lamp"><span className="spirit-progress-dot is-missing" />草稿</span>}
