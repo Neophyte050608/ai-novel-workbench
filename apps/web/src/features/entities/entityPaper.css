@@ -84,10 +84,6 @@
   grid-template-columns: 96px minmax(0, 1fr);
 }
 
-.spirit-character-roster {
-  outline: none;
-}
-
 .spirit-character-roster:focus-visible {
   outline: 2px solid var(--spirit-gold);
   outline-offset: 4px;
@@ -184,7 +180,6 @@
   font: inherit;
   width: 100%;
   min-height: 30px;
-  text-align: left;
 }
 
 .spirit-entity-list .spirit-entity-tree-row button:hover {
@@ -504,10 +499,6 @@
 
 .spirit-character-inline-field > .semi-button, .spirit-location-inline-field > .semi-button, .spirit-location-summary-field > .semi-button {
   float: right;
-}
-
-.spirit-character-inline-field .spirit-reading, .spirit-location-inline-field .spirit-reading {
-  border-top: 0;
 }
 
 .spirit-character-state-node__head, .spirit-entity-child-card__head {
