@@ -118,10 +118,9 @@
 }
 
 .spirit-memory-slip {
-  transform: rotate(-0.3deg);
-  grid-template-columns: minmax(0, 1fr) auto;
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
   padding: 13px 14px;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .spirit-memory-slip.is-canon {
@@ -616,7 +615,7 @@
   gap: 16px;
 }
 
-.spirit-chapter-workspace .writing-flow-grid, .spirit-chapter-workspace .book-spirit-empty, .spirit-scene-resource-paper .spirit-memory-slip {
+.spirit-chapter-workspace .writing-flow-grid, .spirit-chapter-workspace .book-spirit-empty {
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -783,7 +782,7 @@
   color: var(--spirit-ink);
 }
 
-.spirit-scene-slip, .spirit-memory-slip, .spirit-chapter-main-card .spirit-manuscript-sheet, .spirit-chapter-row, .spirit-underline-tab, .spirit-scene-resource-paper {
+.spirit-scene-slip, .spirit-chapter-main-card .spirit-manuscript-sheet, .spirit-chapter-row, .spirit-underline-tab, .spirit-scene-resource-paper {
   position: relative;
 }
 
@@ -952,7 +951,6 @@
 
 .spirit-chapter-summary-paper, .spirit-chapter-version-paper {
   padding: 14px 18px;
-  grid-template-columns: minmax(0, 1fr);
   background: var(--spirit-paper);
 }
 
