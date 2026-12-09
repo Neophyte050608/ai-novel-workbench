@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test';
 import { HttpException, NotFoundException } from '@nestjs/common';
 import { lastValueFrom, toArray } from 'rxjs';
 import { PrismaClient } from '@prisma/client';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { GenerationProgressService, type GenerationProgress } from './generation-progress.service';
 import { GenerationProgressBus } from './generation-progress-bus';
 import { GenerationProgressController } from './generation.controller';
@@ -230,6 +231,8 @@ test('50 full-text deltas make zero transactions or reads and success includes a
     service.emitDelta(taskId, '文'.repeat(n));
     latencies.push(performance.now() - start);
   }
+  assert.equal(counts.transactions - before.transactions, 0);
+  assert.equal(counts.progressWrites - before.progressWrites, 0);
   assert.deepEqual(counts, before);
   assert.equal(observed.states.length, 51);
   assert.equal(observed.states.at(-1)!.text, '文'.repeat(50));
@@ -676,6 +679,58 @@ test('get recovers a committed terminal after enrichment failure and completes t
 });
 
 if (process.env.T02_TEST_DATABASE_URL) {
+  test('PostgreSQL 50 emitDelta calls make zero transactions and zero generation event writes', async (t) => {
+    const prisma = new PrismaService({ datasourceUrl: process.env.T02_TEST_DATABASE_URL });
+    const bus = new GenerationProgressBus<GenerationProgress>();
+    const counts = { transactions: 0, eventWrites: 0 };
+    const writeMethods = new Set(['create', 'createMany', 'createManyAndReturn', 'update', 'updateMany', 'updateManyAndReturn', 'upsert', 'delete', 'deleteMany']);
+    // Observe calls while forwarding every operation to the real PostgreSQL client.
+    const client = new Proxy(prisma, {
+      get(target, key) {
+        if (key === 'generationEvent') return new Proxy(target.generationEvent, {
+          get(delegate, method) {
+            const value = Reflect.get(delegate, method);
+            if (typeof value !== 'function') return value;
+            return (...args: unknown[]) => {
+              if (writeMethods.has(String(method))) counts.eventWrites++;
+              return Reflect.apply(value, delegate, args);
+            };
+          },
+        });
+        const value = Reflect.get(target, key);
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => {
+          if (key === '$transaction') counts.transactions++;
+          return Reflect.apply(value, target, args);
+        };
+      },
+    });
+    const service = new GenerationProgressService(client, undefined, undefined, bus);
+    let taskId: string | undefined;
+    t.after(async () => {
+      bus.onModuleDestroy();
+      if (taskId) await prisma.generationTask.delete({ where: { id: taskId } });
+      await prisma.$disconnect();
+    });
+    ({ taskId } = await service.create(null, 'generateProjectProfile', {}));
+    await service.update(taskId, { status: 'running' });
+    const observed = observe(await service.stream(null, taskId));
+    const before = await prisma.generationEvent.findMany({ where: { taskId } });
+    await client.generationEvent.update({ where: { id: before[0].id }, data: { type: before[0].type } });
+    assert.ok(counts.transactions > 0, 'setup must execute real transactions');
+    assert.equal(counts.eventWrites, 1, 'observer must count a real event write');
+    counts.transactions = 0;
+    counts.eventWrites = 0;
+    for (let n = 1; n <= 50; n++) service.emitDelta(taskId, '数据库流式'.repeat(n));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(counts.transactions, 0);
+    assert.equal(counts.eventWrites, 0);
+    assert.deepEqual(await prisma.generationEvent.findMany({ where: { taskId } }), before);
+    assert.equal(observed.states.length, 51);
+    assert.equal(observed.states.at(-1)!.text, '数据库流式'.repeat(50));
+    t.diagnostic('real PostgreSQL: deltas=50, prisma.$transaction=0, GenerationEvent writes=0');
+  });
+
   async function pgFixture(t: TestContext) {
     const prisma = new PrismaClient({ datasources: { db: { url: process.env.T02_TEST_DATABASE_URL } } });
     let failDraftRead = false;

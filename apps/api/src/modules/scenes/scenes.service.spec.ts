@@ -95,52 +95,6 @@ function createPrismaStub() {
   return { data: { scenes, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs }, prisma };
 }
 
-async function testBatchContextReadsMatchSingleReads() {
-  const { prisma, data } = createPrismaStub();
-  const service = new ScenesService(prisma as any);
-  const scenes = ['current', 'confirmed', 'draft', 'missing'].map((id, index) => ({
-    id, chapterId: 'chapter-1', currentPlanId: index < 2 ? 'current-plan' : null,
-    currentVersionId: index < 2 ? 'version-1' : null,
-  }));
-  const plan = (id: string, sceneId: string, canonStatus: string, age: number, extras = {}) => ({
-    id, sceneId, canonStatus, projectId: 'project-1', chapterId: 'chapter-1', deletedAt: null,
-    createdAt: new Date(age), ...extras,
-  });
-  data.scenePlans.push(
-    plan('current-plan', 'current', 'draft', 1),
-    plan('newer-confirmed', 'current', 'confirmed', 3),
-    plan('confirmed-old', 'confirmed', 'confirmed', 1),
-    plan('confirmed-new', 'confirmed', 'confirmed', 2),
-    plan('draft-newer', 'confirmed', 'draft', 4),
-    plan('draft-only', 'draft', 'draft', 1),
-    plan('archived', 'draft', 'archived', 4),
-    plan('deleted', 'draft', 'confirmed', 5, { deletedAt: new Date() }),
-    plan('foreign', 'draft', 'confirmed', 6, { projectId: 'project-2' }),
-  );
-  data.sceneVersions.push({
-    id: 'version-1', sceneId: 'current', projectId: 'project-1', chapterId: 'chapter-1', deletedAt: null, content: '正文',
-  });
-  const expectedPlans = await Promise.all(scenes.map((scene) => service.findPlanForContext('project-1', scene)));
-  const expectedVersions = await Promise.all(scenes.map((scene) => service.findCurrentVersionForContext('project-1', scene)));
-  let plans = 0, versions = 0;
-  const readPlans = prisma.scenePlan.findMany, readVersions = prisma.sceneVersion.findMany;
-  prisma.scenePlan.findMany = async (args) => { plans++; return readPlans(args); };
-  prisma.sceneVersion.findMany = async (args) => { versions++; return readVersions(args); };
-  const planMap = await service.listPlansForContext('project-1', 'chapter-1', scenes);
-  const versionMap = await service.listCurrentVersionsForContext('project-1', 'chapter-1', scenes);
-  scenes.forEach((scene, index) => {
-    assert.deepEqual(planMap.get(scene.id) ?? null, expectedPlans[index]);
-    assert.deepEqual(versionMap.get(scene.id) ?? null, expectedVersions[index]);
-  });
-  assert.equal(plans, 1);
-  assert.equal(versions, 1);
-  await service.listPlansForContext('project-1', 'chapter-1', []);
-  await service.listCurrentVersionsForContext('project-1', 'chapter-1', []);
-  await service.listCurrentVersionsForContext('project-1', 'chapter-1', [{ id: 'missing', currentVersionId: null }]);
-  assert.equal(plans, 1);
-  assert.equal(versions, 1);
-}
-
 async function testChildReadsRejectSoftDeletedParentScene() {
   const { prisma } = createPrismaStub();
   const service = new ScenesService(prisma as any);
@@ -338,7 +292,6 @@ async function testHandoffLifecycleActions() {
 async function run() {
   await testAggregatedProfilesUseTransactionAndBoundParameters();
   await testChapterBatchReadsRespectClientAndFilters();
-  await testBatchContextReadsMatchSingleReads();
   await testChildReadsRejectSoftDeletedParentScene();
   await testActivatePlanRequiresSameScene();
   await testProfileReportsReadiness();

@@ -203,14 +203,6 @@ export class ScenesService {
     return confirmed ?? this.prisma.scenePlan.findFirst({ where: { ...where, canonStatus: 'draft' }, orderBy: latestOrderBy });
   }
 
-  findActiveVersionContent(projectId: string, scene: Pick<SceneBoundary, 'chapterId' | 'id' | 'currentVersionId'>) {
-    if (!scene.currentVersionId) return null;
-    return this.prisma.sceneVersion.findFirst({
-      where: { projectId, chapterId: scene.chapterId, sceneId: scene.id, id: scene.currentVersionId, deletedAt: null },
-      select: { content: true },
-    });
-  }
-
   findCurrentVersionForContext(projectId: string, scene: Pick<SceneBoundary, 'chapterId' | 'id' | 'currentVersionId'>) {
     if (!scene.currentVersionId) return null;
     return this.prisma.sceneVersion.findFirst({
@@ -258,48 +250,6 @@ export class ScenesService {
       where: { projectId, chapterId, sceneId: { in: sceneIds }, canonStatus: 'confirmed', deletedAt: null },
       orderBy: latestOrderBy,
     });
-  }
-
-  async listPlansForContext(projectId: string, chapterId: string, scenes: Array<Pick<SceneBoundary, 'id' | 'currentPlanId'>>) {
-    const result = new Map<string, Awaited<ReturnType<ScenesService['findPlanForContext']>>>();
-    if (!scenes.length) return result;
-    const plans = await this.prisma.scenePlan.findMany({
-      where: { projectId, chapterId, sceneId: { in: scenes.map((scene) => scene.id) }, deletedAt: null, canonStatus: { not: 'archived' } },
-      orderBy: latestOrderBy,
-    });
-    const byScene = new Map<string, typeof plans>();
-    for (const plan of plans) {
-      const candidates = byScene.get(plan.sceneId) ?? [];
-      candidates.push(plan);
-      byScene.set(plan.sceneId, candidates);
-    }
-    for (const scene of scenes) {
-      const candidates = byScene.get(scene.id) ?? [];
-      const picked = candidates.find((plan) => plan.id === scene.currentPlanId)
-        ?? candidates.find((plan) => plan.canonStatus === 'confirmed')
-        ?? candidates.find((plan) => plan.canonStatus === 'draft');
-      if (picked) result.set(scene.id, picked);
-    }
-    return result;
-  }
-
-  async listCurrentVersionsForContext(projectId: string, chapterId: string, scenes: Array<Pick<SceneBoundary, 'id' | 'currentVersionId'>>) {
-    const result = new Map<string, NonNullable<Awaited<ReturnType<ScenesService['findCurrentVersionForContext']>>>>();
-    const versionIds = scenes.map((scene) => scene.currentVersionId).filter((id): id is string => Boolean(id));
-    if (!versionIds.length) return result;
-    const versions = await this.prisma.sceneVersion.findMany({
-      where: { projectId, chapterId, id: { in: versionIds }, deletedAt: null },
-      select: { id: true, sceneId: true, content: true, wordCount: true, source: true, changeSummary: true, createdAt: true, updatedAt: true },
-    });
-    const byKey = new Map(versions.map((version) => [`${version.sceneId}:${version.id}`, version]));
-    for (const scene of scenes) {
-      const matched = byKey.get(`${scene.id}:${scene.currentVersionId}`);
-      if (matched) {
-        const { sceneId: _sceneId, ...version } = matched;
-        result.set(scene.id, version);
-      }
-    }
-    return result;
   }
 
   async getScene(projectId: string, sceneId: string) {

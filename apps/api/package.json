@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "nest start --watch",
-    "start": "nest start",
+    "dev": "pnpm --filter @ai-novel/shared-types build && nest start --watch",
+    "start": "pnpm --filter @ai-novel/shared-types build && nest start",
     "build": "nest build",
     "typecheck": "tsc --noEmit",
     "lint": "echo \"TODO: configure eslint for api\"",

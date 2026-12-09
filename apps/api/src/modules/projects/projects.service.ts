@@ -46,7 +46,7 @@ export class ProjectsService {
 
   getActiveProjectForContext(projectId: string, selection: Prisma.Project$generatedDraftsArgs, client: Prisma.TransactionClient = this.prisma) {
     return client.project.findFirst({
-      where: { id: projectId, deletedAt: null }, relationLoadStrategy: 'join', include: { generatedDrafts: selection },
+      where: { id: projectId, deletedAt: null }, include: { generatedDrafts: selection },
     });
   }
 

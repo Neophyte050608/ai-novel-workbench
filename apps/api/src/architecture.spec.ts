@@ -30,7 +30,7 @@ function assertAcyclic(graph: Graph) {
 test('backend source files and business modules have acyclic dependencies', () => {
   const root = __dirname;
   const sourceFiles = ts.sys.readDirectory(root, ['.ts'], undefined, ['**/*.ts']).filter((file) => !file.endsWith('.spec.ts'));
-  const sourcePaths = new Set(sourceFiles);
+  const sourcePaths = new Set(sourceFiles.map((file) => resolve(file)));
   const files: Graph = new Map();
   const modules: Graph = new Map();
   const moduleName = (path: string) => path.split(sep)[0] === 'modules' ? path.split(sep)[1] : undefined;
@@ -51,6 +51,7 @@ test('backend source files and business modules have acyclic dependencies', () =
   }
 
   assert.ok(files.size > 0 && modules.size > 0, 'expected to resolve backend dependencies');
+  console.log(`backend dependency graph: files=${files.size}, modules=${modules.size}`);
   assertAcyclic(files);
   assertAcyclic(modules);
 });
