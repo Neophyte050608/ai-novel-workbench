@@ -61,17 +61,17 @@ export function ChapterBodyPanel({ content, setContent, changeSummary, setChange
           </div>
         ) : null}
       </div>
-      <div className="spirit-manuscript-sheet__editor">
+      <div className="spirit-manuscript-sheet__editor paper-list--fields">
         <Text id="chapter-body-content-help" className="spirit-chapter-visually-hidden">这里是读者最终看到的章节正文。保存会生成新的章节版本，不会覆盖历史版本。</Text>
         <SpiritSelectionSurface originalText={content} onPolish={onOpenChapterVersionAi} onSummary={onOpenChapterSummaryAi}>
           <textarea id="chapter-body-content" aria-label="章节正文" className="spirit-manuscript-textarea" value={content} onChange={(event) => setContent(event.target.value)} aria-describedby="chapter-body-content-help" style={textareaStyle('52vh')} />
         </SpiritSelectionSurface>
       </div>
-      <div className="spirit-inkstone-bar paper-list paper-list--sections paper-toolbar--center">
-        <div className="spirit-inkstone-bar__summary">
+      <div className="spirit-inkstone-bar paper-list paper-list--sections paper-toolbar--center paper-meta-row">
+        <div className="spirit-inkstone-bar__summary paper-list--fields">
           <input id="chapter-version-summary" aria-label="版本说明（可选）" placeholder="本次修改说明（可选）" value={changeSummary} onChange={(event) => setChangeSummary(event.target.value)} style={inputStyle} />
         </div>
-        <div className="spirit-inkstone-bar__actions paper-header paper-meta-row paper-list--sections paper-toolbar--center">
+        <div className="spirit-inkstone-bar__actions paper-header paper-meta-row paper-list--fields paper-list--sections paper-toolbar--center">
           <Checkbox checked={saveAndActivate} onChange={(event) => setSaveAndActivate(Boolean(event.target.checked))}>保存后设为当前章节正文</Checkbox>
           <SpiritPrimaryButton loading={saving} onClick={onSave}>保存为新章节版本</SpiritPrimaryButton>
         </div>

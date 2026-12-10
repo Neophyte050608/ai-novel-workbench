@@ -129,7 +129,7 @@ function ChapterSceneAiDialogBody({
   return <AiWorkflowSheet title={dialogTitle} visible projectId={projectId} contextLabel="场景策划 · 灵光待审"
     streaming={stream.active} closeDisabled={Boolean(busyAction)} dirty={dirty} onCancel={onClose}
     previewLoading={workflow.previewLoading} previewError={workflow.previewError} onRetryPreview={workflow.reloadPreview}
-    bannerClassName="spirit-scene-ai-banner paper-card--ai-banner paper-list--sections"
+    bannerClassName="spirit-scene-ai-banner paper-card--ai-banner paper-list--sections paper-toolbar--center"
     banner={{ mood: stream.active ? 'writing' : showReviewView ? 'draft' : 'idle',
       badges: <><SpiritSealTag tone="lilac">{isBreakdown ? '章节拆解场景' : '单场写作计划'}</SpiritSealTag>
         {showReviewView && <SpiritSealTag tone="gold">待审阅草案</SpiritSealTag>}{dirty && <SpiritSealTag tone="cinnabar">有未保存修改</SpiritSealTag>}</>,

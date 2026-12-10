@@ -72,7 +72,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
           const selected = scene.chapterId === selectedChapterId && scene.id === selectedSceneId;
           const subline = scene.goal || scene.storyTimeLabel || '未填写场景目标';
           return <button type="button" key={scene.id} className={`spirit-scene-index-row ${selected ? 'is-active' : ''} paper-card paper-card--flat paper-list paper-list-item`} onClick={() => onSelectChapterScene?.(scene.chapterId, scene.id)}>
-            <span className="spirit-scene-index-row__head paper-header paper-list--compact">
+            <span className="spirit-scene-index-row__head paper-header paper-list--fields paper-list--compact">
               <span className="spirit-scene-index-row__title" title={scene.title || `场景 #${scene.orderIndex}`}>#{scene.orderIndex} {scene.title || '未命名场景'}</span>
               <span className="spirit-scene-index-row__status paper-meta-row--label">{sceneIndexStatusLabel(scene.status)}</span>
             </span>
@@ -100,7 +100,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
           const isCollapsed = searching ? false : collapsed[key] ?? key !== selectedVolumeKey;
           return <section key={key} className="spirit-chapter-group paper-list paper-list--rows">
             <button type="button" className="spirit-chapter-group__head paper-list paper-list-item" onClick={() => setCollapsed((current) => ({ ...current, [key]: !isCollapsed }))} aria-expanded={!isCollapsed}>
-              <span className="spirit-chapter-group__title paper-section-title">{group.title}</span>
+              <span className="spirit-chapter-group__title paper-section-title paper-list--fields">{group.title}</span>
               <span className="spirit-chapter-group__meta paper-meta-row--label">{groupMeta(group)}</span>
               <span className="spirit-chapter-group__bar"><span style={{ width: `${group.chapters.length ? Math.round((group.withCurrent / group.chapters.length) * 100) : 0}%` }} /></span>
               {isCollapsed ? <IconChevronRight /> : <IconChevronDown />}
@@ -113,8 +113,8 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
                 return <button type="button" key={chapter.id} ref={(el) => { rowRefs.current[chapter.id] = el; }} className={`spirit-chapter-row ${selected ? 'is-active' : ''} ${blocked ? 'is-blocked' : ''} ${chapter.id === numericMatch ? 'is-query-hit' : ''} paper-list-item paper-list paper-list--compact`} onClick={() => onSelectChapter(chapter.id)}>
                   <span className="spirit-chapter-row__no">{chapter.orderIndex}</span>
                   <span className="spirit-chapter-row__body paper-list">
-                    <span className="spirit-chapter-row__title paper-section-title" title={chapter.title}>{chapter.title}</span>
-                    <span className="spirit-chapter-row__sub paper-meta-row--label" title={chapterSubline(chapter)}>{chapterSubline(chapter)}</span>
+                    <span className="spirit-chapter-row__title paper-section-title paper-list--fields" title={chapter.title}>{chapter.title}</span>
+                    <span className="spirit-chapter-row__sub paper-meta-row--label paper-list--fields" title={chapterSubline(chapter)}>{chapterSubline(chapter)}</span>
                   </span>
                   <span className="spirit-chapter-row__right paper-list">
                     <span className={`spirit-chapter-row__status ${chapter.currentVersionId ? 'is-current' : 'is-draft'}`}>{chapter.currentVersionId ? '正文' : '待写'}</span>
@@ -158,7 +158,7 @@ export function ChapterHeader({ chapter, hasVersion, progress, onEdit, onDelete,
         </Popconfirm>
       </Space>
     </section>
-    <div role="tablist" aria-label="章节详情" className="spirit-chapter-tabs paper-meta-row">
+    <div role="tablist" aria-label="章节详情" className="spirit-chapter-tabs paper-meta-row paper-list--fields">
       {([['flow', '写作流'], ['body', '章节正文'], ['summaries', '章节摘要'], ['versions', '版本记录'], ['overview', '概览']] as const)
         .map(([key, label]) => <button key={key} id={`chapter-tab-${key}`} role="tab" aria-selected={tab === key}
           aria-controls={`chapter-panel-${key}`} className="spirit-underline-tab paper-section-title" onClick={() => onTabChange(key)}>{label}</button>)}

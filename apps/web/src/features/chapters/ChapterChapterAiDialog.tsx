@@ -176,7 +176,7 @@ function ChapterChapterAiDialogBody({
         </SpiritPrimaryButton></Space>
     </div> : null}>
     <div className="spirit-scene-ai-shell paper-form-grid--ai-body paper-list paper-list--sections">
-      <div className="spirit-scene-ai-banner paper-card--ai-banner paper-list--sections"><BookSpiritAvatar size="sm" mood={stream.active ? 'writing' : inReview ? 'draft' : 'idle'} />
+      <div className="spirit-scene-ai-banner paper-card--ai-banner paper-list--sections paper-toolbar--center"><BookSpiritAvatar size="sm" mood={stream.active ? 'writing' : inReview ? 'draft' : 'idle'} />
         <div><Space wrap spacing={8}><SpiritSealTag tone="lilac">{isVersion ? '章节正文助手' : '章节摘要提炼'}</SpiritSealTag><Text strong>{chapter.title || `第 ${chapter.orderIndex} 章`}</Text>
           <SpiritSealTag tone={hasCurrentVersion ? 'jade' : 'gold'}>{isVersion ? hasCurrentVersion ? `当前正文约 ${currentVersionWords} 字` : '暂无激活正文' : hasCurrentVersion ? '已激活章节正文' : '无章节正文'}</SpiritSealTag>
           {!isVersion && <SpiritSealTag tone={confirmedSceneSummaryCount > 0 ? 'jade' : 'gold'}>已确认场景摘要 {confirmedSceneSummaryCount} 份</SpiritSealTag>}
@@ -184,10 +184,10 @@ function ChapterChapterAiDialogBody({
           ? '生成结果先存为待审草案；采纳后新建章节正文版本，原有历史版本完整保留。'
           : '只总结当前已写正文与已确认场景摘要中的既成事实；采纳后落为 draft 草稿，确认后才成为后续章节正史上下文。'}</Text></div>
       </div>
-      {hasDirtyBody && <div className="spirit-scene-ai-canon-note paper-list--records paper-card--inset" role="status"><SpiritSealTag tone="gold">本地未保存改动</SpiritSealTag><Text size="small" type="secondary">{isVersion
+      {hasDirtyBody && <div className="spirit-scene-ai-canon-note paper-list--records paper-card--inset paper-toolbar--center" role="status"><SpiritSealTag tone="gold">本地未保存改动</SpiritSealTag><Text size="small" type="secondary">{isVersion
         ? '章节正文编辑器中还有未保存的本地改动。书灵读取的是「已保存并激活的章节正文」，建议先点击「保存为新章节版本」再衔接或润色，以免遗漏刚写的内容。'
         : '章节正文编辑器中有未保存改动；书灵仅依据已保存激活的章节正文与已确认场景摘要进行提炼。'}</Text></div>}
-      {justApplied ? <section className="spirit-scene-ai-next-step paper-card--next-step paper-list--sections"><BookSpiritAvatar size="sm" mood="draft" /><div><Title heading={6}>章节正文已写入新版本</Title>
+      {justApplied ? <section className="spirit-scene-ai-next-step paper-card--next-step paper-list--sections paper-toolbar--center"><BookSpiritAvatar size="sm" mood="draft" /><div><Title heading={6}>章节正文已写入新版本</Title>
         <Text type="tertiary" size="small">趁着这一章刚收束完稿，可以让书灵读取当前章节正文与已确认场景摘要，直接提炼一份章节摘要草稿，供下一章承接上下文。</Text>
         <Space wrap><SpiritPrimaryButton onClick={() => onSwitchMode('chapter_summary')}>顺手 AI 提炼本章摘要</SpiritPrimaryButton><Button onClick={onClose}>返回章节正文</Button></Space>
       </div></section> : showStreamView ? <StreamingPreview title={isVersion ? '章节正文生成' : '章节摘要提炼'}
@@ -210,7 +210,7 @@ function ChapterChapterAiDialogBody({
             <div className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>章节正文内容</span><textarea aria-label="章节正文草案内容" className="spirit-scene-ai-prose-textarea paper-form-row--prose paper-card paper-card--flat paper-section-title" value={versionForm.content}
               onChange={(event) => { setVersionForm({ ...versionForm, content: event.target.value }); setDirty(true); }} rows={18} /></div>
           </> : <>
-            <div className="spirit-scene-ai-canon-note paper-list--records paper-card--inset"><SpiritSealTag tone="gold">草稿保护</SpiritSealTag><Text size="small" type="secondary">采纳后会写入为草稿态（draft）章节摘要，不会自动设为已确认正史，也不会自动写入长期记忆册。请在章节摘要列表核对后手动确认。</Text></div>
+            <div className="spirit-scene-ai-canon-note paper-list--records paper-card--inset paper-toolbar--center"><SpiritSealTag tone="gold">草稿保护</SpiritSealTag><Text size="small" type="secondary">采纳后会写入为草稿态（draft）章节摘要，不会自动设为已确认正史，也不会自动写入长期记忆册。请在章节摘要列表核对后手动确认。</Text></div>
             <div className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>章节摘要正文</span>
               <TextArea autosize={{ minRows: 4, maxRows: 10 }} value={summaryForm.summary}
                 onChange={(value) => { setSummaryForm({ ...summaryForm, summary: value }); setDirty(true); }} placeholder="浓缩概括本章推进与结果" />
@@ -222,7 +222,7 @@ function ChapterChapterAiDialogBody({
           <section className="spirit-scene-ai-feedback-box paper-form-row--feedback"><AiInstructionInput label={isVersion ? '不满意？按反馈重写这份章节正文' : '不满意？按反馈重新提炼本章摘要'} value={feedback} onChange={setFeedback} rows={2}
             placeholder={isVersion ? '例如：第一场到第二场的转场再自然一点；结尾留白不要太直白，压住人物情绪。' : '例如：补充主角和内线关系的转折，把未在正文写明的推测删掉。'} />
             <Button onClick={handleRegenerateWithFeedback} disabled={Boolean(busyAction) || !feedback.trim()}>{isVersion ? '按反馈重写本章正文' : '按反馈重新提炼'}</Button></section>
-        </div> : !isVersion && !canSummarize ? <section className="spirit-scene-ai-next-step paper-card--next-step paper-list--sections"><BookSpiritAvatar size="sm" mood="idle" /><div><Title heading={6}>当前还缺少可提炼的章节素材</Title>
+        </div> : !isVersion && !canSummarize ? <section className="spirit-scene-ai-next-step paper-card--next-step paper-list--sections paper-toolbar--center"><BookSpiritAvatar size="sm" mood="idle" /><div><Title heading={6}>当前还缺少可提炼的章节素材</Title>
           <Text type="tertiary" size="small">AI 提炼章节摘要至少需要「已激活的章节正文」或「至少 1 份已确认的场景摘要」。请先装配/保存章节正文，或让书灵起草本章正文。</Text>
           <Space wrap><SpiritPrimaryButton onClick={() => onSwitchMode('chapter_version')}>先去 AI 起草章节正文</SpiritPrimaryButton><Button onClick={onClose}>返回章节面板</Button></Space>
         </div></section> : <div className="spirit-scene-ai-compose paper-list paper-list--sections">

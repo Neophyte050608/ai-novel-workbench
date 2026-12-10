@@ -15,7 +15,7 @@ const { Title, Text, Paragraph } = Typography;
 const sceneTabs: SceneDetailTab[] = ['plan', 'version', 'summary', 'handoff'];
 
 export function ChapterFlowPanel({ sceneList, sceneResourcePanel, assemblyActions }: { sceneList: ReactNode; sceneResourcePanel: ReactNode; assemblyActions?: ReactNode }) {
-  return <div className="writing-flow-grid paper-list"><div>{sceneList}</div><div>{sceneResourcePanel}</div>{assemblyActions}</div>;
+  return <div className="writing-flow-grid paper-list paper-list--sections"><div>{sceneList}</div><div>{sceneResourcePanel}</div>{assemblyActions}</div>;
 }
 
 export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes, allScenes, profiles, selectedScene, selectedSceneProfile, sceneTab, setSceneTab, sceneFilter, setSceneFilter, plans, versions, summaries, handoffs, inlineEditor, stampedResourceId, hasPendingBreakdownDraft, hasPendingScenePlanDraft, hasPendingSceneVersionDraft, hasPendingSceneSummaryDraft, hasPendingSceneHandoffDraft, onAiBreakdownChapter, onAiGenerateScenePlan, onAiGenerateSceneVersion, onAiGenerateSceneRecap, onSelectScene, onCreateScene, onEditScene, onDeleteScene, onCreateResource, onEditResource, onDeleteResource, onActivateResource, onLifecycle, projectId, chapterId }: {
@@ -57,7 +57,7 @@ export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes
   onLifecycle: (kind: 'summary' | 'handoff', item: SceneSummary | SceneHandoff, action: 'confirm' | 'archive' | 'restore') => void;
 }) {
   return <ChapterFlowPanel
-    sceneList={<section className="scene-list-card spirit-scene-strip-card spirit-scene-workbench paper-card--flat" aria-label="本章场景">
+    sceneList={<section className="scene-list-card spirit-scene-strip-card spirit-scene-workbench paper-card--flat paper-list paper-list--fields paper-list--sections" aria-label="本章场景">
       <div className="spirit-scene-filter-row paper-toolbar--center paper-meta-row paper-list--compact">
         <div className="spirit-scene-filter-chips paper-meta-row paper-list--fields" role="group" aria-label="场景筛选">
           <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'all'} onClick={() => setSceneFilter('all')}>全部</Button>
@@ -71,14 +71,14 @@ export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes
           <Button size="small" className="spirit-scene-create" theme="borderless" onClick={onCreateScene}>新增场景</Button>
         </Space>
       </div>
-      {loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={3} />} loading /> : allScenes.length === 0 ? <EmptyState title="暂无场景" description="可以请书灵按章纲拆解场景，或手动添加第一个场景开始写计划、正文、摘要和交接。" action={<Space wrap>{onAiBreakdownChapter ? <SpiritPrimaryButton onClick={onAiBreakdownChapter}>{hasPendingBreakdownDraft ? '审阅拆场草案' : 'AI 拆解本章场景'}</SpiritPrimaryButton> : null}<Button theme={onAiBreakdownChapter ? 'light' : 'solid'} type="primary" icon={<IconPlus />} onClick={onCreateScene}>新增场景</Button></Space>} /> : scenes.length === 0 ? <EmptyState title="当前筛选无结果" description="切回全部场景继续查看。" action={<Button theme="light" type="primary" onClick={() => setSceneFilter('all')}>查看全部场景</Button>} /> : <div className="spirit-scene-paper-strip">
+      {loading ? <Skeleton placeholder={<Skeleton.Paragraph rows={3} />} loading /> : allScenes.length === 0 ? <EmptyState title="暂无场景" description="可以请书灵按章纲拆解场景，或手动添加第一个场景开始写计划、正文、摘要和交接。" action={<Space wrap>{onAiBreakdownChapter ? <SpiritPrimaryButton onClick={onAiBreakdownChapter}>{hasPendingBreakdownDraft ? '审阅拆场草案' : 'AI 拆解本章场景'}</SpiritPrimaryButton> : null}<Button theme={onAiBreakdownChapter ? 'light' : 'solid'} type="primary" icon={<IconPlus />} onClick={onCreateScene}>新增场景</Button></Space>} /> : scenes.length === 0 ? <EmptyState title="当前筛选无结果" description="切回全部场景继续查看。" action={<Button theme="light" type="primary" onClick={() => setSceneFilter('all')}>查看全部场景</Button>} /> : <div className="spirit-scene-paper-strip paper-toolbar--center">
         {scenes.map((scene, index) => <span key={scene.id} className="spirit-scene-paper-node"><SceneCard scene={scene} selected={scene.id === selectedScene?.id} profile={profiles[scene.id]} onClick={() => onSelectScene(scene.id)} />{index < scenes.length - 1 ? <SceneConnector solid={Boolean(profiles[scene.id]?.latestHandoff)} /> : null}</span>)}
       </div>}
     </section>}
-    sceneResourcePanel={<section className="scene-detail-card spirit-scene-paper-detail paper-card paper-card--flat" aria-label="当前场景详情">
-      {!selectedScene ? (allScenes.length > 0 ? <EmptyState title="未选择场景" description="从场景列表选择场景。" /> : null) : <div>
+    sceneResourcePanel={<section className="scene-detail-card spirit-scene-paper-detail paper-card paper-card--flat paper-list--fields" aria-label="当前场景详情">
+      {!selectedScene ? (allScenes.length > 0 ? <EmptyState title="未选择场景" description="从场景列表选择场景。" /> : null) : <div className="paper-list paper-list--sections">
         <div className="spirit-scene-paper-detail__head paper-header paper-list--sections paper-toolbar--center">
-          <div className="spirit-scene-paper-detail__title">
+          <div className="spirit-scene-paper-detail__title paper-list--fields">
             <Title heading={5} className="spirit-serif-heading" style={{ margin: 0 }}>#{selectedScene.orderIndex} {selectedScene.title || '未命名场景'}</Title>
             {selectedScene.goal && selectedScene.goal !== selectedSceneProfile?.currentPlan?.goal ? <Paragraph className="spirit-scene-goal" style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{selectedScene.goal}</Paragraph> : null}
           </div>
@@ -95,7 +95,7 @@ export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes
           <span><i>当前计划</i>{selectedSceneProfile?.currentPlan ? planLabel(selectedSceneProfile.currentPlan) : '待整理'}</span>
           <span><i>当前正文</i>{selectedSceneProfile?.currentVersion ? '已写入' : '待写'}</span>
         </div>
-        <div role="tablist" aria-label="场景详情" className="spirit-scene-tabs spirit-writing-stage-tabs paper-meta-row">
+        <div role="tablist" aria-label="场景详情" className="spirit-scene-tabs spirit-writing-stage-tabs paper-meta-row paper-list--fields">
           {sceneTabs.map((tab) => <button key={tab} id={`scene-tab-${tab}`} role="tab" aria-selected={sceneTab === tab} aria-controls={`scene-panel-${tab}`} className="spirit-underline-tab paper-section-title" onClick={() => setSceneTab(tab)}>{sceneTabLabel(tab)}</button>)}
         </div>
         <div id={`scene-panel-${sceneTab}`} role="tabpanel" aria-labelledby={`scene-tab-${sceneTab}`} className="spirit-scene-resource-paper">
@@ -148,7 +148,7 @@ function ScenePlanPanel({ plans, currentPlanId, hasPendingDraft, onAiGenerate, o
     createLabel="新增计划"
     extraAction={onAiGenerate ? <Button size="small" className="spirit-scene-ai-trigger" onClick={onAiGenerate}>{hasPendingDraft ? '审阅计划草案' : currentPlanId ? 'AI 细化计划' : 'AI 生成计划'}</Button> : undefined}
   >
-    {plans.map((plan) => currentPlanId === plan.id ? <article key={plan.id} className="spirit-scene-plan-paper" aria-label="当前场景计划">
+    {plans.map((plan) => currentPlanId === plan.id ? <article key={plan.id} className="spirit-scene-plan-paper paper-list paper-list--sections" aria-label="当前场景计划">
       <dl className="spirit-scene-plan-grid paper-list paper-list--records">
         {fields.map(([key, label]) => <div key={key} className={plan[key]?.trim() ? undefined : 'is-empty'}>
           <dt>{label}</dt><dd>{plan[key]?.trim() || '未填写'}</dd>
