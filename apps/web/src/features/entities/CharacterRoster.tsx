@@ -71,14 +71,14 @@ export function CharacterRoster({ records, selectedId, query, hasActiveFilter, t
 
   const flatRows = <div className="spirit-character-roster__rows paper-list paper-list--rows">{sortedRecords.map((record) => <CharacterRosterRow key={record.id} record={record} query={query} selected={record.id === selectedId} onSelect={onSelect} refNode={setRowRef} />)}</div>;
 
-  return <div className="spirit-character-roster paper-list--column" tabIndex={0} onKeyDown={handleKeyDown}>
+  return <div className="spirit-character-roster paper-list--column paper-list--sections" tabIndex={0} onKeyDown={handleKeyDown}>
     <div className="spirit-character-roster__summary paper-toolbar--center paper-list--rows">
       <Text strong>{t('characterRoster.total', { count: totalCount })}</Text>
       {hasActiveFilter ? <><Text type="tertiary"> · {t('characterRoster.filtered', { count: records.length })}</Text><Button theme="borderless" size="small" onClick={onClear}>{t('actions.clear')}</Button></> : null}
     </div>
-    <div className="spirit-character-roster__scroll">
-      {view === 'grid' ? <div className="spirit-character-cards paper-list paper-list--sections">{sortedRecords.map((record) => <button key={record.id} type="button" className={`spirit-character-card ${record.id === selectedId ? 'is-selected' : ''} paper-card paper-card--flat paper-list paper-list-item paper-list--compact`} aria-pressed={record.id === selectedId} onClick={() => onSelect(record.id)}>
-        <span><ImportanceTicks value={record.importance} /><EntityCanonMark status={entityCanonStatus(record) ?? 'draft'} /></span>
+    <div className="spirit-character-roster__scroll paper-list paper-list--sections">
+      {view === 'grid' ? <div className="spirit-character-cards paper-list paper-list--sections">{sortedRecords.map((record) => <button key={record.id} type="button" className={`spirit-character-card ${record.id === selectedId ? 'is-selected' : ''} paper-card paper-card--flat paper-list paper-list-item paper-list--fields paper-list--compact`} aria-pressed={record.id === selectedId} onClick={() => onSelect(record.id)}>
+        <span className="paper-header"><ImportanceTicks value={record.importance} /><EntityCanonMark status={entityCanonStatus(record) ?? 'draft'} /></span>
         <strong>{highlightText(record.name, query)}</strong>
         <small>{[record.fields.role, record.type].filter(Boolean).join(' · ') || '未填写定位'}</small>
         <p>{String(record.fields.personality || record.fields.motivation || '尚无性格与动机')}</p>
@@ -130,8 +130,8 @@ function CharacterRosterRow({ record, selected, query, onSelect, refNode, core =
   const meta = summaryMode === 'entity' ? [record.type, summaryPreview].filter(Boolean).join(' · ') || '—' : [record.fields.role, record.type].map((value) => typeof value === 'string' ? value : '').filter(Boolean).join(' · ') || '—';
   return <button ref={(node) => refNode?.(record.id, node)} type="button" className={['spirit-character-row paper-list-item paper-list--records paper-card paper-card--surface paper-card--flat paper-list', selected ? 'is-selected' : '', core ? 'is-core' : '', archived ? 'is-archived' : ''].filter(Boolean).join(' ')} aria-pressed={selected} onClick={() => onSelect(record.id)}>
     <span className="spirit-character-row__seal paper-section-title paper-list" aria-hidden="true">{glyph ?? firstGrapheme(record.name)}</span>
-    <span className="spirit-character-row__body paper-list">
-      <span className="spirit-character-row__name paper-toolbar--center paper-section-title paper-list--rows">{highlightText(record.name, query)}{lifeStatusLabel ? <Tag size="small" className="spirit-character-row__life">{lifeStatusLabel}</Tag> : null}</span>
+    <span className="spirit-character-row__body paper-list paper-list--fields">
+      <span className="spirit-character-row__name paper-toolbar--center paper-section-title paper-list--fields paper-list--rows">{highlightText(record.name, query)}{lifeStatusLabel ? <Tag size="small" className="spirit-character-row__life">{lifeStatusLabel}</Tag> : null}</span>
       <span className="spirit-character-row__meta paper-meta-row--label">{meta}</span>
     </span>
     <span className="spirit-character-row__marks paper-toolbar--center paper-list--compact"><ImportanceTicks value={record.importance} />{canonStatus ? <EntityCanonMark status={canonStatus} /> : null}</span>

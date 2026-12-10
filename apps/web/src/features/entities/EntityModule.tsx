@@ -172,7 +172,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
       </Space>
     </SheenCard> : null}
     <div className="spirit-entity-layout paper-split">
-      <SheenCard className="spirit-entity-list paper-card paper-list--column paper-list--compact">
+      <SheenCard className="spirit-entity-list paper-card paper-list--column paper-list--fields paper-list--compact">
         {isLocation ? <LocationFilters query={query} filter={filter} onQuery={setQuery} onFilter={setFilter} /> : null}
         {errorEmpty ?? (usesEntityTree && (!loading || records.length > 0)
           ? <EntityTree records={records} fullTree={hierarchy} selectedPath={selectedPath} visibleRecords={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} config={config} onSelect={handleSelectRecord} empty={listEmpty} />
@@ -181,11 +181,11 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
       <div style={{ minWidth: 0 }} {...selected && aiCompletionKind && canAiComplete && !editing && activeTab === 'overview'
         ? spiritDropAttributes(projectId, 'entity', `请书灵补全「${selected.name}」`,
           { section: aiCompletionKind, action: 'entity-complete', targetId: selected.id }) : {}}>
-      <SheenCard className="spirit-entity-detail paper-card">
+      <SheenCard className="spirit-entity-detail paper-card paper-list paper-list--sections">
         {!selected ? detailEmpty : <>
           {usesEntityTree ? <EntityBreadcrumb path={selectedPath} selected={selected} showRoot={isLocation} onSelect={handleSelectRecord} /> : null}
           <div className="spirit-character-detail-head paper-header paper-toolbar--center paper-meta-row paper-list--sections">
-            <div className="spirit-character-detail-head__main paper-toolbar--center paper-list--sections"><span className="spirit-character-detail-head__seal paper-list paper-section-title paper-card--inset" aria-hidden="true">{isLocation ? locationGlyph(selected.type) : isCharacter ? firstGrapheme(selected.name) : entityGlyph(config.kind)}</span><div><Title heading={4} style={{ margin: 0 }}>{selected.name}</Title><Text type="tertiary">{isLocation ? locationDetailMeta(selected.type, selected.fields.narrativeRole, selected.fields.aliases, config.metaFallback) : isCharacter ? characterDetailMeta(selected, config.metaFallback) : entityDetailMeta(selected, config.metaFallback)}</Text>{!isLocation && entityCanonStatus(selected) ? <div className="spirit-character-detail-head__canon"><EntityCanonMark status={entityCanonStatus(selected)!} withLabel /></div> : null}</div></div>
+            <div className="spirit-character-detail-head__main paper-toolbar--center paper-list--fields paper-list--sections"><span className="spirit-character-detail-head__seal paper-list paper-section-title paper-card--inset" aria-hidden="true">{isLocation ? locationGlyph(selected.type) : isCharacter ? firstGrapheme(selected.name) : entityGlyph(config.kind)}</span><div><Title heading={4} style={{ margin: 0 }}>{selected.name}</Title><Text type="tertiary">{isLocation ? locationDetailMeta(selected.type, selected.fields.narrativeRole, selected.fields.aliases, config.metaFallback) : isCharacter ? characterDetailMeta(selected, config.metaFallback) : entityDetailMeta(selected, config.metaFallback)}</Text>{!isLocation && entityCanonStatus(selected) ? <div className="spirit-character-detail-head__canon"><EntityCanonMark status={entityCanonStatus(selected)!} withLabel /></div> : null}</div></div>
             {editing ? isCharacter || isLocation || isFaction ? null : <Space><Button onClick={handleCancelEdit}>{t('actions.cancel')}</Button><Button theme="solid" type="primary" loading={saving} onClick={handleSave}>{t('actions.save')}</Button></Space> : <Space>
               {isLocation && entityCanonStatus(selected) ? <EntityCanonMark status={entityCanonStatus(selected)!} withLabel /> : null}
               <Button icon={isLocation ? undefined : <IconEdit />} size={isLocation ? 'small' : undefined} onClick={openEdit}>{isCharacter || isLocation || isFaction ? '整页执笔态' : t('actions.edit')}</Button>
@@ -199,7 +199,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
             {state.editor.error && <p role="alert">{state.editor.error}</p>}
           </>}
           {characterInline && !state.editor.fieldKey ? <CharacterFieldEditor editor={state.editor} /> : locationInline && !state.editor.fieldKey ? <LocationFieldEditor editor={state.editor} groups={formGroups} /> : factionInline && !state.editor.fieldKey ? <FactionFieldEditor editor={state.editor} groups={formGroups} /> : editing && !isCharacter && !isLocation && !isFaction ? <Form key={selected.id} initValues={selected.fields} getFormApi={setFormApi} labelPosition="top" onValueChange={markDirty}><GroupedForm groups={formGroups} nameLabel={config.nameLabel} namePlaceholder={config.namePlaceholder} /></Form> : isLocation ? <LocationDossier projectId={projectId} location={selected} node={selectedNode} activeTab={activeTab} onTab={setDetailTab} onSelect={handleSelectRecord} relations={relations} editor={locationInline ? state.editor : undefined} formGroups={formGroups} onEdit={state.actions.openField} onApplied={retry} completionTrigger={completionTrigger} /> : <>
-            <div className="spirit-character-tabs paper-meta-row paper-list--sections">
+            <div className="spirit-character-tabs paper-meta-row paper-toolbar--center paper-list--fields">
               <Button size="small" className={activeTab === 'overview' ? 'is-active' : undefined} theme="borderless" onClick={() => setDetailTab('overview')}>概览</Button>
               {isCharacter ? <><Button size="small" className={activeTab === 'identities' ? 'is-active' : undefined} theme="light" onClick={() => setDetailTab('identities')}>身份</Button><Button size="small" className={activeTab === 'states' ? 'is-active' : undefined} theme="light" onClick={() => setDetailTab('states')}>阶段状态</Button></> : null}
               <Button size="small" className={activeTab === 'relations' ? 'is-active' : undefined} theme="borderless" onClick={() => setDetailTab('relations')}>关系记录</Button>
@@ -256,7 +256,7 @@ function EntityBreadcrumb({ path, selected, showRoot, onSelect }: { path: Entity
   if (!path.length || (!showRoot && path.length === 1)) return null;
   return <nav className="spirit-entity-breadcrumb paper-toolbar--center paper-meta-row paper-meta-row--label paper-list--rows paper-section-title" aria-label="层级路径">{path.map((record, index) => {
     const isCurrent = record.id === selected.id;
-    return <span key={record.id} className="spirit-entity-breadcrumb__segment paper-list--rows">{index > 0 ? <span aria-hidden="true">/</span> : null}{isCurrent ? <span className="spirit-entity-breadcrumb__item is-current paper-list-item" aria-current="page">{record.name}</span> : <button type="button" className="spirit-entity-breadcrumb__item paper-list-item" onClick={() => onSelect(record.id)}>{record.name}</button>}</span>;
+    return <span key={record.id} className="spirit-entity-breadcrumb__segment paper-list--fields paper-list--rows">{index > 0 ? <span aria-hidden="true">/</span> : null}{isCurrent ? <span className="spirit-entity-breadcrumb__item is-current paper-list-item" aria-current="page">{record.name}</span> : <button type="button" className="spirit-entity-breadcrumb__item paper-list-item" onClick={() => onSelect(record.id)}>{record.name}</button>}</span>;
   })}</nav>;
 }
 
@@ -264,7 +264,7 @@ function EntityOverview({ selected, node, groups, onSelect }: { selected: Entity
   return <>
     <GroupedDetails groups={groups} values={selected.fields} collapseEmpty />
     <StoryFieldStatusDetails value={selected.fields.fieldStatus} />
-    {node && node.children.length > 0 ? <section className="spirit-entity-children"><Title heading={5}>下属势力</Title><div className="spirit-entity-children__grid paper-list paper-list--records">{node.children.map(({ record: child, descendantCount }) => <button key={child.id} type="button" className="spirit-entity-child-card paper-card paper-card--flat paper-list paper-list-item paper-list--rows" onClick={() => onSelect(child.id)}><span className="spirit-entity-child-card__head paper-header paper-section-title paper-list--compact"><span>{child.name}</span><span>{descendantCount}</span></span><span className="spirit-entity-child-card__meta paper-list paper-meta-row--label"><span>{child.type || '—'}</span><span>下辖 {descendantCount}</span></span></button>)}</div></section> : null}
+    {node && node.children.length > 0 ? <section className="spirit-entity-children paper-list paper-list--sections"><Title heading={5}>下属势力</Title><div className="spirit-entity-children__grid paper-list paper-list--records">{node.children.map(({ record: child, descendantCount }) => <button key={child.id} type="button" className="spirit-entity-child-card paper-card paper-card--flat paper-list paper-list-item paper-list--rows" onClick={() => onSelect(child.id)}><span className="spirit-entity-child-card__head paper-header paper-section-title paper-list--compact"><span>{child.name}</span><span>{descendantCount}</span></span><span className="spirit-entity-child-card__meta paper-list paper-meta-row--label paper-list--fields"><span>{child.type || '—'}</span><span>下辖 {descendantCount}</span></span></button>)}</div></section> : null}
   </>;
 }
 
@@ -292,9 +292,9 @@ export function CharacterOverview({ selected, editor, onEdit }: { selected: Enti
     { label: '正史', value: entityCanonStatus(selected) ? <EntityCanonMark status={entityCanonStatus(selected)!} withLabel /> : undefined },
     { label: t('modules.fields.location'), value: isEmptyDisplayValue(currentLocation) ? undefined : compactText(currentLocation) },
   ];
-  return <div className="spirit-character-overview">
+  return <div className="spirit-character-overview paper-list paper-list--sections">
     <StoryFieldStatusDetails value={selected.fields.fieldStatus} />
-    <div className="spirit-character-attrs paper-list paper-card--inset">{attrItems.map((item) => <div key={item.label} className="spirit-character-attr"><Text type="tertiary" size="small">{item.label}</Text><div>{renderMaybeEmpty(item.value)}</div></div>)}</div>
+    <div className="spirit-character-attrs paper-list paper-card--inset">{attrItems.map((item) => <div key={item.label} className="spirit-character-attr paper-card--inset"><Text type="tertiary" size="small">{item.label}</Text><div>{renderMaybeEmpty(item.value)}</div></div>)}</div>
     <section className="spirit-character-setting"><Title heading={5}>人物设定</Title><div className="spirit-character-reading-fields paper-list">{populatedFields.map((field) => <div key={field.key} className="spirit-character-inline-field">
       {editor?.fieldKey === field.key ? <CharacterFieldEditor key={field.key} editor={editor} /> : <>
         {onEdit && <Button theme="borderless" size="small" disabled={editor?.saving} aria-label={`修改${field.label}`} onClick={() => onEdit(field.key)}>改</Button>}
