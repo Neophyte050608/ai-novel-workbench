@@ -42,12 +42,12 @@ export function ChapterBodyPanel({ content, setContent, changeSummary, setChange
           writeMode: content.trim() ? 'polish' : 'draft', originalText: content,
         }) : {}}>
       <div className="spirit-manuscript-sheet__meta paper-toolbar--center paper-meta-row">
-        <div className="spirit-manuscript-sheet__meta-info paper-meta-row">
+        <div className="spirit-manuscript-sheet__meta-info paper-meta-row paper-list--compact">
           <SpiritSealTag tone="gold">字数 {countWords(content)}</SpiritSealTag>
           {currentVersion ? <Text type="tertiary" size="small">当前章节正文：{shortId(currentVersion.id)} · {formatDate(currentVersion.updatedAt || currentVersion.createdAt)}</Text> : <Text type="tertiary" size="small">暂无当前章节正文，可直接编辑保存或让书灵起草。</Text>}
         </div>
         {onOpenChapterVersionAi || onOpenChapterSummaryAi ? (
-          <div className="spirit-manuscript-sheet__meta-actions paper-meta-row">
+          <div className="spirit-manuscript-sheet__meta-actions paper-meta-row paper-list--compact">
             {onOpenChapterVersionAi ? (
               <Button size="small" theme="borderless" className="spirit-scene-ai-trigger" onClick={() => onOpenChapterVersionAi()}>
                 {hasPendingChapterVersionDraft ? '审阅正文草案' : currentVersion ? 'AI 衔接·润色正文' : 'AI 起草章节'}
@@ -71,7 +71,7 @@ export function ChapterBodyPanel({ content, setContent, changeSummary, setChange
         <div className="spirit-inkstone-bar__summary">
           <input id="chapter-version-summary" aria-label="版本说明（可选）" placeholder="本次修改说明（可选）" value={changeSummary} onChange={(event) => setChangeSummary(event.target.value)} style={inputStyle} />
         </div>
-        <div className="spirit-inkstone-bar__actions paper-header paper-meta-row">
+        <div className="spirit-inkstone-bar__actions paper-header paper-meta-row paper-list--sections">
           <Checkbox checked={saveAndActivate} onChange={(event) => setSaveAndActivate(Boolean(event.target.checked))}>保存后设为当前章节正文</Checkbox>
           <SpiritPrimaryButton loading={saving} onClick={onSave}>保存为新章节版本</SpiritPrimaryButton>
         </div>

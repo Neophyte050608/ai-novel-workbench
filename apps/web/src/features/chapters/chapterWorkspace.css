@@ -74,7 +74,6 @@
 }
 
 .spirit-scene-ai-count-row, .spirit-scene-ai-review-head, .spirit-scene-ai-compose-actions, .spirit-scene-ai-footer {
-  gap: 12px;
   justify-content: space-between;
 }
 
@@ -535,17 +534,9 @@
   gap: 4px;
 }
 
-.spirit-chapter-aside, .spirit-scene-ai-banner, .spirit-scene-ai-next-step, .spirit-inkstone-bar__actions, .spirit-scene-paper-detail__head {
-  gap: 12px;
-}
-
 .spirit-scene-ai-banner, .spirit-scene-ai-canon-note, .spirit-scene-ai-next-step {
   align-items: flex-start;
   display: flex;
-}
-
-.spirit-memory-slip__canon {
-  gap: 6px;
 }
 
 .spirit-chapter-nav-mode {
@@ -758,7 +749,7 @@
   opacity: .65;
 }
 
-.spirit-scene-ai-card, .spirit-scene-ai-canon-note, .spirit-chapter-main-card .spirit-manuscript-sheet__meta, .spirit-chapter-main-card .spirit-inkstone-bar, .spirit-scene-plan-grid, .spirit-scene-ai-card__head {
+.spirit-chapter-main-card .spirit-manuscript-sheet__meta, .spirit-chapter-main-card .spirit-inkstone-bar {
   gap: 10px;
 }
 
@@ -797,10 +788,6 @@
 
 .spirit-memory-slip__draft-lamp, .spirit-chapter-dots, .spirit-chapter-group__head, .spirit-chapter-row, .spirit-manuscript-sheet__meta-actions, .spirit-chapter-head, .spirit-writing-progress__item, .spirit-info-tag, .spirit-progress-legend__item, .spirit-inkstone-bar__actions, .spirit-scene-paper-detail__head, .spirit-memory-slip__canon, .spirit-chapter-main-card .spirit-inkstone-bar, .spirit-scene-ai-card__head, .spirit-manuscript-sheet__meta-info, .spirit-scene-plan-footer {
   align-items: center;
-}
-
-.spirit-manuscript-sheet__meta-actions, .spirit-scene-filter-row, .spirit-manuscript-sheet__meta-info, .spirit-scene-plan-footer {
-  gap: 8px;
 }
 
 .spirit-ai-draft-entry__inner, .spirit-scene-index-meta {
@@ -862,7 +849,7 @@
   background: var(--spirit-paper-2);
 }
 
-.spirit-underline-tab, .spirit-scene-meta-line span, .spirit-chapter-overview-paper > .semi-typography:first-child, .spirit-chapter-aside .chapter-workspace__context .semi-typography-strong {
+.spirit-scene-meta-line span, .spirit-chapter-overview-paper > .semi-typography:first-child, .spirit-chapter-aside .chapter-workspace__context .semi-typography-strong {
   font-family: var(--spirit-font-serif);
 }
 

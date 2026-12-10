@@ -232,7 +232,7 @@ function ChapterSceneBodyRecapDialogBody({
       apply: <SpiritPrimaryButton onClick={handleApplyVersion} loading={busyAction === 'apply'}
         disabled={Boolean(busyAction) || wordCount < 20}>{activateVersion ? '写入并设为当前正文' : '写入为新版本'}</SpiritPrimaryButton>,
     } : undefined}
-    footerActions={showReviewView && !isVersion ? (requestClose) => <div className="spirit-scene-ai-footer paper-toolbar--review paper-toolbar--center paper-meta-row">
+    footerActions={showReviewView && !isVersion ? (requestClose) => <div className="spirit-scene-ai-footer paper-toolbar--review paper-toolbar--center paper-meta-row paper-list--sections">
       <Text type="tertiary" size="small">所有采纳记录均以「草稿」写入，需人工确认才会进入正史。</Text>
       <Space wrap><Button onClick={requestClose} disabled={Boolean(busyAction)}>稍后处理</Button>
           <SpiritPrimaryButton onClick={() => handleApplyRecap(recapDrafts.summary && recapDrafts.handoff ? ['summary', 'handoff'] : [recapDrafts.summary ? 'summary' : 'handoff'])}
@@ -242,7 +242,7 @@ function ChapterSceneBodyRecapDialogBody({
       </Space>
     </div> : undefined}>
     <div className="spirit-scene-ai-shell paper-form-grid--ai-body paper-list">
-      <div className="spirit-scene-ai-banner paper-card--ai-banner"><BookSpiritAvatar size="sm" mood={stream.active ? 'writing' : showReviewView ? 'draft' : 'idle'} /><div>
+      <div className="spirit-scene-ai-banner paper-card--ai-banner paper-list--sections"><BookSpiritAvatar size="sm" mood={stream.active ? 'writing' : showReviewView ? 'draft' : 'idle'} /><div>
         <Space wrap spacing={6}><SpiritSealTag tone="lilac">{isVersion ? '场景正文起草·润色' : '完稿提炼摘要与交接'}</SpiritSealTag>
           {showReviewView && <SpiritSealTag tone="gold">{isVersion ? '待审阅正文草案' : '待审阅提炼草案'}</SpiritSealTag>}{dirty && <SpiritSealTag tone="cinnabar">有未保存修改</SpiritSealTag>}
         </Space><Text type="tertiary" size="small" style={{ display: 'block', marginTop: 4 }}>{isVersion ? hasCurrentPlan
@@ -251,7 +251,7 @@ function ChapterSceneBodyRecapDialogBody({
           : '书灵仅依据本场当前激活正文与前后场景计划提炼客观摘要与下场交接；采纳后为草稿状态，绝不自动确认正史或写入长期记忆册。'}</Text></div>
         {showReviewView && (isVersion || hasCurrentVersion) && <Button size="small" theme="borderless" onClick={() => setFreshMode(true)}>{isVersion ? '重新设定要求' : '重新发起提炼'}</Button>}
       </div>
-      {justApplied !== undefined ? <section className="spirit-scene-ai-next-step paper-card--next-step"><BookSpiritAvatar size="sm" mood="idle" /><div><Title heading={6}>正文已写入并设为当前（约 {justApplied} 字）</Title>
+      {justApplied !== undefined ? <section className="spirit-scene-ai-next-step paper-card--next-step paper-list--sections"><BookSpiritAvatar size="sm" mood="idle" /><div><Title heading={6}>正文已写入并设为当前（约 {justApplied} 字）</Title>
         <Text type="tertiary" size="small">趁着本场正文刚刚定稿，可以让书灵基于这份最新正文提炼「场景摘要」与「下一场交接」草稿（默认写入为 draft，等你审阅后再手动确认正史）。</Text>
         <Space wrap><SpiritPrimaryButton onClick={() => onSwitchRequest({ mode: 'scene_recap', scope: 'both' })}>继续：提炼摘要与交接草案</SpiritPrimaryButton><Button onClick={onClose}>先回到写作流</Button></Space>
       </div></section> : showStreamView ? <StreamingPreview title={isVersion ? '场景正文起草' : '提炼场景摘要与交接'}
@@ -262,7 +262,7 @@ function ChapterSceneBodyRecapDialogBody({
         sourceDescription={isVersion ? '系统仅自动带入已确认的正史摘要、交接、当前计划与人物/地点档案。' : '提炼仅依据本场已激活正文、本场计划与下一场衔接目标，不杜撰正文未写出的剧情。'} />
         : showReviewView ? <div className="spirit-scene-ai-review paper-list">
           {isVersion ? <>
-            <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row"><Space wrap><Title heading={6}>审阅场景正文草案</Title><SpiritSealTag tone="jade">约 {wordCount} 字</SpiritSealTag></Space>
+            <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row paper-list--sections"><Space wrap><Title heading={6}>审阅场景正文草案</Title><SpiritSealTag tone="jade">约 {wordCount} 字</SpiritSealTag></Space>
               <Checkbox checked={activateVersion} onChange={(event) => setActivateVersion(Boolean(event.target.checked))}>应用后设为当前正文</Checkbox></div>
             <label className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>版本说明</span>
               <Input value={versionForm.changeSummary ?? ''} placeholder="例如：按场景计划起草初稿 / 强化码头压迫感"
@@ -274,9 +274,9 @@ function ChapterSceneBodyRecapDialogBody({
                 placeholder="在此审阅或细修场景正文..." />
             </label>
           </> : <>
-            <div className="spirit-scene-ai-canon-note" role="note"><SpiritSealTag tone="gold">正史边界保护</SpiritSealTag><Text size="small">采纳后会写入「草稿（draft）」状态的摘要/交接记录，不会自动确认正史，也不会写入长期记忆册。审阅无误后，请回到场景面板手动点击「确认」。</Text></div>
-            {(['summary', 'handoff'] as const).map((kind) => recapDrafts[kind] && <article key={kind} className="spirit-scene-ai-card is-selected paper-card paper-card--surface paper-card--flat paper-list">
-              <div className="spirit-scene-ai-card__head paper-header"><Space wrap><Title heading={6}>{kind === 'summary' ? '场景摘要草案' : '场景交接草案'}</Title><SpiritSealTag tone="gold">采纳后为草稿</SpiritSealTag>{recapDirty[kind] && <SpiritSealTag tone="cinnabar">未保存</SpiritSealTag>}</Space>
+            <div className="spirit-scene-ai-canon-note paper-list--records" role="note"><SpiritSealTag tone="gold">正史边界保护</SpiritSealTag><Text size="small">采纳后会写入「草稿（draft）」状态的摘要/交接记录，不会自动确认正史，也不会写入长期记忆册。审阅无误后，请回到场景面板手动点击「确认」。</Text></div>
+            {(['summary', 'handoff'] as const).map((kind) => recapDrafts[kind] && <article key={kind} className="spirit-scene-ai-card is-selected paper-card paper-card--surface paper-card--flat paper-list paper-list--records">
+              <div className="spirit-scene-ai-card__head paper-header paper-list--records"><Space wrap><Title heading={6}>{kind === 'summary' ? '场景摘要草案' : '场景交接草案'}</Title><SpiritSealTag tone="gold">采纳后为草稿</SpiritSealTag>{recapDirty[kind] && <SpiritSealTag tone="cinnabar">未保存</SpiritSealTag>}</Space>
                 <Space wrap><Button size="small" onClick={() => saveAction(kind)} loading={busyAction === `save-${kind}`} disabled={Boolean(busyAction) || !recapDirty[kind]}>保存修改</Button>
                   <Button size="small" theme="light" type="primary" onClick={() => handleApplyRecap([kind])} loading={busyAction === `apply-${kind}`} disabled={Boolean(busyAction)}>{kind === 'summary' ? '仅采纳摘要' : '仅采纳交接'}</Button>
                   <Popconfirm title={kind === 'summary' ? '确认丢弃这份摘要草案？' : '确认丢弃这份交接草案？'} content={kind === 'summary' ? '丢弃后不会写入摘要记录。' : '丢弃后不会写入交接记录。'} onConfirm={() => handleDiscard(kind)}>
@@ -297,7 +297,7 @@ function ChapterSceneBodyRecapDialogBody({
           {(isVersion || hasCurrentVersion) && <section className="spirit-scene-ai-feedback-box paper-form-row--feedback"><AiInstructionInput label={isVersion ? '不满意？写下修改意见让书灵按反馈重写（自动保留你已编辑的正文）' : '需要调整？写下反馈让书灵重新提炼（自动保留你已编辑的条目）'}
             value={feedback} onChange={setFeedback} rows={3} disabled={Boolean(busyAction)} placeholder={isVersion ? '例如：把前半段对话压短，增加林砚观察巡逻队换防的细节，结尾停在铜钟骤响的一瞬。' : '例如：补充铁箱编号 047 的事实记录，并在下场风险提醒里注明不要提前泄露内线姓名。'} />
             <Button onClick={handleRegenerateWithFeedback} disabled={Boolean(busyAction) || !feedback.trim()}>{isVersion ? '按反馈重写正文' : '按反馈重新提炼'}</Button></section>}
-        </div> : !isVersion && !hasCurrentVersion ? <section className="spirit-scene-ai-next-step paper-card--next-step"><BookSpiritAvatar size="sm" mood="idle" /><div><Title heading={6}>本场还没有已激活的正文</Title>
+        </div> : !isVersion && !hasCurrentVersion ? <section className="spirit-scene-ai-next-step paper-card--next-step paper-list--sections"><BookSpiritAvatar size="sm" mood="idle" /><div><Title heading={6}>本场还没有已激活的正文</Title>
           <Text type="tertiary" size="small">提炼场景摘要与交接需要以「当前激活正文」为依据。请先写完并设为当前正文，或直接让书灵按场景计划起草正文。</Text>
           <Space wrap><SpiritPrimaryButton onClick={() => onSwitchRequest({ mode: 'scene_version' })}>先去 AI 起草场景正文</SpiritPrimaryButton><Button onClick={onClose}>返回场景面板</Button></Space>
         </div></section> : <div className="spirit-scene-ai-compose paper-list"><div className="spirit-scene-ai-mode-section paper-list paper-list--compact"><Text strong>{isVersion ? '执笔方式' : '提炼范围'}</Text>
@@ -307,13 +307,13 @@ function ChapterSceneBodyRecapDialogBody({
               : recapScopeOptions.map((option) => <button key={option.value} type="button" role="radio" aria-checked={scope === option.value} onClick={() => setScope(option.value)} className={`spirit-scene-ai-mode-card ${scope === option.value ? 'is-active' : ''} paper-list-item--ai-mode paper-card paper-card--surface paper-card--flat paper-list paper-list-item`}>
                 <span className="spirit-scene-ai-mode-card__title">{option.label}</span><span className="spirit-scene-ai-mode-card__hint paper-list-item__hint paper-meta-row--label">{option.hint}</span></button>)}
           </div></div>
-          {isVersion && <div className="spirit-scene-ai-count-row paper-form-row--count paper-toolbar--center paper-meta-row"><label htmlFor="scene-version-word-count">
+          {isVersion && <div className="spirit-scene-ai-count-row paper-form-row--count paper-toolbar--center paper-meta-row paper-list--sections"><label htmlFor="scene-version-word-count">
             <Text strong>目标字数（可选）</Text>
             <Text type="tertiary" size="small" style={{ display: 'block' }}>留空则按本项目单章均字与场景数自动估算；支持 300–6000 字。</Text></label>
             <InputNumber id="scene-version-word-count" min={300} max={6000} step={200} placeholder="自动估算" value={targetWordCount}
               onChange={(value) => setTargetWordCount(typeof value === 'number' ? value : undefined)} style={{ width: 132 }} />
           </div>}
-          <div className="spirit-scene-ai-compose-actions paper-toolbar--center paper-meta-row">
+          <div className="spirit-scene-ai-compose-actions paper-toolbar--center paper-meta-row paper-list--sections">
             {(isVersion ? versionDraft : hasAnyPending) ? <Button theme="borderless" onClick={() => setFreshMode(false)}>
               {isVersion ? '返回已有待审正文草案' : '返回已有待审提炼草案'}</Button> : <span />}
             <Text type="tertiary">{isVersion ? '在上方递笺，结果先存为待审灵稿。' : '在上方递笺，摘要与交接先存为待审灵稿。'}</Text>

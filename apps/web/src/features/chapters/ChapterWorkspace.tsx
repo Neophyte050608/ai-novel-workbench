@@ -305,7 +305,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
         </div>}
       </main>
 
-      <aside className="spirit-chapter-aside">
+      <aside className="spirit-chapter-aside paper-list--sections">
         <AiDraftEntry drafts={relevantAiDrafts} loading={aiDraftsLoading} onOpen={() => setDraftSheetOpen(true)} />
         <ContextPanel chapter={selectedChapter} profile={profile} progress={currentProgress} onIssueClick={focusIssue} onSuggestionClick={handleSuggestionAction} />
       </aside>

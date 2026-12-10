@@ -58,7 +58,7 @@ export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes
 }) {
   return <ChapterFlowPanel
     sceneList={<section className="scene-list-card spirit-scene-strip-card spirit-scene-workbench" aria-label="本章场景">
-      <div className="spirit-scene-filter-row paper-toolbar--center paper-meta-row">
+      <div className="spirit-scene-filter-row paper-toolbar--center paper-meta-row paper-list--compact">
         <div className="spirit-scene-filter-chips paper-meta-row" role="group" aria-label="场景筛选">
           <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'all'} onClick={() => setSceneFilter('all')}>全部</Button>
           <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'blocked'} onClick={() => setSceneFilter('blocked')}>有阻塞</Button>
@@ -77,7 +77,7 @@ export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes
     </section>}
     sceneResourcePanel={<section className="scene-detail-card spirit-scene-paper-detail paper-card paper-card--flat" aria-label="当前场景详情">
       {!selectedScene ? (allScenes.length > 0 ? <EmptyState title="未选择场景" description="从场景列表选择场景。" /> : null) : <div>
-        <div className="spirit-scene-paper-detail__head paper-header">
+        <div className="spirit-scene-paper-detail__head paper-header paper-list--sections">
           <div className="spirit-scene-paper-detail__title">
             <Title heading={5} className="spirit-serif-heading" style={{ margin: 0 }}>#{selectedScene.orderIndex} {selectedScene.title || '未命名场景'}</Title>
             {selectedScene.goal && selectedScene.goal !== selectedSceneProfile?.currentPlan?.goal ? <Paragraph className="spirit-scene-goal" style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{selectedScene.goal}</Paragraph> : null}
@@ -149,12 +149,12 @@ function ScenePlanPanel({ plans, currentPlanId, hasPendingDraft, onAiGenerate, o
     extraAction={onAiGenerate ? <Button size="small" className="spirit-scene-ai-trigger" onClick={onAiGenerate}>{hasPendingDraft ? '审阅计划草案' : currentPlanId ? 'AI 细化计划' : 'AI 生成计划'}</Button> : undefined}
   >
     {plans.map((plan) => currentPlanId === plan.id ? <article key={plan.id} className="spirit-scene-plan-paper" aria-label="当前场景计划">
-      <dl className="spirit-scene-plan-grid paper-list">
+      <dl className="spirit-scene-plan-grid paper-list paper-list--records">
         {fields.map(([key, label]) => <div key={key} className={plan[key]?.trim() ? undefined : 'is-empty'}>
           <dt>{label}</dt><dd>{plan[key]?.trim() || '未填写'}</dd>
         </div>)}
       </dl>
-      <div className="spirit-scene-plan-footer paper-header paper-meta-row">
+      <div className="spirit-scene-plan-footer paper-header paper-meta-row paper-list--compact">
         <Text type="tertiary" size="small">{planLabel(plan)} · 当前计划</Text>
         <Space wrap>
           <Button size="small" onClick={() => onEdit(plan)}>编辑</Button>
@@ -257,7 +257,7 @@ function ResourceItem({ title, summary, status, source, current, currentLabel, t
     <div style={{ minWidth: 0 }}>
       <Space wrap spacing={6}>
         {source ? <VersionSourceMark source={source} /> : null}
-        {status === 'confirmed' || archived ? <span ref={status === 'confirmed' ? markRef : undefined} className="spirit-memory-slip__canon"><CanonMark status={status} withLabel /></span> : status ? <span className="spirit-memory-slip__draft-lamp"><span className="spirit-progress-dot is-missing" />草稿</span> : null}
+        {status === 'confirmed' || archived ? <span ref={status === 'confirmed' ? markRef : undefined} className="spirit-memory-slip__canon paper-list--rows"><CanonMark status={status} withLabel /></span> : status ? <span className="spirit-memory-slip__draft-lamp"><span className="spirit-progress-dot is-missing" />草稿</span> : null}
         {current ? <SpiritSealTag tone="jade">{currentLabel}</SpiritSealTag> : null}
         {tags.map((tag) => <SpiritSealTag key={tag} tone="gold">{tag}</SpiritSealTag>)}
       </Space>
@@ -274,7 +274,7 @@ function ResourceItem({ title, summary, status, source, current, currentLabel, t
 }
 
 function SceneReadingFields({ item, fields }: { item: SceneSummary | SceneHandoff; fields: [string, string][] }) {
-  return <dl className="spirit-scene-plan-grid spirit-scene-reading-fields paper-list">{fields.map(([key, label]) => {
+  return <dl className="spirit-scene-plan-grid spirit-scene-reading-fields paper-list paper-list--records">{fields.map(([key, label]) => {
     const text = displayValue((item as unknown as Record<string, unknown>)[key]);
     return <div key={key} className={text ? undefined : 'is-empty'}><dt>{label}</dt><dd>{text || '未填写'}</dd></div>;
   })}</dl>;
