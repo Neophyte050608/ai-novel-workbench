@@ -4,7 +4,7 @@
   grid-row: 2;
 }
 
-.spirit-chapter-workspace .spirit-sheen-card::before, .spirit-chapter-workspace .book-spirit-empty__art, .spirit-chapter-workspace .book-spirit-hero-art, .spirit-chapter-workspace .spirit-ritual-motes, .spirit-chapter-workspace .spirit-ritual-halo, .spirit-chapter-workspace .spirit-ink-drop {
+.spirit-chapter-workspace .spirit-sheen-card::before, .spirit-chapter-workspace .book-spirit-empty__art, .spirit-chapter-workspace .book-spirit-hero-art, .spirit-chapter-workspace .spirit-ink-drop {
   display: none;
 }
 
@@ -17,7 +17,7 @@
   max-height: 34px;
 }
 
-.spirit-chapter-workspace .spirit-ritual-orb, .spirit-chapter-workspace .spirit-ritual-character {
+.spirit-chapter-workspace .spirit-ritual-character {
   width: 34px;
   height: 34px;
 }
@@ -679,7 +679,7 @@
   gap: 14px;
 }
 
-.spirit-chapter-workspace .spirit-ritual-stage, .spirit-chapter-workspace .spirit-ritual-orb, .spirit-chapter-workspace .spirit-ritual-character, .spirit-scene-workbench, .spirit-chapter-workspace .spirit-lantern__dot, .spirit-chapter-main-card .spirit-manuscript-sheet {
+.spirit-chapter-workspace .spirit-ritual-stage, .spirit-chapter-workspace .spirit-ritual-character, .spirit-scene-workbench, .spirit-chapter-workspace .spirit-lantern__dot, .spirit-chapter-main-card .spirit-manuscript-sheet {
   box-shadow: none;
 }
 
@@ -927,7 +927,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spirit-chapter-workspace .spirit-ritual-motes span, .spirit-chapter-workspace .spirit-ritual-halo, .spirit-chapter-workspace .spirit-ink-drop, .spirit-chapter-workspace .spirit-flow-line, .spirit-chapter-workspace .book-spirit-avatar, .spirit-chapter-workspace .spirit-draft-slip {
+  .spirit-chapter-workspace .spirit-ink-drop, .spirit-chapter-workspace .spirit-flow-line, .spirit-chapter-workspace .book-spirit-avatar {
     animation: none !important;
   }
 }
