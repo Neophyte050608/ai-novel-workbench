@@ -802,7 +802,7 @@
   font-family: var(--spirit-font-serif);
 }
 
-.spirit-character-attr > div, .spirit-location-attributes > div, .spirit-character-state-grid > div {
+.spirit-entity-tree-row__select, .spirit-character-row__name, .spirit-entity-tree-row__name, .spirit-entity-list, .spirit-character-row__body, .spirit-character-detail-head__main, .spirit-character-attr > div, .spirit-entity-breadcrumb__segment, .spirit-location-attributes > div, .spirit-character-card, .spirit-character-state-grid > div, .spirit-character-completion__review, .spirit-character-completion__field {
   min-width: 0;
 }
 

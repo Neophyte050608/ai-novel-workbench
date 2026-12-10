@@ -556,6 +556,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  display: inline-block;
   border: 1px solid var(--spirit-ink-wet);
 }
 
@@ -752,7 +753,7 @@
   transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
 }
 
-.spirit-scene-workbench, .spirit-chapter-workspace .writing-flow-grid, .spirit-chapter-main-card .spirit-inkstone-bar__summary, .spirit-chapter-main-card .spirit-inkstone-bar__actions, .chapter-workspace, .spirit-chapter-workspace .writing-flow-grid > div, .spirit-chapter-main-card .spirit-manuscript-sheet__editor {
+.spirit-chapter-nav-card, .spirit-chapter-aside, .spirit-scene-index-row__head, .spirit-chapter-group__title, .spirit-chapter-row__body, .spirit-chapter-row__title, .spirit-chapter-row__sub, .spirit-scene-workbench, .spirit-chapter-workspace .writing-flow-grid, .spirit-chapter-main-card .spirit-inkstone-bar__summary, .spirit-chapter-main-card .spirit-inkstone-bar__actions, .spirit-scene-paper-detail, .spirit-scene-paper-detail__title, .chapter-workspace, .spirit-chapter-workspace .writing-flow-grid > div, .spirit-chapter-main-card .spirit-manuscript-sheet__editor, .spirit-scene-strip-card, .spirit-ai-draft-entry__head, .spirit-scene-paper-strip {
   min-width: 0;
 }
 
