@@ -17,10 +17,16 @@
   right: 10px;
 }
 
-.spirit-location-attributes dd, .spirit-location-state-facts dd {
+.spirit-location-attributes dd, .spirit-location-state-facts dd, .spirit-relationship-map-shell__head {
   display: flex;
-  flex-wrap: wrap;
+}
+
+.spirit-location-attributes dd, .spirit-location-state-facts dd, .spirit-character-directory .spirit-character-tier__head, .spirit-character-row, .spirit-entity-tree-row, .spirit-location-child, .spirit-danger-diamonds, .spirit-danger-diamonds__scale {
   align-items: center;
+}
+
+.spirit-location-attributes dd, .spirit-location-state-facts dd {
+  flex-wrap: wrap;
   gap: 6px;
   margin: 2px 0 0;
 }
@@ -29,10 +35,6 @@
 
 .spirit-relationship-map-shell {
   display: grid;
-}
-
-.spirit-relationship-map-shell__head {
-  display: flex;
 }
 
 .spirit-world-directory {
@@ -100,7 +102,6 @@
 }
 
 .spirit-character-directory .spirit-character-tier__head {
-  width: 100%;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -178,7 +179,6 @@
 .spirit-entity-tree-row__select {
   padding: 0;
   font: inherit;
-  width: 100%;
   min-height: 30px;
 }
 
@@ -265,8 +265,11 @@
   grid-template-columns: var(--entity-columns);
 }
 
-.spirit-entity-list .spirit-character-roster__scroll, .spirit-entity-list .spirit-entity-tree__rows, .spirit-entity-list .spirit-entity-roster__rows {
+.spirit-entity-list .spirit-character-roster__scroll, .spirit-entity-list .spirit-entity-tree__rows, .spirit-entity-list .spirit-entity-roster__rows, .spirit-assets-module .spirit-entity-list, .spirit-assets-module .spirit-entity-detail, .spirit-character-attr {
   min-height: 0;
+}
+
+.spirit-entity-list .spirit-character-roster__scroll, .spirit-entity-list .spirit-entity-tree__rows, .spirit-entity-list .spirit-entity-roster__rows {
   overflow-y: auto;
 }
 
@@ -371,20 +374,19 @@
   margin-top: 12px;
 }
 
-.spirit-assets-module .spirit-entity-list, .spirit-assets-module .spirit-entity-detail, .spirit-character-attr {
-  min-height: 0;
-}
-
 .spirit-entity-tree-row[data-nested=true] .spirit-entity-tree-row__indent {
   border-right: 1px solid var(--spirit-border);
 }
 
-.spirit-character-attr {
+.spirit-character-attr, .spirit-entity-tree-row__toggle, .spirit-entity-tree-row__select, .spirit-entity-breadcrumb__item, .spirit-character-directory .spirit-character-row, .spirit-assets-module > .spirit-entity-filter {
   border: 0;
+  background: transparent;
+}
+
+.spirit-character-attr {
   border-right: 1px solid var(--spirit-border);
   border-bottom: 1px solid var(--spirit-border);
   border-radius: 0;
-  background: transparent;
 }
 
 .spirit-character-attr:nth-child(3n) {
@@ -414,7 +416,6 @@
 .spirit-entity-tree-row {
   box-sizing: border-box;
   grid-template-columns: min(var(--tree-indent), 32%) 22px minmax(0, 1fr);
-  width: 100%;
   min-height: 32px;
   padding: 0 6px;
   border: 1px solid transparent;
@@ -502,15 +503,6 @@
 
 .spirit-character-state-node__head, .spirit-entity-child-card__head {
   align-items: flex-start;
-}
-
-.spirit-entity-directory .spirit-character-tabs {
-  flex-wrap: wrap;
-}
-
-.spirit-entity-tree-row__toggle, .spirit-entity-tree-row__select, .spirit-entity-breadcrumb__item, .spirit-character-directory .spirit-character-row, .spirit-assets-module > .spirit-entity-filter {
-  border: 0;
-  background: transparent;
 }
 
 .spirit-location-heading small, .spirit-location-child__meta {
@@ -626,7 +618,6 @@
 }
 
 .spirit-character-row {
-  width: 100%;
   padding: 0 10px;
   grid-template-columns: 32px minmax(0,1fr) auto;
   height: 48px;
@@ -787,7 +778,7 @@
   font-size: 12px;
 }
 
-.spirit-character-row.is-selected, .spirit-entity-tree-row.is-selected, .spirit-world-directory .spirit-detail-short-fields, [data-entity-kind=locations] .spirit-entity-tree-row.is-selected, .spirit-location-attributes > div, .spirit-location-search.semi-input-wrapper, .spirit-location-tabs .spirit-character-state-node[data-current=false] .spirit-character-state-node__card {
+.spirit-character-row.is-selected, .spirit-entity-tree-row.is-selected, .spirit-world-directory .spirit-detail-short-fields, [data-entity-kind=locations] .spirit-entity-tree-row.is-selected, .spirit-location-attributes > div, .spirit-location-search.semi-input-wrapper, .spirit-location-tabs .spirit-character-state-node[data-current=false] .spirit-character-state-node__card, .spirit-character-detail-head__seal {
   background: var(--spirit-paper-2);
 }
 
@@ -805,15 +796,13 @@
   --entity-mark-radius: 999px;
   --entity-mark-border: var(--spirit-gold);
   flex: 0 0 48px;
-  background: var(--spirit-paper-2);
-  color: var(--spirit-gold-text);
 }
 
 .spirit-character-tabs .semi-button, .spirit-location-attributes dd, .spirit-location-state-facts dd, .spirit-character-directory .spirit-entity-detail h4, .spirit-character-attr > div, .spirit-world-directory .spirit-detail-short-fields .semi-typography-paragraph, [data-entity-kind=locations] .spirit-character-detail-head h4, [data-entity-kind=locations] .spirit-entity-breadcrumb, [data-entity-kind=locations] .spirit-module-head h3 {
   font-family: var(--spirit-font-serif);
 }
 
-.spirit-entity-tree-row__select, .spirit-character-row__name, .spirit-entity-tree-row__name, .spirit-entity-list, .spirit-character-row__body, .spirit-character-detail-head__main, .spirit-character-attr > div, .spirit-entity-breadcrumb__segment, .spirit-location-attributes > div, .spirit-character-card, .spirit-character-state-grid > div, .spirit-character-completion__review, .spirit-character-completion__field {
+.spirit-character-attr > div, .spirit-location-attributes > div, .spirit-character-state-grid > div {
   min-width: 0;
 }
 
@@ -823,10 +812,6 @@
 
 .spirit-danger-diamonds, .spirit-danger-diamonds__scale, .spirit-character-detail-head__canon, .spirit-character-tier__chevron, .spirit-entity-breadcrumb__segment {
   display: inline-flex;
-}
-
-.spirit-character-directory .spirit-character-tier__head, .spirit-character-row, .spirit-entity-tree-row, .spirit-location-child, .spirit-danger-diamonds, .spirit-danger-diamonds__scale {
-  align-items: center;
 }
 
 .spirit-world-directory .spirit-character-tabs .semi-button, .spirit-location-child, .spirit-location-tabs .semi-tabs-bar.semi-tabs-bar-line .semi-tabs-tab {
@@ -883,20 +868,13 @@
 }
 
 @media (max-width:600px) {
-  .spirit-world-directory .spirit-entity-filter .semi-input-wrapper, .spirit-world-directory .spirit-entity-filter .semi-select {
+
+:is(.spirit-world-directory .spirit-entity-filter .semi-input-wrapper, .spirit-world-directory .spirit-entity-filter .semi-select, .book-spirit-app .spirit-entity-filter .semi-select, .book-spirit-app .spirit-entity-filter .semi-input-wrapper, .book-spirit-app .spirit-scene-studio .semi-select, .book-spirit-app .spirit-scene-studio .semi-input-wrapper) {
     max-width: 100%;
   }
 
   .spirit-world-directory .spirit-subresource-record {
     grid-template-columns: 1fr !important;
-  }
-
-  .book-spirit-app .spirit-entity-filter .semi-select, .book-spirit-app .spirit-entity-filter .semi-input-wrapper, .book-spirit-app .spirit-scene-studio .semi-select, .book-spirit-app .spirit-scene-studio .semi-input-wrapper {
-    max-width: 100%;
-  }
-
-  .book-spirit-app .spirit-world-directory .spirit-entity-detail>div:first-child, .book-spirit-app .spirit-character-directory .spirit-entity-detail>div:first-child {
-    flex-wrap: wrap;
   }
 
   .spirit-character-edit-bar {
@@ -944,7 +922,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 
-  .spirit-character-attrs {
+:is(.spirit-character-attrs, .spirit-location-attributes) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -959,10 +937,6 @@
 
   .spirit-character-attr:nth-last-child(-n+2) {
     border-bottom: 0;
-  }
-
-  .spirit-location-attributes {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .spirit-location-tabs .semi-tabs-bar.semi-tabs-bar-line .semi-tabs-tab {
