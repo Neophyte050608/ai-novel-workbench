@@ -147,9 +147,7 @@
 }
 
 .spirit-character-state-node__line::after {
-  top: 20px;
-  bottom: -20px;
-  left: 11px;
+  inset: 20px auto -20px 11px;
   width: 1px;
   background: var(--spirit-border);
 }
@@ -290,14 +288,17 @@
   gap: 16px !important;
 }
 
-.spirit-character-attrs, .spirit-character-directory .spirit-character-roster__rows, .spirit-entity-directory .spirit-character-reading-fields {
+.spirit-character-directory .spirit-character-roster__rows, .spirit-entity-directory .spirit-character-reading-fields {
   gap: 0;
 }
 
 .spirit-character-attrs {
   margin-bottom: 14px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
   border: 1px solid var(--spirit-border);
+  background: var(--spirit-border);
+  overflow: hidden;
   border-radius: var(--spirit-radius-paper);
 }
 
@@ -383,17 +384,8 @@
 }
 
 .spirit-character-attr {
-  border-right: 1px solid var(--spirit-border);
-  border-bottom: 1px solid var(--spirit-border);
   border-radius: 0;
-}
-
-.spirit-character-attr:nth-child(3n) {
-  border-right: 0;
-}
-
-.spirit-character-attr:nth-last-child(-n+3) {
-  border-bottom: 0;
+  background: var(--spirit-paper-2);
 }
 
 .spirit-location-tabs .semi-tabs-content {
@@ -904,19 +896,6 @@
 
   :is(.spirit-character-attrs, .spirit-location-attributes) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .spirit-character-attr:nth-child(n) {
-    border-right: 1px solid var(--spirit-border);
-    border-bottom: 1px solid var(--spirit-border);
-  }
-
-  .spirit-character-attr:nth-child(2n) {
-    border-right: 0;
-  }
-
-  .spirit-character-attr:nth-last-child(-n+2) {
-    border-bottom: 0;
   }
 
   .spirit-location-tabs .semi-tabs-bar.semi-tabs-bar-line .semi-tabs-tab {
