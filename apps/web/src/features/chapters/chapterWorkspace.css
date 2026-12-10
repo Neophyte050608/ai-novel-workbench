@@ -4,31 +4,10 @@
   grid-row: 2;
 }
 
-.spirit-chapter-workspace .spirit-sheen-card::before, .spirit-chapter-workspace .book-spirit-empty__art, .spirit-chapter-workspace .book-spirit-hero-art, .spirit-chapter-workspace .spirit-ink-drop {
-  display: none;
-}
-
-.spirit-chapter-workspace .spirit-flow-line, .spirit-chapter-workspace .book-spirit-avatar {
-  animation: none;
-}
-
 .spirit-chapter-workspace .book-spirit-avatar {
+  animation: none;
   max-width: 34px;
   max-height: 34px;
-}
-
-.spirit-chapter-workspace .spirit-ritual-character {
-  width: 34px;
-  height: 34px;
-}
-
-.spirit-chapter-workspace .book-spirit-inline-empty__halo {
-  background: none;
-}
-
-.spirit-chapter-workspace .spirit-veil-card {
-  background: var(--spirit-surface);
-  box-shadow: var(--spirit-shadow-sm);
 }
 
 .spirit-issue-slip:hover {
@@ -231,17 +210,6 @@
   align-items: flex-start;
 }
 
-.spirit-chapter-workspace .spirit-ritual-stage {
-  grid-template-columns: 34px minmax(0, 1fr);
-  background: var(--spirit-surface);
-  min-height: 0;
-}
-
-.spirit-chapter-workspace .book-spirit-empty {
-  grid-template-columns: minmax(0, 1fr);
-  min-height: 0;
-}
-
 .spirit-chapter-main-card .spirit-manuscript-textarea {
   border: 0 !important;
   padding: 0 !important;
@@ -366,8 +334,6 @@
 }
 
 .spirit-scene-slip {
-  transform: rotate(-0.3deg);
-  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
   flex: 1 1 170px;
   width: auto;
   min-width: 160px;
@@ -670,7 +636,7 @@
   gap: 14px;
 }
 
-.spirit-chapter-workspace .spirit-ritual-stage, .spirit-chapter-workspace .spirit-ritual-character, .spirit-chapter-workspace .spirit-lantern__dot, .spirit-chapter-main-card .spirit-manuscript-sheet {
+.spirit-chapter-workspace .spirit-lantern__dot, .spirit-chapter-main-card .spirit-manuscript-sheet {
   box-shadow: none;
 }
 
@@ -827,7 +793,7 @@
   border-radius: var(--spirit-radius);
 }
 
-.spirit-chapter-workspace .spirit-sheen-card, .spirit-chapter-workspace .spirit-scene-slip, .spirit-chapter-workspace .spirit-memory-slip, .spirit-chapter-workspace .spirit-sheen-card:hover, .spirit-chapter-workspace .spirit-scene-slip:hover, .spirit-chapter-workspace .spirit-memory-slip:hover {
+.spirit-chapter-workspace .spirit-scene-slip, .spirit-chapter-workspace .spirit-memory-slip, .spirit-chapter-workspace .spirit-scene-slip:hover, .spirit-chapter-workspace .spirit-memory-slip:hover {
   transform: none;
   transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
 }
@@ -914,7 +880,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spirit-chapter-workspace .spirit-ink-drop, .spirit-chapter-workspace .spirit-flow-line, .spirit-chapter-workspace .book-spirit-avatar {
+  .spirit-chapter-workspace .book-spirit-avatar {
     animation: none !important;
   }
 }
