@@ -606,7 +606,7 @@
   background: var(--semi-color-danger-light-default);
 }
 
-.spirit-chapter-nav-mode button.is-active, .spirit-chapter-summary-paper.is-canon, .spirit-chapter-group__head, .spirit-chapter-workspace .spirit-scene-filter-chips .semi-button, .spirit-chapter-filter-chips button {
+.spirit-chapter-nav-mode button.is-active, .spirit-chapter-summary-paper.is-canon, .spirit-chapter-summary-paper, .spirit-chapter-version-paper, .spirit-chapter-main-card .spirit-manuscript-sheet, .spirit-chapter-group__head, .spirit-chapter-workspace .spirit-scene-filter-chips .semi-button, .spirit-chapter-filter-chips button {
   background: var(--spirit-paper);
 }
 

@@ -294,7 +294,7 @@ export function CharacterOverview({ selected, editor, onEdit }: { selected: Enti
   ];
   return <div className="spirit-character-overview paper-list paper-list--sections">
     <StoryFieldStatusDetails value={selected.fields.fieldStatus} />
-    <div className="spirit-character-attrs paper-list paper-card paper-card--flat paper-card--inset">{attrItems.map((item) => <div key={item.label} className="spirit-character-attr paper-card--inset"><Text type="tertiary" size="small">{item.label}</Text><div>{renderMaybeEmpty(item.value)}</div></div>)}</div>
+    <div className="spirit-character-attrs paper-list paper-list--fields paper-card paper-card--flat paper-card--inset">{attrItems.map((item) => <div key={item.label} className="spirit-character-attr paper-card--inset"><Text type="tertiary" size="small">{item.label}</Text><div>{renderMaybeEmpty(item.value)}</div></div>)}</div>
     <section className="spirit-character-setting"><Title heading={5}>人物设定</Title><div className="spirit-character-reading-fields paper-list">{populatedFields.map((field) => <div key={field.key} className="spirit-character-inline-field">
       {editor?.fieldKey === field.key ? <CharacterFieldEditor key={field.key} editor={editor} /> : <>
         {onEdit && <Button theme="borderless" size="small" disabled={editor?.saving} aria-label={`修改${field.label}`} onClick={() => onEdit(field.key)}>改</Button>}
