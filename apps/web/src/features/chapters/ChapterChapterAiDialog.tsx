@@ -184,7 +184,7 @@ function ChapterChapterAiDialogBody({
           ? '生成结果先存为待审草案；采纳后新建章节正文版本，原有历史版本完整保留。'
           : '只总结当前已写正文与已确认场景摘要中的既成事实；采纳后落为 draft 草稿，确认后才成为后续章节正史上下文。'}</Text></div>
       </div>
-      {hasDirtyBody && <div className="spirit-scene-ai-canon-note paper-list--records" role="status"><SpiritSealTag tone="gold">本地未保存改动</SpiritSealTag><Text size="small" type="secondary">{isVersion
+      {hasDirtyBody && <div className="spirit-scene-ai-canon-note paper-list--records paper-card--inset" role="status"><SpiritSealTag tone="gold">本地未保存改动</SpiritSealTag><Text size="small" type="secondary">{isVersion
         ? '章节正文编辑器中还有未保存的本地改动。书灵读取的是「已保存并激活的章节正文」，建议先点击「保存为新章节版本」再衔接或润色，以免遗漏刚写的内容。'
         : '章节正文编辑器中有未保存改动；书灵仅依据已保存激活的章节正文与已确认场景摘要进行提炼。'}</Text></div>}
       {justApplied ? <section className="spirit-scene-ai-next-step paper-card--next-step paper-list--sections"><BookSpiritAvatar size="sm" mood="draft" /><div><Title heading={6}>章节正文已写入新版本</Title>
@@ -210,7 +210,7 @@ function ChapterChapterAiDialogBody({
             <div className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>章节正文内容</span><textarea aria-label="章节正文草案内容" className="spirit-scene-ai-prose-textarea paper-form-row--prose paper-card paper-card--flat paper-section-title" value={versionForm.content}
               onChange={(event) => { setVersionForm({ ...versionForm, content: event.target.value }); setDirty(true); }} rows={18} /></div>
           </> : <>
-            <div className="spirit-scene-ai-canon-note paper-list--records"><SpiritSealTag tone="gold">草稿保护</SpiritSealTag><Text size="small" type="secondary">采纳后会写入为草稿态（draft）章节摘要，不会自动设为已确认正史，也不会自动写入长期记忆册。请在章节摘要列表核对后手动确认。</Text></div>
+            <div className="spirit-scene-ai-canon-note paper-list--records paper-card--inset"><SpiritSealTag tone="gold">草稿保护</SpiritSealTag><Text size="small" type="secondary">采纳后会写入为草稿态（draft）章节摘要，不会自动设为已确认正史，也不会自动写入长期记忆册。请在章节摘要列表核对后手动确认。</Text></div>
             <div className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>章节摘要正文</span>
               <TextArea autosize={{ minRows: 4, maxRows: 10 }} value={summaryForm.summary}
                 onChange={(value) => { setSummaryForm({ ...summaryForm, summary: value }); setDirty(true); }} placeholder="浓缩概括本章推进与结果" />

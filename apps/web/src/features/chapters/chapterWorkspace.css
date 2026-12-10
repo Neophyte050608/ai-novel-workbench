@@ -530,7 +530,7 @@
   border-left: 2px solid var(--spirit-cinnabar);
 }
 
-.spirit-chapter-nav-mode, .spirit-memory-slip__draft-lamp, .spirit-scene-ai-mode-card, .spirit-info-tag, .spirit-scene-filter-chips, .spirit-progress-legend__item, .spirit-chapter-filter-chips, .spirit-chapter-group__rows {
+.spirit-chapter-nav-mode, .spirit-memory-slip__draft-lamp, .spirit-scene-ai-mode-card, .spirit-info-tag, .spirit-progress-legend__item, .spirit-chapter-filter-chips, .spirit-chapter-group__rows {
   gap: 4px;
 }
 
@@ -670,7 +670,7 @@
   gap: 14px;
 }
 
-.spirit-chapter-workspace .spirit-ritual-stage, .spirit-chapter-workspace .spirit-ritual-character, .spirit-scene-workbench, .spirit-chapter-workspace .spirit-lantern__dot, .spirit-chapter-main-card .spirit-manuscript-sheet {
+.spirit-chapter-workspace .spirit-ritual-stage, .spirit-chapter-workspace .spirit-ritual-character, .spirit-chapter-workspace .spirit-lantern__dot, .spirit-chapter-main-card .spirit-manuscript-sheet {
   box-shadow: none;
 }
 
@@ -832,7 +832,7 @@
   transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
 }
 
-.spirit-chapter-nav-card, .spirit-chapter-aside, .spirit-scene-index-row__head, .spirit-chapter-group__title, .spirit-chapter-row__body, .spirit-chapter-row__title, .spirit-chapter-row__sub, .spirit-scene-workbench, .spirit-chapter-workspace .writing-flow-grid, .spirit-chapter-main-card .spirit-inkstone-bar__summary, .spirit-chapter-main-card .spirit-inkstone-bar__actions, .spirit-scene-paper-detail, .spirit-scene-filter-chips, .spirit-scene-paper-detail__title, .chapter-workspace, .spirit-chapter-workspace .writing-flow-grid > div, .spirit-chapter-main-card .spirit-manuscript-sheet__editor, .spirit-scene-strip-card, .spirit-ai-draft-entry__head, .spirit-scene-paper-strip {
+.spirit-chapter-nav-card, .spirit-chapter-aside, .spirit-scene-index-row__head, .spirit-chapter-group__title, .spirit-chapter-row__body, .spirit-chapter-row__title, .spirit-chapter-row__sub, .spirit-scene-workbench, .spirit-chapter-workspace .writing-flow-grid, .spirit-chapter-main-card .spirit-inkstone-bar__summary, .spirit-chapter-main-card .spirit-inkstone-bar__actions, .spirit-scene-paper-detail, .spirit-scene-paper-detail__title, .chapter-workspace, .spirit-chapter-workspace .writing-flow-grid > div, .spirit-chapter-main-card .spirit-manuscript-sheet__editor, .spirit-scene-strip-card, .spirit-ai-draft-entry__head, .spirit-scene-paper-strip {
   min-width: 0;
 }
 
@@ -845,7 +845,7 @@
   display: inline-flex;
 }
 
-.spirit-chapter-row.is-active, .spirit-scene-ai-canon-note, .spirit-scene-meta-line span, .spirit-chapter-tools .semi-button:hover, .spirit-scene-plan-grid > div {
+.spirit-chapter-row.is-active, .spirit-scene-meta-line span, .spirit-chapter-tools .semi-button:hover, .spirit-scene-plan-grid > div {
   background: var(--spirit-paper-2);
 }
 

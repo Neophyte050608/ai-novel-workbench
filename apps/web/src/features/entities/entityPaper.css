@@ -294,9 +294,7 @@
   margin-bottom: 14px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border: 1px solid var(--spirit-border);
-  display: grid;
   border-radius: var(--spirit-radius-paper);
-  background: var(--spirit-paper-2);
 }
 
 /* Location map and dossier */
@@ -793,7 +791,7 @@
   font-size: 12px;
 }
 
-.spirit-character-row.is-selected, .spirit-entity-tree-row.is-selected, .spirit-world-directory .spirit-detail-short-fields, [data-entity-kind=locations] .spirit-entity-tree-row.is-selected, .spirit-location-attributes > div, .spirit-faction-current-stage, .spirit-location-search.semi-input-wrapper, .spirit-location-tabs .spirit-character-state-node[data-current=false] .spirit-character-state-node__card {
+.spirit-character-row.is-selected, .spirit-entity-tree-row.is-selected, .spirit-world-directory .spirit-detail-short-fields, [data-entity-kind=locations] .spirit-entity-tree-row.is-selected, .spirit-location-attributes > div, .spirit-location-search.semi-input-wrapper, .spirit-location-tabs .spirit-character-state-node[data-current=false] .spirit-character-state-node__card {
   background: var(--spirit-paper-2);
 }
 
@@ -831,7 +829,7 @@
   display: inline-flex;
 }
 
-.spirit-character-directory .spirit-character-tier__head, .spirit-character-row, .spirit-entity-tree-row, .spirit-location-child, .spirit-danger-diamonds, .spirit-danger-diamonds__scale, .spirit-character-detail-head, .spirit-character-detail-head__main {
+.spirit-character-directory .spirit-character-tier__head, .spirit-character-row, .spirit-entity-tree-row, .spirit-location-child, .spirit-danger-diamonds, .spirit-danger-diamonds__scale, .spirit-character-detail-head {
   align-items: center;
 }
 

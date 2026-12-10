@@ -274,7 +274,7 @@ function ChapterSceneBodyRecapDialogBody({
                 placeholder="在此审阅或细修场景正文..." />
             </label>
           </> : <>
-            <div className="spirit-scene-ai-canon-note paper-list--records" role="note"><SpiritSealTag tone="gold">正史边界保护</SpiritSealTag><Text size="small">采纳后会写入「草稿（draft）」状态的摘要/交接记录，不会自动确认正史，也不会写入长期记忆册。审阅无误后，请回到场景面板手动点击「确认」。</Text></div>
+            <div className="spirit-scene-ai-canon-note paper-list--records paper-card--inset" role="note"><SpiritSealTag tone="gold">正史边界保护</SpiritSealTag><Text size="small">采纳后会写入「草稿（draft）」状态的摘要/交接记录，不会自动确认正史，也不会写入长期记忆册。审阅无误后，请回到场景面板手动点击「确认」。</Text></div>
             {(['summary', 'handoff'] as const).map((kind) => recapDrafts[kind] && <article key={kind} className="spirit-scene-ai-card is-selected paper-card paper-card--surface paper-card--flat paper-list paper-list--records">
               <div className="spirit-scene-ai-card__head paper-header paper-list--records"><Space wrap><Title heading={6}>{kind === 'summary' ? '场景摘要草案' : '场景交接草案'}</Title><SpiritSealTag tone="gold">采纳后为草稿</SpiritSealTag>{recapDirty[kind] && <SpiritSealTag tone="cinnabar">未保存</SpiritSealTag>}</Space>
                 <Space wrap><Button size="small" onClick={() => saveAction(kind)} loading={busyAction === `save-${kind}`} disabled={Boolean(busyAction) || !recapDirty[kind]}>保存修改</Button>

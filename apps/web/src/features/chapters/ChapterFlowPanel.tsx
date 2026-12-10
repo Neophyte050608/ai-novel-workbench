@@ -57,9 +57,9 @@ export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes
   onLifecycle: (kind: 'summary' | 'handoff', item: SceneSummary | SceneHandoff, action: 'confirm' | 'archive' | 'restore') => void;
 }) {
   return <ChapterFlowPanel
-    sceneList={<section className="scene-list-card spirit-scene-strip-card spirit-scene-workbench" aria-label="本章场景">
+    sceneList={<section className="scene-list-card spirit-scene-strip-card spirit-scene-workbench paper-card--flat" aria-label="本章场景">
       <div className="spirit-scene-filter-row paper-toolbar--center paper-meta-row paper-list--compact">
-        <div className="spirit-scene-filter-chips paper-meta-row" role="group" aria-label="场景筛选">
+        <div className="spirit-scene-filter-chips paper-meta-row paper-list--fields" role="group" aria-label="场景筛选">
           <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'all'} onClick={() => setSceneFilter('all')}>全部</Button>
           <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'blocked'} onClick={() => setSceneFilter('blocked')}>有阻塞</Button>
           <Button size="small" theme="borderless" aria-pressed={sceneFilter === 'no-body'} onClick={() => setSceneFilter('no-body')}>缺正文</Button>

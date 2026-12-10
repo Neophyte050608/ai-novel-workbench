@@ -29,7 +29,7 @@ export function FactionDossier({ selected, groups, editor, onEdit }: {
         </>}
       </div>)}
     </section>
-    {stage && typeof stage === 'object' && !Array.isArray(stage) ? <section className="spirit-faction-current-stage" aria-label="当前势力阶段">
+    {stage && typeof stage === 'object' && !Array.isArray(stage) ? <section className="spirit-faction-current-stage paper-card--inset" aria-label="当前势力阶段">
       <Title heading={5}>当前阶段记录</Title>
       <p>阶段状态独立于基础设定，在下方「势力状态」记录中维护。</p>
       <dl>{Object.entries(stage as Record<string, unknown>).filter(([key, value]) =>
