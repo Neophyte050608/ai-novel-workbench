@@ -28,6 +28,13 @@
   @container (max-width: 1180px) {
     grid-template-columns: 260px minmax(0, 1fr);
   }
+  @media (max-width: 900px) {
+    grid-template-columns: minmax(0, 1fr);
+    .spirit-chapter-nav-card {
+      position: static;
+      max-height: 360px;
+    }
+  }
 }
 
 .spirit-chapter-layout > .chapter-workspace__chapters, .spirit-chapter-layout > .chapter-workspace__main, .spirit-chapter-layout > .chapter-workspace__context {
@@ -291,10 +298,6 @@
   @container (max-width: 660px) {
     max-height: none;
   }
-}
-
-.spirit-chapter-row__body {
-  gap: 1px;
 }
 
 .spirit-chapter-row__body, .spirit-scene-paper-strip, .spirit-chapter-workspace .writing-flow-grid > div {
@@ -633,7 +636,7 @@
   font: inherit;
 }
 
-.spirit-chapter-nav-mode button, .spirit-chapter-filter-chips button, .spirit-memory-slip__draft-lamp, .spirit-chapter-row__status, .spirit-scene-index-row__chapter, .spirit-info-tag, .spirit-writing-progress__item, .spirit-scene-meta-line span, .spirit-scene-ai-field > span, .spirit-scene-slip .spirit-lantern-row, .spirit-chapter-aside .chapter-workspace__context .semi-card-body {
+.spirit-chapter-nav-mode button, .spirit-chapter-filter-chips button, .spirit-memory-slip__draft-lamp, .spirit-chapter-row__status, .spirit-scene-index-row__chapter, .spirit-info-tag, .spirit-writing-progress__item, .spirit-scene-meta-line span, .spirit-scene-ai-field > span, .spirit-scene-slip .spirit-lantern-row, .spirit-chapter-aside .chapter-workspace__context .semi-card-body, .spirit-scene-index-row__title, .spirit-scene-ai-mode-card__title, .spirit-scene-plan-grid .is-empty dd, .spirit-chapter-aside .chapter-workspace__context .semi-typography-strong {
   font-size: 12px;
 }
 
@@ -735,10 +738,6 @@
 @container (max-width: 660px) {
   .spirit-chapter-layout, .spirit-chapter-head, .spirit-scene-plan-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .spirit-chapter-nav-card {
-    position: static;
-    max-height: 360px;
   }
   .spirit-chapter-aside {
     grid-column: auto;

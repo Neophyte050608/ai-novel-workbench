@@ -314,13 +314,15 @@
 .spirit-character-attrs, .spirit-location-attributes {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
-  border: 1px solid var(--spirit-border);
-  border-radius: var(--spirit-radius-paper);
-  background: var(--spirit-border);
+  background: var(--spirit-paper-2);
   overflow: hidden;
   @container (max-width: 560px) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.spirit-character-attr, .spirit-location-attributes > div {
+  box-shadow: 1px 0 var(--spirit-border), 0 1px var(--spirit-border);
 }
 
 .spirit-location-attributes {
@@ -482,10 +484,6 @@
 
 .spirit-entity-children__grid, .spirit-character-state-grid, .spirit-faction-current-stage dl {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.spirit-character-edit-bar > div {
-  display: grid;
 }
 
 .spirit-character-edit-bar > div, .spirit-character-completion header > div {

@@ -15,7 +15,7 @@ const { Title, Text, Paragraph } = Typography;
 const sceneTabs: SceneDetailTab[] = ['plan', 'version', 'summary', 'handoff'];
 
 export function ChapterFlowPanel({ sceneList, sceneResourcePanel, assemblyActions }: { sceneList: ReactNode; sceneResourcePanel: ReactNode; assemblyActions?: ReactNode }) {
-  return <div className="writing-flow-grid paper-list paper-list--sections"><div>{sceneList}</div><div>{sceneResourcePanel}</div>{assemblyActions}</div>;
+  return <div className="writing-flow-grid paper-list paper-split paper-list--sections"><div>{sceneList}</div><div>{sceneResourcePanel}</div>{assemblyActions}</div>;
 }
 
 export const WritingFlowPanel = memo(function WritingFlowPanel({ loading, scenes, allScenes, profiles, selectedScene, selectedSceneProfile, sceneTab, setSceneTab, sceneFilter, setSceneFilter, plans, versions, summaries, handoffs, inlineEditor, stampedResourceId, hasPendingBreakdownDraft, hasPendingScenePlanDraft, hasPendingSceneVersionDraft, hasPendingSceneSummaryDraft, hasPendingSceneHandoffDraft, onAiBreakdownChapter, onAiGenerateScenePlan, onAiGenerateSceneVersion, onAiGenerateSceneRecap, onSelectScene, onCreateScene, onEditScene, onDeleteScene, onCreateResource, onEditResource, onDeleteResource, onActivateResource, onLifecycle, projectId, chapterId }: {

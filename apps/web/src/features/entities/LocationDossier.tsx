@@ -123,7 +123,7 @@ function LocationOverview({ location, node, onSelect, editor, formGroups = [], o
       {onEdit && <Button size="small" theme="borderless" disabled={editor?.saving} aria-label={`${hasText(fields.summary) ? '修改' : '补写'}地点概述`} onClick={() => onEdit('summary')}>{hasText(fields.summary) ? '改概述' : '补写概述'}</Button>}
       {hasText(fields.summary) ? <p className="spirit-location-summary">{String(fields.summary)}</p> : null}
     </div>}
-    <dl className="spirit-location-attributes paper-list">
+    <dl className="spirit-location-attributes paper-list paper-card paper-card--flat">
       {attributes.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
     <section>

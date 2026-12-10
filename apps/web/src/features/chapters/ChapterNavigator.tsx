@@ -112,7 +112,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
                 const blocked = Boolean(chapterProgress?.hardBlockers.length);
                 return <button type="button" key={chapter.id} ref={(el) => { rowRefs.current[chapter.id] = el; }} className={`spirit-chapter-row ${selected ? 'is-active' : ''} ${blocked ? 'is-blocked' : ''} ${chapter.id === numericMatch ? 'is-query-hit' : ''} paper-list-item paper-list paper-list--compact`} onClick={() => onSelectChapter(chapter.id)}>
                   <span className="spirit-chapter-row__no">{chapter.orderIndex}</span>
-                  <span className="spirit-chapter-row__body paper-list">
+                  <span className="spirit-chapter-row__body paper-list paper-list--fields">
                     <span className="spirit-chapter-row__title paper-section-title paper-list--fields" title={chapter.title}>{chapter.title}</span>
                     <span className="spirit-chapter-row__sub paper-meta-row--label paper-list--fields" title={chapterSubline(chapter)}>{chapterSubline(chapter)}</span>
                   </span>

@@ -194,7 +194,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
           </div>
           <div className={`spirit-entity-band spirit-entity-band--${config.kind}`} aria-hidden="true" />
           {paperInline && <>
-            <div className="spirit-character-edit-bar paper-toolbar--center paper-list--records paper-meta-row"><div><strong>{selected.name} · {state.editor.fieldKey ? '单项执笔' : '整页执笔态'}</strong><span>{isLocation ? '地点树和路径保持可见' : isFaction ? '组织树和路径保持可见' : '人物名录保持可见'}，修改后离开将提醒</span></div><Button size="small" disabled={saving} onClick={state.actions.requestCancel}>退出执笔</Button><Button size="small" theme="solid" disabled={saving} loading={saving} onClick={handleSave}>{state.editor.fieldKey ? '保存此项' : '保存全部改动'}</Button></div>
+            <div className="spirit-character-edit-bar paper-toolbar--center paper-list--records paper-meta-row"><div className="paper-list"><strong>{selected.name} · {state.editor.fieldKey ? '单项执笔' : '整页执笔态'}</strong><span>{isLocation ? '地点树和路径保持可见' : isFaction ? '组织树和路径保持可见' : '人物名录保持可见'}，修改后离开将提醒</span></div><Button size="small" disabled={saving} onClick={state.actions.requestCancel}>退出执笔</Button><Button size="small" theme="solid" disabled={saving} loading={saving} onClick={handleSave}>{state.editor.fieldKey ? '保存此项' : '保存全部改动'}</Button></div>
             {state.editor.confirming && <section className="spirit-character-exit-guard paper-toolbar--center paper-list--records paper-meta-row" aria-label={`未保存${isLocation ? '地点' : '人物'}修改`}><strong>有未保存改动</strong><Button size="small" onClick={state.actions.stayEditing}>继续执笔</Button><Button size="small" type="danger" onClick={state.actions.discardEditing}>放弃并退出</Button></section>}
             {state.editor.error && <p role="alert">{state.editor.error}</p>}
           </>}
@@ -294,7 +294,7 @@ export function CharacterOverview({ selected, editor, onEdit }: { selected: Enti
   ];
   return <div className="spirit-character-overview paper-list paper-list--sections">
     <StoryFieldStatusDetails value={selected.fields.fieldStatus} />
-    <div className="spirit-character-attrs paper-list paper-card--inset">{attrItems.map((item) => <div key={item.label} className="spirit-character-attr paper-card--inset"><Text type="tertiary" size="small">{item.label}</Text><div>{renderMaybeEmpty(item.value)}</div></div>)}</div>
+    <div className="spirit-character-attrs paper-list paper-card paper-card--flat paper-card--inset">{attrItems.map((item) => <div key={item.label} className="spirit-character-attr paper-card--inset"><Text type="tertiary" size="small">{item.label}</Text><div>{renderMaybeEmpty(item.value)}</div></div>)}</div>
     <section className="spirit-character-setting"><Title heading={5}>人物设定</Title><div className="spirit-character-reading-fields paper-list">{populatedFields.map((field) => <div key={field.key} className="spirit-character-inline-field">
       {editor?.fieldKey === field.key ? <CharacterFieldEditor key={field.key} editor={editor} /> : <>
         {onEdit && <Button theme="borderless" size="small" disabled={editor?.saving} aria-label={`修改${field.label}`} onClick={() => onEdit(field.key)}>改</Button>}
