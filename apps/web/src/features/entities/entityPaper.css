@@ -386,9 +386,10 @@
   padding-bottom: 6px;
   margin: 16px 0 8px;
   align-items: baseline;
-  .spirit-character-directory & {
-    line-height: 24px;
-  }
+}
+
+.spirit-character-directory .spirit-character-setting h5 {
+  line-height: 24px;
 }
 
 .spirit-entity-breadcrumb__item.is-current {
