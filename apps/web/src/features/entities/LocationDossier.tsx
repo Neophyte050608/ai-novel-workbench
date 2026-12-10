@@ -124,7 +124,7 @@ function LocationOverview({ location, node, onSelect, editor, formGroups = [], o
       {hasText(fields.summary) ? <p className="spirit-location-summary">{String(fields.summary)}</p> : null}
     </div>}
     <dl className="spirit-location-attributes paper-list paper-card paper-card--flat">
-      {attributes.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      {attributes.map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="paper-list--fields">{value}</dd></div>)}
     </dl>
     <section>
       <h5 className="spirit-location-heading paper-meta-row paper-list--compact">环境与风物 <small>已填 {filled.length}/{environmentFields.length}</small></h5>

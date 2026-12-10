@@ -573,10 +573,6 @@
   border-top: 1px solid var(--spirit-lilac-border);
 }
 
-.spirit-entity-tree-row, .spirit-entity-tree__toolbar, .spirit-danger-diamonds__scale, .spirit-location-attributes dd, .spirit-location-state-facts dd, .spirit-danger-diamonds, .spirit-character-row__body, .spirit-character-state-grid > div, .spirit-character-edit-bar > div, .spirit-entity-child-card__meta {
-  gap: 4px;
-}
-
 .spirit-character-directory .spirit-character-tier__head, .spirit-character-row, .spirit-entity-tree-row, .spirit-danger-diamonds__scale, .spirit-location-child, .spirit-danger-diamonds {
   align-items: center;
 }
@@ -676,8 +672,11 @@
   }
 }
 
-.spirit-character-state-node__facts, .spirit-character-completion p, .spirit-location-filters .semi-button, .spirit-location-tree-count, .spirit-entity-tree-row__count, .spirit-character-edit-bar span, .spirit-danger-diamonds__label, .spirit-location-attributes dt, .spirit-location-state-facts dt {
+.spirit-character-state-node__facts, .spirit-character-completion p, .spirit-location-filters .semi-button, .spirit-location-tree-count, .spirit-entity-tree-row__count, .spirit-character-edit-bar span, .spirit-danger-diamonds__label, .spirit-location-attributes dt, .spirit-location-state-facts dt, .spirit-faction-current-stage dt, .spirit-location-state-facts, .spirit-faction-current-stage p, .spirit-character-detail-head .semi-typography:not(h4) {
   font-size: 12px;
+}
+
+.spirit-character-state-node__facts, .spirit-character-completion p, .spirit-location-filters .semi-button, .spirit-location-tree-count, .spirit-entity-tree-row__count, .spirit-character-edit-bar span, .spirit-danger-diamonds__label, .spirit-location-attributes dt, .spirit-location-state-facts dt {
   color: var(--spirit-ink-2);
 }
 
@@ -696,10 +695,6 @@
 
 .spirit-world-directory .spirit-detail-short-fields, .spirit-location-tabs .semi-tabs-bar.semi-tabs-bar-line .semi-tabs-tab, .spirit-world-directory .spirit-character-tabs .semi-button, .spirit-character-attr, .spirit-location-attributes > div, .spirit-location-child {
   padding: 8px 12px;
-}
-
-.spirit-faction-current-stage dt, .spirit-location-state-facts, .spirit-faction-current-stage p, .spirit-character-detail-head .semi-typography:not(h4) {
-  font-size: 12px;
 }
 
 .spirit-location-tabs .semi-tabs-bar.semi-tabs-bar-line .semi-tabs-tab, .spirit-world-directory .spirit-character-tabs .semi-button {

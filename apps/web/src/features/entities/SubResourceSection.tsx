@@ -191,9 +191,9 @@ function EntityStateTimeline({ items, config, lookupOptions, onEdit, onDelete }:
 function LocationStateFacts({ fields }: { fields: SubResourceRecord['fields'] }) {
   return <>
     <dl className="spirit-location-state-facts paper-meta-row">
-      <div><dt>存续</dt><dd>{locationLifecycleLabel(fields.lifecycleStatus) || '—'}</dd></div>
-      <div><dt>危险</dt><dd><LocationDanger value={fields.dangerLevel} /></dd></div>
-      <div><dt>控制情况</dt><dd>{isEmptySubValue(fields.controlSummary) ? '—' : String(fields.controlSummary)}</dd></div>
+      <div><dt>存续</dt><dd className="paper-list--fields">{locationLifecycleLabel(fields.lifecycleStatus) || '—'}</dd></div>
+      <div><dt>危险</dt><dd className="paper-list--fields"><LocationDanger value={fields.dangerLevel} /></dd></div>
+      <div><dt>控制情况</dt><dd className="paper-list--fields">{isEmptySubValue(fields.controlSummary) ? '—' : String(fields.controlSummary)}</dd></div>
     </dl>
     {(['eventSummary', 'environmentChanges', 'stateNote'] as const).map((key, index) => !isEmptySubValue(fields[key]) ? <Text key={key} className="spirit-character-state-node__secrets" type="tertiary">{subValue(['事件摘要', '环境变化', '状态备注'][index], fields[key])}</Text> : null)}
   </>;

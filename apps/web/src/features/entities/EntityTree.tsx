@@ -113,7 +113,7 @@ function EntityTreeRow({ node, selectedId, query, config, expanded, expandedIds,
   const selected = selectedId === node.record.id;
   const chevron = expanded ? <IconChevronDown /> : <IconChevronRight />;
   return <li>
-    <div className={['spirit-entity-tree-row paper-list', selected ? 'is-selected' : '', filterActive && !isMatched ? 'is-ancestor' : '', filterActive && isMatched ? 'is-matched' : ''].filter(Boolean).join(' ')} style={{ '--tree-indent': `${node.depth * 16}px` } as CSSProperties} data-nested={node.depth > 0}>
+    <div className={['spirit-entity-tree-row paper-list paper-list--fields', selected ? 'is-selected' : '', filterActive && !isMatched ? 'is-ancestor' : '', filterActive && isMatched ? 'is-matched' : ''].filter(Boolean).join(' ')} style={{ '--tree-indent': `${node.depth * 16}px` } as CSSProperties} data-nested={node.depth > 0}>
       <span className="spirit-entity-tree-row__indent" aria-hidden="true" />
       {hasChildren && (!isLocation || !filterActive)
         ? <button type="button" className="spirit-entity-tree-row__toggle paper-list" aria-expanded={expanded} aria-controls={childrenId} aria-label={`${expanded ? '收起' : '展开'} ${node.record.name}`} onClick={() => onToggle(node.record.id)}>{chevron}</button>
