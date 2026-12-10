@@ -114,7 +114,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
                   <span className="spirit-chapter-row__no">{chapter.orderIndex}</span>
                   <span className="spirit-chapter-row__body paper-list">
                     <span className="spirit-chapter-row__title paper-section-title" title={chapter.title}>{chapter.title}</span>
-                    <span className="spirit-chapter-row__sub" title={chapterSubline(chapter)}>{chapterSubline(chapter)}</span>
+                    <span className="spirit-chapter-row__sub paper-meta-row--label" title={chapterSubline(chapter)}>{chapterSubline(chapter)}</span>
                   </span>
                   <span className="spirit-chapter-row__right paper-list">
                     <span className={`spirit-chapter-row__status ${chapter.currentVersionId ? 'is-current' : 'is-draft'}`}>{chapter.currentVersionId ? '正文' : '待写'}</span>

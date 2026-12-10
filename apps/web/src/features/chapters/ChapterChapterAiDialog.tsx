@@ -197,7 +197,7 @@ function ChapterChapterAiDialogBody({
         returnLabel={activeDraft ? isVersion ? '返回待审正文草案' : '返回待审摘要草案' : '返回重新设定'}
         groups={(isVersion ? chapterVersionPreviewGroups : chapterSummaryPreviewGroups)(stream.progress?.text ?? '')} sources={sources}
         sourceDescription={isVersion ? '系统仅带入本章章纲、当前章节正文、场景上下文与前序已确认章节摘要。' : '系统仅带入本章当前激活正文与已确认场景摘要，结果先存为 draft 草稿。'} />
-        : inReview ? <div className="spirit-scene-ai-review paper-list">
+        : inReview ? <div className="spirit-scene-ai-review paper-list paper-list--sections">
           {isVersion ? <>
             <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row paper-list--sections paper-header"><div><Title heading={6}>审阅章节正文草案</Title>
               <Text type="tertiary" size="small">当前草案约 {currentDraftWords} 字；可直接修改文字，满意后再采纳为新的章节正文版本。</Text>
@@ -225,7 +225,7 @@ function ChapterChapterAiDialogBody({
         </div> : !isVersion && !canSummarize ? <section className="spirit-scene-ai-next-step paper-card--next-step paper-list--sections"><BookSpiritAvatar size="sm" mood="idle" /><div><Title heading={6}>当前还缺少可提炼的章节素材</Title>
           <Text type="tertiary" size="small">AI 提炼章节摘要至少需要「已激活的章节正文」或「至少 1 份已确认的场景摘要」。请先装配/保存章节正文，或让书灵起草本章正文。</Text>
           <Space wrap><SpiritPrimaryButton onClick={() => onSwitchMode('chapter_version')}>先去 AI 起草章节正文</SpiritPrimaryButton><Button onClick={onClose}>返回章节面板</Button></Space>
-        </div></section> : <div className="spirit-scene-ai-compose paper-list">
+        </div></section> : <div className="spirit-scene-ai-compose paper-list paper-list--sections">
           {isVersion && <><div className="spirit-scene-ai-mode-section paper-list paper-list--compact"><Text strong>处理方式</Text><div className="spirit-scene-ai-mode-grid is-four paper-list--ai-modes paper-list" role="radiogroup" aria-label="章节正文生成方式">
             {chapterVersionModeOptions.map((option) => <button key={option.value} type="button" role="radio" aria-checked={effectiveWriteMode === option.value} disabled={option.needsCurrent && !hasCurrentVersion}
               onClick={() => setWriteMode(option.value)} className={`spirit-scene-ai-mode-card ${effectiveWriteMode === option.value ? 'is-active' : ''} paper-list-item--ai-mode paper-card paper-card--surface paper-card--flat paper-list paper-list-item paper-list--fields`}>

@@ -34,7 +34,7 @@ export function ChapterBodyPanel({ content, setContent, changeSummary, setChange
   onOpenChapterVersionAi?: (input?: BookSpiritWritingInput) => void;
   onOpenChapterSummaryAi?: (input?: BookSpiritWritingInput) => void;
 }) {
-  return <div className="spirit-chapter-body-stack paper-list">
+  return <div className="spirit-chapter-body-stack paper-list paper-list--sections">
     <section className="spirit-manuscript-sheet paper-card paper-card--surface paper-list"
       {...projectId && chapterId && !saving && !assembling ? spiritDropAttributes(projectId, 'chapter-body',
         content.trim() ? '润色当前正文' : '按计划起草正文', {

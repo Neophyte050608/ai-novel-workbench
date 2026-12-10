@@ -260,7 +260,7 @@ function ChapterSceneBodyRecapDialogBody({
         returnLabel={isVersion ? versionDraft ? '返回待审正文草案' : '返回重新设定' : hasAnyPending ? '返回待审草案' : '返回重新设定'}
         groups={(isVersion ? sceneVersionPreviewGroups : sceneRecapPreviewGroups)(stream.progress?.text ?? '')} sources={sources}
         sourceDescription={isVersion ? '系统仅自动带入已确认的正史摘要、交接、当前计划与人物/地点档案。' : '提炼仅依据本场已激活正文、本场计划与下一场衔接目标，不杜撰正文未写出的剧情。'} />
-        : showReviewView ? <div className="spirit-scene-ai-review paper-list">
+        : showReviewView ? <div className="spirit-scene-ai-review paper-list paper-list--sections">
           {isVersion ? <>
             <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row paper-list--sections paper-header"><Space wrap><Title heading={6}>审阅场景正文草案</Title><SpiritSealTag tone="jade">约 {wordCount} 字</SpiritSealTag></Space>
               <Checkbox checked={activateVersion} onChange={(event) => setActivateVersion(Boolean(event.target.checked))}>应用后设为当前正文</Checkbox></div>
@@ -300,7 +300,7 @@ function ChapterSceneBodyRecapDialogBody({
         </div> : !isVersion && !hasCurrentVersion ? <section className="spirit-scene-ai-next-step paper-card--next-step paper-list--sections"><BookSpiritAvatar size="sm" mood="idle" /><div><Title heading={6}>本场还没有已激活的正文</Title>
           <Text type="tertiary" size="small">提炼场景摘要与交接需要以「当前激活正文」为依据。请先写完并设为当前正文，或直接让书灵按场景计划起草正文。</Text>
           <Space wrap><SpiritPrimaryButton onClick={() => onSwitchRequest({ mode: 'scene_version' })}>先去 AI 起草场景正文</SpiritPrimaryButton><Button onClick={onClose}>返回场景面板</Button></Space>
-        </div></section> : <div className="spirit-scene-ai-compose paper-list"><div className="spirit-scene-ai-mode-section paper-list paper-list--compact"><Text strong>{isVersion ? '执笔方式' : '提炼范围'}</Text>
+        </div></section> : <div className="spirit-scene-ai-compose paper-list paper-list--sections"><div className="spirit-scene-ai-mode-section paper-list paper-list--compact"><Text strong>{isVersion ? '执笔方式' : '提炼范围'}</Text>
           <div className="spirit-scene-ai-mode-grid paper-list--ai-modes paper-list" role="radiogroup" aria-label={isVersion ? '正文生成模式' : '提炼范围'}>
             {isVersion ? versionModeOptions.map((option) => <button key={option.value} type="button" role="radio" aria-checked={effectiveWriteMode === option.value} disabled={option.needsCurrent && !hasCurrentVersion} onClick={() => setWriteMode(option.value)} className={`spirit-scene-ai-mode-card ${effectiveWriteMode === option.value ? 'is-active' : ''} paper-list-item--ai-mode paper-card paper-card--surface paper-card--flat paper-list paper-list-item paper-list--fields`}>
               <span className="spirit-scene-ai-mode-card__title">{option.label}</span><span className="spirit-scene-ai-mode-card__hint paper-list-item__hint paper-meta-row--label">{option.needsCurrent && !hasCurrentVersion ? '需要先有一份激活的当前正文' : option.hint}</span></button>)

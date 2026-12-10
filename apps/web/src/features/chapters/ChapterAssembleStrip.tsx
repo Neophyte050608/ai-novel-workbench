@@ -7,7 +7,7 @@ export function ChapterAssembleStrip({ includeSceneTitles, setIncludeSceneTitles
   assembling: boolean; onAssemble: () => void; hardBlockerCount: number;
 }) {
   return <section className="spirit-assemble-strip">
-    <div className="spirit-assemble-strip__head paper-header paper-meta-row">
+    <div className="spirit-assemble-strip__head paper-header paper-meta-row paper-list--sections">
       <div><Typography.Text strong>从场景装配章节正文</Typography.Text>
         <Typography.Text type="tertiary" size="small" style={{ display: 'block', marginTop: 4 }}>
           按场景顺序读取每个场景的当前正文，拼接为新的章节正文版本。软提醒不阻止装配，硬阻塞会禁用装配。

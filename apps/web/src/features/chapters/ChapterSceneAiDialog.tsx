@@ -171,7 +171,7 @@ function ChapterSceneAiDialogBody({
         {isBreakdown ? `应用所选 ${selectedIndexes.length} 场到本章` : '应用到本场计划'}
       </SpiritPrimaryButton>,
     } : undefined}>
-      {showStreamView ? null : showReviewView ? <div className="spirit-scene-ai-review paper-list">
+      {showStreamView ? null : showReviewView ? <div className="spirit-scene-ai-review paper-list paper-list--sections">
           {isBreakdown ? <>
             <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row paper-list--sections paper-header"><div><Title heading={6}>拆解候选（已选 {selectedIndexes.length}/{sceneItems.length} 场）</Title>
               <Text type="tertiary" size="small">勾选需要追加到本章的场景，并可直接修改标题、POV、地点与计划节拍。</Text></div>
@@ -180,7 +180,7 @@ function ChapterSceneAiDialogBody({
                 setSelectedIndexes([...selectedIndexes, sceneItems.length]); setDirty(true);
               }}>补加一场</Button>
             </div>
-            <div className="spirit-scene-ai-cards paper-list">{sceneItems.map((item, index) => <article key={index} className={`spirit-scene-ai-card ${selectedIndexes.includes(index) ? 'is-selected' : 'is-skipped'} paper-card paper-card--surface paper-card--flat paper-list paper-list--records`}>
+            <div className="spirit-scene-ai-cards paper-list paper-list--sections">{sceneItems.map((item, index) => <article key={index} className={`spirit-scene-ai-card ${selectedIndexes.includes(index) ? 'is-selected' : 'is-skipped'} paper-card paper-card--surface paper-card--flat paper-list paper-list--records`}>
               <div className="spirit-scene-ai-card__head paper-header paper-list--records paper-toolbar--center">
                 <Checkbox checked={selectedIndexes.includes(index)}
                   onChange={(event) => setSelectedIndexes(event.target.checked
@@ -212,7 +212,7 @@ function ChapterSceneAiDialogBody({
                   value={item[key] ?? ''} onChange={(value) => updateSceneItem(index, { [key]: value })} />
               </label>)}
             </article>)}</div>
-          </> : <div className="spirit-scene-ai-plan-form paper-list">
+          </> : <div className="spirit-scene-ai-plan-form paper-list paper-list--sections">
             <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row paper-list--sections paper-header"><Title heading={6}>审阅场景计划草案</Title><Checkbox checked={activatePlan} onChange={(event) => setActivatePlan(Boolean(event.target.checked))}>应用后设为当前计划</Checkbox></div>
             <div className="spirit-scene-ai-grid paper-form-grid--ai-fields paper-list">{scenePlanFieldMeta.map(({ key, label, multiline }) => <label key={key} className={`spirit-scene-ai-field ${key === 'outline' || key === 'goal' ? 'is-full' : ''} paper-form-row--ai-field paper-list paper-list--fields`}>
               <span>{label}</span>{multiline ? <TextArea autosize={{ minRows: key === 'outline' ? 4 : 2, maxRows: 8 }}
@@ -223,7 +223,7 @@ function ChapterSceneAiDialogBody({
           <section className="spirit-scene-ai-feedback-box paper-form-row--feedback"><AiInstructionInput label="不满意？写下修改意见让书灵按反馈重写（自动保留你已编辑的内容）" value={feedback} onChange={setFeedback} rows={3} disabled={Boolean(busyAction)}
             placeholder={isBreakdown ? '例如：把第二场和第三场合并，加强码头暗哨发现主角时的压迫感' : '例如：把冲突改得更克制，让主角主动设局而不是被动应对'} />
             <Button onClick={handleRegenerateWithFeedback} disabled={Boolean(busyAction) || !feedback.trim()}>按反馈重新生成</Button></section>
-        </div> : <div className="spirit-scene-ai-compose paper-list">
+        </div> : <div className="spirit-scene-ai-compose paper-list paper-list--sections">
           {isBreakdown && <div className="spirit-scene-ai-count-row paper-form-row--count paper-toolbar--center paper-meta-row paper-list--sections paper-header"><label htmlFor="chapter-scene-count">
             <Text strong>期望拆解场数</Text>
             <Text type="tertiary" size="small" style={{ display: 'block' }}>建议单章 2–4 场，每场带明确冲突与承接钩子（1–6 场）。</Text>
