@@ -161,7 +161,7 @@ function ChapterSceneAiDialogBody({
         {stream.active ? '停止生成' : showReviewView ? '按批注重拟' : isBreakdown ? '开始拆解本章场景' : '开始生成场景计划'}
       </Button>
     </div>}
-    contentClassName="spirit-scene-ai-shell paper-form-grid--ai-body paper-list"
+    contentClassName="spirit-scene-ai-shell paper-form-grid--ai-body paper-list paper-list--sections"
     reviewActions={showReviewView ? {
       className: 'spirit-scene-ai-footer paper-toolbar--review paper-toolbar--center', discardTitle: '确认丢弃这份草案？',
       discardContent: '丢弃后不会写入正文，也不会物理删除记录。', onDiscard: handleDiscard, busyAction, dirty,

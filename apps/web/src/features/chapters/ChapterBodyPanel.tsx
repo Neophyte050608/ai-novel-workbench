@@ -35,13 +35,13 @@ export function ChapterBodyPanel({ content, setContent, changeSummary, setChange
   onOpenChapterSummaryAi?: (input?: BookSpiritWritingInput) => void;
 }) {
   return <div className="spirit-chapter-body-stack paper-list paper-list--sections">
-    <section className="spirit-manuscript-sheet paper-card paper-card--surface paper-list"
+    <section className="spirit-manuscript-sheet paper-card paper-card--surface paper-list paper-list--sections paper-card--flat"
       {...projectId && chapterId && !saving && !assembling ? spiritDropAttributes(projectId, 'chapter-body',
         content.trim() ? '润色当前正文' : '按计划起草正文', {
           section: 'chapters', action: 'chapter-ai', mode: 'chapter_version', chapterId,
           writeMode: content.trim() ? 'polish' : 'draft', originalText: content,
         }) : {}}>
-      <div className="spirit-manuscript-sheet__meta paper-toolbar--center paper-meta-row">
+      <div className="spirit-manuscript-sheet__meta paper-toolbar--center paper-meta-row paper-list--sections">
         <div className="spirit-manuscript-sheet__meta-info paper-meta-row paper-list--compact paper-toolbar--center">
           <SpiritSealTag tone="gold">字数 {countWords(content)}</SpiritSealTag>
           {currentVersion ? <Text type="tertiary" size="small">当前章节正文：{shortId(currentVersion.id)} · {formatDate(currentVersion.updatedAt || currentVersion.createdAt)}</Text> : <Text type="tertiary" size="small">暂无当前章节正文，可直接编辑保存或让书灵起草。</Text>}
@@ -67,7 +67,7 @@ export function ChapterBodyPanel({ content, setContent, changeSummary, setChange
           <textarea id="chapter-body-content" aria-label="章节正文" className="spirit-manuscript-textarea" value={content} onChange={(event) => setContent(event.target.value)} aria-describedby="chapter-body-content-help" style={textareaStyle('52vh')} />
         </SpiritSelectionSurface>
       </div>
-      <div className="spirit-inkstone-bar paper-list paper-list--sections">
+      <div className="spirit-inkstone-bar paper-list paper-list--sections paper-toolbar--center">
         <div className="spirit-inkstone-bar__summary">
           <input id="chapter-version-summary" aria-label="版本说明（可选）" placeholder="本次修改说明（可选）" value={changeSummary} onChange={(event) => setChangeSummary(event.target.value)} style={inputStyle} />
         </div>

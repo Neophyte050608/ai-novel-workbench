@@ -241,7 +241,7 @@ function ChapterSceneBodyRecapDialogBody({
           </SpiritPrimaryButton>
       </Space>
     </div> : undefined}>
-    <div className="spirit-scene-ai-shell paper-form-grid--ai-body paper-list">
+    <div className="spirit-scene-ai-shell paper-form-grid--ai-body paper-list paper-list--sections">
       <div className="spirit-scene-ai-banner paper-card--ai-banner paper-list--sections"><BookSpiritAvatar size="sm" mood={stream.active ? 'writing' : showReviewView ? 'draft' : 'idle'} /><div>
         <Space wrap spacing={6}><SpiritSealTag tone="lilac">{isVersion ? '场景正文起草·润色' : '完稿提炼摘要与交接'}</SpiritSealTag>
           {showReviewView && <SpiritSealTag tone="gold">{isVersion ? '待审阅正文草案' : '待审阅提炼草案'}</SpiritSealTag>}{dirty && <SpiritSealTag tone="cinnabar">有未保存修改</SpiritSealTag>}

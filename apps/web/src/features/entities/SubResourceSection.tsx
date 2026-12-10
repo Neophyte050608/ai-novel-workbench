@@ -165,7 +165,7 @@ function EntityStateTimeline({ items, config, lookupOptions, onEdit, onDelete }:
   return <div className="spirit-character-state-timeline paper-list paper-list--sections">
     {sorted.map((item, index) => <article key={item.id} className="spirit-character-state-node paper-list paper-list--records" data-current={index === 0}>
       <span className="spirit-character-state-node__line" aria-hidden="true" />
-      <div className="spirit-character-state-node__card paper-card paper-card--flat">
+      <div className="spirit-character-state-node__card paper-card paper-card--flat paper-card--inset">
         <div className="spirit-character-state-node__head paper-header paper-list--sections">
           <Space wrap style={{ gap: 'var(--spirit-space-2)', rowGap: 'var(--spirit-space-2)' }}>
             <Text strong>{displayLookupValue(config.titleField, item.title, lookupOptions)}</Text>

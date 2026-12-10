@@ -175,7 +175,7 @@ function ChapterChapterAiDialogBody({
           {isVersion ? '采纳为新章节版本' : '采纳为章节摘要草稿'}
         </SpiritPrimaryButton></Space>
     </div> : null}>
-    <div className="spirit-scene-ai-shell paper-form-grid--ai-body paper-list">
+    <div className="spirit-scene-ai-shell paper-form-grid--ai-body paper-list paper-list--sections">
       <div className="spirit-scene-ai-banner paper-card--ai-banner paper-list--sections"><BookSpiritAvatar size="sm" mood={stream.active ? 'writing' : inReview ? 'draft' : 'idle'} />
         <div><Space wrap spacing={8}><SpiritSealTag tone="lilac">{isVersion ? '章节正文助手' : '章节摘要提炼'}</SpiritSealTag><Text strong>{chapter.title || `第 ${chapter.orderIndex} 章`}</Text>
           <SpiritSealTag tone={hasCurrentVersion ? 'jade' : 'gold'}>{isVersion ? hasCurrentVersion ? `当前正文约 ${currentVersionWords} 字` : '暂无激活正文' : hasCurrentVersion ? '已激活章节正文' : '无章节正文'}</SpiritSealTag>

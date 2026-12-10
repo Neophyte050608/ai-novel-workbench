@@ -74,7 +74,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
           return <button type="button" key={scene.id} className={`spirit-scene-index-row ${selected ? 'is-active' : ''} paper-card paper-card--flat paper-list paper-list-item`} onClick={() => onSelectChapterScene?.(scene.chapterId, scene.id)}>
             <span className="spirit-scene-index-row__head paper-header paper-list--compact">
               <span className="spirit-scene-index-row__title" title={scene.title || `场景 #${scene.orderIndex}`}>#{scene.orderIndex} {scene.title || '未命名场景'}</span>
-              <span className="spirit-scene-index-row__status">{sceneIndexStatusLabel(scene.status)}</span>
+              <span className="spirit-scene-index-row__status paper-meta-row--label">{sceneIndexStatusLabel(scene.status)}</span>
             </span>
             {chapter ? <span className="spirit-scene-index-row__chapter" title={chapter.title}>第 {chapter.orderIndex} 章 · {chapter.title.replace(/^第\s*\d+\s*章\s*/, '')}</span> : null}
             <span className="spirit-scene-index-row__sub" title={subline}>{subline}</span>
@@ -87,7 +87,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
         <div className="spirit-chapter-filter-chips paper-meta-row paper-list--fields" role="group" aria-label="章节筛选">
           {(['all', 'blocked', 'unfinished'] as const).map((item) => <button key={item} type="button" className={filter === item ? 'is-active' : undefined} onClick={() => setFilter(item)}>{filterLabel(item)}</button>)}
         </div>
-        <div className="spirit-progress-legend paper-meta-row" aria-label="四点图例">
+        <div className="spirit-progress-legend paper-meta-row paper-meta-row--label" aria-label="四点图例">
           <LegendDot state="full" label="完整" />
           <LegendDot state="partial" label="部分" />
           <LegendDot state="missing" label="缺失" />
@@ -101,7 +101,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
           return <section key={key} className="spirit-chapter-group paper-list paper-list--rows">
             <button type="button" className="spirit-chapter-group__head paper-list paper-list-item" onClick={() => setCollapsed((current) => ({ ...current, [key]: !isCollapsed }))} aria-expanded={!isCollapsed}>
               <span className="spirit-chapter-group__title paper-section-title">{group.title}</span>
-              <span className="spirit-chapter-group__meta">{groupMeta(group)}</span>
+              <span className="spirit-chapter-group__meta paper-meta-row--label">{groupMeta(group)}</span>
               <span className="spirit-chapter-group__bar"><span style={{ width: `${group.chapters.length ? Math.round((group.withCurrent / group.chapters.length) * 100) : 0}%` }} /></span>
               {isCollapsed ? <IconChevronRight /> : <IconChevronDown />}
             </button>

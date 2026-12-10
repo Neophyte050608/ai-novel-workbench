@@ -155,7 +155,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
     {!isLocation ? <><ReadonlyRelationSummary groups={selectedRelationSummaryGroups} values={selected.fields} /><SubResourceSections projectId={projectId} parentId={selected.id} configs={relationSubResources} onChanged={isFaction ? state.actions.profileChanged : undefined} /></> : null}
   </> : null;
   return <div className={isCharacter ? "spirit-character-directory spirit-entity-directory" : "spirit-world-directory spirit-entity-directory"} data-entity-kind={config.kind}><ModuleShell kicker="世界脉络" title={isCharacter ? "人物名录" : isFaction ? "势力关系" : config.title} description={config.description} action={<Space wrap>{isCharacter && onOpenRelationships ? <Button onClick={onOpenRelationships}>全书关系脉络</Button> : null}{(isCharacter || isLocation) && (canAiComplete || onAiCompose) && <Button className="spirit-ai-button" disabled={Boolean(editing)} onClick={canAiComplete ? () => { setDetailTab('overview'); setCompletionTrigger((value) => value + 1); } : onAiCompose}>请书灵{canAiComplete ? '补全当前' : '构思'}{isCharacter ? '人物' : '地点'}</Button>}<Button theme="solid" type="primary" icon={isLocation ? undefined : <IconPlus />} onClick={handleAdd}>{config.addLabel}</Button></Space>} note={moduleNote}>
-    {!isLocation ? <SheenCard className="spirit-entity-filter paper-card">
+    {!isLocation ? <SheenCard className="spirit-entity-filter paper-card paper-card--flat">
       <Space wrap spacing={8} style={{ width: '100%', rowGap: 8 }}>
         <Input aria-label={`搜索${config.title}`} prefix={<IconSearch />} placeholder={t('modules.searchPlaceholder')} value={query} onChange={setQuery} style={{ width: 260 }} />
         <Select aria-label={t('modules.typeFilter')} placeholder={t('modules.typeFilter')} value={filter.type} onChange={(value) => setFilter((current) => ({ ...current, type: value as string }))} showClear style={{ width: 160 }}>{typeOptions.map((option) => <Select.Option key={option} value={option}>{option}</Select.Option>)}</Select>
@@ -172,7 +172,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
       </Space>
     </SheenCard> : null}
     <div className="spirit-entity-layout paper-split">
-      <SheenCard className="spirit-entity-list paper-card paper-list--column">
+      <SheenCard className="spirit-entity-list paper-card paper-list--column paper-list--compact">
         {isLocation ? <LocationFilters query={query} filter={filter} onQuery={setQuery} onFilter={setFilter} /> : null}
         {errorEmpty ?? (usesEntityTree && (!loading || records.length > 0)
           ? <EntityTree records={records} fullTree={hierarchy} selectedPath={selectedPath} visibleRecords={visibleRecords} selectedId={selected?.id} query={query} hasActiveFilter={hasActiveSearch} config={config} onSelect={handleSelectRecord} empty={listEmpty} />
@@ -184,7 +184,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
       <SheenCard className="spirit-entity-detail paper-card">
         {!selected ? detailEmpty : <>
           {usesEntityTree ? <EntityBreadcrumb path={selectedPath} selected={selected} showRoot={isLocation} onSelect={handleSelectRecord} /> : null}
-          <div className="spirit-character-detail-head paper-header paper-toolbar--center paper-meta-row">
+          <div className="spirit-character-detail-head paper-header paper-toolbar--center paper-meta-row paper-list--sections">
             <div className="spirit-character-detail-head__main paper-toolbar--center paper-list--sections"><span className="spirit-character-detail-head__seal paper-list paper-section-title paper-card--inset" aria-hidden="true">{isLocation ? locationGlyph(selected.type) : isCharacter ? firstGrapheme(selected.name) : entityGlyph(config.kind)}</span><div><Title heading={4} style={{ margin: 0 }}>{selected.name}</Title><Text type="tertiary">{isLocation ? locationDetailMeta(selected.type, selected.fields.narrativeRole, selected.fields.aliases, config.metaFallback) : isCharacter ? characterDetailMeta(selected, config.metaFallback) : entityDetailMeta(selected, config.metaFallback)}</Text>{!isLocation && entityCanonStatus(selected) ? <div className="spirit-character-detail-head__canon"><EntityCanonMark status={entityCanonStatus(selected)!} withLabel /></div> : null}</div></div>
             {editing ? isCharacter || isLocation || isFaction ? null : <Space><Button onClick={handleCancelEdit}>{t('actions.cancel')}</Button><Button theme="solid" type="primary" loading={saving} onClick={handleSave}>{t('actions.save')}</Button></Space> : <Space>
               {isLocation && entityCanonStatus(selected) ? <EntityCanonMark status={entityCanonStatus(selected)!} withLabel /> : null}
@@ -199,7 +199,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
             {state.editor.error && <p role="alert">{state.editor.error}</p>}
           </>}
           {characterInline && !state.editor.fieldKey ? <CharacterFieldEditor editor={state.editor} /> : locationInline && !state.editor.fieldKey ? <LocationFieldEditor editor={state.editor} groups={formGroups} /> : factionInline && !state.editor.fieldKey ? <FactionFieldEditor editor={state.editor} groups={formGroups} /> : editing && !isCharacter && !isLocation && !isFaction ? <Form key={selected.id} initValues={selected.fields} getFormApi={setFormApi} labelPosition="top" onValueChange={markDirty}><GroupedForm groups={formGroups} nameLabel={config.nameLabel} namePlaceholder={config.namePlaceholder} /></Form> : isLocation ? <LocationDossier projectId={projectId} location={selected} node={selectedNode} activeTab={activeTab} onTab={setDetailTab} onSelect={handleSelectRecord} relations={relations} editor={locationInline ? state.editor : undefined} formGroups={formGroups} onEdit={state.actions.openField} onApplied={retry} completionTrigger={completionTrigger} /> : <>
-            <div className="spirit-character-tabs paper-meta-row">
+            <div className="spirit-character-tabs paper-meta-row paper-list--sections">
               <Button size="small" className={activeTab === 'overview' ? 'is-active' : undefined} theme="borderless" onClick={() => setDetailTab('overview')}>概览</Button>
               {isCharacter ? <><Button size="small" className={activeTab === 'identities' ? 'is-active' : undefined} theme="light" onClick={() => setDetailTab('identities')}>身份</Button><Button size="small" className={activeTab === 'states' ? 'is-active' : undefined} theme="light" onClick={() => setDetailTab('states')}>阶段状态</Button></> : null}
               <Button size="small" className={activeTab === 'relations' ? 'is-active' : undefined} theme="borderless" onClick={() => setDetailTab('relations')}>关系记录</Button>
@@ -254,7 +254,7 @@ function locationFormGroups(groups: ReturnType<typeof overviewDetailGroups>, hie
 
 function EntityBreadcrumb({ path, selected, showRoot, onSelect }: { path: EntityRecord[]; selected: EntityRecord; showRoot: boolean; onSelect: (id: string) => void }) {
   if (!path.length || (!showRoot && path.length === 1)) return null;
-  return <nav className="spirit-entity-breadcrumb paper-toolbar--center paper-meta-row paper-meta-row--label paper-list--rows" aria-label="层级路径">{path.map((record, index) => {
+  return <nav className="spirit-entity-breadcrumb paper-toolbar--center paper-meta-row paper-meta-row--label paper-list--rows paper-section-title" aria-label="层级路径">{path.map((record, index) => {
     const isCurrent = record.id === selected.id;
     return <span key={record.id} className="spirit-entity-breadcrumb__segment paper-list--rows">{index > 0 ? <span aria-hidden="true">/</span> : null}{isCurrent ? <span className="spirit-entity-breadcrumb__item is-current paper-list-item" aria-current="page">{record.name}</span> : <button type="button" className="spirit-entity-breadcrumb__item paper-list-item" onClick={() => onSelect(record.id)}>{record.name}</button>}</span>;
   })}</nav>;
