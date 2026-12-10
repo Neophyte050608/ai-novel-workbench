@@ -236,7 +236,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
     {sceneDetailError ? <div role="alert"><Text type="danger">场景详情加载失败：{sceneDetailError}</Text><Button onClick={() => selectedSceneId && refreshSelectedSceneDetail(selectedSceneId)}>重试场景详情</Button></div> : null}
 
     <div className="spirit-chapter-layout paper-split">
-      <aside className="spirit-chapter-nav-card chapter-workspace__chapters paper-card">
+      <aside className="spirit-chapter-nav-card chapter-workspace__chapters paper-card paper-list--column">
         <ChapterNavigator chapters={chapters} volumes={volumes} progress={chapterProgress} selectedChapterId={selectedChapterId} selectedSceneId={selectedSceneId} loading={loading} onSelectChapter={selectChapter} onCreateChapter={createChapterEntry} navigatorMode={navigatorMode} onNavigatorModeChange={setNavigatorMode} sceneIndex={sceneIndex} onSelectChapterScene={selectChapterScene} />
       </aside>
 
@@ -305,7 +305,7 @@ export function ChapterWorkspace({ projectId, onChaptersChanged }: { projectId: 
         </div>}
       </main>
 
-      <aside className="spirit-chapter-aside paper-list--sections">
+      <aside className="spirit-chapter-aside paper-list--sections paper-list--column">
         <AiDraftEntry drafts={relevantAiDrafts} loading={aiDraftsLoading} onOpen={() => setDraftSheetOpen(true)} />
         <ContextPanel chapter={selectedChapter} profile={profile} progress={currentProgress} onIssueClick={focusIssue} onSuggestionClick={handleSuggestionAction} />
       </aside>

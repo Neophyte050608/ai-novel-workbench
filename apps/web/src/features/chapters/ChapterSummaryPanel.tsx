@@ -49,7 +49,7 @@ function SummaryItem({ summary, currentSummaryId, currentVersionId, stamped, onE
   return <article className={`spirit-memory-slip spirit-chapter-summary-paper ${archived ? 'is-archived' : confirmed ? 'is-canon' : 'is-draft'} paper-card paper-card--surface paper-card--flat paper-list paper-list--sections`}>
     <div style={{ minWidth: 0 }}>
       <Space wrap spacing={8}>
-        {confirmed || archived ? <span ref={confirmed ? markRef : undefined} className="spirit-memory-slip__canon paper-list--rows"><CanonMark status={summary.canonStatus} withLabel /></span> : <span className="spirit-memory-slip__draft-lamp"><span className="spirit-progress-dot is-missing" />草稿</span>}
+        {confirmed || archived ? <span ref={confirmed ? markRef : undefined} className="spirit-memory-slip__canon paper-list--rows"><CanonMark status={summary.canonStatus} withLabel /></span> : <span className="spirit-memory-slip__draft-lamp paper-list--fields"><span className="spirit-progress-dot is-missing" />草稿</span>}
         {summary.id === currentSummaryId ? <SpiritSealTag tone="jade">当前摘要</SpiritSealTag> : null}
         {summary.chapterVersionId === currentVersionId && currentVersionId ? <SpiritSealTag tone="jade">当前正文版本</SpiritSealTag> : summary.chapterVersionId ? <SpiritSealTag tone="gold">版本 {shortId(summary.chapterVersionId)}</SpiritSealTag> : null}
         <Text type="tertiary" size="small">{formatDate(summary.createdAt)}</Text>

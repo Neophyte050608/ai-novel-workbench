@@ -28,7 +28,7 @@ export function EmptyState({ title, description, action }: { title: string; desc
 }
 
 export function InfoTag({ label, value }: { label: string; value: unknown }) {
-  return <span className="spirit-info-tag"><Text type={value ? undefined : 'tertiary'}>{label}：{value ? String(value) : '未填写'}</Text></span>;
+  return <span className="spirit-info-tag paper-list--fields"><Text type={value ? undefined : 'tertiary'}>{label}：{value ? String(value) : '未填写'}</Text></span>;
 }
 
 export function ChapterWorkspaceHero({ disabled, actionLabel, onAi, onCreate }: {

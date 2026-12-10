@@ -30,7 +30,7 @@ export function LocationFilters({ query, filter, onQuery, onFilter }: {
 }) {
   return <>
     <Input className="spirit-location-search" aria-label="搜索地点或别名" placeholder="搜索地点或别名" value={query} onChange={onQuery} showClear />
-    <div className="spirit-location-filters paper-meta-row" role="group" aria-label="筛选地点">
+    <div className="spirit-location-filters paper-meta-row paper-list--fields" role="group" aria-label="筛选地点">
       {filters.map(([key, label, value]) => {
         const active = filter[key] === value;
         return <Button key={key} size="small" aria-pressed={active} onClick={() => onFilter((current) => ({

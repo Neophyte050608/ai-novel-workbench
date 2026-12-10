@@ -12,7 +12,7 @@ const { Text, Paragraph } = Typography;
 export function AiDraftEntry({ drafts, loading, onOpen }: { drafts: GeneratedDraft[]; loading: boolean; onOpen: () => void }) {
   if (!loading && drafts.length === 0) return null;
   return <SpiritLightCard className="ai-draft-entry">
-    <div className="spirit-ai-draft-entry__inner paper-toolbar--center paper-list--records">
+    <div className="spirit-ai-draft-entry__inner paper-toolbar--center paper-list--records paper-header">
       <div className="spirit-ai-draft-entry__head paper-toolbar--center paper-list--records">
         <BookSpiritAvatar size="sm" mood={loading ? 'writing' : 'draft'} />
         <div style={{ minWidth: 0 }}>

@@ -52,10 +52,6 @@
   background: linear-gradient(135deg, var(--spirit-gold-soft), var(--spirit-surface) 40%);
 }
 
-.spirit-scene-ai-count-row, .spirit-scene-ai-review-head, .spirit-scene-ai-compose-actions, .spirit-scene-ai-footer {
-  justify-content: space-between;
-}
-
 .spirit-chapter-layout {
   grid-template-columns: 290px minmax(0, 1fr) 280px;
   gap: 18px;
@@ -288,9 +284,7 @@
 .spirit-chapter-nav-card, .spirit-chapter-aside {
   position: sticky;
   top: 72px;
-  flex-direction: column;
   max-height: calc(100vh - 96px);
-  display: flex;
 }
 
 .spirit-chapter-nav-card {
@@ -494,10 +488,6 @@
 
 .spirit-issue-slip--red {
   border-left: 2px solid var(--spirit-cinnabar);
-}
-
-.spirit-chapter-nav-mode, .spirit-memory-slip__draft-lamp, .spirit-scene-ai-mode-card, .spirit-info-tag, .spirit-progress-legend__item, .spirit-chapter-filter-chips, .spirit-chapter-group__rows {
-  gap: 4px;
 }
 
 .spirit-scene-ai-banner, .spirit-scene-ai-canon-note, .spirit-scene-ai-next-step {
@@ -752,12 +742,8 @@
   border-left: 2px solid var(--spirit-lilac);
 }
 
-.spirit-memory-slip__draft-lamp, .spirit-chapter-dots, .spirit-chapter-group__head, .spirit-chapter-row, .spirit-manuscript-sheet__meta-actions, .spirit-chapter-head, .spirit-writing-progress__item, .spirit-info-tag, .spirit-progress-legend__item, .spirit-inkstone-bar__actions, .spirit-scene-paper-detail__head, .spirit-memory-slip__canon, .spirit-chapter-main-card .spirit-inkstone-bar, .spirit-scene-ai-card__head, .spirit-manuscript-sheet__meta-info, .spirit-scene-plan-footer {
+.spirit-memory-slip__draft-lamp, .spirit-chapter-dots, .spirit-chapter-group__head, .spirit-chapter-row, .spirit-chapter-head, .spirit-writing-progress__item, .spirit-info-tag, .spirit-progress-legend__item, .spirit-memory-slip__canon, .spirit-chapter-main-card .spirit-inkstone-bar {
   align-items: center;
-}
-
-.spirit-ai-draft-entry__inner, .spirit-scene-index-meta {
-  justify-content: space-between;
 }
 
 .spirit-manuscript-sheet__meta-actions {

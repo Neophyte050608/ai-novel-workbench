@@ -51,14 +51,14 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
   if (chapters.length === 0) return <EmptyState title="暂无章节" description="先创建章节。创建后可以直接在这里添加本章场景并开始写作。" action={<Button theme="solid" type="primary" icon={<IconPlus />} onClick={onCreateChapter}>新增章节</Button>} />;
 
   return <nav className="spirit-chapter-navigator paper-list paper-list--column paper-list--compact" aria-label="章节导航">
-    {hasSceneSearch ? <div className="spirit-chapter-nav-mode paper-list" role="tablist" aria-label="写作导航视角">
+    {hasSceneSearch ? <div className="spirit-chapter-nav-mode paper-list paper-list--fields" role="tablist" aria-label="写作导航视角">
       <button type="button" role="tab" aria-selected={mode === 'chapters'} className={mode === 'chapters' ? 'is-active' : undefined} onClick={() => onNavigatorModeChange?.('chapters')}>章节目录</button>
       <button type="button" role="tab" aria-selected={mode === 'scenes'} className={mode === 'scenes' ? 'is-active' : undefined} onClick={() => onNavigatorModeChange?.('scenes')}>全书场景</button>
     </div> : null}
     {mode === 'scenes' && sceneIndex ? <>
       <div className="spirit-chapter-navigator__tools paper-list paper-list--compact">
         <input className="spirit-chapter-search paper-card paper-card--flat" aria-label="检索全书场景" placeholder="场景标题、目标、时间或章名" value={sceneQuery} onChange={(event) => setSceneQuery(event.target.value)} />
-        <div className="spirit-scene-index-meta paper-toolbar--center paper-list--compact">
+        <div className="spirit-scene-index-meta paper-toolbar--center paper-list--compact paper-header">
           <Text type="tertiary" size="small">{sceneIndex.loading && !sceneIndex.loaded ? '正在读取全书场景…' : sceneQuery.trim() ? `命中 ${visibleScenes.length} / ${sortedScenes.length} 幕` : `全书 ${sortedScenes.length} 幕`}</Text>
         </div>
       </div>
@@ -84,7 +84,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
     </> : <>
       <div className="spirit-chapter-navigator__tools paper-list paper-list--compact">
         <input className="spirit-chapter-search paper-card paper-card--flat" placeholder="章号或标题，如 47" value={query} onChange={(event) => setQuery(event.target.value)} />
-        <div className="spirit-chapter-filter-chips paper-meta-row" role="group" aria-label="章节筛选">
+        <div className="spirit-chapter-filter-chips paper-meta-row paper-list--fields" role="group" aria-label="章节筛选">
           {(['all', 'blocked', 'unfinished'] as const).map((item) => <button key={item} type="button" className={filter === item ? 'is-active' : undefined} onClick={() => setFilter(item)}>{filterLabel(item)}</button>)}
         </div>
         <div className="spirit-progress-legend paper-meta-row" aria-label="四点图例">
@@ -105,7 +105,7 @@ export const ChapterNavigator = memo(function ChapterNavigator({ chapters, volum
               <span className="spirit-chapter-group__bar"><span style={{ width: `${group.chapters.length ? Math.round((group.withCurrent / group.chapters.length) * 100) : 0}%` }} /></span>
               {isCollapsed ? <IconChevronRight /> : <IconChevronDown />}
             </button>
-            {!isCollapsed ? <div className="spirit-chapter-group__rows paper-list">
+            {!isCollapsed ? <div className="spirit-chapter-group__rows paper-list paper-list--fields">
               {group.visibleChapters.map((chapter) => {
                 const chapterProgress = progress[chapter.id];
                 const selected = chapter.id === selectedChapterId;
@@ -195,5 +195,5 @@ function dotTitle(chapter: Chapter, progress?: SceneProgress) {
 }
 
 function LegendDot({ state, label }: { state: ProgressDot; label: string }) {
-  return <span className="spirit-progress-legend__item"><span className={`spirit-progress-dot is-${state}`} />{label}</span>;
+  return <span className="spirit-progress-legend__item paper-list--fields"><span className={`spirit-progress-dot is-${state}`} />{label}</span>;
 }
