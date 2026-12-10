@@ -600,7 +600,7 @@
   border-top: 1px solid var(--spirit-lilac-border);
 }
 
-.spirit-entity-child-card__head, .spirit-location-heading, .spirit-character-importance, [data-entity-kind=locations] .spirit-entity-list {
+[data-entity-kind=locations] .spirit-entity-list {
   gap: 8px;
 }
 
@@ -728,6 +728,7 @@
 
 [data-entity-kind=locations] .spirit-entity-tree-row.is-selected {
   box-shadow: inset 2px 0 var(--spirit-gold);
+  border-color: currentColor;
 }
 
 .spirit-faction-current-stage {
@@ -985,8 +986,4 @@
   .spirit-character-directory .spirit-entity-layout {
     grid-template-columns: 1fr;
   }
-}
-
-[data-entity-kind=locations] .spirit-entity-tree-row.is-selected {
-  border-color: currentColor;
 }

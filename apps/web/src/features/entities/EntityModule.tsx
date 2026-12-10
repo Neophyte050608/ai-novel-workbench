@@ -264,7 +264,7 @@ function EntityOverview({ selected, node, groups, onSelect }: { selected: Entity
   return <>
     <GroupedDetails groups={groups} values={selected.fields} collapseEmpty />
     <StoryFieldStatusDetails value={selected.fields.fieldStatus} />
-    {node && node.children.length > 0 ? <section className="spirit-entity-children"><Title heading={5}>下属势力</Title><div className="spirit-entity-children__grid paper-list paper-list--records">{node.children.map(({ record: child, descendantCount }) => <button key={child.id} type="button" className="spirit-entity-child-card paper-card paper-card--flat paper-list paper-list-item paper-list--rows" onClick={() => onSelect(child.id)}><span className="spirit-entity-child-card__head paper-header paper-section-title"><span>{child.name}</span><span>{descendantCount}</span></span><span className="spirit-entity-child-card__meta paper-list paper-meta-row--label"><span>{child.type || '—'}</span><span>下辖 {descendantCount}</span></span></button>)}</div></section> : null}
+    {node && node.children.length > 0 ? <section className="spirit-entity-children"><Title heading={5}>下属势力</Title><div className="spirit-entity-children__grid paper-list paper-list--records">{node.children.map(({ record: child, descendantCount }) => <button key={child.id} type="button" className="spirit-entity-child-card paper-card paper-card--flat paper-list paper-list-item paper-list--rows" onClick={() => onSelect(child.id)}><span className="spirit-entity-child-card__head paper-header paper-section-title paper-list--compact"><span>{child.name}</span><span>{descendantCount}</span></span><span className="spirit-entity-child-card__meta paper-list paper-meta-row--label"><span>{child.type || '—'}</span><span>下辖 {descendantCount}</span></span></button>)}</div></section> : null}
   </>;
 }
 
@@ -287,7 +287,7 @@ export function CharacterOverview({ selected, editor, onEdit }: { selected: Enti
     { label: '别名', value: Array.isArray(selected.fields.aliases) ? selected.fields.aliases.join('、') : selected.fields.aliases },
     { label: t('modules.fields.kind'), value: selected.type },
     { label: t('modules.fields.role'), value: selected.fields.role },
-    { label: t('modules.fields.importance'), value: <span className="spirit-character-importance paper-toolbar--center"><ImportanceTicks value={selected.importance} /><Text size="small">{selected.importance ?? 0}</Text></span> },
+    { label: t('modules.fields.importance'), value: <span className="spirit-character-importance paper-toolbar--center paper-list--compact"><ImportanceTicks value={selected.importance} /><Text size="small">{selected.importance ?? 0}</Text></span> },
     { label: t('modules.fields.lifeStatus'), value: selected.fields.lifeStatus ? statusLabel(String(selected.fields.lifeStatus), String(selected.fields.lifeStatus)) : undefined },
     { label: '正史', value: entityCanonStatus(selected) ? <EntityCanonMark status={entityCanonStatus(selected)!} withLabel /> : undefined },
     { label: t('modules.fields.location'), value: isEmptyDisplayValue(currentLocation) ? undefined : compactText(currentLocation) },
