@@ -245,16 +245,12 @@
   --entity-columns: 340px minmax(0, 1fr);
 }
 
-.spirit-character-tabs .semi-button.is-active::after, .spirit-character-state-node__line::before, .spirit-character-row.is-selected::before {
+.spirit-character-tabs .semi-button.is-active::after, .spirit-character-row.is-selected::before {
   background: var(--spirit-gold);
 }
 
-.spirit-character-state-node__line::before {
-  top: 8px;
-  left: 8px;
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
+.spirit-character-state-node__line {
+  background: radial-gradient(circle at 12px 12px, var(--spirit-gold) 0 4px, transparent 4px);
 }
 
 .spirit-entity-directory {
@@ -319,7 +315,7 @@
   height: 12px;
 }
 
-.spirit-character-tabs .semi-button.is-active::after, .spirit-character-row::before, .spirit-character-state-node__line::before, .spirit-character-state-node__line::after {
+.spirit-character-tabs .semi-button.is-active::after, .spirit-character-row::before, .spirit-character-state-node__line::after {
   content: "";
   position: absolute;
 }
