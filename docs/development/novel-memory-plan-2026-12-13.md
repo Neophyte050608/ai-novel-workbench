@@ -1,7 +1,7 @@
 # M3 长期记忆与上下文连贯性开发计划与任务拆分（2026-12-13）
 
 > 对应权威模块规格：[Novel Memory 模块文档](../modules/novel-memory.md)。  
-> 调研依据：[竞品对比与改造建议](../research/ai-novel-competitive-review-2026-12-04.md)、[开源项目全景调研](../research/ai-novel-open-source-landscape-2026-11-28.md)、[本地相邻项目分析](../research/local-ai-novel-generator-analysis-2026-11-28.md)。
+> 调研依据：[行业与竞品调研结论汇总](../research/summary.md)。
 
 ---
 
@@ -145,7 +145,7 @@ apps/api/src/modules/
 
 ## 5. 终局业务验收标准（4 场景实写基准）
 
-沿用 [2026-12-04 竞品调研](../research/ai-novel-competitive-review-2026-12-04.md#L79) 的实证方法，在完成 M3-4 / M3-5 后，使用一本 **≥2 章、每章 ≥2 场**的真实中文测试小说跑通 4 个场景，并辅以 100 章合成数据检查边界：
+沿用 [调研结论汇总 §3](../research/summary.md) 的实证方法，在完成 M3-4 / M3-5 后，使用一本 **≥2 章、每章 ≥2 场**的真实中文测试小说跑通 4 个场景，并辅以 100 章合成数据检查边界：
 
 1. **同章接场**：第 1 章 #2 自动带入 #1 尾段原文与 `SceneHandoff`，动作、场景与情绪无缝衔接。
 2. **跨章开场**：第 2 章 #1 自动带入第 1 章最后一场尾段原文、交接卡与确认摘要，不出现跨夜/换地断层。

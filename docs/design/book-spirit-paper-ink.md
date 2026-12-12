@@ -2,7 +2,7 @@
 
 2026-12-02 用户确认。取代 `designTokens.css` 中“淡紫原型为视觉来源”的旧基调。
 
-交互原型：[`docs/design/prototypes/book-spirit-paper-ink/index.html`](prototypes/book-spirit-paper-ink/README.md)，浏览器直接打开；`?dark` 看深色，`#dossier` `#chapter` `#chars` `#locs` `#rel` `#memory` 直达各页。原型代码只用于对照视觉与交互，不得复制其 DOM 结构绕过 Semi 组件或现有模块边界。实施步骤见 [实施计划](book-spirit-paper-ink-implementation-plan.md)。
+交互原型：[`docs/design/prototypes/book-spirit-paper-ink/index.html`](prototypes/book-spirit-paper-ink/README.md)，浏览器直接打开；`?dark` 看深色，`#dossier` `#chapter` `#chars` `#locs` `#rel` `#memory` 直达各页。原型代码只用于对照视觉与交互，不得复制其 DOM 结构绕过 Semi 组件或现有模块边界。
 
 ## 1. 核心原则
 

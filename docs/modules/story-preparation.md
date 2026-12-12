@@ -59,8 +59,6 @@
 
 编辑、生成和采用期间离开页面触发现有未保存保护。异步返回不会继续更新已经离开的页面。生成请求已到服务端时，生成结果可在返回后通过草稿列表恢复。
 
-## 验证
+## 验证与演进
 
-2026-12-05 已执行真实模型角色识别、按目录生成砾与昴宿七号、五位已有配角及三个地点补全、七条旧关系分类，输出保留待审。HTTP 固定样本验收覆盖采用、别名、补全、分类、正文提取和版本切换。完整记录见 [质量审查](../development/story-preparation-quality-review-2026-12-05.md)。
-
-业务与交互依据见 [业务方案](../development/story-preparation-business-flow-2026-12-04.md)、[交互设计](../../design-plans/story-preparation-interaction.md)、[技术设计](../../design-plans/story-preparation-technical-design.md)。
+已通过真实模型与 HTTP 固定样本回归覆盖角色名册识别、按目录建档、别名归一、缺失字段补全、关系分类、正文提取和版本切换基线检查。当前正向势力、物种、世界规则、能力与道具 5 类世界资产扩展（见 [创作闭环收口计划](../development/closure-tasks-plan-2026-12-13.md) Track C）。

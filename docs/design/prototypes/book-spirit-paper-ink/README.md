@@ -1,6 +1,6 @@
 # 书灵「纸上有灵」交互原型（v7.2 · 宣纸推演沙盘 · 环身灵签与拖放指读 · 灵光夹页伴写）
 
-对应设计规格：[../book-spirit-paper-ink.md](../book-spirit-paper-ink.md) · 生成展示规范：[../generation-display-paper-ink-2026-12-05.md](../generation-display-paper-ink-2026-12-05.md)
+对应设计规格：[book-spirit-paper-ink.md](../../book-spirit-paper-ink.md) · 生成展示规范：[generation-display-paper-ink-2026-12-05.md](../../generation-display-paper-ink-2026-12-05.md)
 
 ## v7.2 案头空间化交互革新
 

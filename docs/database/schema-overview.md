@@ -1,56 +1,59 @@
 # 数据库 Schema 总览
 
-## Project domain
+> 权威定义见 `apps/api/prisma/schema.prisma`（当前共 50 个 Prisma Model）。所有结构变更必须通过 `pnpm db:migrate` 生成并应用新迁移，禁止改写已应用迁移（[ADR 0005](../adr/0005-use-prisma-migrate.md)）。
 
-- Project：小说项目顶层资源。
-- Volume：分卷。
-- ChapterPlan：章节生成前计划。
+## 通用表约束
 
-原则：项目内资源必须带 projectId，规划层不混入正文版本。
+- 所有业务表包含 `id`、`createdAt`、`updatedAt`。
+- 项目内资源统一包含 `projectId`，优先使用 `deletedAt` 软删除。
+- 世界观实体与摘要/交接使用 `canonStatus`（`draft` / `confirmed` / `archived`）区分待确认与正史。
+- 生成追溯关联采用标量 ID + 复合索引 + 应用层 `GenerationReferencesModule` 集中校验（[ADR 0009](../adr/0009-generation-business-references.md)）。
 
-## Writing domain
+---
 
-- Chapter：章节元信息。
-- ChapterVersion：章节正文快照。
-- ChapterSummary：章节摘要和关键事件。
+## 1. 立项与分类域（Project & Taxonomy）
 
-原则：AI 生成结果必须保存为 ChapterVersion，不得直接覆盖正文。
+- `Project`：小说顶层档案（标题、简介、题材方向、篇幅、风格约束、状态等）。
+- `Genre` / `Tag`：受控题材与标签字典表（经 `pnpm db:seed` 初始化，禁用自由文本长期替代）。
+- `ProjectGenre` / `ProjectTag`：项目与题材/标签关联表。
 
-## Asset domain
+## 2. 规划与写作域（Planning / Chapters / Scenes）
 
-- Character：角色档案。
-- WorldItem：世界观统一实体，覆盖地点、组织、规则、物品、历史等。
-- Relationship：角色/组织/地点/物品之间的关系基础。
+- `Volume`：分卷结构与排序。
+- `ChapterPlan`：章节规划（目标、冲突、出场、大纲说明、状态与归属分卷）。
+- `Chapter`：章节元信息与 `currentVersionId` 指针。
+- `ChapterVersion`：章节正文不可变快照（装配或 AI/人工写入均生成新版本）。
+- `ChapterSummary`：章节摘要（含 `chapterVersionId` 与独立 `canonStatus`）。
+- `Scene`：章节下属场景（排序、故事时间签 `storyTimeLabel`、`currentVersionId` 等）。
+- `ScenePlan`：场景计划（目标、POV、地点、冲突、节拍等）。
+- `SceneVersion`：场景正文不可变快照。
+- `SceneSummary`：场景摘要（含 `sceneVersionId` 与独立 `canonStatus`）。
+- `SceneHandoff`：场景交接卡（含 `sceneVersionId` 与承接要点，用于下一场/下一章衔接）。
 
-原则：MVP 使用统一 WorldItem，但保留 canonStatus 和关系模型。
+## 3. 世界观与故事资产域（Story Assets & Relationships）
 
-## Memory domain
+所有 8 类资产均建有 `(projectId, deletedAt, canonStatus, importance)` 热查询复合索引：
 
-- Fact：正史事实台账。
-- CharacterState：角色状态历史。
-- KnowledgeChunk：后续 RAG/pgvector 预留。
+- **人物**：`Character`（含 `aliases`、`roleType`、`fieldStatus`）、`CharacterState`、`CharacterIdentity`。
+- **地点**：`Location`（含 `fieldStatus`）、`LocationState`、`LocationRule`、`LocationFaction`。
+- **势力**：`Faction`、`FactionState`、`FactionMembership`、`FactionRelation`、`FactionRule`。
+- **物种**：`Species`、`SpeciesTrait`、`SpeciesAbility`、`SpeciesRule`。
+- **道具**：`StoryItem`、`StoryItemState`、`StoryItemRule`。
+- **能力**：`Ability`、`AbilityRule`。
+- **规则与通用条目**：`WorldRule`、`WorldItem`（窄化为通用杂项设定）。
+- **统一关系网络**：`Relationship`（跨实体有向/双向关系，含标准类型、`label`、说明与证据引用）。
 
-原则：轻 RAG 先依赖结构化记忆，向量检索后置。
+## 4. AI 编排、草稿与追溯域（Generation / Prompts / Context / Drafts）
 
-## Prompt domain
+- `PromptTemplate` / `PromptVersion` / `PromptRender`：Prompt 资产版本化与单次生成渲染留痕。
+- `ContextSnapshot`：某次生成冻结的结构化上下文 `payload`、`sourceRefs` 与 token 估算。
+- `LLMProvider` / `SecretCredential`：模型供应商配置与加密密钥存储（`DatabaseSecretStore`）。
+- `GenerationTask`：持久化生成任务（归属、目标 ID、任务类型、状态、幂等 `requestKey` / hash）。
+- `GenerationTaskAttempt`：每次模型调用尝试（`attemptNo`、`rawOutput`、有效配置、`tokenUsage`、错误）。
+- `GenerationEvent`：关键阶段与终态事件记录（流式中间 delta 由内存 `GenerationProgressBus` 推送，不再高频写库）。
+- `GeneratedDraft`：AI 审阅草稿统一载体（`projectId?`、`targetType`、`targetId?`、`payload`、`status`、`sourceTaskId`、`sourceAttemptId`、`sourceRefs`、`appliedTargetType`/`appliedTargetId`）。
 
-- PromptTemplate：Prompt 模板。
-- PromptVersion：Prompt 版本。
-- PromptRender：某次生成的最终渲染 Prompt。
+## 5. 记忆与检索预留域（Memory）
 
-原则：Prompt 是产品资产，必须版本化和可追溯。
-
-## Generation domain
-
-- GenerationTask：生成任务。
-- GenerationTaskAttempt：生成尝试/重试记录。
-- GenerationEvent：生成事件日志。
-- ContextSnapshot：本次生成使用的上下文快照。
-
-原则：生成任务必须落库，SSE 不承担业务状态。
-
-## Provider domain
-
-- LLMProvider：模型供应商非敏感配置。
-
-原则：业务代码不直接依赖具体模型 SDK，生成任务记录 provider/model/参数/tokenUsage。
+- `Fact`：早期正史事实占位表（当前零业务写入，计划在 M3 落地时移除并替换为 `MemoryEntry` + `MemoryEntityLink`，见 [novel-memory.md](../modules/novel-memory.md)）。
+- `KnowledgeChunk`：远期向量检索 / pgvector 预留表。

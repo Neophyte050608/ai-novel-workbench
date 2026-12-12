@@ -6,8 +6,7 @@
 - Frontend: React + TypeScript + Semi Design
 - Backend: NestJS + TypeScript
 - Database: PostgreSQL + Prisma
-- Queue: Redis + BullMQ
-- Streaming: SSE
+- Streaming: SSE（单机进程内 `GenerationProgressBus` 实时推送；Redis / 队列化预留给多实例扩展）
 - Context: Structured Context Builder first, pgvector reserved
 
 ## 1. 总体原则

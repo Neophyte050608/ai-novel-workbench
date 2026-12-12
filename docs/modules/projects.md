@@ -1,6 +1,6 @@
 # Projects 模块
 
-2026-12-04：新建 AI 模式展示初始新书方案；已有小说默认生成指定档案的补全/修改建议，重新构思故事为显式选项。结果先审核后创建或应用；两处共用项目内输入/审阅/CSS，但保留独立生命周期。见 [交付记录](../development/project-ai-intents-delivery-2026-12-04.md)。
+新建 AI 模式展示初始新书方案；已有小说默认生成指定档案的补全/修改建议，重新构思故事为显式选项。结果先审核后创建或应用；两处共用项目内输入/审阅/CSS，但保留独立生命周期（Prompt 与接口契约见 [project-profile-intents.md](../prompts/project-profile-intents.md)）。
 
 ## 职责
 

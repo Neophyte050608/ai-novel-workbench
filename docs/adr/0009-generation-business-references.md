@@ -1,6 +1,6 @@
 # ADR 0009：生成追溯采用业务引用与应用层校验
 
-状态：已采纳。用户于 2026-12-03 认可并授权实施。[A1 详细设计](../superpowers/specs/2026-12-03-generation-traceability-design.md) 已落代码与本地迁移，验证见 [交付记录](../development/generation-traceability-delivery-2026-12-03.md)。
+状态：已采纳。用户于 2026-12-03 认可并授权实施，详细接口与追溯契约见 [生成追溯 API](../modules/generation-traceability-api.md)。
 
 ## 背景
 

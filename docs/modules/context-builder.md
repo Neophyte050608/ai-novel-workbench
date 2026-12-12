@@ -2,7 +2,7 @@
 
 故事准备的 `generate_characters`、`generate_locations` 已实现，支持新增数量、显式选择手动人物和地点草稿、待审候选、已确认关系、势力与规则，以及名称目录。来源与字段规则见 [故事准备](story-preparation.md)。
 
-2026-12-03 后端修复：所有已实现 purpose 保留 userInput / userGuidance 到 payload 和快照；资产投影读取实际领域字段，包括人物性格、动机、背景及状态。详见 [修复记录](../development/backend-review-fixes-2026-12-03.md)。
+所有已实现 purpose 保留 `userInput` / `userGuidance` 到 payload 和快照；资产投影读取实际领域字段（包括人物性格、动机、背景及状态），并支持批量查询与短窗口预览快照复用。总览见 [Context Builder 架构](../architecture/context-builder.md)。
 
 ## 职责
 
@@ -12,7 +12,7 @@ Context Builder 不是“写章节专用”的工具，而是所有 AI 创作任
 
 P1 已实现 `generate_project_profile`、`generate_chapter`、`generate_scene_plan` 和 `generate_scene`。其余 purpose 已定义读取策略，随对应 AI 功能接入。
 
-下一项故事准备需要整体构思、按反馈修改、补问续接和局部补充等上下文。业务读取规则见 [故事准备方案](../development/story-preparation-business-flow-2026-12-04.md)，这些用途尚未实现。
+故事准备相关上下文规则见 [故事准备模块](story-preparation.md)；其余 5 类世界资产扩展见 [创作闭环收口计划](../development/closure-tasks-plan-2026-12-13.md)。
 
 Context Builder 通过 Projects、Planning、Chapters、Scenes、AiDrafts 和各设定模块的查询方法读取资料，持有 `ContextSnapshot` 的读写职责。快照可使用调用方的事务客户端保存或读取。新书方案使用全局快照，已有项目继续使用项目归属。
 

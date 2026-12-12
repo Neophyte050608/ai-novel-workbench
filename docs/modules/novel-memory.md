@@ -1,6 +1,6 @@
 # Novel Memory 与上下文连贯性模块
 
-> 2026-12-13 架构定型：结合仓库内 15+ 外部 AI 小说项目调研（见 [竞品对比](../research/ai-novel-competitive-review-2026-12-04.md)、[开源全景](../research/ai-novel-open-source-landscape-2026-11-28.md)）与反过度设计复盘，正式收敛为 **「三层连贯性上下文栈 + 极简 2 表长期活账本 + 半自动整章收工」** 架构。实施任务单见 [M3 开发计划与任务拆分](../development/novel-memory-plan-2026-12-13.md)。
+> 2026-12-13 架构定型：结合仓库内 15+ 外部 AI 小说项目调研（见 [行业与竞品调研结论汇总](../research/summary.md)）与反过度设计复盘，正式收敛为 **「三层连贯性上下文栈 + 极简 2 表长期活账本 + 半自动整章收工」** 架构。实施任务单见 [M3 开发计划与任务拆分](../development/novel-memory-plan-2026-12-13.md)。
 
 ---
 
