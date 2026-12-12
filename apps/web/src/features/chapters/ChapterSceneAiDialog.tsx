@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import './chapterWorkspace.css';
+import './chapterSceneAiReview.css';
 import { Button, Checkbox, Input, InputNumber, Notification, Select, TextArea, Typography } from '@douyinfe/semi-ui';
 import { IconDelete, IconPlus } from '@douyinfe/semi-icons';
 import { AiWorkflowSheet } from '../../shared/ui/workbench/AiWorkflowSheet';
@@ -54,6 +55,8 @@ function ChapterSceneAiDialogBody({
   const [activeDraft, setActiveDraft] = useState(pendingDraft);
   const [sceneItems, setSceneItems] = useState(() => normalizeChapterScenesPayload(pendingDraft?.payload));
   const [selectedIndexes, setSelectedIndexes] = useState(() => sceneItems.map((_, index) => index));
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [viewMode, setViewMode] = useState<'focused' | 'overview'>('focused');
   const [planForm, setPlanForm] = useState(() => normalizeScenePlanPayload(pendingDraft?.payload));
   const [activatePlan, setActivatePlan] = useState(true);
   const [dirty, setDirty] = useState(false);
@@ -79,6 +82,8 @@ function ChapterSceneAiDialogBody({
     const items = normalizeChapterScenesPayload(draft.payload);
     setSceneItems(items);
     setSelectedIndexes(items.map((_, index) => index));
+    setActiveIndex(0);
+    setViewMode('focused');
     setPlanForm(normalizeScenePlanPayload(draft.payload));
   }
   useEffect(() => {
@@ -123,6 +128,16 @@ function ChapterSceneAiDialogBody({
   }, '丢弃草案失败', '草案已丢弃');
   function updateSceneItem(index: number, patch: Partial<ChapterSceneDraftItem>) {
     setSceneItems((items) => items.map((item, idx) => idx === index ? { ...item, ...patch } : item));
+    setDirty(true);
+  }
+  const safeActiveIndex = Math.min(activeIndex, Math.max(0, sceneItems.length - 1));
+  function toggleScene(index: number, checked: boolean) {
+    setSelectedIndexes((indexes) => checked ? [...indexes, index].sort((a, b) => a - b) : indexes.filter((idx) => idx !== index));
+  }
+  function removeScene(index: number) {
+    setSceneItems((items) => items.filter((_, idx) => idx !== index));
+    setSelectedIndexes((indexes) => indexes.filter((idx) => idx !== index).map((idx) => idx > index ? idx - 1 : idx));
+    setActiveIndex(Math.min(index, Math.max(0, sceneItems.length - 2)));
     setDirty(true);
   }
   const dialogTitle = isBreakdown ? `书灵拆场 · 第 ${chapter.orderIndex} 章 ${chapter.title}` : `书灵策划 · #${scene!.orderIndex} ${scene!.title || '未命名场景'}`;
@@ -171,26 +186,48 @@ function ChapterSceneAiDialogBody({
         {isBreakdown ? `应用所选 ${selectedIndexes.length} 场到本章` : '应用到本场计划'}
       </SpiritPrimaryButton>,
     } : undefined}>
-      {showStreamView ? null : showReviewView ? <div className="spirit-scene-ai-review paper-list paper-list--sections">
+      {showStreamView ? null : showReviewView ? <div className="spirit-scene-ai-review spirit-scene-ai-indexed-review paper-list paper-list--sections">
           {isBreakdown ? <>
             <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row paper-list--sections paper-header"><div><Title heading={6}>拆解候选（已选 {selectedIndexes.length}/{sceneItems.length} 场）</Title>
-              <Text type="tertiary" size="small">勾选需要追加到本章的场景，并可直接修改标题、POV、地点与计划节拍。</Text></div>
-              <Button size="small" icon={<IconPlus />} onClick={() => {
+              <Text type="tertiary" size="small">勾选需要追加到本章的场景，通读总览或逐场修改标题、POV、地点与计划节拍。</Text></div>
+              <div className="spirit-scene-ai-view-toggle" role="group" aria-label="场景审阅视图切换">
+                <Button size="small" theme="borderless" aria-pressed={viewMode === 'overview'}
+                  onClick={() => setViewMode('overview')}>总览阅读</Button>
+                <Button size="small" theme="borderless" aria-pressed={viewMode === 'focused'}
+                  onClick={() => setViewMode('focused')}>逐条细修</Button>
+              </div>
+              <Button size="small" icon={<IconPlus />} aria-label="补加一场" onClick={() => {
                 setSceneItems([...sceneItems, createEmptyChapterSceneItem(sceneItems.length)]);
-                setSelectedIndexes([...selectedIndexes, sceneItems.length]); setDirty(true);
+                setSelectedIndexes([...selectedIndexes, sceneItems.length]);
+                setActiveIndex(sceneItems.length); setViewMode('focused'); setDirty(true);
               }}>补加一场</Button>
             </div>
-            <div className="spirit-scene-ai-cards paper-list paper-list--sections">{sceneItems.map((item, index) => <article key={index} className={`spirit-scene-ai-card ${selectedIndexes.includes(index) ? 'is-selected' : 'is-skipped'} paper-card paper-card--surface paper-card--flat paper-list paper-list--records`}>
-              <div className="spirit-scene-ai-card__head paper-header paper-list--records paper-toolbar--center">
-                <Checkbox checked={selectedIndexes.includes(index)}
-                  onChange={(event) => setSelectedIndexes(event.target.checked
-                    ? [...selectedIndexes, index].sort((a, b) => a - b) : selectedIndexes.filter((idx) => idx !== index))}>
-                  <Text strong>第 {existingSceneCount + index + 1} 场候选</Text>
+            <nav className="spirit-scene-ai-strip" aria-label="候选场景索引">
+              {sceneItems.map((item, index) => <div key={index}
+                className={`spirit-scene-ai-index${index === safeActiveIndex && viewMode === 'focused' ? ' is-active' : ''}${selectedIndexes.includes(index) ? ' is-selected' : ' is-skipped'}`}>
+                <Checkbox checked={selectedIndexes.includes(index)} onChange={(event) => toggleScene(index, Boolean(event.target.checked))}>
+                  第 {existingSceneCount + index + 1} 场
                 </Checkbox>
-                {sceneItems.length > 1 && <Button size="small" type="danger" theme="borderless" icon={<IconDelete />} onClick={() => {
-                  setSceneItems(sceneItems.filter((_, idx) => idx !== index));
-                  setSelectedIndexes(selectedIndexes.filter((idx) => idx !== index).map((idx) => idx > index ? idx - 1 : idx)); setDirty(true);
-                }}>移除</Button>}
+                <button type="button" className="spirit-scene-ai-index__title"
+                  aria-current={index === safeActiveIndex && viewMode === 'focused' ? 'true' : undefined}
+                  onClick={() => { setActiveIndex(index); setViewMode('focused'); }}>
+                  {item.title.trim() || '未命名场景'}
+                </button>
+              </div>)}
+            </nav>
+            {!sceneItems.length ? <Text type="tertiary">暂无候选场景，可补加一场。</Text>
+              : viewMode === 'focused' ? <div className="spirit-scene-ai-cards paper-list paper-list--sections">{[sceneItems[safeActiveIndex]].map((item) => {
+                const index = safeActiveIndex;
+                return <article key={index} aria-label="当前候选场景" className={`spirit-scene-ai-card ${selectedIndexes.includes(index) ? 'is-selected' : 'is-skipped'} paper-card paper-card--surface paper-card--flat paper-list paper-list--records`}>
+              <div className="spirit-scene-ai-card__head paper-header paper-list--records paper-toolbar--center">
+                <div><Text strong>第 {existingSceneCount + index + 1} 场候选</Text>
+                  <Text type="tertiary" size="small"> · {selectedIndexes.includes(index) ? '将追加到本章' : '未勾选 · 暂不写入'}</Text></div>
+                <div className="spirit-scene-ai-card__navigation">
+                  <Button size="small" theme="borderless" disabled={index === 0} onClick={() => setActiveIndex(index - 1)}>上一场</Button>
+                  <Button size="small" theme="borderless" disabled={index === sceneItems.length - 1} onClick={() => setActiveIndex(index + 1)}>下一场</Button>
+                  {sceneItems.length > 1 && <Button size="small" type="danger" theme="borderless" icon={<IconDelete />}
+                    aria-label="移除当前场景" onClick={() => removeScene(index)}>移除</Button>}
+                </div>
               </div>
               <div className="spirit-scene-ai-grid paper-form-grid--ai-fields paper-list">
                 <label className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>场景标题</span><Input value={item.title} onChange={(value) => updateSceneItem(index, { title: value })} placeholder="例如：雨夜潜入旧码头的货栈" /></label>
@@ -208,21 +245,32 @@ function ChapterSceneAiDialogBody({
               </div>
               {scenePlanFieldMeta.filter(({ key }) => ['goal', 'outline', 'conflict', 'choice', 'consequence', 'nextHook'].includes(key)).map(({ key, label }) => <label key={key} className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields">
                 <span>{key === 'outline' ? '情节大纲' : key === 'choice' ? '人物抉择' : label}</span>
-                <TextArea autosize={{ minRows: 2, maxRows: key === 'outline' ? 6 : key === 'goal' ? 5 : 4 }}
+                <TextArea autosize={{ minRows: key === 'outline' ? 4 : 2 }}
                   value={item[key] ?? ''} onChange={(value) => updateSceneItem(index, { [key]: value })} />
               </label>)}
-            </article>)}</div>
+            </article>;
+              })}</div> : <section className="spirit-scene-ai-overview" aria-label="候选场景总览">
+                {sceneItems.map((item, index) => <article key={index}
+                  className={`spirit-scene-ai-card ${selectedIndexes.includes(index) ? 'is-selected' : 'is-skipped'} paper-card paper-card--surface paper-card--flat`}>
+                  <header className="spirit-scene-ai-overview__head">
+                    <Text type="tertiary" size="small">第 {existingSceneCount + index + 1} 场 · {selectedIndexes.includes(index) ? '将追加到本章' : '暂不写入'}</Text>
+                    <h4>{item.title.trim() || '未命名场景'}</h4>
+                    <Button size="small" theme="borderless" onClick={() => { setActiveIndex(index); setViewMode('focused'); }}>细修此场</Button>
+                  </header>
+                  <p className="spirit-scene-ai-overview__meta">POV · {characterOptions.find((option) => option.value === item.povCharacterId)?.label || item.povCharacterName || '未指定'}
+                    {' · 地点 · '}{locationOptions.find((option) => option.value === item.primaryLocationId)?.label || item.primaryLocationName || '未指定'}</p>
+                  <p><strong>场景目标：</strong>{item.goal?.trim() || '暂无场景目标'}</p>
+                  <p><strong>情节大纲：</strong>{item.outline?.trim() || '暂无情节大纲'}</p>
+                </article>)}
+              </section>}
           </> : <div className="spirit-scene-ai-plan-form paper-list paper-list--sections">
             <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row paper-list--sections paper-header"><Title heading={6}>审阅场景计划草案</Title><Checkbox checked={activatePlan} onChange={(event) => setActivatePlan(Boolean(event.target.checked))}>应用后设为当前计划</Checkbox></div>
             <div className="spirit-scene-ai-grid paper-form-grid--ai-fields paper-list">{scenePlanFieldMeta.map(({ key, label, multiline }) => <label key={key} className={`spirit-scene-ai-field ${key === 'outline' || key === 'goal' ? 'is-full' : ''} paper-form-row--ai-field paper-list paper-list--fields`}>
-              <span>{label}</span>{multiline ? <TextArea autosize={{ minRows: key === 'outline' ? 4 : 2, maxRows: 8 }}
+              <span>{label}</span>{multiline ? <TextArea autosize={{ minRows: key === 'outline' ? 4 : 2 }}
                 value={planForm[key] ?? ''} onChange={(value) => { setPlanForm({ ...planForm, [key]: value }); setDirty(true); }} />
                 : <Input value={planForm[key] ?? ''} onChange={(value) => { setPlanForm({ ...planForm, [key]: value }); setDirty(true); }} />}
             </label>)}</div>
           </div>}
-          <section className="spirit-scene-ai-feedback-box paper-form-row--feedback"><AiInstructionInput label="不满意？写下修改意见让书灵按反馈重写（自动保留你已编辑的内容）" value={feedback} onChange={setFeedback} rows={3} disabled={Boolean(busyAction)}
-            placeholder={isBreakdown ? '例如：把第二场和第三场合并，加强码头暗哨发现主角时的压迫感' : '例如：把冲突改得更克制，让主角主动设局而不是被动应对'} />
-            <Button onClick={handleRegenerateWithFeedback} disabled={Boolean(busyAction) || !feedback.trim()}>按反馈重新生成</Button></section>
         </div> : <div className="spirit-scene-ai-compose paper-list paper-list--sections">
           {isBreakdown && <div className="spirit-scene-ai-count-row paper-form-row--count paper-toolbar--center paper-meta-row paper-list--sections paper-header"><label htmlFor="chapter-scene-count">
             <Text strong>期望拆解场数</Text>

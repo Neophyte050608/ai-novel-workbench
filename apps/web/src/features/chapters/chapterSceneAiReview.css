@@ -1,0 +1,85 @@
+/* A1 scene review owns its index, overview and paper fields. */
+.spirit-scene-ai-indexed-review .spirit-scene-ai-review-head,
+.spirit-scene-ai-strip,
+.spirit-scene-ai-card__navigation,
+.spirit-scene-ai-view-toggle,
+.spirit-scene-ai-overview__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.spirit-scene-ai-indexed-review .spirit-scene-ai-review-head > div:first-child { flex: 1; min-width: 180px; }
+.spirit-scene-ai-view-toggle {
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--spirit-border);
+  border-radius: 6px;
+  background: var(--spirit-paper-2);
+}
+.spirit-scene-ai-view-toggle [aria-pressed="true"] { background: var(--spirit-paper); color: var(--spirit-lilac-text); }
+.spirit-scene-ai-index {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--spirit-border);
+  border-radius: 6px;
+  background: var(--spirit-paper-2);
+}
+.spirit-scene-ai-index.is-skipped { opacity: 0.65; }
+.spirit-scene-ai-index.is-active { opacity: 1; border-color: var(--spirit-lilac-border); background: var(--spirit-paper); }
+.spirit-scene-ai-index .semi-checkbox { flex: none; font-size: 12px; }
+.spirit-scene-ai-index__title {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 2px;
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 13px/1.5 var(--spirit-font-serif);
+  color: var(--spirit-ink);
+  cursor: pointer;
+}
+.spirit-scene-ai-index__title:focus-visible { outline: 2px solid var(--spirit-lilac); outline-offset: 2px; }
+.spirit-scene-ai-indexed-review .spirit-scene-ai-card {
+  padding: 18px 20px;
+  border-left: 3px solid var(--spirit-lilac);
+  background: var(--spirit-paper);
+}
+.spirit-scene-ai-indexed-review .spirit-scene-ai-card.is-skipped { border-left-color: var(--spirit-border-strong); }
+.spirit-scene-ai-indexed-review .spirit-scene-ai-card__head { justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.spirit-scene-ai-indexed-review .spirit-scene-ai-field { min-width: 0; }
+.spirit-scene-ai-indexed-review .spirit-scene-ai-field > span { color: var(--spirit-ink-3); font-size: 12px; }
+.spirit-scene-ai-indexed-review .spirit-scene-ai-field .semi-input-wrapper,
+.spirit-scene-ai-indexed-review .spirit-scene-ai-field .semi-input-textarea-wrapper,
+.spirit-scene-ai-indexed-review .spirit-scene-ai-field .semi-select {
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom-color: var(--spirit-border);
+  border-radius: 4px;
+}
+.spirit-scene-ai-indexed-review .spirit-scene-ai-field .semi-input-wrapper:hover,
+.spirit-scene-ai-indexed-review .spirit-scene-ai-field .semi-input-textarea-wrapper:hover,
+.spirit-scene-ai-indexed-review .spirit-scene-ai-field .semi-select:hover { border-color: var(--spirit-border); }
+.spirit-scene-ai-indexed-review .spirit-scene-ai-field .semi-input-wrapper-focus,
+.spirit-scene-ai-indexed-review .spirit-scene-ai-field .semi-input-textarea-wrapper-focus,
+.spirit-scene-ai-indexed-review .spirit-scene-ai-field .semi-select-focus { border-color: var(--spirit-lilac-border); background: var(--spirit-paper); }
+.spirit-scene-ai-indexed-review .spirit-scene-ai-field .semi-input-textarea {
+  font: 14.5px/1.85 var(--spirit-font-serif);
+  color: var(--spirit-ink);
+  overflow-y: hidden;
+  resize: none;
+}
+.spirit-scene-ai-overview { display: flex; flex-direction: column; gap: 14px; }
+.spirit-scene-ai-overview__head { padding-bottom: 8px; border-bottom: 1px dashed var(--spirit-border); }
+.spirit-scene-ai-overview__head h4 { flex: 1; min-width: 140px; margin: 0; font: 600 16px/1.5 var(--spirit-font-serif); }
+.spirit-scene-ai-overview p { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14.5px/1.85 var(--spirit-font-serif); }
+.spirit-scene-ai-overview .spirit-scene-ai-overview__meta { color: var(--spirit-ink-3); font: 12px/1.6 var(--spirit-font-sans); }
+@media (max-width: 600px) {
+  .spirit-scene-ai-indexed-review .spirit-scene-ai-card { padding: 14px 10px; }
+}

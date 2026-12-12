@@ -6,6 +6,8 @@ import test, { afterEach, mock } from 'node:test';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from './queryTestUtils';
 import type { Chapter, ChapterProfile } from '../src/features/chapters/types';
+import type { GeneratedDraft } from '../src/features/ai-drafts/types';
+import type { ChapterSceneAiDialogProps } from '../src/features/chapters/ChapterSceneAiDialog';
 
 // Node does not apply Vite's stylesheet handling or import.meta.env transform.
 const hooks = registerHooks({
@@ -59,11 +61,13 @@ Object.assign(globalThis, {
   cancelAnimationFrame: window.cancelAnimationFrame,
   getComputedStyle: window.getComputedStyle.bind(window),
   ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  EventSource: class { addEventListener() {} close() {} },
   React,
 });
 const canvas = mock.method(window.HTMLCanvasElement.prototype, 'getContext', () => ({ fillRect() {} }));
 const { ChapterWorkspace } = await import('../src/features/chapters/ChapterWorkspace');
 const { ChapterNavigator } = await import('../src/features/chapters/ChapterNavigator');
+const { ChapterSceneAiDialog } = await import('../src/features/chapters/ChapterSceneAiDialog');
 const { useProjectNavigation } = await import('../src/features/projects/workspace/useProjectNavigation');
 const { useChapterSceneResources } = await import('../src/features/chapters/hooks/useChapterSceneResources');
 const { useChapterWorkspaceReads } = await import('../src/features/chapters/hooks/useChapterWorkspaceReads');
@@ -167,6 +171,210 @@ const save = () => fireEvent.click(screen.getByRole('button', { name: '保存为
 const switchToB = () => fireEvent.click(screen.getByRole('button', { name: /Chapter B/ }));
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
 const renderMetrics = globalThis as typeof globalThis & { __t06NavigatorRenders: number; __t06WorkspaceRenders: number; __t06FlowRenders: number; __t06ContextRenders: number };
+
+const sceneCandidates = [
+  { title: '雨夜归港', povCharacterId: 'lin', povCharacterName: '林砚', primaryLocationId: 'harbor', primaryLocationName: '旧码头', goal: '找到货单', outline: '循灯潜入。\n避开暗哨。' },
+  { title: '钟楼对峙', povCharacterName: '沈微', primaryLocationName: '钟楼', goal: '揭开旧案', outline: '铜钟停摆，旧友现身。' },
+  { title: '潮汐密约', goal: '约定退路', outline: '两人沿潮汐暗道撤离。' },
+];
+function setupSceneAi(overrides: Partial<ChapterSceneAiDialogProps> = {}) {
+  const pendingDraft: GeneratedDraft = {
+    id: 'scene-candidates', projectId, targetType: 'chapter_scenes', targetId: 'a', draftType: 'create',
+    status: 'pending', payload: { scenes: sceneCandidates }, createdAt: updatedAt, updatedAt,
+  };
+  const props: ChapterSceneAiDialogProps = {
+    visible: true, mode: 'chapter_scenes', projectId, chapter: chapters[0], existingSceneCount: 2,
+    pendingDraft, characterOptions: [{ value: 'lin', label: '林砚' }], locationOptions: [{ value: 'harbor', label: '旧码头' }],
+    onClose: mock.fn(), onDraftsChanged: mock.fn(async () => {}), onApplied: mock.fn(async () => {}), ...overrides,
+  };
+  const writes: Array<{ path: string; method: string; body: Record<string, unknown> }> = [];
+  let saved = props.pendingDraft!;
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const path = input.slice(base.length), method = init?.method ?? 'GET';
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    if (path.endsWith('/context')) return Response.json({ payload: {} });
+    writes.push({ path, method, body });
+    if (method === 'PATCH') saved = { ...saved, ...body, updatedAt: '2026-01-02T00:00:00.000Z' } as GeneratedDraft;
+    if (path.endsWith('/stream')) return Response.json({ taskId: 'a1-stream' });
+    return Response.json({ ...saved, status: path.endsWith('/apply') ? 'applied' : path.endsWith('/discard') ? 'discarded' : 'pending' });
+  });
+  const view = render(<ChapterSceneAiDialog {...props} />);
+  return { ...view, props, writes, dialog: within(screen.getByRole('dialog')) };
+}
+
+test('A1 scene review indexes one focused editor and offers a read-only overview with direct editing jumps', async () => {
+  const { dialog, writes } = setupSceneAi();
+  assert.equal(dialog.getAllByRole('textbox', { name: '场景标题' }).length, 1);
+  const index = within(dialog.getByRole('navigation', { name: '候选场景索引' }));
+  assert.equal(index.getAllByRole('checkbox').length, 3);
+  assert.ok(index.getByRole('checkbox', { name: '第 3 场' }));
+  fireEvent.click(index.getByRole('button', { name: '钟楼对峙' }));
+  assert.equal(dialog.getByRole<HTMLInputElement>('textbox', { name: '场景标题' }).value, '钟楼对峙');
+  assert.equal(index.getByRole('button', { name: '钟楼对峙' }).getAttribute('aria-current'), 'true');
+  fireEvent.change(dialog.getByRole('textbox', { name: '场景目标' }), { target: { value: '作者改过的旧案目标' } });
+  fireEvent.click(dialog.getByRole('button', { name: '总览阅读' }));
+  const overview = within(dialog.getByRole('region', { name: '候选场景总览' }));
+  assert.equal(overview.queryAllByRole('textbox').length, 0);
+  assert.equal(dialog.queryByRole('textbox', { name: '场景标题' }), null);
+  assert.ok(overview.getByRole('heading', { name: '雨夜归港' }));
+  assert.ok(overview.getByText(/林砚/));
+  assert.ok(overview.getByText(/旧码头/));
+  assert.ok(overview.getByText('作者改过的旧案目标', { exact: false }));
+  assert.ok(overview.getByText('铜钟停摆，旧友现身。'));
+  fireEvent.click(overview.getAllByRole('button', { name: '细修此场' })[2]);
+  assert.equal(dialog.getByRole<HTMLInputElement>('textbox', { name: '场景标题' }).value, '潮汐密约');
+  fireEvent.click(index.getByRole('button', { name: '钟楼对峙' }));
+  assert.equal(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: '场景目标' }).value, '作者改过的旧案目标');
+  assert.equal(writes.length, 0, 'navigation and overview never apply or save an unreviewed draft');
+});
+
+test('A1 edited candidates save in full before applying only checked indexes', async () => {
+  const applied = mock.fn(async () => {}), closed = mock.fn();
+  const { dialog, writes } = setupSceneAi({ onApplied: applied, onClose: closed });
+  const index = within(dialog.getByRole('navigation', { name: '候选场景索引' }));
+  fireEvent.click(index.getByRole('checkbox', { name: '第 3 场' }));
+  fireEvent.change(dialog.getByRole('textbox', { name: '场景标题' }), { target: { value: '雨夜归港修订' } });
+  fireEvent.click(index.getByRole('button', { name: '钟楼对峙' }));
+  fireEvent.change(dialog.getByRole('textbox', { name: '情节大纲' }), { target: { value: '作者修订钟楼大纲' } });
+  fireEvent.click(dialog.getByRole('button', { name: '应用所选 2 场到本章' }));
+  await waitFor(() => assert.equal(applied.mock.callCount(), 1));
+  assert.deepEqual(writes.map(({ path, method }) => [method, path]), [
+    ['PATCH', '/ai-drafts/scene-candidates'], ['POST', '/ai-drafts/scene-candidates/apply'],
+  ]);
+  const payload = writes[0].body.payload as { scenes: typeof sceneCandidates };
+  assert.equal(payload.scenes.length, 3);
+  assert.equal(payload.scenes[0].title, '雨夜归港修订');
+  assert.equal(payload.scenes[1].outline, '作者修订钟楼大纲');
+  assert.deepEqual(writes[1].body, { selectedIndexes: [1, 2] });
+  assert.equal(closed.mock.callCount(), 1);
+});
+
+test('A1 ribbon is the only feedback entry and saves edits before feedback regeneration', async () => {
+  mock.method(globalThis, 'EventSource', class { addEventListener() {} close() {} } as unknown as typeof EventSource);
+  const { dialog, writes } = setupSceneAi();
+  assert.equal(dialog.queryByRole('button', { name: '按反馈重新生成' }), null);
+  assert.equal(dialog.queryByRole('textbox', { name: /不满意/ }), null);
+  assert.equal(document.querySelector('.spirit-scene-ai-feedback-box'), null);
+  assert.equal(dialog.getAllByRole('textbox', { name: '重拟批注' }).length, 1);
+  fireEvent.change(dialog.getByRole('textbox', { name: '场景标题' }), { target: { value: '作者修改雨夜' } });
+  fireEvent.change(dialog.getByRole('textbox', { name: '重拟批注' }), { target: { value: '加强暗哨压迫感' } });
+  fireEvent.click(dialog.getByRole('button', { name: '按批注重拟' }));
+  await waitFor(() => assert.ok(writes.some(({ path }) => path.endsWith('/stream'))));
+  assert.deepEqual(writes.map(({ method, path }) => [method, path]), [
+    ['PATCH', '/ai-drafts/scene-candidates'], ['POST', '/ai-drafts/generation/chapter-scenes/stream'],
+  ]);
+  assert.equal((writes[0].body.payload as { scenes: typeof sceneCandidates }).scenes[0].title, '作者修改雨夜');
+  assert.equal(writes[1].body.sourceDraftId, 'scene-candidates');
+  assert.equal(writes[1].body.feedback, '加强暗哨压迫感');
+  assert.equal(writes[1].body.count, 3);
+});
+
+test('A1 add and remove keep focus and checked candidate indexes aligned, including an empty draft', async () => {
+  const { dialog, writes, props, rerender } = setupSceneAi();
+  const index = within(dialog.getByRole('navigation', { name: '候选场景索引' }));
+  fireEvent.click(index.getByRole('checkbox', { name: '第 3 场' }));
+  fireEvent.click(index.getByRole('button', { name: '潮汐密约' }));
+  fireEvent.click(dialog.getByRole('button', { name: '移除当前场景' }));
+  assert.equal(dialog.getByRole<HTMLInputElement>('textbox', { name: '场景标题' }).value, '钟楼对峙');
+  fireEvent.click(index.getByRole('button', { name: '雨夜归港' }));
+  fireEvent.click(dialog.getByRole('button', { name: '移除当前场景' }));
+  assert.equal(index.getAllByRole('checkbox').length, 1);
+  assert.equal((index.getByRole('checkbox', { name: '第 3 场' }) as HTMLInputElement).checked, true);
+  fireEvent.click(dialog.getByRole('button', { name: '总览阅读' }));
+  fireEvent.click(dialog.getByRole('button', { name: '补加一场' }));
+  assert.equal(dialog.getByRole<HTMLInputElement>('textbox', { name: '场景标题' }).value, '新增场景 2');
+  assert.equal((index.getByRole('checkbox', { name: '第 4 场' }) as HTMLInputElement).checked, true);
+  fireEvent.click(dialog.getByRole('button', { name: '应用所选 2 场到本章' }));
+  await waitFor(() => assert.ok(writes.some(({ path }) => path.endsWith('/apply'))));
+  assert.deepEqual(writes.find(({ path }) => path.endsWith('/apply'))!.body, { selectedIndexes: [0, 1] });
+  rerender(<ChapterSceneAiDialog {...props} chapter={{ ...props.chapter, id: 'empty-chapter' }}
+    pendingDraft={{ ...props.pendingDraft!, targetId: 'empty-chapter', payload: { scenes: [] } }} />);
+  const emptyDialog = within(screen.getByRole('dialog'));
+  assert.equal(emptyDialog.queryByRole('textbox', { name: '场景标题' }), null);
+  assert.ok(emptyDialog.getByText('暂无候选场景，可补加一场。'));
+  assert.equal((emptyDialog.getByRole('button', { name: '应用所选 0 场到本章' }) as HTMLButtonElement).disabled, true);
+  fireEvent.click(emptyDialog.getByRole('button', { name: '补加一场' }));
+  assert.equal(emptyDialog.getByRole<HTMLInputElement>('textbox', { name: '场景标题' }).value, '新增场景 1');
+});
+
+test('A1 focus and overview switches preserve the original unsaved-close protection', async () => {
+  const closed = mock.fn();
+  const { dialog, writes } = setupSceneAi({ onClose: closed });
+  fireEvent.change(dialog.getByRole('textbox', { name: '场景目标' }), { target: { value: '未保存的场景目标' } });
+  fireEvent.click(dialog.getByRole('button', { name: '总览阅读' }));
+  fireEvent.click(dialog.getByRole('button', { name: '收起夹页' }));
+  assert.equal(closed.mock.callCount(), 0);
+  assert.ok(dialog.getByRole('alert').textContent?.includes('未保存修改'));
+  fireEvent.click(dialog.getByRole('button', { name: '继续执笔' }));
+  fireEvent.click(dialog.getByRole('button', { name: '逐条细修' }));
+  assert.equal(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: '场景目标' }).value, '未保存的场景目标');
+  assert.equal(writes.length, 0);
+  fireEvent.click(dialog.getByRole('button', { name: '稍后处理' }));
+  fireEvent.click(dialog.getByRole('button', { name: '放弃修改并收起' }));
+  assert.equal(closed.mock.callCount(), 1);
+});
+
+test('A1 single scene plan keeps comparison, save-before-apply, and activate selection', async () => {
+  const { dialog, writes } = setupSceneAi({
+    mode: 'scene_plan', scene, currentPlan: { id: 'current-plan', goal: '当前计划目标', outline: '原稿大纲' } as ChapterSceneAiDialogProps['currentPlan'],
+    pendingDraft: { ...draft, payload: { goal: '候选计划目标', outline: '候选计划大纲' } },
+  });
+  assert.equal(dialog.queryByRole('textbox', { name: /不满意/ }), null);
+  fireEvent.change(dialog.getByRole('textbox', { name: '场景目标' }), { target: { value: '新计划目标' } });
+  fireEvent.click(dialog.getByRole('button', { name: '对照原文' }));
+  assert.ok(dialog.getByRole('complementary', { name: '原文对照' }).textContent?.includes('原稿大纲'));
+  assert.equal(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: '场景目标' }).value, '新计划目标');
+  fireEvent.click(dialog.getByRole('checkbox', { name: '应用后设为当前计划' }));
+  fireEvent.click(dialog.getByRole('button', { name: '应用到本场计划' }));
+  await waitFor(() => assert.ok(writes.some(({ path }) => path.endsWith('/apply'))));
+  assert.deepEqual(writes.map(({ method, path }) => [method, path]), [
+    ['PATCH', '/ai-drafts/plan-draft'], ['POST', '/ai-drafts/plan-draft/apply'],
+  ]);
+  assert.equal((writes[0].body.payload as { goal: string }).goal, '新计划目标');
+  assert.deepEqual(writes[1].body, { activate: false });
+});
+
+test('A1 previous and next navigation preserve edits, and zero checked candidates cannot apply', async () => {
+  const { dialog, writes } = setupSceneAi();
+  assert.equal((dialog.getByRole('button', { name: '上一场' }) as HTMLButtonElement).disabled, true);
+  fireEvent.change(dialog.getByRole('textbox', { name: '场景标题' }), { target: { value: '雨夜归港保留修改' } });
+  fireEvent.click(dialog.getByRole('button', { name: '下一场' }));
+  assert.equal(dialog.getByRole<HTMLInputElement>('textbox', { name: '场景标题' }).value, '钟楼对峙');
+  fireEvent.click(dialog.getByRole('button', { name: '下一场' }));
+  assert.equal((dialog.getByRole('button', { name: '下一场' }) as HTMLButtonElement).disabled, true);
+  fireEvent.click(dialog.getByRole('button', { name: '上一场' }));
+  fireEvent.click(dialog.getByRole('button', { name: '上一场' }));
+  assert.equal(dialog.getByRole<HTMLInputElement>('textbox', { name: '场景标题' }).value, '雨夜归港保留修改');
+  const index = within(dialog.getByRole('navigation', { name: '候选场景索引' }));
+  for (const checkbox of index.getAllByRole('checkbox')) fireEvent.click(checkbox);
+  const apply = dialog.getByRole<HTMLButtonElement>('button', { name: '应用所选 0 场到本章' });
+  assert.equal(apply.disabled, true);
+  fireEvent.click(apply);
+  assert.equal(writes.length, 0);
+});
+
+test('A1 standalone save keeps skipped candidates, and discard never applies the draft', async () => {
+  const changed = mock.fn(async () => {}), closed = mock.fn();
+  const { dialog, writes } = setupSceneAi({ onDraftsChanged: changed, onClose: closed });
+  const index = within(dialog.getByRole('navigation', { name: '候选场景索引' }));
+  fireEvent.click(index.getByRole('checkbox', { name: '第 3 场' }));
+  fireEvent.change(dialog.getByRole('textbox', { name: '场景目标' }), { target: { value: '未勾选场景也保留修订' } });
+  fireEvent.click(dialog.getByRole('button', { name: '保存草案修改' }));
+  await waitFor(() => assert.equal(changed.mock.callCount(), 1));
+  assert.equal((writes[0].body.payload as { scenes: typeof sceneCandidates }).scenes[0].goal, '未勾选场景也保留修订');
+  await waitFor(() => assert.equal((dialog.getByRole('button', { name: '保存草案修改' }) as HTMLButtonElement).disabled, true));
+  assert.equal((index.getByRole('checkbox', { name: '第 3 场' }) as HTMLInputElement).checked, false);
+  await waitFor(() => assert.equal((dialog.getByRole('button', { name: '丢弃草案' }) as HTMLButtonElement).disabled, false));
+  fireEvent.click(dialog.getByRole('button', { name: '丢弃草案' }));
+  await screen.findByText('确认丢弃这份草案？');
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  await waitFor(() => assert.equal(changed.mock.callCount(), 2));
+  assert.deepEqual(writes.map(({ method, path }) => [method, path]), [
+    ['PATCH', '/ai-drafts/scene-candidates'], ['POST', '/ai-drafts/scene-candidates/discard'],
+  ]);
+  assert.equal(dialog.queryByRole('button', { name: /应用所选/ }), null);
+  assert.equal(closed.mock.callCount(), 0);
+});
 
 test('T06 memo panels skip unrelated modal state but react to selection and new resource writes', async () => {
   const calls = setup({ withDraft: true, secondScene: true, sceneCurrentPlanId: 'memo-ready',
