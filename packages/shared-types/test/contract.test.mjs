@@ -140,9 +140,13 @@ test('historical database tasks stay separate from the 13 active tasks', () => {
 });
 
 test('shared core stays pure and within the specified source budgets', () => {
-  const limits = { common: 50, generation: 80, drafts: 160, writing: 160, entities: 180 };
+  // Fixed C1 allowance for seven asset contracts; the five original budgets stay unchanged.
+  const limits = {
+    common: 50, generation: 80, drafts: 160, writing: 160, entities: 180,
+    'story-preparation': 250, index: 80,
+  };
   let total = 0;
-  for (const name of [...Object.keys(limits), 'index', 'story-preparation']) {
+  for (const name of Object.keys(limits)) {
     const text = readFileSync(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
     const lines = text.split(/\r?\n/).length;
     total += lines;
@@ -150,5 +154,136 @@ test('shared core stays pure and within the specified source budgets', () => {
     assert.doesNotMatch(text, /from ['"](?:@prisma\/client|@nestjs\/[^'"]+|react)['"]/);
     assert.doesNotMatch(text, /export\s+\*|as unknown as|@ts-ignore/);
   }
-  assert.ok(total <= 800, `shared core total: ${total}`);
+  assert.ok(total <= 880, `shared core total: ${total}`);
+});
+
+// Literal expectations from the approved asset contract, independent of the registry.
+const storySpecs = [
+  ['characters', '人物', 'story_character', 'characters', 'generate_characters', 'name', true, 'storyCharacterFields'],
+  ['locations', '地点', 'story_location', 'locations', 'generate_locations', 'name', true, 'storyLocationFields'],
+  ['factions', '势力', 'story_faction', 'factions', 'generate_factions', 'name', true, 'storyFactionFields'],
+  ['species', '物种', 'story_species', 'species', 'generate_species', 'name', true, 'storySpeciesFields'],
+  ['world_rules', '世界规则', 'story_world_rule', 'worldRules', 'generate_world_rules', 'title', false, 'storyWorldRuleFields'],
+  ['abilities', '能力', 'story_ability', 'abilities', 'generate_abilities', 'name', true, 'storyAbilityFields'],
+  ['story_items', '道具', 'story_item', 'storyItems', 'generate_story_items', 'name', true, 'storyItemFields'],
+];
+const storyFieldContracts = [
+  ['storyFactionFields', 'Faction', 'name* aliases@ factionType* narrativeRole* summary* description* ideology goal* structure resources importance*#'],
+  ['storySpeciesFields', 'Species', 'name* aliases@ speciesType* narrativeRole* summary* description* appearance socialStructure rarity importance*#'],
+  ['storyWorldRuleFields', 'WorldRule', 'title* ruleType* category summary* content* condition effect* cost exception violationConsequence importance*#'],
+  ['storyAbilityFields', 'Ability', 'name* aliases@ abilityType* narrativeRole* summary* description* effect* cost limitation condition importance*#'],
+  ['storyItemFields', 'StoryItem', 'name* aliases@ itemType* narrativeRole* summary* description* origin function* effect cost limitation importance*#'],
+];
+
+test('seven ordered asset kinds map to the correct draft targets, payloads and purposes', () => {
+  const shared = require('../dist/index.js');
+  assert.deepEqual(shared.storyEntityKinds, storySpecs.map(([kind]) => kind));
+  assert.deepEqual(Object.keys(shared.storyEntityRegistry), storySpecs.map(([kind]) => kind));
+  for (const [kind, label, targetType, payloadKey, purpose, nameField, hasAliases, fieldArray] of storySpecs) {
+    const spec = shared.storyEntityRegistry[kind];
+    assert.deepEqual(spec, {
+      kind, label, targetType, payloadKey, purpose, nameField, hasAliases, fields: shared[fieldArray],
+    });
+    assert.equal(spec.fields, shared[fieldArray]);
+    assert.equal(shared.storyEntitySpecByTargetType(targetType), spec);
+  }
+});
+
+for (const [fieldArray, model, contract] of storyFieldContracts) {
+  test(`${model} draft field requirements and formats use only actual Prisma scalar columns`, () => {
+    const shared = require('../dist/index.js');
+    const fields = shared[fieldArray];
+    const wanted = contract.split(' ').map((token) => ({
+      key: token.replace(/[*@#]/g, ''), required: token.includes('*'),
+      list: token.includes('@'), numeric: token.includes('#'),
+    }));
+    assert.deepEqual(fields.map((field) => ({
+      key: field.key, required: Boolean(field.required), list: Boolean(field.list), numeric: Boolean(field.numeric),
+    })), wanted);
+    const schema = readFileSync(new URL('../../../apps/api/prisma/schema.prisma', import.meta.url), 'utf8');
+    const block = schema.match(new RegExp(`model ${model} \\{([\\s\\S]*?)\\n\\}`))[1];
+    const columns = Object.fromEntries([...block.matchAll(/^\s+(\w+)\s+(\S+)/gm)]
+      .map((match) => [match[1], match[2]]));
+    assert.equal(columns.fieldStatus, undefined);
+    if (model === 'WorldRule') {
+      assert.equal(columns.name, undefined);
+      assert.equal(columns.aliases, undefined);
+      assert.equal(fields.some((field) => ['name', 'aliases', 'fieldStatus'].includes(field.key)), false);
+    }
+    for (const field of fields) {
+      assert.match(field.label, /^[\u3400-\u9fff]+$/);
+      assert.equal(columns[field.key]?.replace(/\?$/, ''), field.numeric ? 'Int' : field.list ? 'String[]' : 'String');
+      const value = field.numeric ? 4 : field.list ? [] : '内容';
+      assert.deepEqual(shared.storyFieldIssues({ [field.key]: value }, [field]), []);
+      assert.deepEqual(shared.missingStoryFields({ [field.key]: value }, [field]), []);
+      assert.ok(shared.storyFieldIssues({ [field.key]: field.numeric ? 11 : field.list ? '别名' : ' ' }, [field]).length);
+      assert.deepEqual(shared.missingStoryFields({}, [field]), [field]);
+    }
+  });
+}
+
+test('asset helpers reject unknown targets and read trimmed names with category fallbacks', () => {
+  const { storyEntitySpecByTargetType, storyEntityDisplayName } = require('../dist/index.js');
+  for (const targetType of ['', 'world_rule', 'story_cast', 'story_relationship', 'story_unknown', '__proto__', 'constructor']) {
+    assert.equal(storyEntitySpecByTargetType(targetType), undefined);
+  }
+  for (const [kind, label, , , , nameField] of storySpecs) {
+    assert.equal(storyEntityDisplayName({ [nameField]: '  星河  ' }, kind), '星河');
+    for (const value of ['', ' ', '\n\t', 0, 123, false, null, undefined, [], {}]) {
+      assert.equal(storyEntityDisplayName({ [nameField]: value }, kind), `未命名${label}`);
+    }
+    assert.equal(storyEntityDisplayName({}, kind), `未命名${label}`);
+  }
+  assert.equal(storyEntityDisplayName({ name: '伪造名称' }, 'world_rules'), '未命名世界规则');
+  assert.equal(storyEntityDisplayName({ title: '  天道  ', name: '伪造名称' }, 'world_rules'), '天道');
+});
+
+test('new asset runtime exports are callable through CJS and native Node ESM named imports', async () => {
+  const cjs = require('../dist/index.js');
+  const esm = await import('../dist/index.js');
+  const names = [
+    'storyEntityKinds', 'storyEntityRegistry', 'storyEntitySpecByTargetType', 'storyEntityDisplayName',
+    'storyFactionFields', 'storySpeciesFields', 'storyWorldRuleFields', 'storyAbilityFields', 'storyItemFields',
+  ];
+  for (const name of names) {
+    assert.notEqual(cjs[name], undefined, `${name} CJS`);
+    assert.equal(esm[name], cjs[name], `${name} ESM`);
+  }
+  const code = `
+    import { ${names.join(', ')} } from '@ai-novel/shared-types';
+    if (storyEntityKinds.length !== 7 || storyEntityRegistry.world_rules.hasAliases !== false
+      || storyEntitySpecByTargetType('story_world_rule').nameField !== 'title'
+      || storyEntityDisplayName({title: '  天道  '}, 'world_rules') !== '天道'
+      || storyWorldRuleFields.some(field => field.key === 'aliases')
+      || [storyFactionFields, storySpeciesFields, storyAbilityFields, storyItemFields].some(fields => !fields.length)) process.exit(1);
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: new URL('../../../apps/web/', import.meta.url), encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('public asset types constrain stable spellings and support ordinary consumers', () => {
+  compileFixture(new URL('story-entity-types.ts', import.meta.url).pathname, `
+    import { storyEntityRegistry, storyEntityDisplayName, storyEntitySpecByTargetType } from '../src';
+    import type { StoryEntityKind, StoryEntitySpec, StoryField } from '../src';
+    const kind: StoryEntityKind = 'world_rules';
+    const registry: Record<StoryEntityKind, StoryEntitySpec> = storyEntityRegistry;
+    const fields: readonly StoryField[] = registry[kind].fields;
+    const name: string = storyEntityDisplayName({title: '天道'}, kind);
+    const found: StoryEntitySpec | undefined = storyEntitySpecByTargetType('unknown');
+    // @ts-expect-error Invalid kind.
+    const wrongKind: StoryEntityKind = 'worldRules';
+    // @ts-expect-error Invalid target.
+    const wrongTarget: StoryEntitySpec['targetType'] = 'world_rule';
+    // @ts-expect-error Invalid payload key.
+    const wrongPayload: StoryEntitySpec['payloadKey'] = 'world_rules';
+    // @ts-expect-error Invalid purpose.
+    const wrongPurpose: StoryEntitySpec['purpose'] = 'generate_storyItems';
+    // @ts-expect-error Invalid name field.
+    const wrongName: StoryEntitySpec['nameField'] = 'displayName';
+    // @ts-expect-error Alias flag is boolean.
+    const wrongAliases: StoryEntitySpec['hasAliases'] = 'false';
+    void [fields, name, found, wrongKind, wrongTarget, wrongPayload, wrongPurpose, wrongName, wrongAliases];
+  `);
 });

@@ -113,3 +113,136 @@ export function isCharacterRelationshipType(value: unknown): value is CharacterR
 export function characterRelationshipCategory(value: string) {
   return isCharacterRelationshipType(value) ? value : 'custom';
 }
+
+export const storyEntityKinds = [
+  'characters', 'locations', 'factions', 'species', 'world_rules', 'abilities', 'story_items',
+] as const;
+export type StoryEntityKind = (typeof storyEntityKinds)[number];
+
+// Draft field requirements do not add columns to the persisted entity models.
+export const storyFactionFields: StoryField[] = [
+  { key: 'name', label: '名称', required: true },
+  { key: 'aliases', label: '别名', list: true },
+  { key: 'factionType', label: '势力类型', required: true },
+  { key: 'narrativeRole', label: '剧情作用', required: true },
+  { key: 'summary', label: '概述', required: true },
+  { key: 'description', label: '描述', required: true },
+  { key: 'ideology', label: '理念' },
+  { key: 'goal', label: '目标', required: true },
+  { key: 'structure', label: '结构' },
+  { key: 'resources', label: '资源' },
+  { key: 'importance', label: '重要度', numeric: true, required: true },
+];
+export const storySpeciesFields: StoryField[] = [
+  { key: 'name', label: '名称', required: true },
+  { key: 'aliases', label: '别名', list: true },
+  { key: 'speciesType', label: '物种类型', required: true },
+  { key: 'narrativeRole', label: '剧情作用', required: true },
+  { key: 'summary', label: '概述', required: true },
+  { key: 'description', label: '描述', required: true },
+  { key: 'appearance', label: '外貌' },
+  { key: 'socialStructure', label: '社会结构' },
+  { key: 'rarity', label: '稀有度' },
+  { key: 'importance', label: '重要度', numeric: true, required: true },
+];
+export const storyWorldRuleFields: StoryField[] = [
+  { key: 'title', label: '标题', required: true },
+  { key: 'ruleType', label: '规则类型', required: true },
+  { key: 'category', label: '分类' },
+  { key: 'summary', label: '概述', required: true },
+  { key: 'content', label: '内容', required: true },
+  { key: 'condition', label: '条件' },
+  { key: 'effect', label: '效果', required: true },
+  { key: 'cost', label: '代价' },
+  { key: 'exception', label: '例外' },
+  { key: 'violationConsequence', label: '违反后果' },
+  { key: 'importance', label: '重要度', numeric: true, required: true },
+];
+export const storyAbilityFields: StoryField[] = [
+  { key: 'name', label: '名称', required: true },
+  { key: 'aliases', label: '别名', list: true },
+  { key: 'abilityType', label: '能力类型', required: true },
+  { key: 'narrativeRole', label: '剧情作用', required: true },
+  { key: 'summary', label: '概述', required: true },
+  { key: 'description', label: '描述', required: true },
+  { key: 'effect', label: '效果', required: true },
+  { key: 'cost', label: '代价' },
+  { key: 'limitation', label: '限制' },
+  { key: 'condition', label: '条件' },
+  { key: 'importance', label: '重要度', numeric: true, required: true },
+];
+export const storyItemFields: StoryField[] = [
+  { key: 'name', label: '名称', required: true },
+  { key: 'aliases', label: '别名', list: true },
+  { key: 'itemType', label: '道具类型', required: true },
+  { key: 'narrativeRole', label: '剧情作用', required: true },
+  { key: 'summary', label: '概述', required: true },
+  { key: 'description', label: '描述', required: true },
+  { key: 'origin', label: '来源' },
+  { key: 'function', label: '功能', required: true },
+  { key: 'effect', label: '效果' },
+  { key: 'cost', label: '代价' },
+  { key: 'limitation', label: '限制' },
+  { key: 'importance', label: '重要度', numeric: true, required: true },
+];
+
+export type StoryEntitySpec = {
+  kind: StoryEntityKind;
+  label: '人物' | '地点' | '势力' | '物种' | '世界规则' | '能力' | '道具';
+  targetType: 'story_character' | 'story_location' | 'story_faction' | 'story_species'
+    | 'story_world_rule' | 'story_ability' | 'story_item';
+  payloadKey: Exclude<StoryEntityKind, 'world_rules' | 'story_items'> | 'worldRules' | 'storyItems';
+  purpose: `generate_${StoryEntityKind}`;
+  nameField: 'name' | 'title';
+  hasAliases: boolean;
+  fields: StoryField[];
+};
+
+export const storyEntityRegistry: Record<StoryEntityKind, StoryEntitySpec> = {
+  characters: {
+    kind: 'characters', label: '人物', targetType: 'story_character',
+    payloadKey: 'characters', purpose: 'generate_characters', nameField: 'name',
+    hasAliases: true, fields: storyCharacterFields,
+  },
+  locations: {
+    kind: 'locations', label: '地点', targetType: 'story_location',
+    payloadKey: 'locations', purpose: 'generate_locations', nameField: 'name',
+    hasAliases: true, fields: storyLocationFields,
+  },
+  factions: {
+    kind: 'factions', label: '势力', targetType: 'story_faction',
+    payloadKey: 'factions', purpose: 'generate_factions', nameField: 'name',
+    hasAliases: true, fields: storyFactionFields,
+  },
+  species: {
+    kind: 'species', label: '物种', targetType: 'story_species',
+    payloadKey: 'species', purpose: 'generate_species', nameField: 'name',
+    hasAliases: true, fields: storySpeciesFields,
+  },
+  world_rules: {
+    kind: 'world_rules', label: '世界规则', targetType: 'story_world_rule',
+    payloadKey: 'worldRules', purpose: 'generate_world_rules', nameField: 'title',
+    hasAliases: false, fields: storyWorldRuleFields,
+  },
+  abilities: {
+    kind: 'abilities', label: '能力', targetType: 'story_ability',
+    payloadKey: 'abilities', purpose: 'generate_abilities', nameField: 'name',
+    hasAliases: true, fields: storyAbilityFields,
+  },
+  story_items: {
+    kind: 'story_items', label: '道具', targetType: 'story_item',
+    payloadKey: 'storyItems', purpose: 'generate_story_items', nameField: 'name',
+    hasAliases: true, fields: storyItemFields,
+  },
+};
+
+export function storyEntitySpecByTargetType(targetType: string): StoryEntitySpec | undefined {
+  return storyEntityKinds.map((kind) => storyEntityRegistry[kind]).find((spec) => spec.targetType === targetType);
+}
+
+// Empty or non-string names use a category-specific label for draft review.
+export function storyEntityDisplayName(payload: Record<string, unknown>, kind: StoryEntityKind): string {
+  const spec = storyEntityRegistry[kind];
+  const value = payload[spec.nameField];
+  return typeof value === 'string' && value.trim() ? value.trim() : `未命名${spec.label}`;
+}
