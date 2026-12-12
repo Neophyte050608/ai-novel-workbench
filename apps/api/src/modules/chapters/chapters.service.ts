@@ -294,6 +294,19 @@ export class ChaptersService {
     });
   }
 
+  async listCurrentVersionsForContext(projectId: string, chapterIds: string[]) {
+    const ids = [...new Set(chapterIds)];
+    if (!ids.length) return new Map<string, { id: string; createdAt: Date }>();
+    const rows = await this.prisma.$queryRaw<Array<{ chapterId: string; id: string; createdAt: Date }>>(Prisma.sql`
+      SELECT c.id AS "chapterId", v.id, v."createdAt"
+      FROM "Chapter" c JOIN "ChapterVersion" v
+        ON v.id = c."currentVersionId" AND v."chapterId" = c.id
+      WHERE c."projectId" = ${projectId} AND c."deletedAt" IS NULL AND c.status <> 'archived'
+        AND c.id IN (${Prisma.join(ids)})
+    `);
+    return new Map(rows.map(({ chapterId, id, createdAt }) => [chapterId, { id, createdAt }]));
+  }
+
   async listPreviousConfirmedSummaries(projectId: string, current: { orderIndex: number; createdAt: Date; id: string }, take: number) {
     if (take === 0) return [];
     const chapters = await this.prisma.chapter.findMany({

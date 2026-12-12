@@ -1,8 +1,76 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { elapsedGenerationSeconds, formatGenerationElapsed, generationDisplay } from '../src/shared/ui/workbench/generationDisplay';
 import { classifyGenerationSources, parseRelationshipName } from '../src/shared/ui/workbench/generationSourcesModel';
 import { preparationInputSources, preparationSources } from '../src/features/story-preparation/preparationSources';
+import { buildSceneGenerationSources } from '../src/features/chapters/sceneGenerationModel';
+
+test('B4 recap source conversion keeps strict stale flags and existing groups', () => {
+  const sources = buildSceneGenerationSources({
+    previousChapterSummaries: [{ id: 'c1', stale: true }, { id: 'c2' }],
+    previousSceneSummaries: [{ id: 's1', stale: true }],
+    previousSceneHandoffs: [{ id: 'h1', stale: true }, { id: 'h2' }],
+    currentChapterSummary: { id: 'cc', stale: true },
+    previousHandoff: { id: 'h1', stale: true },
+    scenes: [{ confirmedSummary: { id: 's3', stale: true } }],
+    existingScenes: [{ confirmedHandoff: { id: 'h3', stale: true } }],
+  });
+  for (const id of ['prev-chapters', 'prev-scene-summaries', 'prev-scene-handoffs', 'chapter-summary:cc', 'handoff:h1', 'chapter-scenes', 'existing-scenes']) {
+    assert.equal(sources.find((item) => item.id === id)?.stale, true, id);
+  }
+  const classified = classifyGenerationSources(sources);
+  assert.equal(classified.items.length, sources.length);
+  assert.ok(classified.items.every((item) => item.source.stale === true));
+  const fresh = buildSceneGenerationSources({ previousChapterSummaries: [{ id: 'c', stale: 'true' }], previousHandoff: { id: 'h' } });
+  assert.ok(fresh.every((item) => !Object.hasOwn(item, 'stale')));
+});
+
+test('B4 actual reference slips render a gold read-only warning without changing grouped views', async () => {
+  await import('./setupDom.ts');
+  const { registerHooks } = await import('node:module');
+  registerHooks({ resolve(specifier, context, nextResolve) {
+    if (specifier === '@douyinfe/semi-ui') return {
+      url: 'data:text/javascript,export const Button=()=>null;export const Typography={Text:()=>null};',
+      shortCircuit: true,
+    };
+    return nextResolve(specifier, context);
+  }, load(url, context, nextLoad) {
+    if (url.endsWith('.css')) return { format: 'module', source: '', shortCircuit: true };
+    if (/\.(png|webp)$/.test(url)) return { format: 'module', source: 'export default "test-image";', shortCircuit: true };
+    if (url.startsWith('file:') && /\.(js|cjs)$/.test(url)) {
+      const source = readFileSync(new URL(url), 'utf8');
+      return { format: /(^|\n)\s*(?:import\s|export\s)/.test(source) ? 'module' : 'commonjs', source, shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  } });
+  const React = await import('react');
+  Object.assign(globalThis, { React });
+  const { render, fireEvent, cleanup } = await import('@testing-library/react');
+  const { GenerationSources } = await import('../src/shared/ui/workbench/GenerationSources');
+  const sources = [
+    { id: 'project:p', kind: '小说设定', name: '小说' },
+    { id: 'prev', kind: '前场摘要', name: '前情', stale: true },
+    { id: 'fresh', kind: '上一场交接', name: '新交接' },
+    { id: 'draft', kind: '人物草稿', name: '草稿' },
+  ];
+  const view = render(React.createElement(GenerationSources, { sources }));
+  try {
+    fireEvent.click(view.getByText('本次参考资料'));
+    const warning = view.getByText('正文已改·待核对');
+    assert.ok(warning.classList.contains('spirit-seal-tag--gold'));
+    assert.equal(warning.closest('li')?.querySelector('strong')?.textContent, '前情');
+    assert.equal(view.container.querySelectorAll('.generation-source-slip').length, 4);
+    assert.equal(view.container.querySelectorAll('.generation-sources__tab').length, 5);
+    fireEvent.click(view.getByText('书签墙'));
+    assert.equal(view.container.querySelectorAll('.generation-source-chip').length, 4);
+    fireEvent.click(view.getByText('前情'));
+    assert.ok(view.getAllByText('正文已改·待核对').length >= 1);
+    fireEvent.click(view.getByText('笺牌阵'));
+    view.rerender(React.createElement(GenerationSources, { sources: sources.map(({ stale: _stale, ...source }) => source) }));
+    assert.equal(view.queryByText('正文已改·待核对'), null);
+  } finally { cleanup(); }
+});
 
 test('generation labels follow actual task state and reconnect does not override terminal outcomes', () => {
   assert.equal(generationDisplay('pending', false).phase, 'preparing');

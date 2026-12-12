@@ -17,9 +17,9 @@ import { WorldItemsService } from '../world-items/world-items.service';
 import { StoryItemsService } from '../story-items/story-items.service';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { RelationshipsService } from '../relationships/relationships.service';
-import { characterRelationshipOptions, characterRoleOptions, missingStoryFields, storyCharacterFields, storyLocationFields } from '@ai-novel/shared-types';
+import { characterRelationshipOptions, characterRoleOptions, isDerivedRecordStale, missingStoryFields, storyCharacterFields, storyLocationFields } from '@ai-novel/shared-types';
 
-type SourceRef = { type: string; id: string; label?: string };
+type SourceRef = { type: string; id: string; label?: string; stale?: boolean };
 type JsonRecord = Record<string, any>;
 type AnyRecord = Record<string, any>;
 type ContextProject = NonNullable<Awaited<ReturnType<ProjectsService['getActiveProject']>>>;
@@ -85,10 +85,15 @@ function positiveCount(value: number | undefined, fallback: number, max: number)
   return Math.min(value, max);
 }
 
-function addSourceRef(refs: SourceRef[], type: string, id: string | null | undefined, label?: string | null) {
+function addSourceRef(refs: SourceRef[], type: string, id: string | null | undefined, label?: string | null, stale?: boolean) {
   if (!id) return;
   if (refs.some((ref) => ref.type === type && ref.id === id)) return;
-  refs.push({ type, id, ...(label ? { label } : {}) });
+  refs.push({ type, id, ...(label ? { label } : {}), ...(stale === true ? { stale: true } : {}) });
+}
+
+function markDerivedRecord(record: AnyRecord, versionKey: string, currentVersion: { id: string; createdAt?: Date | string | null } | null | undefined): AnyRecord {
+  const { stale: _stale, ...raw } = record;
+  return { ...raw, ...(isDerivedRecordStale({ versionId: record[versionKey], updatedAt: record.updatedAt }, currentVersion) ? { stale: true } : {}) };
 }
 
 function compactRecord<T extends JsonRecord>(record: T): T {
@@ -132,7 +137,7 @@ function pickTextVersion(version: AnyRecord | null, parentKey: 'chapterId' | 'sc
 }
 
 function pickChapterSummary(summary: AnyRecord) {
-  return compactRecord({ id: summary.id, chapterId: summary.chapterId, summary: summary.summary, keyEvents: summary.keyEvents, characterChanges: summary.characterChanges, newFacts: summary.newFacts, canonStatus: summary.canonStatus });
+  return compactRecord({ id: summary.id, chapterId: summary.chapterId, summary: summary.summary, keyEvents: summary.keyEvents, characterChanges: summary.characterChanges, newFacts: summary.newFacts, canonStatus: summary.canonStatus, ...(summary.stale === true ? { stale: true } : {}) });
 }
 
 function pickScene(scene: AnyRecord) {
@@ -154,14 +159,14 @@ function pickScenePlan(plan: AnyRecord | null) {
 function pickSceneSummary(summary: AnyRecord) {
   return pickFields(summary, [
     'id', 'chapterId', 'sceneId', 'summary', 'keyEvents', 'characterChanges',
-    'locationChanges', 'factionChanges', 'worldRuleChanges', 'newFacts', 'readerVisibleInfo', 'canonStatus',
+    'locationChanges', 'factionChanges', 'worldRuleChanges', 'newFacts', 'readerVisibleInfo', 'canonStatus', 'stale',
   ]);
 }
 
 function pickSceneHandoff(handoff: AnyRecord) {
   return pickFields(handoff, [
     'id', 'chapterId', 'sceneId', 'nextSceneId', 'readerKnows', 'actualChanges',
-    'openQuestions', 'promisesOpened', 'promisesClosed', 'nextSceneMust', 'riskNotes', 'canonStatus',
+    'openQuestions', 'promisesOpened', 'promisesClosed', 'nextSceneMust', 'riskNotes', 'canonStatus', 'stale',
   ]);
 }
 
@@ -216,6 +221,13 @@ export class ContextBuilderService {
   private readonly previewDrafts = new WeakMap<object, GeneratedDraft[]>();
   private readonly chapterProfiles = new WeakMap<object, NonNullable<Awaited<ReturnType<ChaptersService['findChapterContextProfile']>>>>();
   private readonly previewCache = new Map<string, { built: BuiltContext; expiresAt: number }>();
+  // Permission reads return a fresh project object. These values only live for one preview,
+  // so cache verification and a subsequent rebuild share reads without retaining old pointers.
+  private readonly recapReads = new WeakMap<object, {
+    chapterVersions?: Awaited<ReturnType<ChaptersService['listCurrentVersionsForContext']>>;
+    summaries: Map<string, AnyRecord[]>;
+    scenes?: Awaited<ReturnType<ScenesService['listChapterSceneProfilesForContext']>>;
+  }>();
   private readonly purposeBuilders: Partial<Record<ContextPurpose, (project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>) => Promise<BuiltContext>>> = {
     generate_project_profile: (project, dto) => this.buildGenerateProjectProfile(project, dto),
     generate_volume: (project, dto) => this.buildGenerateVolume(project, dto),
@@ -258,6 +270,7 @@ export class ContextBuilderService {
     const selection = ['generate_chapter', 'summarize_chapter'].includes(normalized.purpose) && (normalized.selectedDraftIds.length || normalized.includeDrafts)
       ? this.drafts.contextSelection(trimId(projectId) ?? projectId, normalized.selectedDraftIds, normalized.includeDrafts ? normalized.chapterId : undefined) : undefined;
     const project = await this.ensureProject(projectId, this.prisma, selection);
+    this.recapReads.set(project, { summaries: new Map() });
     if ('generatedDrafts' in project) {
       this.previewDrafts.set(project, project.generatedDrafts as GeneratedDraft[]);
       delete project.generatedDrafts;
@@ -272,15 +285,53 @@ export class ContextBuilderService {
     } finally {
       this.previewDrafts.delete(project);
       this.chapterProfiles.delete(project);
+      this.recapReads.delete(project);
     }
+  }
+
+  private async markChapterSummaries(project: ContextProject, summaries: AnyRecord[]) {
+    const reads = this.recapReads.get(project)!;
+    if (!reads.chapterVersions) reads.chapterVersions = await this.chapters.listCurrentVersionsForContext(project.id, summaries.map((row) => row.chapterId));
+    return summaries.map((row) => markDerivedRecord(row, 'chapterVersionId', reads.chapterVersions!.get(row.chapterId)));
+  }
+
+  private async recentSummaries(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>, volumeId?: string) {
+    const reads = this.recapReads.get(project)!;
+    const key = `recent:${volumeId ?? ''}`;
+    if (!reads.summaries.has(key)) reads.summaries.set(key, await this.markChapterSummaries(project,
+      await this.chapters.listRecentConfirmedSummaries(project.id, dto.previousChapterCount, volumeId)));
+    return reads.summaries.get(key)!;
+  }
+
+  private async previousSummaries(project: ContextProject, chapter: AnyRecord, count: number) {
+    const reads = this.recapReads.get(project)!;
+    const key = `previous:${chapter.id}`;
+    if (!reads.summaries.has(key)) reads.summaries.set(key, await this.markChapterSummaries(project,
+      await this.chapters.listPreviousConfirmedSummaries(project.id, chapter as any, count)));
+    return reads.summaries.get(key)!;
+  }
+
+  private async sceneProfilesForRecaps(project: ContextProject, chapterId: string) {
+    const reads = this.recapReads.get(project)!;
+    return reads.scenes ??= await this.scenes.listChapterSceneProfilesForContext(project.id, chapterId, true);
   }
 
   private async canReusePreview(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>, built: BuiltContext) {
     if (JSON.stringify(pickProject(project)) !== JSON.stringify(built.payload.project)) return false;
+    let chapterForScene: AnyRecord | undefined;
+    if (dto.purpose === 'generate_volume' || dto.purpose === 'generate_chapter_plan') {
+      const plan = dto.planId ? await this.planning.findActiveChapterPlan(project.id, dto.planId) : null;
+      if (dto.planId && !plan) return false;
+      const volumeId = dto.purpose === 'generate_volume' ? undefined : dto.planId ? plan?.volumeId ?? undefined : dto.volumeId;
+      const summaries = await this.recentSummaries(project, dto, volumeId);
+      if (JSON.stringify(summaries.map(pickChapterSummary)) !== JSON.stringify(built.payload.previousChapterSummaries)) return false;
+    }
     if (built.chapterId) {
       const profile = built.targetType === 'chapter' ? await this.loadVerifiedChapterProfile(project, dto) : null;
       const chapter = profile?.chapter ?? await this.ensureChapter(project.id, built.chapterId);
+      chapterForScene = chapter;
       if (JSON.stringify(pickChapter(chapter)) !== JSON.stringify(built.payload.chapter)) return false;
+      if (profile && JSON.stringify(profile.previousChapterSummaries.map(pickChapterSummary)) !== JSON.stringify(built.payload.previousChapterSummaries)) return false;
       if (profile && dto.purpose !== 'generate_chapter_scenes' && JSON.stringify([pickTextVersion(profile.currentVersion, 'chapterId', false), profile.previousChapterSummaries.map(pickChapterSummary), profile.currentChapterSummary && pickChapterSummary(profile.currentChapterSummary)])
         !== JSON.stringify([built.payload.currentVersion ?? null, built.payload.previousChapterSummaries, built.payload.currentChapterSummary ?? null])) return false;
       if ((chapter.currentVersionId ?? null) !== (built.payload.currentVersion?.id ?? null)
@@ -288,7 +339,7 @@ export class ContextBuilderService {
       if (built.targetType === 'chapter') {
         const planning = await this.planning.findChapterPlanningProfile(project.id, chapter.id, chapter.volumeId);
         if (JSON.stringify([pickVolume(planning.volume), pickChapterPlan(planning.chapterPlan)]) !== JSON.stringify([built.payload.volume ?? null, built.payload.chapterPlan ?? null])) return false;
-        const profile = await this.scenes.listChapterSceneProfilesForContext(project.id, built.chapterId, dto.purpose === 'generate_chapter');
+        const profile = await this.sceneProfilesForRecaps(project, built.chapterId);
         const contexts: AnyRecord[] = built.payload.scenes ?? built.payload.existingScenes ?? [];
         const current = this.buildChapterSceneContexts(profile, dto.purpose === 'generate_chapter', []);
         if (JSON.stringify(current.sceneContexts) !== JSON.stringify(contexts)) return false;
@@ -304,6 +355,14 @@ export class ContextBuilderService {
       if (JSON.stringify(pickScenePlan(plan)) !== JSON.stringify(built.payload.scenePlan ?? null)) return false;
       const version = dto.purpose === 'generate_scene_plan' ? null : await this.scenes.findCurrentVersionForContext(project.id, scene);
       if (JSON.stringify(version && pickFields(version, ['id', 'content', 'wordCount', 'source', 'changeSummary'])) !== JSON.stringify(built.payload.currentVersion ?? null)) return false;
+      const previous = dto.purpose === 'summarize_scene' ? [] : await this.previousSummaries(project, chapterForScene!, dto.previousChapterCount);
+      if (dto.purpose !== 'summarize_scene' && JSON.stringify(previous.map(pickChapterSummary)) !== JSON.stringify(built.payload.previousChapterSummaries)) return false;
+      const prior = this.priorSceneRecaps(await this.sceneProfilesForRecaps(project, scene.chapterId), scene, dto.purpose === 'summarize_scene');
+      if (dto.purpose !== 'summarize_scene' && JSON.stringify(prior.activeChapterScenes.map((item) => pickFields(item, ['id', 'orderIndex', 'title', 'goal', 'status'])))
+        !== JSON.stringify(built.payload.chapterScenes)) return false;
+      if (JSON.stringify(prior.previousHandoff ? pickSceneHandoff(prior.previousHandoff) : null) !== JSON.stringify(built.payload.previousHandoff ?? null)) return false;
+      if (dto.purpose !== 'summarize_scene' && JSON.stringify([prior.previousSceneSummaries.map(pickSceneSummary), prior.previousSceneHandoffs.map(pickSceneHandoff)])
+        !== JSON.stringify([built.payload.previousSceneSummaries, built.payload.previousSceneHandoffs])) return false;
     }
     if (dto.volumeId && !await this.planning.findActiveVolume(project.id, dto.volumeId)) throw new NotFoundException(`Volume ${dto.volumeId} not found in project ${project.id}`);
     if (dto.planId) {
@@ -607,7 +666,7 @@ export class ContextBuilderService {
       this.projects.getContextTaxonomy(project.id),
       this.planning.listVolumesForContext(project.id),
       this.planning.listChapterPlansForContext(project.id, { limit: 40 }),
-      this.chapters.listRecentConfirmedSummaries(project.id, dto.previousChapterCount),
+      this.recentSummaries(project, dto),
       this.findTopAssets(project.id),
       this.findSelectedDrafts(project, dto, project.id),
     ]);
@@ -615,7 +674,7 @@ export class ContextBuilderService {
     this.addTaxonomyRefs(refs, { genres, tags });
     volumes.forEach((volume) => addSourceRef(refs, 'volume', volume.id, volume.title));
     plans.forEach((plan) => addSourceRef(refs, 'chapter_plan', plan.id, plan.title));
-    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id));
+    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id, undefined, (summary as AnyRecord).stale));
     this.addAssetRefs(refs, assets);
     selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
 
@@ -664,7 +723,7 @@ export class ContextBuilderService {
       this.planning.listVolumesForContext(project.id),
       this.planning.listChapterPlansForContext(project.id, volumeId ? { volumeId } : { unassignedOnly: true }),
       targetPlan ? [] : this.planning.listChapterPlansForContext(project.id, { limit: 60 }),
-      this.chapters.listRecentConfirmedSummaries(project.id, dto.previousChapterCount, volumeId ?? undefined),
+      this.recentSummaries(project, dto, volumeId ?? undefined),
       this.findTopAssets(project.id),
       this.characters.listNameDirectoryForContext(project.id),
       this.locations.listNameDirectoryForContext(project.id),
@@ -679,7 +738,7 @@ export class ContextBuilderService {
       if (linkedChapter) addSourceRef(refs, 'chapter', linkedChapter.id, linkedChapter.title);
     } else allVolumes.forEach((item) => addSourceRef(refs, 'volume', item.id, item.title));
     existingPlans.forEach((plan) => addSourceRef(refs, 'chapter_plan', plan.id, plan.title));
-    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id));
+    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id, undefined, summary.stale));
     this.addAssetRefs(refs, assets);
     selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
 
@@ -720,7 +779,15 @@ export class ContextBuilderService {
     if (!dto.chapterId) throw new BadRequestException(`chapterId is required for ${dto.purpose}`);
     const profile = this.chapterProfiles.get(project) ?? await this.chapters.findChapterContextProfile(project.id, dto.chapterId, dto.previousChapterCount, project);
     if (!profile || profile.chapter.status === 'archived') throw new NotFoundException(`Chapter ${dto.chapterId} not found in project ${project.id}`);
-    this.chapterProfiles.set(project, profile);
+    if (!this.chapterProfiles.has(project)) {
+      const previousChapterSummaries = await this.markChapterSummaries(project, profile.previousChapterSummaries);
+      const marked = {
+        ...profile, previousChapterSummaries,
+        currentChapterSummary: profile.currentChapterSummary ? markDerivedRecord(profile.currentChapterSummary, 'chapterVersionId', profile.currentVersion) : null,
+      };
+      this.chapterProfiles.set(project, marked as typeof profile);
+      return marked as typeof profile;
+    }
     return profile;
   }
 
@@ -731,7 +798,7 @@ export class ContextBuilderService {
     const currentChapterSummary = splitting ? null : profile.currentChapterSummary;
     const [planning, sceneProfiles, assets, selectedDrafts, taxonomy, characterDirectory, locationDirectory] = await Promise.all([
       this.planning.findChapterPlanningProfile(project.id, chapter.id, chapter.volumeId),
-      this.scenes.listChapterSceneProfilesForContext(project.id, chapter.id, !splitting && dto.purpose !== 'summarize_chapter'),
+      this.sceneProfilesForRecaps(project, chapter.id),
       this.findTopAssets(project.id),
       this.findSelectedDrafts(project, dto, chapter.id),
       splitting ? this.projects.getContextTaxonomy(project.id) : null,
@@ -743,8 +810,8 @@ export class ContextBuilderService {
     if (volume) addSourceRef(refs, 'volume', volume.id, volume.title);
     if (chapterPlan) addSourceRef(refs, 'chapter_plan', chapterPlan.id, chapterPlan.title);
     if (currentVersion) addSourceRef(refs, 'chapter_version', currentVersion.id, currentVersion.changeSummary);
-    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id));
-    if (currentChapterSummary) addSourceRef(refs, 'chapter_summary', currentChapterSummary.id);
+    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id, undefined, (summary as AnyRecord).stale));
+    if (currentChapterSummary) addSourceRef(refs, 'chapter_summary', currentChapterSummary.id, undefined, (currentChapterSummary as AnyRecord).stale);
     return { volume, chapterPlan, currentVersion, previousChapterSummaries, currentChapterSummary, sceneProfiles, assets, selectedDrafts, taxonomy, characterDirectory, locationDirectory };
   }
 
@@ -753,12 +820,14 @@ export class ContextBuilderService {
     const handoffMap = new Map(this.latestPerScene(handoffs).map((row) => [row.sceneId, row]));
     const sceneContexts = scenes.map((scene) => {
       const plan = plans.get(scene.id), version = versions.get(scene.id);
-      const summary = summaryMap.get(scene.id), handoff = handoffMap.get(scene.id);
+      const summaryRow = summaryMap.get(scene.id), handoffRow = handoffMap.get(scene.id);
+      const summary = summaryRow ? markDerivedRecord(summaryRow, 'sceneVersionId', version) : null;
+      const handoff = handoffRow ? markDerivedRecord(handoffRow, 'sceneVersionId', version) : null;
       addSourceRef(refs, 'scene', scene.id, scene.title);
       if (plan) addSourceRef(refs, 'scene_plan', plan.id, plan.title);
-      if (version) addSourceRef(refs, 'scene_version', version.id, version.changeSummary);
-      if (summary) addSourceRef(refs, 'scene_summary', summary.id);
-      if (handoff) addSourceRef(refs, 'scene_handoff', handoff.id);
+      if (includeVersion && version) addSourceRef(refs, 'scene_version', version.id, version.changeSummary);
+      if (summary) addSourceRef(refs, 'scene_summary', summary.id, undefined, summary.stale);
+      if (handoff) addSourceRef(refs, 'scene_handoff', handoff.id, undefined, handoff.stale);
       return compactRecord({
         scene: pickScene(scene), currentPlan: pickScenePlan(plan ?? null),
         ...(includeVersion ? { currentVersion: pickTextVersion(version ?? null, 'sceneId', true) } : {}),
@@ -829,8 +898,8 @@ export class ContextBuilderService {
       summarizing ? null : this.planning.findChapterPlanForContext(project.id, chapter.id),
       this.scenes.findPlanForContext(project.id, scene),
       summarizing ? recapVersion : dto.purpose === 'generate_scene' ? this.scenes.findCurrentVersionForContext(project.id, scene) : null,
-      this.scenes.listChapterScenes(project.id, chapter.id),
-      summarizing ? [] : this.chapters.listPreviousConfirmedSummaries(project.id, chapter, dto.previousChapterCount),
+      this.sceneProfilesForRecaps(project, chapter.id),
+      summarizing ? [] : this.previousSummaries(project, chapter, dto.previousChapterCount),
       summarizing ? null : this.findTopAssets(project.id),
       scene.povCharacterId ? this.characters.findConfirmedForContext(project.id, scene.povCharacterId) : null,
       scene.primaryLocationId ? this.locations.findConfirmedForContext(project.id, scene.primaryLocationId) : null,
@@ -846,23 +915,12 @@ export class ContextBuilderService {
     if (nextScenePlan) addSourceRef(refs, 'scene_plan', nextScenePlan.id, nextScenePlan.title);
     if (povCharacter) addSourceRef(refs, 'character', povCharacter.id, povCharacter.name);
     if (primaryLocation) addSourceRef(refs, 'location', primaryLocation.id, primaryLocation.name);
-    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id));
+    previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id, undefined, summary.stale));
 
-    const activeChapterScenes = previousScenes.filter((item: AnyRecord) => item.canonStatus !== 'archived');
-    const priorScenes = activeChapterScenes.filter((item: AnyRecord) => item.orderIndex < scene.orderIndex);
-    const priorSceneOrder = new Map(priorScenes.map((item: AnyRecord, index: number) => [item.id, index]));
-    const priorIds = priorScenes.map((item) => item.id);
-    const [previousSceneSummariesRaw, previousSceneHandoffsRaw] = priorIds.length ? await Promise.all([
-      summarizing ? [] : this.scenes.listConfirmedSummaries(project.id, chapter.id, priorIds),
-      this.scenes.listConfirmedHandoffs(project.id, chapter.id, priorIds),
-    ]) : [[], []];
-    const previousSceneSummaries = this.latestPerScene(previousSceneSummariesRaw).sort((a, b) => (priorSceneOrder.get(a.sceneId) ?? 0) - (priorSceneOrder.get(b.sceneId) ?? 0));
-    const previousSceneHandoffs = this.latestPerScene(previousSceneHandoffsRaw);
-    if (!summarizing) previousSceneHandoffs.sort((a, b) => (priorSceneOrder.get(a.sceneId) ?? 0) - (priorSceneOrder.get(b.sceneId) ?? 0));
-    const previousHandoff = previousSceneHandoffs[previousSceneHandoffs.length - 1] ?? null;
+    const { activeChapterScenes, previousSceneSummaries, previousSceneHandoffs, previousHandoff } = this.priorSceneRecaps(previousScenes, scene, summarizing);
 
-    previousSceneSummaries.forEach((summary) => addSourceRef(refs, 'scene_summary', summary.id));
-    (summarizing ? previousHandoff ? [previousHandoff] : [] : previousSceneHandoffs).forEach((handoff) => addSourceRef(refs, 'scene_handoff', handoff.id));
+    previousSceneSummaries.forEach((summary) => addSourceRef(refs, 'scene_summary', summary.id, undefined, summary.stale));
+    (summarizing ? previousHandoff ? [previousHandoff] : [] : previousSceneHandoffs).forEach((handoff) => addSourceRef(refs, 'scene_handoff', handoff.id, undefined, handoff.stale));
     if (assets) this.addAssetRefs(refs, assets);
     selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
 
@@ -891,6 +949,20 @@ export class ContextBuilderService {
     });
 
     return this.completeBuild(project.id, dto.purpose, 'scene', scene.id, chapter.id, scene.id, payload, refs, dto);
+  }
+
+  private priorSceneRecaps(profile: Awaited<ReturnType<ScenesService['listChapterSceneProfilesForContext']>>, scene: AnyRecord, summarizing: boolean) {
+    const activeChapterScenes = profile.scenes;
+    const priorScenes = activeChapterScenes.filter((item) => item.orderIndex < scene.orderIndex);
+    const priorSceneOrder = new Map(priorScenes.map((item, index) => [item.id, index]));
+    const mark = (rows: AnyRecord[]) => this.latestPerScene(rows.filter((row) => priorSceneOrder.has(row.sceneId)))
+      .map((row) => markDerivedRecord(row, 'sceneVersionId', profile.versions.get(row.sceneId)));
+    const previousSceneSummaries = summarizing ? [] : mark(profile.summaries)
+      .sort((a, b) => priorSceneOrder.get(a.sceneId)! - priorSceneOrder.get(b.sceneId)!);
+    const previousSceneHandoffs = mark(profile.handoffs);
+    if (!summarizing) previousSceneHandoffs.sort((a, b) => priorSceneOrder.get(a.sceneId)! - priorSceneOrder.get(b.sceneId)!);
+    const previousHandoff = previousSceneHandoffs[previousSceneHandoffs.length - 1] ?? null;
+    return { activeChapterScenes, previousSceneSummaries, previousSceneHandoffs, previousHandoff };
   }
 
   private completeBuild(projectId: string, purpose: ContextPurpose, targetType: 'project' | 'volume' | 'chapter_plan' | 'chapter' | 'scene', targetId: string, chapterId: string | undefined, sceneId: string | undefined, payload: JsonRecord, sourceRefs: SourceRef[], dto: ReturnType<ContextBuilderService['normalizeDto']>): BuiltContext {

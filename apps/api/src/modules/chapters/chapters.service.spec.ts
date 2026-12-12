@@ -12,6 +12,51 @@ import { HttpExceptionFilter } from '../../common/filters/http-exception.filter'
 
 type AnyRecord = Record<string, any>;
 
+test('B4 current-version batch uses bounded parameterized owner SQL and empty input costs zero reads', async () => {
+  const queries: Array<{ sql: string; values: unknown[] }> = [];
+  const service = new ChaptersService({ $queryRaw: async (query: any) => {
+    queries.push(query);
+    return [{ chapterId: 'c', id: 'v', createdAt: new Date(1) }];
+  } } as any);
+  assert.deepEqual(await service.listCurrentVersionsForContext('p', []), new Map());
+  assert.equal(queries.length, 0);
+  assert.deepEqual(await service.listCurrentVersionsForContext("p' OR true --", ['c', 'c', "x' --"]), new Map([['c', { id: 'v', createdAt: new Date(1) }]]));
+  assert.equal(queries.length, 1);
+  assert.deepEqual(queries[0].values, ["p' OR true --", 'c', "x' --"]);
+  assert.ok(!queries[0].sql.includes("p' OR"));
+  assert.match(queries[0].sql, /v\.id = c\."currentVersionId"/);
+  assert.match(queries[0].sql, /v\."chapterId" = c\.id/);
+  assert.match(queries[0].sql, /c\."projectId" = \?/);
+  assert.match(queries[0].sql, /c\."deletedAt" IS NULL/);
+  assert.match(queries[0].sql, /c\.status <> 'archived'/);
+  assert.match(queries[0].sql, /c\.id IN \(\?,\?\)/);
+  assert.ok(!queries[0].sql.includes('to_jsonb'));
+  console.log('B4 current version SQL', queries[0].sql, 'values', queries[0].values);
+});
+
+test('B4 owner batch excludes foreign, deleted, archived, absent and mismatched current pointers', async () => {
+  const { data, prisma, calls, queries } = createPrismaStub();
+  const base = data.chapters[0];
+  data.chapters.push(
+    { ...base, id: 'deleted', deletedAt: new Date(1), currentVersionId: 'deleted-body' },
+    { ...base, id: 'archived', status: 'archived', currentVersionId: 'archived-body' },
+    { ...base, id: 'mismatched', currentVersionId: 'foreign-body' },
+    { ...base, id: 'missing', currentVersionId: 'not-found' },
+    { ...base, id: 'no-current', currentVersionId: null },
+  );
+  base.currentVersionId = 'active';
+  data.chapters[1].currentVersionId = 'foreign-body';
+  for (const chapter of data.chapters) {
+    if (chapter.currentVersionId && !['mismatched', 'missing'].includes(chapter.id)) {
+      data.chapterVersions.push({ id: chapter.currentVersionId, chapterId: chapter.id, createdAt: new Date(1) });
+    }
+  }
+  const result = await new ChaptersService(prisma as any).listCurrentVersionsForContext('project-1', data.chapters.map((row) => row.id));
+  assert.deepEqual([...result], [['chapter-1', { id: 'active', createdAt: new Date(1) }]]);
+  assert.equal(calls.filter((call) => call === 'chapter.currentVersions').length, 1);
+  assert.equal(queries.length, 1);
+});
+
 function createPrismaStub() {
   const now = new Date();
   const projects: AnyRecord[] = [{ id: 'project-1', deletedAt: null }, { id: 'project-2', deletedAt: null }];
@@ -116,6 +161,14 @@ function createPrismaStub() {
     sceneSummary: makeModel(sceneSummaries, 'scene-summary'),
     sceneHandoff: makeModel(sceneHandoffs, 'scene-handoff'),
     $queryRaw: async (query?: { text?: string; sql?: string; values?: unknown[] }) => {
+      if (query?.sql?.includes('AS "chapterId"')) {
+        queries.push({ sql: query.sql, values: query.values ?? [] });
+        calls.push('chapter.currentVersions');
+        const [projectId, ...ids] = query.values ?? [];
+        return chapters.filter((row) => row.projectId === projectId && row.deletedAt === null && row.status !== 'archived' && ids.includes(row.id))
+          .flatMap((chapter) => chapterVersions.filter((version) => version.id === chapter.currentVersionId && version.chapterId === chapter.id)
+            .map((version) => ({ chapterId: chapter.id, id: version.id, createdAt: version.createdAt })));
+      }
       if (!query?.sql?.includes('AS "latestConfirmedSummary"')) return [];
       queries.push({ sql: query.sql, values: query.values ?? [] });
       calls.push('chapter.progress');

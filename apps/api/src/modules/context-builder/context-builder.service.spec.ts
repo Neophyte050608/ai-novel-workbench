@@ -138,6 +138,13 @@ function createPrismaStub() {
 
   const prisma = {
     async $queryRaw(query: { sql: string; values: unknown[] }) {
+      if (query.sql.includes('AS "chapterId"')) {
+        calls['chapter.currentVersions'] = (calls['chapter.currentVersions'] ?? 0) + 1;
+        const [projectId, ...ids] = query.values;
+        return chapters.filter((row) => row.projectId === projectId && ids.includes(row.id) && !row.deletedAt && row.status !== 'archived')
+          .flatMap((chapter) => chapterVersions.filter((version) => version.id === chapter.currentVersionId && version.chapterId === chapter.id)
+            .map((version) => ({ chapterId: chapter.id, id: version.id, createdAt: version.createdAt })));
+      }
       if (query.sql.includes('to_jsonb(c) AS chapter')) {
         calls['chapter.aggregate'] = (calls['chapter.aggregate'] ?? 0) + 1;
         const chapterId = query.values[query.values.length - 2], projectId = query.values[query.values.length - 1];
@@ -199,8 +206,187 @@ function createPrismaStub() {
     relationship: makeModel([], 'relationship'),
   };
 
-  return { data: { contextSnapshots, scenes, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, projects, chapters, generatedDrafts, chapterPlans }, prisma, calls };
+  return { data: { contextSnapshots, scenes, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, projects, chapters, chapterSummaries, chapterVersions, generatedDrafts, chapterPlans }, prisma, calls };
 }
+
+test('B4 all assembled recaps compare real active versions and mark payload and refs together', async () => {
+  for (const purpose of ['generate_volume', 'generate_chapter_plan', 'generate_chapter', 'summarize_chapter', 'generate_chapter_scenes', 'generate_scene_plan', 'generate_scene', 'summarize_scene'] as const) {
+    const { prisma, data, calls } = createPrismaStub();
+    data.chapters.forEach((chapter) => {
+      chapter.currentVersionId = `body:${chapter.id}`;
+      data.chapterVersions.push({ id: chapter.currentVersionId, chapterId: chapter.id, content: '正文', createdAt: new Date('2026-12-01') });
+    });
+    data.chapterSummaries.forEach((summary) => { summary.chapterVersionId = 'old-chapter-body'; });
+    data.scenes.slice(0, 2).forEach((scene) => {
+      scene.currentVersionId = `body:${scene.id}`;
+      data.sceneVersions.push({ id: scene.currentVersionId, sceneId: scene.id, chapterId: scene.chapterId, projectId: scene.projectId,
+        content: '当前场景正文', createdAt: new Date('2026-12-01'), deletedAt: null });
+    });
+    data.sceneSummaries.forEach((summary) => { summary.sceneVersionId = 'old-scene-body'; });
+    data.sceneHandoffs.forEach((handoff) => { handoff.sceneVersionId = 'old-scene-body'; });
+    const built = await new ContextBuilderService(prisma as any).preview('project-1', {
+      purpose, chapterId: purpose === 'generate_chapter_plan' ? undefined : 'chapter-1',
+      sceneId: purpose.includes('scene') && purpose !== 'generate_chapter_scenes' ? 'scene-2' : undefined,
+    });
+    const recaps: AnyRecord[] = [
+      ...(built.payload.previousChapterSummaries ?? []), ...(built.payload.previousSceneSummaries ?? []),
+      ...(built.payload.previousSceneHandoffs ?? []), built.payload.currentChapterSummary, built.payload.previousHandoff,
+      ...(built.payload.scenes ?? built.payload.existingScenes ?? []).flatMap((item: AnyRecord) => [item.confirmedSummary, item.confirmedHandoff]),
+    ].filter(Boolean);
+    assert.ok(recaps.length > 0, purpose);
+    for (const recap of recaps) {
+      assert.equal(recap.stale, true, `${purpose}:${recap.id}`);
+      assert.equal(built.sourceRefs.find((ref) => ref.id === recap.id)?.stale, true, `${purpose}:ref:${recap.id}`);
+      assert.equal(recap.canonStatus, 'confirmed');
+    }
+    assert.equal(new Set(built.sourceRefs.map((ref) => `${ref.type}:${ref.id}`)).size, built.sourceRefs.length);
+    assert.ok((calls['chapter.currentVersions'] ?? 0) <= 1);
+    assert.equal(calls['scene-version.findFirst'] ?? 0, purpose === 'generate_scene' || purpose === 'summarize_scene' ? 1 : 0);
+    if (purpose === 'summarize_scene') {
+      assert.equal(built.payload.currentVersion.id, 'body:scene-2', 'recap input stays the target body, prior handoff uses scene-1 body');
+      assert.equal(built.payload.previousSceneSummaries, undefined);
+    }
+  }
+});
+
+test('B4 ID and legacy Date/string comparisons omit fresh, missing and invalid stale fields', async () => {
+  for (const scenario of [
+    { versionId: 'active', updatedAt: new Date(1), current: { id: 'active', createdAt: new Date(10) }, stale: false },
+    { versionId: 'old', updatedAt: new Date(20), current: { id: 'active', createdAt: new Date(10) }, stale: true },
+    { versionId: null, updatedAt: new Date(1), current: { id: 'active', createdAt: new Date(10) }, stale: true },
+    { versionId: ' ', updatedAt: new Date(1).toISOString(), current: { id: 'active', createdAt: new Date(10) }, stale: true },
+    { versionId: null, updatedAt: new Date(1).toISOString(), current: { id: 'active', createdAt: new Date(10).toISOString() }, stale: true },
+    { versionId: null, updatedAt: new Date(20), current: { id: 'active', createdAt: new Date(10).toISOString() }, stale: false },
+    { versionId: null, updatedAt: new Date(10), current: { id: 'active', createdAt: new Date(10) }, stale: false },
+    { versionId: null, updatedAt: 'invalid', current: { id: 'active', createdAt: new Date(10) }, stale: false },
+    { versionId: null, updatedAt: new Date(1), current: { id: 'active', createdAt: new Date(NaN) }, stale: false },
+    { versionId: null, updatedAt: new Date(1), current: { id: 'active', createdAt: 'invalid' }, stale: false },
+    { versionId: 'old', updatedAt: new Date(1), current: null, stale: false },
+  ]) {
+    const { prisma, data } = createPrismaStub();
+    const scenes = new ScenesService(prisma as any);
+    const original = scenes.listChapterSceneProfilesForContext.bind(scenes);
+    scenes.listChapterSceneProfilesForContext = async (...args) => {
+      const profile = await original(...args);
+      profile.summaries.forEach((row) => { row.updatedAt = scenario.updatedAt as any; });
+      profile.handoffs.forEach((row) => { row.updatedAt = scenario.updatedAt as any; });
+      profile.versions.clear();
+      if (scenario.current) profile.versions.set('scene-1', { ...scenario.current, content: '正文' } as any);
+      return profile;
+    };
+    Object.assign(data.sceneSummaries[0], { sceneVersionId: scenario.versionId, updatedAt: scenario.updatedAt });
+    Object.assign(data.sceneHandoffs[0], { sceneVersionId: scenario.versionId, updatedAt: scenario.updatedAt });
+    const built = await new ContextBuilderService(prisma as any, undefined, undefined, undefined, scenes).preview('project-1', {
+      purpose: 'generate_chapter', chapterId: 'chapter-1',
+    });
+    for (const record of [built.payload.scenes[0].confirmedSummary, built.payload.scenes[0].confirmedHandoff]) {
+      assert.equal(record.stale, scenario.stale ? true : undefined, JSON.stringify(scenario));
+      assert.equal(Object.hasOwn(record, 'stale'), scenario.stale);
+      const ref = built.sourceRefs.find((ref) => ref.id === record.id)!;
+      assert.equal(Object.hasOwn(ref, 'stale'), scenario.stale);
+    }
+  }
+});
+
+test('B4 cached prior body changes revalidate all paths and reuse one request batch on misses', async () => {
+  for (const purpose of ['generate_volume', 'generate_chapter_plan', 'generate_chapter', 'summarize_chapter', 'generate_chapter_scenes', 'generate_scene_plan', 'generate_scene', 'summarize_scene'] as const) {
+    const { prisma, data, calls } = createPrismaStub();
+    data.chapters[0].currentVersionId = 'chapter-body-1';
+    data.chapterVersions.push({ id: 'chapter-body-1', chapterId: 'chapter-0', createdAt: new Date(1) });
+    data.chapterSummaries[0].chapterVersionId = 'chapter-body-1';
+    data.scenes[0].currentVersionId = 'scene-body-1';
+    data.sceneVersions.push({ id: 'scene-body-1', sceneId: 'scene-1', chapterId: 'chapter-1', projectId: 'project-1', content: '前场正文', createdAt: new Date(1), deletedAt: null });
+    data.sceneSummaries[0].sceneVersionId = 'scene-body-1';
+    data.sceneHandoffs[0].sceneVersionId = 'scene-body-1';
+    data.scenes[1].currentVersionId = 'recap-body';
+    data.sceneVersions.push({ id: 'recap-body', sceneId: 'scene-2', chapterId: 'chapter-1', projectId: 'project-1', content: '提炼正文', deletedAt: null });
+    const service = new ContextBuilderService(prisma as any);
+    const dto = { purpose, chapterId: purpose === 'generate_chapter_plan' ? undefined : 'chapter-1',
+      sceneId: purpose.includes('scene') && purpose !== 'generate_chapter_scenes' ? 'scene-2' : undefined };
+    const first = await service.preview('project-1', dto);
+    const before = calls['chapter.currentVersions'] ?? 0, sceneBefore = calls['scenes.aggregate'] ?? 0;
+    data.chapters[0].currentVersionId = 'chapter-body-2';
+    data.chapterVersions.push({ id: 'chapter-body-2', chapterId: 'chapter-0', createdAt: new Date(2) });
+    data.scenes[0].currentVersionId = 'scene-body-2';
+    data.sceneVersions.push({ id: 'scene-body-2', sceneId: 'scene-1', chapterId: 'chapter-1', projectId: 'project-1', content: '改写', createdAt: new Date(2), deletedAt: null });
+    const rebuilt = await service.preview('project-1', dto);
+    assert.ok((calls['chapter.currentVersions'] ?? 0) - before <= 1, 'cache verification and miss rebuild share the owner batch');
+    assert.ok((calls['scenes.aggregate'] ?? 0) - sceneBefore <= 1, 'cache verification and miss rebuild share the scene batch');
+    const expected = await new ContextBuilderService(prisma as any).preview('project-1', dto);
+    assert.deepEqual(rebuilt, expected, purpose);
+    assert.notDeepEqual(rebuilt.payload, first.payload, purpose);
+    assert.ok((calls['chapter.currentVersions'] ?? 0) - before <= 2, 'one batch per request, including cache miss and independent cold request');
+    assert.ok((calls['scenes.aggregate'] ?? 0) - sceneBefore <= 2, 'one scene batch per request');
+    assert.ok(rebuilt.sourceRefs.some((ref) => ref.stale === true));
+    const stableBefore = calls['chapter.currentVersions'] ?? 0, stableSceneBefore = calls['scenes.aggregate'] ?? 0;
+    assert.deepEqual(await service.preview('project-1', dto), rebuilt, 'stable cache keeps flags');
+    assert.ok((calls['chapter.currentVersions'] ?? 0) - stableBefore <= 1);
+    assert.ok((calls['scenes.aggregate'] ?? 0) - stableSceneBefore <= 1);
+    console.log('B4 request budgets', purpose, 'chapter-current batch', (calls['chapter.currentVersions'] ?? 0) - stableBefore,
+      'scene batch', (calls['scenes.aggregate'] ?? 0) - stableSceneBefore);
+    data.chapters[0].currentVersionId = 'missing-chapter-body';
+    data.scenes[0].currentVersionId = 'missing-scene-body';
+    const unavailable = await service.preview('project-1', dto);
+    assert.deepEqual(unavailable, await new ContextBuilderService(prisma as any).preview('project-1', dto));
+    assert.ok(unavailable.sourceRefs.every((ref) => !Object.hasOwn(ref, 'stale')), 'missing real current cannot preserve cached stale');
+  }
+});
+
+test('B4 ten prior scenes use one batch, include only chosen confirmed recaps and retain explicit drafts', async () => {
+  for (const purpose of ['generate_scene_plan', 'generate_scene', 'summarize_scene'] as const) {
+    const { prisma, data, calls } = createPrismaStub();
+    data.scenes.splice(0);
+    data.sceneSummaries.splice(0);
+    data.sceneHandoffs.splice(0);
+    for (let index = 0; index <= 10; index++) {
+      const scope = { projectId: 'project-1', chapterId: 'chapter-1', sceneId: `scene:${index}`, deletedAt: null };
+      data.scenes.push({ ...scope, id: scope.sceneId, orderIndex: index, title: `场${index}`, canonStatus: 'confirmed', currentVersionId: `version:${index}` });
+      data.sceneVersions.push({ ...scope, id: `version:${index}`, content: '正文', createdAt: new Date(100), updatedAt: new Date(100) });
+      for (const canonStatus of ['confirmed', 'draft']) {
+        data.sceneSummaries.push({ ...scope, id: `summary:${index}:${canonStatus}`, canonStatus, sceneVersionId: 'old', createdAt: new Date(index) });
+        data.sceneHandoffs.push({ ...scope, id: `handoff:${index}:${canonStatus}`, canonStatus, sceneVersionId: 'old', createdAt: new Date(index) });
+      }
+    }
+    const built = await new ContextBuilderService(prisma as any).preview('project-1', {
+      purpose, sceneId: 'scene:10', selectedDraftIds: ['draft-1'],
+    });
+    assert.equal(calls['scenes.aggregate'], 1);
+    assert.equal(calls['scene-version.findFirst'] ?? 0, purpose === 'generate_scene_plan' ? 0 : 1);
+    for (const model of ['scene-summary', 'scene-handoff']) {
+      assert.equal(calls[`${model}.findMany`] ?? 0, 0);
+      assert.equal(calls[`${model}.findFirst`] ?? 0, 0);
+    }
+    assert.deepEqual(built.payload.selectedDrafts.map((draft: AnyRecord) => draft.id), ['draft-1']);
+    assert.equal(data.generatedDrafts[1].status, 'pending');
+    const summaryRefs = built.sourceRefs.filter((ref) => ref.type === 'scene_summary');
+    const handoffRefs = built.sourceRefs.filter((ref) => ref.type === 'scene_handoff');
+    assert.equal(summaryRefs.length, purpose === 'summarize_scene' ? 0 : 10);
+    assert.equal(handoffRefs.length, purpose === 'summarize_scene' ? 1 : 10);
+    assert.ok([...summaryRefs, ...handoffRefs].every((ref) => ref.stale === true && ref.id.endsWith(':confirmed')));
+    if (purpose !== 'summarize_scene') {
+      assert.deepEqual(summaryRefs.map((ref) => ref.id), Array.from({ length: 10 }, (_, index) => `summary:${index}:confirmed`));
+      assert.deepEqual(handoffRefs.map((ref) => ref.id), Array.from({ length: 10 }, (_, index) => `handoff:${index}:confirmed`));
+    } else {
+      assert.equal(built.payload.currentVersion.id, 'version:10');
+      assert.equal(handoffRefs[0].id, built.payload.previousHandoff.id, 'only the actual selected recap handoff is referenced');
+    }
+  }
+});
+
+test('B4 explicit target plan keeps recap scope when a separate volumeId is supplied', async () => {
+  const { prisma, data, calls } = createPrismaStub();
+  data.chapterPlans[1].volumeId = null;
+  data.chapters.push({ ...data.chapters[0], id: 'unassigned', volumeId: null, currentVersionId: 'unassigned-body' });
+  data.chapterVersions.push({ chapterId: 'unassigned', id: 'unassigned-body', createdAt: new Date(10) });
+  data.chapterSummaries.push({ ...data.chapterSummaries[0], chapterId: 'unassigned', id: 'unassigned-summary', chapterVersionId: 'old' });
+  const service = new ContextBuilderService(prisma as any);
+  const dto = { purpose: 'generate_chapter_plan' as const, planId: 'chapter-plan-confirmed', volumeId: 'volume-1' };
+  const first = await service.preview('project-1', dto);
+  assert.equal(first.sourceRefs.find((ref) => ref.id === 'unassigned-summary')?.stale, true);
+  const before = calls['chapter.currentVersions'];
+  assert.deepEqual(await service.preview('project-1', dto), first);
+  assert.equal(calls['chapter.currentVersions'] - before, 1);
+});
 
 test('all planning, story and writing paths preserve complete ordered outputs', async () => {
   const cases = [
@@ -280,7 +466,8 @@ test('ten scenes use only batch assembly and preserve ordered source references'
     }
     assert.equal(calls['scenes.aggregate'], 1);
     for (const table of ['scene-plan', 'scene-version', 'scene-summary', 'scene-handoff']) assert.equal(calls[`${table}.findMany`] ?? 0, 0);
-    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter_scenes' ? 16 : 12);
+    assert.equal(calls['chapter.currentVersions'], 1, 'one additional owner batch for included previous chapter summaries');
+    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter_scenes' ? 17 : 13);
     console.log('T03 full Prisma reads', purpose, calls, 'total', Object.values(calls).reduce((sum, count) => sum + count, 0));
   }
 });

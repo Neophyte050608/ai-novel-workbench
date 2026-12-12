@@ -31,4 +31,4 @@ export function formatGenerationElapsed(seconds: number) {
   return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
 }
 
-export type GenerationSource = { id: string; name: string; kind: string; note?: string };
+export type GenerationSource = { id: string; name: string; kind: string; note?: string; stale?: boolean };

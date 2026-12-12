@@ -175,14 +175,23 @@ export function buildSceneGenerationSources(payload: Record<string, unknown> | u
     ['confirmedSceneSummaries', 'confirmed-scene-summaries', '场景摘要', (n: number) => `${n} 份已确认场景摘要`, false],
     ['previousChapterSummaries', 'prev-chapters', '前序章摘', (n: number) => `${n} 份已确认前章摘要`, false],
     ['previousSceneSummaries', 'prev-scene-summaries', '前场摘要', (n: number) => `${n} 份同章前序已确认摘要`, false],
+    ['previousSceneHandoffs', 'prev-scene-handoffs', '前场交接', (n: number) => `${n} 份同章前序已确认交接`, false],
   ] as const;
   for (const [key, id, kind, name, titles] of lists) {
     const items = payload[key];
     if (Array.isArray(items) && items.length) sources.push({ id, kind, name: name(items.length),
+      ...(items.some((item) => {
+        const raw = recordValue(item);
+        return raw.stale === true || recordValue(raw.confirmedSummary).stale === true || recordValue(raw.confirmedHandoff).stale === true;
+      }) ? { stale: true } : {}),
       ...(titles ? { note: items.map((item) => textValue(item.title) || `#${item.orderIndex}`).join(' / ') } : {}) });
   }
   const handoff = recordValue(payload.previousHandoff);
-  if (handoff.id) sources.push({ id: `handoff:${handoff.id}`, kind: '上一场交接', name: '已确认场景交接' });
+  if (handoff.id) sources.push({ id: `handoff:${handoff.id}`, kind: '上一场交接', name: '已确认场景交接',
+    ...(handoff.stale === true ? { stale: true } : {}) });
+  const chapterSummary = recordValue(payload.currentChapterSummary);
+  if (chapterSummary.id) sources.push({ id: `chapter-summary:${chapterSummary.id}`, kind: '当前章摘', name: '已确认章节摘要',
+    ...(chapterSummary.stale === true ? { stale: true } : {}) });
   const related = recordValue(payload.related);
   for (const [key, prefix, kind] of [['povCharacter', 'pov', 'POV 人物'], ['primaryLocation', 'loc', '主要地点']] as const) {
     const raw = recordValue(related[key] ?? payload[key]);

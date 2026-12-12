@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import type { GenerationSource } from './generationDisplay';
 import { classifyGenerationSources, type ClassifiedGenerationSource } from './generationSourcesModel';
+import { SpiritSealTag } from '../book-spirit/BookSpiritPrimitives';
 
 type ViewMode = 'cards' | 'chips';
 const INITIAL_CARD_LIMIT = 8;
@@ -135,6 +136,7 @@ export function GenerationSources({ sources, title = '本次参考资料', descr
                 data-expandable={expandable ? 'true' : 'false'}
                 onClick={expandable ? () => toggleExpand(item.source.id) : undefined}>
                 <SourceSlipContent item={item} />
+                {item.source.stale === true && <SpiritSealTag tone="gold">正文已改·待核对</SpiritSealTag>}
                 {expandable && <button type="button" className="generation-source-toggle"
                   aria-expanded={expanded} onClick={(event) => { event.stopPropagation(); toggleExpand(item.source.id); }}>
                   {expanded ? '收起' : '展读'}
@@ -162,6 +164,7 @@ export function GenerationSources({ sources, title = '本次参考资料', descr
                     <span className="generation-source-seal" aria-hidden="true">{item.seal}</span>
                     <span className="generation-source-chip__name">{chipLabel}</span>
                     {chipMeta && <span className="generation-source-chip__meta">{chipMeta}</span>}
+                    {item.source.stale === true && <SpiritSealTag tone="gold">正文已改·待核对</SpiritSealTag>}
                   </button>
                 </li>;
               })}
@@ -171,6 +174,7 @@ export function GenerationSources({ sources, title = '本次参考资料', descr
               data-archetype={spotlightItem.archetype} role="region" aria-label="当前选中资料详情">
               <div className="generation-sources__spotlight-body">
                 <SourceSlipContent item={spotlightItem} />
+                {spotlightItem.source.stale === true && <SpiritSealTag tone="gold">正文已改·待核对</SpiritSealTag>}
               </div>
               {visible.length > 1 && <div className="generation-sources__spotlight-nav">
                 <span>{spotlightIndex + 1} / {visible.length}</span>
