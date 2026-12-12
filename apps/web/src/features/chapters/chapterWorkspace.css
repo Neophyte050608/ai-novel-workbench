@@ -80,11 +80,6 @@
   }
 }
 
-.spirit-scene-ai-feedback-box {
-  padding-top: 12px;
-  border-top: 1px dashed var(--spirit-border);
-}
-
 .spirit-scene-ai-card.is-selected, .spirit-scene-ai-mode-card:hover:not(:disabled) {
   border-color: var(--spirit-lilac-border);
 }

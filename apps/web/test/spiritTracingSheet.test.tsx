@@ -366,10 +366,11 @@ test('recap feedback preserves both edited forms and passes both draft sources w
     pendingSummaryDraft={summary} pendingHandoffDraft={handoff} onClose={() => {}} onSwitchRequest={() => {}}
     onDraftsChanged={async () => {}} onApplied={async () => {}} />);
   fireEvent.change(screen.getByRole('textbox', { name: '核心摘要 *' }), { target: { value: '新摘要' } });
+  fireEvent.click(screen.getByRole('button', { name: '下一场交接' }));
   fireEvent.change(screen.getByRole('textbox', { name: '下一场必须接住（每行一条）' }), { target: { value: '新交接' } });
-  fireEvent.change(screen.getByRole('textbox', { name: '需要调整？写下反馈让书灵重新提炼（自动保留你已编辑的条目）' }),
+  fireEvent.change(screen.getByRole('textbox', { name: '重拟批注' }),
     { target: { value: '细化风险' } });
-  fireEvent.click(screen.getByRole('button', { name: '按反馈重新提炼' }));
+  fireEvent.click(screen.getByRole('button', { name: '按批注重拟' }));
   await waitFor(() => assert.equal(writes.length, 3));
   assert.equal((writes[0].body.payload as { summary: string }).summary, '新摘要');
   assert.deepEqual((writes[1].body.payload as { nextSceneMust: string[] }).nextSceneMust, ['新交接']);

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import './chapterWorkspace.css';
+import './chapterSceneBodyRecapReview.css';
 import { Button, Checkbox, Input, InputNumber, Notification, Popconfirm, Space, TextArea, Typography } from '@douyinfe/semi-ui';
 import { AiWorkflowSheet } from '../../shared/ui/workbench/AiWorkflowSheet';
 import type { BookSpiritWritingInput } from '../../shared/book-spirit/bookSpiritBus';
@@ -81,6 +82,7 @@ function ChapterSceneBodyRecapDialogBody({
   const [summaryText, setSummaryText] = useState(() => Object.fromEntries(sceneSummaryListFieldMeta.map(({ key }) => [key, stringListToLines(summaryForm[key])])));
   const [handoffText, setHandoffText] = useState(() => Object.fromEntries(sceneHandoffListFieldMeta.map(({ key }) => [key, stringListToLines(handoffForm[key])])));
   const [recapDirty, setRecapDirty] = useState({ summary: false, handoff: false });
+  const [recapView, setRecapView] = useState<RecapKind | 'overview'>(request.mode === 'scene_recap' && request.scope === 'handoff' ? 'handoff' : 'summary');
   const workflow = useAiDraftWorkflow({
     visible: true, projectId, scopeKey: storageKey, storageKey, previewEnabled: isVersion || hasCurrentVersion,
     editorKey: isVersion ? versionDraft?.id : `${recapDrafts.summary?.id}:${recapDrafts.handoff?.id}`,
@@ -124,8 +126,8 @@ function ChapterSceneBodyRecapDialogBody({
       [pendingHandoffDraft, recapDrafts.handoff, recapDirty.handoff] as const,
     ];
     pairs.forEach(([pending, active, dirty], index) => {
-      if (pending && (!active || (pending.id === active.id && pending.updatedAt !== active.updatedAt && !dirty))) loadDraft(pending);
-      if (!pending) {
+      if (pending && !dirty && (!active || (pending.id === active.id && pending.updatedAt !== active.updatedAt))) loadDraft(pending);
+      if (!pending && !dirty) {
         if (isVersion) setVersionDraft(undefined);
         else setRecapDrafts((current) => ({ ...current, [index === 0 ? 'summary' : 'handoff']: undefined }));
       }
@@ -134,6 +136,8 @@ function ChapterSceneBodyRecapDialogBody({
   }, [pendingVersionDraft?.id, pendingVersionDraft?.updatedAt, pendingSummaryDraft?.id, pendingSummaryDraft?.updatedAt, pendingHandoffDraft?.id, pendingHandoffDraft?.updatedAt]);
   const sources = buildSceneGenerationSources(workflow.preview?.payload);
   const hasAnyPending = Boolean(recapDrafts.summary || recapDrafts.handoff);
+  const hasBothRecaps = Boolean(recapDrafts.summary && recapDrafts.handoff);
+  const activeRecapView = hasBothRecaps ? recapView : recapDrafts.summary ? 'summary' : 'handoff';
   const dirty = isVersion ? versionDirty : recapDirty.summary || recapDirty.handoff;
   const showStreamView = stream.active || Boolean(stream.progress) || Boolean(stream.error);
   const showReviewView = !showStreamView && !freshMode && justApplied === undefined && (isVersion ? Boolean(versionDraft) : hasAnyPending);
@@ -260,7 +264,7 @@ function ChapterSceneBodyRecapDialogBody({
         returnLabel={isVersion ? versionDraft ? '返回待审正文草案' : '返回重新设定' : hasAnyPending ? '返回待审草案' : '返回重新设定'}
         groups={(isVersion ? sceneVersionPreviewGroups : sceneRecapPreviewGroups)(stream.progress?.text ?? '')} sources={sources}
         sourceDescription={isVersion ? '系统仅自动带入已确认的正史摘要、交接、当前计划与人物/地点档案。' : '提炼仅依据本场已激活正文、本场计划与下一场衔接目标，不杜撰正文未写出的剧情。'} />
-        : showReviewView ? <div className="spirit-scene-ai-review paper-list paper-list--sections">
+        : showReviewView ? <div className="spirit-scene-ai-review spirit-scene-body-recap-review paper-list paper-list--sections">
           {isVersion ? <>
             <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row paper-list--sections paper-header"><Space wrap><Title heading={6}>审阅场景正文草案</Title><SpiritSealTag tone="jade">约 {wordCount} 字</SpiritSealTag></Space>
               <Checkbox checked={activateVersion} onChange={(event) => setActivateVersion(Boolean(event.target.checked))}>应用后设为当前正文</Checkbox></div>
@@ -269,13 +273,32 @@ function ChapterSceneBodyRecapDialogBody({
                 onChange={(value) => { setVersionForm({ ...versionForm, changeSummary: value }); setVersionDirty(true); }} />
             </label>
             <label className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>场景正文（可直接修改后再写入）</span>
-              <textarea className="spirit-scene-ai-prose-textarea paper-form-row--prose paper-card paper-card--flat paper-section-title" value={versionForm.content}
-                onChange={(event) => { setVersionForm({ ...versionForm, content: event.target.value }); setVersionDirty(true); }}
+              <SceneRecapReviewTextArea prose minRows={14} label="场景正文（可直接修改后再写入）" value={versionForm.content}
+                onChange={(content) => { setVersionForm({ ...versionForm, content }); setVersionDirty(true); }}
                 placeholder="在此审阅或细修场景正文..." />
             </label>
           </> : <>
             <div className="spirit-scene-ai-canon-note paper-list--records paper-card--inset paper-toolbar--center" role="note"><SpiritSealTag tone="gold">正史边界保护</SpiritSealTag><Text size="small">采纳后会写入「草稿（draft）」状态的摘要/交接记录，不会自动确认正史，也不会写入长期记忆册。审阅无误后，请回到场景面板手动点击「确认」。</Text></div>
-            {(['summary', 'handoff'] as const).map((kind) => recapDrafts[kind] && <article key={kind} className="spirit-scene-ai-card is-selected paper-card paper-card--surface paper-card--flat paper-list paper-list--records paper-card--inset">
+            {hasBothRecaps && <nav className="spirit-scene-recap-index" aria-label="摘要与交接索引">
+              {(['summary', 'handoff', 'overview'] as const).map((view) => <Button key={view} size="small"
+                aria-pressed={activeRecapView === view} disabled={Boolean(busyAction)} onClick={() => setRecapView(view)}>
+                {view === 'summary' ? '场景摘要' : view === 'handoff' ? '下一场交接' : '双栏总览'}
+              </Button>)}
+            </nav>}
+            {activeRecapView === 'overview' ? <section className="spirit-scene-recap-overview" aria-label="摘要与交接双栏总览">
+              {(['summary', 'handoff'] as const).map((kind) => <article key={kind}>
+                <div className="spirit-scene-recap-overview__head"><Title heading={6}>{kind === 'summary' ? '场景摘要草案' : '场景交接草案'}</Title>
+                  {recapDirty[kind] && <SpiritSealTag tone="cinnabar">未保存</SpiritSealTag>}
+                  <Button size="small" onClick={() => setRecapView(kind)} disabled={Boolean(busyAction)}>
+                    {kind === 'summary' ? '细修场景摘要' : '细修下一场交接'}</Button>
+                </div>
+                {kind === 'summary' && <div className="spirit-scene-recap-overview__field"><Text strong>核心摘要</Text><p>{summaryForm.summary || '待补充'}</p></div>}
+                {(kind === 'summary' ? sceneSummaryListFieldMeta : sceneHandoffListFieldMeta).map(({ key, label }) => {
+                  const value = (kind === 'summary' ? summaryText : handoffText)[key];
+                  return value.trim() ? <div key={key} className="spirit-scene-recap-overview__field"><Text strong>{label}</Text><p>{value}</p></div> : null;
+                })}
+              </article>)}
+            </section> : (['summary', 'handoff'] as const).map((kind) => recapDrafts[kind] && activeRecapView === kind && <article key={kind} className="spirit-scene-ai-card is-selected paper-card paper-card--surface paper-card--flat paper-list paper-list--records paper-card--inset">
               <div className="spirit-scene-ai-card__head paper-header paper-list--records paper-toolbar--center"><Space wrap><Title heading={6}>{kind === 'summary' ? '场景摘要草案' : '场景交接草案'}</Title><SpiritSealTag tone="gold">采纳后为草稿</SpiritSealTag>{recapDirty[kind] && <SpiritSealTag tone="cinnabar">未保存</SpiritSealTag>}</Space>
                 <Space wrap><Button size="small" onClick={() => saveAction(kind)} loading={busyAction === `save-${kind}`} disabled={Boolean(busyAction) || !recapDirty[kind]}>保存修改</Button>
                   <Button size="small" theme="light" type="primary" onClick={() => handleApplyRecap([kind])} loading={busyAction === `apply-${kind}`} disabled={Boolean(busyAction)}>{kind === 'summary' ? '仅采纳摘要' : '仅采纳交接'}</Button>
@@ -284,19 +307,16 @@ function ChapterSceneBodyRecapDialogBody({
                   </Popconfirm></Space>
               </div><div className="spirit-scene-ai-grid paper-form-grid--ai-fields paper-list">
                 {kind === 'summary' && <label className="spirit-scene-ai-field is-full paper-form-row--ai-field paper-list paper-list--fields"><span>核心摘要 *</span>
-                  <TextArea autosize={{ minRows: 3, maxRows: 8 }} value={summaryForm.summary}
+                  <SceneRecapReviewTextArea minRows={3} label="核心摘要 *" value={summaryForm.summary}
                     onChange={(value) => { setSummaryForm({ ...summaryForm, summary: value }); setRecapDirty({ ...recapDirty, summary: true }); }} />
                 </label>}
                 {(kind === 'summary' ? sceneSummaryListFieldMeta : sceneHandoffListFieldMeta).map(({ key, label, placeholder }) => <label key={key} className={`spirit-scene-ai-field ${key === 'nextSceneMust' ? 'is-full' : ''} paper-form-row--ai-field paper-list paper-list--fields`}><span>{label}（每行一条）</span>
-                  <TextArea autosize={{ minRows: 2, maxRows: 6 }} placeholder={placeholder} value={(kind === 'summary' ? summaryText : handoffText)[key]}
+                  <SceneRecapReviewTextArea minRows={2} label={`${label}（每行一条）`} placeholder={placeholder} value={(kind === 'summary' ? summaryText : handoffText)[key]}
                     onChange={(value) => { if (kind === 'summary') setSummaryText({ ...summaryText, [key]: value }); else setHandoffText({ ...handoffText, [key]: value }); setRecapDirty({ ...recapDirty, [kind]: true }); }} />
                 </label>)}
               </div>
             </article>)}
           </>}
-          {(isVersion || hasCurrentVersion) && <section className="spirit-scene-ai-feedback-box paper-form-row--feedback"><AiInstructionInput label={isVersion ? '不满意？写下修改意见让书灵按反馈重写（自动保留你已编辑的正文）' : '需要调整？写下反馈让书灵重新提炼（自动保留你已编辑的条目）'}
-            value={feedback} onChange={setFeedback} rows={3} disabled={Boolean(busyAction)} placeholder={isVersion ? '例如：把前半段对话压短，增加林砚观察巡逻队换防的细节，结尾停在铜钟骤响的一瞬。' : '例如：补充铁箱编号 047 的事实记录，并在下场风险提醒里注明不要提前泄露内线姓名。'} />
-            <Button onClick={handleRegenerateWithFeedback} disabled={Boolean(busyAction) || !feedback.trim()}>{isVersion ? '按反馈重写正文' : '按反馈重新提炼'}</Button></section>}
         </div> : !isVersion && !hasCurrentVersion ? <section className="spirit-scene-ai-next-step paper-card--next-step paper-list--sections paper-toolbar--center"><BookSpiritAvatar size="sm" mood="idle" /><div><Title heading={6}>本场还没有已激活的正文</Title>
           <Text type="tertiary" size="small">提炼场景摘要与交接需要以「当前激活正文」为依据。请先写完并设为当前正文，或直接让书灵按场景计划起草正文。</Text>
           <Space wrap><SpiritPrimaryButton onClick={() => onSwitchRequest({ mode: 'scene_version' })}>先去 AI 起草场景正文</SpiritPrimaryButton><Button onClick={onClose}>返回场景面板</Button></Space>
@@ -321,4 +341,42 @@ function ChapterSceneBodyRecapDialogBody({
         </div>}
     </div>
   </AiWorkflowSheet>;
+}
+
+function SceneRecapReviewTextArea({ value, onChange, minRows, label, placeholder, prose = false }: {
+  value: string; onChange: (value: string) => void; minRows: number; label: string; placeholder?: string; prose?: boolean;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    let active = true;
+    const measure = () => {
+      if (!active || !node.clientWidth) return;
+      const style = window.getComputedStyle(node);
+      const number = (property: string) => parseFloat(property) || 0;
+      const padding = number(style.paddingTop) + number(style.paddingBottom);
+      const border = number(style.borderTopWidth) + number(style.borderBottomWidth);
+      const rowHeight = number(style.lineHeight) || number(style.fontSize) * 1.5;
+      // Read the mounted editor itself: Semi's first autosize can run before
+      // the sheet has a width. Keep values, selections and dirty state intact.
+      node.style.height = 'auto';
+      node.style.height = `${Math.max(node.scrollHeight, rowHeight * minRows + padding) + border}px`;
+    };
+    measure();
+    const frame = typeof window.requestAnimationFrame === 'function' ? window.requestAnimationFrame(measure) : undefined;
+    let width = node.clientWidth;
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+      if (node.clientWidth === width) return;
+      width = node.clientWidth;
+      measure();
+    });
+    observer?.observe(node);
+    void document.fonts?.ready.then(measure);
+    return () => { active = false; if (frame !== undefined) window.cancelAnimationFrame(frame); observer?.disconnect(); };
+  }, [value, minRows]);
+  return prose ? <textarea ref={ref} aria-label={label} rows={minRows}
+    className="spirit-scene-ai-prose-textarea paper-form-row--prose paper-card paper-card--flat paper-section-title"
+    value={value} onChange={(event) => onChange(event.currentTarget.value)} placeholder={placeholder} />
+    : <TextArea ref={ref} aria-label={label} rows={minRows} autosize={{ minRows }} value={value} onChange={onChange} placeholder={placeholder} />;
 }

@@ -1,0 +1,58 @@
+/* A3 review fields grow on the paper; the tracing sheet owns scrolling. */
+.spirit-scene-body-recap-review .spirit-scene-ai-prose-textarea,
+.spirit-scene-body-recap-review .semi-input-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: none;
+  overflow-y: hidden;
+  resize: none;
+}
+
+.spirit-scene-recap-index {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--spirit-border);
+}
+
+.spirit-scene-recap-index .semi-button[aria-pressed="true"] {
+  color: var(--spirit-lilac);
+  background: var(--spirit-lilac-soft);
+}
+
+.spirit-scene-recap-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.spirit-scene-recap-overview article {
+  min-width: 0;
+}
+
+.spirit-scene-recap-overview__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.spirit-scene-recap-overview__field {
+  margin-bottom: 16px;
+}
+
+.spirit-scene-recap-overview__field p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+}
+
+@media (max-width: 760px) {
+  .spirit-scene-recap-overview {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+}

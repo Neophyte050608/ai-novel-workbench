@@ -9,6 +9,7 @@ import type { Chapter, ChapterProfile } from '../src/features/chapters/types';
 import type { GeneratedDraft } from '../src/features/ai-drafts/types';
 import type { ChapterSceneAiDialogProps } from '../src/features/chapters/ChapterSceneAiDialog';
 import type { ChapterChapterAiDialogProps } from '../src/features/chapters/ChapterChapterAiDialog';
+import type { ChapterSceneBodyRecapDialogProps } from '../src/features/chapters/ChapterSceneBodyRecapDialog';
 
 // Node does not apply Vite's stylesheet handling or import.meta.env transform.
 const hooks = registerHooks({
@@ -70,6 +71,7 @@ const { ChapterWorkspace } = await import('../src/features/chapters/ChapterWorks
 const { ChapterNavigator } = await import('../src/features/chapters/ChapterNavigator');
 const { ChapterSceneAiDialog } = await import('../src/features/chapters/ChapterSceneAiDialog');
 const { ChapterChapterAiDialog } = await import('../src/features/chapters/ChapterChapterAiDialog');
+const { ChapterSceneBodyRecapDialog } = await import('../src/features/chapters/ChapterSceneBodyRecapDialog');
 const { useProjectNavigation } = await import('../src/features/projects/workspace/useProjectNavigation');
 const { useChapterSceneResources } = await import('../src/features/chapters/hooks/useChapterSceneResources');
 const { useChapterWorkspaceReads } = await import('../src/features/chapters/hooks/useChapterWorkspaceReads');
@@ -240,6 +242,297 @@ function setupChapterAi(overrides: Partial<ChapterChapterAiDialogProps> = {}, fa
   const view = render(<React.StrictMode><ChapterChapterAiDialog {...props} /></React.StrictMode>);
   return { ...view, props, writes, dialog: within(screen.getByRole('dialog')) };
 }
+
+function setupBodyRecap(overrides: Partial<ChapterSceneBodyRecapDialogProps> = {}, failures: { save?: string; apply?: string } = {}) {
+  const makeDraft = (kind: string, payload: unknown): GeneratedDraft => ({
+    id: `body-${kind}`, projectId, targetType: `scene_${kind}`, targetId: scene.id, draftType: 'create',
+    status: 'pending', payload, createdAt: updatedAt, updatedAt,
+  });
+  const props: ChapterSceneBodyRecapDialogProps = {
+    visible: true, request: { mode: 'scene_recap', scope: 'both' }, projectId, chapter: chapters[0], scene, hasCurrentPlan: true,
+    currentVersion: { id: 'scene-current', sceneId: scene.id, content: '已激活场景正文，雨夜入港寻找货单。', source: 'user', createdAt: updatedAt, updatedAt },
+    pendingVersionDraft: makeDraft('version', { content: '候选场景正文，林砚沿着码头灯光寻找失踪的货单，最终发现钟楼暗号。' }),
+    pendingSummaryDraft: makeDraft('summary', { summary: '候选场景摘要', keyEvents: ['查到货单'] }),
+    pendingHandoffDraft: makeDraft('handoff', { nextSceneMust: ['下一场接住钟楼暗号'] }),
+    onClose: mock.fn(), onSwitchRequest: mock.fn(), onDraftsChanged: mock.fn(async () => {}), onApplied: mock.fn(async () => {}),
+    ...overrides,
+  };
+  const drafts = new Map([props.pendingVersionDraft, props.pendingSummaryDraft, props.pendingHandoffDraft]
+    .filter((item): item is GeneratedDraft => Boolean(item)).map(item => [item.id, item]));
+  const writes: Array<{ path: string; method: string; body: Record<string, unknown> }> = [];
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    assert.ok(input.startsWith(base), `unexpected request: ${input}`);
+    const path = input.slice(base.length), method = init?.method ?? 'GET';
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    if (path.endsWith('/context')) return Response.json({ payload: {} });
+    if (method === 'GET') return Response.json({ taskId: 'a3-stream', status: 'running' });
+    writes.push({ path, method, body });
+    const id = path.split('/')[2], draft = drafts.get(id);
+    if (method === 'PATCH') {
+      if (id === failures.save) return Response.json({ message: 'mock save failed' }, { status: 500 });
+      drafts.set(id, { ...draft!, ...body, updatedAt: '2026-01-02T00:00:00.000Z' } as GeneratedDraft);
+    }
+    if (path.endsWith('/apply') && id === failures.apply) return Response.json({ message: 'mock apply failed' }, { status: 500 });
+    if (path.endsWith('/stream')) return Response.json({ taskId: 'a3-stream' });
+    return Response.json({ ...drafts.get(id), status: path.endsWith('/apply') ? 'applied' : path.endsWith('/discard') ? 'discarded' : 'pending' });
+  });
+  const view = render(<React.StrictMode><ChapterSceneBodyRecapDialog {...props} /></React.StrictMode>);
+  const rerenderProps = (next: Partial<ChapterSceneBodyRecapDialogProps>) => view.rerender(
+    <React.StrictMode><ChapterSceneBodyRecapDialog {...props} {...next} /></React.StrictMode>);
+  return { ...view, props, writes, rerenderProps, dialog: within(screen.getByRole('dialog')) };
+}
+
+test('A3 dual recap focuses one form, switches with edits intact and compares read-only before returning to fine editing', () => {
+  const { dialog, writes } = setupBodyRecap();
+  const index = within(dialog.getByRole('navigation', { name: '摘要与交接索引' }));
+  assert.ok(dialog.getByRole('textbox', { name: '核心摘要 *' }));
+  assert.equal(dialog.queryByRole('textbox', { name: '下一场必须接住（每行一条）' }), null);
+  fireEvent.change(dialog.getByRole('textbox', { name: '核心摘要 *' }), { target: { value: '作者修订摘要' } });
+  fireEvent.click(index.getByRole('button', { name: '下一场交接' }));
+  fireEvent.change(dialog.getByRole('textbox', { name: '下一场必须接住（每行一条）' }), { target: { value: '作者修订交接' } });
+  fireEvent.click(index.getByRole('button', { name: '双栏总览' }));
+  const overview = dialog.getByRole('region', { name: '摘要与交接双栏总览' });
+  assert.equal(overview.querySelectorAll('textarea').length, 0);
+  assert.ok(within(overview).getByText('作者修订摘要'));
+  assert.ok(within(overview).getByText('作者修订交接'));
+  fireEvent.click(within(overview).getByRole('button', { name: '细修场景摘要' }));
+  assert.equal(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: '核心摘要 *' }).value, '作者修订摘要');
+  fireEvent.click(index.getByRole('button', { name: '下一场交接' }));
+  assert.equal(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: '下一场必须接住（每行一条）' }).value, '作者修订交接');
+  assert.equal(writes.length, 0);
+});
+
+test('A3 only Ribbon accepts feedback and both dirty forms save before regenerating from both sources', async () => {
+  const { dialog, writes } = setupBodyRecap();
+  assert.ok(!document.querySelector('.spirit-scene-ai-feedback-box'), 'only Ribbon should accept feedback');
+  assert.equal(dialog.getAllByRole('textbox', { name: '重拟批注' }).length, 1);
+  fireEvent.change(dialog.getByRole('textbox', { name: '核心摘要 *' }), { target: { value: '新摘要' } });
+  fireEvent.click(dialog.getByRole('button', { name: '下一场交接' }));
+  fireEvent.change(dialog.getByRole('textbox', { name: '下一场必须接住（每行一条）' }), { target: { value: '新交接' } });
+  fireEvent.change(dialog.getByRole('textbox', { name: '重拟批注' }), { target: { value: '细化风险' } });
+  fireEvent.click(dialog.getByRole('button', { name: '按批注重拟' }));
+  await waitFor(() => assert.equal(writes.length, 3));
+  assert.deepEqual(writes.map(item => item.method), ['PATCH', 'PATCH', 'POST']);
+  assert.equal((writes[0].body.payload as { summary: string }).summary, '新摘要');
+  assert.deepEqual((writes[1].body.payload as { nextSceneMust: string[] }).nextSceneMust, ['新交接']);
+  assert.deepEqual(writes[2].body.sourceDraftIds, ['body-summary', 'body-handoff']);
+  assert.equal(writes[2].body.scope, 'both');
+  assert.equal(writes[2].body.feedback, '细化风险');
+});
+
+test('A3 dirty hidden recap survives parent refresh and disappearing pending drafts with close protection', () => {
+  const { dialog, props, rerenderProps } = setupBodyRecap();
+  fireEvent.change(dialog.getByRole('textbox', { name: '核心摘要 *' }), { target: { value: '未保存摘要' } });
+  fireEvent.click(dialog.getByRole('button', { name: '下一场交接' }));
+  fireEvent.change(dialog.getByRole('textbox', { name: '下一场必须接住（每行一条）' }), { target: { value: '未保存交接' } });
+  rerenderProps({ pendingSummaryDraft: undefined, pendingHandoffDraft: { ...props.pendingHandoffDraft!, updatedAt: 'new', payload: { nextSceneMust: ['服务器旧交接'] } } });
+  fireEvent.click(dialog.getByRole('button', { name: '场景摘要' }));
+  assert.equal(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: '核心摘要 *' }).value, '未保存摘要');
+  fireEvent.click(dialog.getByRole('button', { name: '下一场交接' }));
+  assert.equal(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: '下一场必须接住（每行一条）' }).value, '未保存交接');
+  fireEvent.click(dialog.getByRole('button', { name: '收起夹页' }));
+  assert.ok(dialog.getByRole('alert').textContent?.includes('未保存修改'));
+  fireEvent.click(dialog.getByRole('button', { name: '继续执笔' }));
+  assert.equal((props.onClose as ReturnType<typeof mock.fn>).mock.callCount(), 0);
+});
+
+for (const kind of ['summary', 'handoff'] as const) {
+  const label = kind === 'summary' ? '核心摘要 *' : '下一场必须接住（每行一条）';
+  test(`A3 only ${kind} has no extra index and saves before feedback with its own source scope`, async () => {
+    const { dialog, writes } = setupBodyRecap(kind === 'summary' ? { pendingHandoffDraft: undefined } : { pendingSummaryDraft: undefined });
+    assert.equal(dialog.queryByRole('navigation', { name: '摘要与交接索引' }), null);
+    fireEvent.change(dialog.getByRole('textbox', { name: label }), { target: { value: '独立修订' } });
+    fireEvent.change(dialog.getByRole('textbox', { name: '重拟批注' }), { target: { value: '请补足依据' } });
+    fireEvent.click(dialog.getByRole('button', { name: '按批注重拟' }));
+    await waitFor(() => assert.equal(writes.length, 2));
+    assert.equal(writes[0].path, `/ai-drafts/body-${kind}`);
+    assert.deepEqual(writes[1].body.sourceDraftIds, [`body-${kind}`]);
+    assert.equal(writes[1].body.scope, kind);
+    assert.equal(writes[1].body.feedback, '请补足依据');
+  });
+
+  test(`A3 only ${kind} standalone save clears dirty and discard removes the last draft`, async () => {
+    const { dialog, props, writes } = setupBodyRecap(kind === 'summary' ? { pendingHandoffDraft: undefined } : { pendingSummaryDraft: undefined });
+    fireEvent.change(dialog.getByRole('textbox', { name: label }), { target: { value: '独立保存' } });
+    fireEvent.click(dialog.getByRole('button', { name: '保存修改' }));
+    await waitFor(() => assert.equal((dialog.getByRole('button', { name: '保存修改' }) as HTMLButtonElement).disabled, true));
+    await waitFor(() => assert.ok(!dialog.queryByText('有未保存修改'), 'save clears dirty'));
+    fireEvent.click(dialog.getByRole('button', { name: '丢弃' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确定' }));
+    await waitFor(() => assert.ok(!dialog.queryByRole('textbox', { name: label }), 'discard removes editor'));
+    assert.equal(dialog.queryByRole('navigation', { name: '摘要与交接索引' }), null);
+    assert.deepEqual(writes.map(item => [item.method, item.path]), [
+      ['PATCH', `/ai-drafts/body-${kind}`], ['POST', `/ai-drafts/body-${kind}/discard`],
+    ]);
+    assert.equal((props.onApplied as ReturnType<typeof mock.fn>).mock.callCount(), 0);
+  });
+
+  test(`A3 only ${kind} saves edits and adopts its own draft before closing`, async () => {
+    const { dialog, writes, props } = setupBodyRecap(kind === 'summary' ? { pendingHandoffDraft: undefined } : { pendingSummaryDraft: undefined });
+    fireEvent.change(dialog.getByRole('textbox', { name: label }), { target: { value: '单份采纳修订' } });
+    fireEvent.click(dialog.getByRole('button', { name: kind === 'summary' ? '采纳摘要为草稿' : '采纳交接为草稿' }));
+    await waitFor(() => assert.equal((props.onClose as ReturnType<typeof mock.fn>).mock.callCount(), 1));
+    assert.deepEqual(writes.map(item => [item.method, item.path]), [
+      ['PATCH', `/ai-drafts/body-${kind}`], ['POST', `/ai-drafts/body-${kind}/apply`],
+    ]);
+    assert.deepEqual(writes[1].body, {});
+  });
+
+  test(`A3 applying only ${kind} keeps the other dirty form after parent removes that pending draft`, async () => {
+    const other = kind === 'summary' ? 'handoff' : 'summary';
+    const otherLabel = other === 'summary' ? '核心摘要 *' : '下一场必须接住（每行一条）';
+    const { dialog, props, writes, rerenderProps } = setupBodyRecap({
+      onApplied: mock.fn(async () => { rerenderProps(kind === 'summary' ? { pendingSummaryDraft: undefined } : { pendingHandoffDraft: undefined }); }),
+    });
+    fireEvent.click(dialog.getByRole('button', { name: other === 'summary' ? '场景摘要' : '下一场交接' }));
+    fireEvent.change(dialog.getByRole('textbox', { name: otherLabel }), { target: { value: '另一份未保存修改' } });
+    fireEvent.click(dialog.getByRole('button', { name: kind === 'summary' ? '场景摘要' : '下一场交接' }));
+    fireEvent.click(dialog.getByRole('button', { name: kind === 'summary' ? '仅采纳摘要' : '仅采纳交接' }));
+    await waitFor(() => assert.ok(!dialog.queryByRole('navigation', { name: '摘要与交接索引' }), 'single draft removes index'));
+    assert.equal(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: otherLabel }).value, '另一份未保存修改');
+    assert.equal((dialog.getByRole('button', { name: '保存修改' }) as HTMLButtonElement).disabled, false);
+    assert.equal((props.onClose as ReturnType<typeof mock.fn>).mock.callCount(), 0);
+    assert.deepEqual(writes.map(item => item.path), [`/ai-drafts/body-${kind}/apply`]);
+  });
+
+  test(`A3 discarding selected ${kind} falls back to the other dirty editor without an index`, async () => {
+    const { dialog, writes } = setupBodyRecap();
+    const otherLabel = kind === 'summary' ? '下一场必须接住（每行一条）' : '核心摘要 *';
+    fireEvent.click(dialog.getByRole('button', { name: kind === 'summary' ? '下一场交接' : '场景摘要' }));
+    fireEvent.change(dialog.getByRole('textbox', { name: otherLabel }), { target: { value: '保留另一份' } });
+    fireEvent.click(dialog.getByRole('button', { name: kind === 'summary' ? '场景摘要' : '下一场交接' }));
+    fireEvent.click(dialog.getByRole('button', { name: '丢弃' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确定' }));
+    await waitFor(() => assert.ok(!dialog.queryByRole('navigation', { name: '摘要与交接索引' }), 'discard leaves one draft'));
+    assert.equal(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: otherLabel }).value, '保留另一份');
+    assert.deepEqual(writes.map(item => item.path), [`/ai-drafts/body-${kind}/discard`]);
+  });
+}
+
+test('A3 both dirty recap forms save then apply through the original per-draft API without confirmation', async () => {
+  const { dialog, writes, props } = setupBodyRecap();
+  fireEvent.change(dialog.getByRole('textbox', { name: '核心摘要 *' }), { target: { value: '已修订摘要' } });
+  fireEvent.click(dialog.getByRole('button', { name: '下一场交接' }));
+  fireEvent.change(dialog.getByRole('textbox', { name: '下一场必须接住（每行一条）' }), { target: { value: '已修订交接' } });
+  fireEvent.click(dialog.getByRole('button', { name: '双栏总览' }));
+  fireEvent.click(dialog.getByRole('button', { name: '全部采纳为草稿（摘要 + 交接）' }));
+  await waitFor(() => assert.equal((props.onClose as ReturnType<typeof mock.fn>).mock.callCount(), 1));
+  assert.deepEqual(writes.map(item => [item.method, item.path]), [
+    ['PATCH', '/ai-drafts/body-summary'], ['PATCH', '/ai-drafts/body-handoff'],
+    ['POST', '/ai-drafts/body-summary/apply'], ['POST', '/ai-drafts/body-handoff/apply'],
+  ]);
+  assert.deepEqual(writes[2].body, {});
+  assert.deepEqual(writes[3].body, {});
+  assert.equal(writes.some(item => item.path.includes('confirm')), false);
+});
+
+test('A3 second save failure blocks both apply and feedback stream while retaining the failed form and dirty close guard', async () => {
+  const { dialog, writes, props } = setupBodyRecap({}, { save: 'body-handoff' });
+  fireEvent.change(dialog.getByRole('textbox', { name: '核心摘要 *' }), { target: { value: '可保存摘要' } });
+  fireEvent.click(dialog.getByRole('button', { name: '下一场交接' }));
+  fireEvent.change(dialog.getByRole('textbox', { name: '下一场必须接住（每行一条）' }), { target: { value: '失败交接仍在' } });
+  fireEvent.click(dialog.getByRole('button', { name: '全部采纳为草稿（摘要 + 交接）' }));
+  await screen.findByText('批量采纳草案失败');
+  fireEvent.change(dialog.getByRole('textbox', { name: '重拟批注' }), { target: { value: '重拟风险' } });
+  fireEvent.click(dialog.getByRole('button', { name: '按批注重拟' }));
+  await screen.findByText('提交反馈重新提炼失败');
+  assert.deepEqual(writes.map(item => item.path), ['/ai-drafts/body-summary', '/ai-drafts/body-handoff', '/ai-drafts/body-handoff']);
+  assert.equal(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: '下一场必须接住（每行一条）' }).value, '失败交接仍在');
+  assert.equal((props.onApplied as ReturnType<typeof mock.fn>).mock.callCount(), 0);
+  fireEvent.click(dialog.getByRole('button', { name: '收起夹页' }));
+  assert.ok(dialog.getByRole('alert').textContent?.includes('未保存修改'));
+});
+
+test('A3 second apply failure reports partial adoption and leaves a legal single handoff retry', async () => {
+  const { dialog, writes, props } = setupBodyRecap({}, { apply: 'body-handoff' });
+  fireEvent.click(dialog.getByRole('button', { name: '双栏总览' }));
+  fireEvent.click(dialog.getByRole('button', { name: '全部采纳为草稿（摘要 + 交接）' }));
+  await screen.findByText('批量采纳草案失败');
+  assert.equal(dialog.queryByRole('navigation', { name: '摘要与交接索引' }), null);
+  assert.ok(dialog.getByRole('textbox', { name: '下一场必须接住（每行一条）' }));
+  assert.ok(dialog.getByRole('button', { name: '采纳交接为草稿' }));
+  assert.equal((props.onApplied as ReturnType<typeof mock.fn>).mock.callCount(), 1);
+  assert.equal((props.onClose as ReturnType<typeof mock.fn>).mock.callCount(), 0);
+  assert.deepEqual(writes.map(item => item.path), ['/ai-drafts/body-summary/apply', '/ai-drafts/body-handoff/apply']);
+});
+
+for (const activate of [true, false]) {
+  test(`A3 scene body apply preserves activation ${activate} and original comparison after editing`, async () => {
+    const { dialog, writes, props } = setupBodyRecap({ request: { mode: 'scene_version' } });
+    assert.ok(!document.querySelector('.spirit-scene-ai-feedback-box'));
+    const field = dialog.getByRole<HTMLTextAreaElement>('textbox', { name: '场景正文（可直接修改后再写入）' });
+    const content = '作者修订场景正文，林砚沿着码头灯光追踪货单，终于在旧钟楼找到暗号。';
+    fireEvent.change(field, { target: { value: content } });
+    field.setSelectionRange(3, 5);
+    fireEvent.click(dialog.getByRole('button', { name: '对照原文' }));
+    assert.ok(dialog.getByRole('complementary', { name: '原文对照' }).textContent?.includes(props.currentVersion!.content));
+    assert.equal(field.selectionStart, 3);
+    assert.equal(field.selectionEnd, 5);
+    if (!activate) fireEvent.click(dialog.getByRole('checkbox', { name: '应用后设为当前正文' }));
+    fireEvent.click(dialog.getByRole('button', { name: activate ? '写入并设为当前正文' : '写入为新版本' }));
+    await waitFor(() => assert.equal((props.onApplied as ReturnType<typeof mock.fn>).mock.callCount(), 1));
+    assert.deepEqual(writes.map(item => item.method), ['PATCH', 'POST']);
+    assert.equal((writes[0].body.payload as { content: string }).content, content);
+    assert.deepEqual(writes[1].body, { activate });
+    if (activate) {
+      fireEvent.click(await dialog.findByRole('button', { name: '继续：提炼摘要与交接草案' }));
+      assert.deepEqual((props.onSwitchRequest as ReturnType<typeof mock.fn>).mock.calls[0].arguments, [{ mode: 'scene_recap', scope: 'both' }]);
+    } else await waitFor(() => assert.equal((props.onClose as ReturnType<typeof mock.fn>).mock.callCount(), 1));
+  });
+}
+
+test('A3 scene body failed save blocks apply and feedback stream and standalone save stays available', async () => {
+  const { dialog, writes, props } = setupBodyRecap({ request: { mode: 'scene_version' } }, { save: 'body-version' });
+  const field = dialog.getByRole('textbox', { name: '场景正文（可直接修改后再写入）' });
+  fireEvent.change(field, { target: { value: '失败后保留的场景正文修订，林砚继续沿着灯光追踪雨夜货单的线索。' } });
+  fireEvent.click(dialog.getByRole('button', { name: '写入并设为当前正文' }));
+  await screen.findByText('写入场景正文失败');
+  fireEvent.change(dialog.getByRole('textbox', { name: '重写批注' }), { target: { value: '强化雨夜' } });
+  fireEvent.click(dialog.getByRole('button', { name: '按批注重写' }));
+  await screen.findByText('提交反馈重写失败');
+  assert.deepEqual(writes.map(item => item.method), ['PATCH', 'PATCH']);
+  assert.equal((props.onApplied as ReturnType<typeof mock.fn>).mock.callCount(), 0);
+  fireEvent.click(dialog.getByRole('button', { name: '收起夹页' }));
+  assert.ok(dialog.getByRole('alert'));
+  fireEvent.click(dialog.getByRole('button', { name: '继续执笔' }));
+  assert.ok(dialog.getByRole('button', { name: '保存草案修改' }));
+});
+
+test('A3 scene body standalone save and discard preserve the original workflow', async () => {
+  const { dialog, writes, props } = setupBodyRecap({ request: { mode: 'scene_version' } });
+  fireEvent.change(dialog.getByRole('textbox', { name: '场景正文（可直接修改后再写入）' }),
+    { target: { value: '单独保存的场景正文修改，林砚沿着雨夜灯光继续寻找失踪货单和钟楼暗号。' } });
+  fireEvent.click(dialog.getByRole('button', { name: '保存草案修改' }));
+  await waitFor(() => assert.ok(!dialog.queryByText('有未保存修改'), 'body save clears dirty'));
+  fireEvent.click(dialog.getByRole('button', { name: '丢弃草案' }));
+  fireEvent.click(await screen.findByRole('button', { name: '确定' }));
+  await waitFor(() => assert.ok(!dialog.queryByRole('textbox', { name: '场景正文（可直接修改后再写入）' }), 'body discard removes review'));
+  assert.deepEqual(writes.map(item => [item.method, item.path]), [
+    ['PATCH', '/ai-drafts/body-version'], ['POST', '/ai-drafts/body-version/discard'],
+  ]);
+  assert.equal((props.onApplied as ReturnType<typeof mock.fn>).mock.callCount(), 0);
+});
+
+test('A3 scene body Ribbon saves the reviewed body before regenerating from its source', async () => {
+  const { dialog, writes } = setupBodyRecap({ request: { mode: 'scene_version' } });
+  const content = '按作者意见修订场景正文，林砚继续沿着雨中旧码头灯光追踪货单与钟楼暗号。';
+  fireEvent.change(dialog.getByRole('textbox', { name: '场景正文（可直接修改后再写入）' }), { target: { value: content } });
+  fireEvent.change(dialog.getByRole('textbox', { name: '重写批注' }), { target: { value: '强化收束' } });
+  fireEvent.click(dialog.getByRole('button', { name: '按批注重写' }));
+  await waitFor(() => assert.equal(writes.length, 2));
+  assert.deepEqual(writes.map(item => item.method), ['PATCH', 'POST']);
+  assert.equal((writes[0].body.payload as { content: string }).content, content);
+  assert.equal(writes[1].body.sourceDraftId, 'body-version');
+  assert.equal(writes[1].body.feedback, '强化收束');
+});
+
+test('A3 empty recap has no index and only offers generation in the Ribbon', () => {
+  const { dialog, writes } = setupBodyRecap({ pendingSummaryDraft: undefined, pendingHandoffDraft: undefined });
+  assert.equal(dialog.queryByRole('navigation', { name: '摘要与交接索引' }), null);
+  assert.equal(dialog.getAllByRole('button', { name: '开始提炼摘要与交接' }).length, 1);
+  assert.equal(dialog.queryByRole('textbox', { name: '核心摘要 *' }), null);
+  assert.equal(writes.length, 0);
+});
 
 for (const mode of ['chapter_version', 'chapter_summary'] as const) {
   test(`A2 ${mode} has one ribbon feedback entry and saves edited text before regeneration`, async () => {
