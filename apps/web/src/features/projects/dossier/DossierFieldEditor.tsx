@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Button, Input, InputNumber, Select, TextArea } from '@douyinfe/semi-ui';
 import type { DossierItem } from './projectDossierModel';
 import { projectInfoGroups } from './projectDossierModel';
@@ -11,6 +11,18 @@ export function DossierFieldEditor({ fieldKey, value, saving, error, onChange, o
   const host = useRef<HTMLDivElement>(null);
   const inputId = `dossier-edit-${fieldKey}`;
   const errorId = `${inputId}-error`;
+  useLayoutEffect(() => {
+    // Semi's throttled initial resize is cancelled by StrictMode's mount replay.
+    // Grow only overflowing initial prose; later edits keep Semi's autosize.
+    const textarea = host.current?.querySelector('textarea');
+    if (!textarea || textarea.scrollHeight <= textarea.clientHeight) return;
+    const style = window.getComputedStyle(textarea);
+    const pixels = (value: string) => Number.parseFloat(value) || 0;
+    const adjustment = style.boxSizing === 'border-box'
+      ? pixels(style.borderTopWidth) + pixels(style.borderBottomWidth)
+      : -pixels(style.paddingTop) - pixels(style.paddingBottom);
+    textarea.style.height = `${textarea.scrollHeight + adjustment}px`;
+  }, []);
   useEffect(() => { host.current?.querySelector<HTMLElement>('textarea, input, [role="combobox"]')?.focus({ preventScroll: true }); }, []);
   const accessibility = { id: inputId, 'aria-label': field.label, 'aria-invalid': Boolean(error), 'aria-describedby': error ? errorId : undefined };
   return <section id={`dossier-field-${fieldKey}`} className="spirit-dossier-field-editor paper-list" aria-label={`编辑${field.label}`} ref={host}>

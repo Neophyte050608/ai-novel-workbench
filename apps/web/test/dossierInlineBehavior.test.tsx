@@ -147,6 +147,42 @@ test('reading fields expose accessible inline editing, saving affects no other f
   assert.equal(screen.queryByRole('textbox', { name: '简介' }), null);
 });
 
+test('StrictMode opening and reopening long prose sizes the first mount without input or dirty state', () => {
+  // JSDOM has no layout: supply only the measured dimensions, keeping Semi and the editor real.
+  const textareaPrototype = window.HTMLTextAreaElement.prototype;
+  const originalScrollHeight = Object.getOwnPropertyDescriptor(textareaPrototype, 'scrollHeight');
+  const originalClientHeight = Object.getOwnPropertyDescriptor(textareaPrototype, 'clientHeight');
+  Object.defineProperties(textareaPrototype, {
+    scrollHeight: { configurable: true, get: () => 922 },
+    clientHeight: { configurable: true, get: () => 124 },
+  });
+  try {
+    const summary = Array.from({ length: 32 }, (_, i) => `第${i + 1}段：雾港旧灯塔留下了寻找失踪朋友的线索。`).join('\n');
+    const onSave = mock.fn(async () => {});
+    render(<React.StrictMode><ProjectDossier project={{ ...project, summary }} onSave={onSave}
+      onProjectApplied={async () => {}} onDelete={() => {}} /></React.StrictMode>);
+    for (let opening = 0; opening < 2; opening++) {
+      fireEvent.click(screen.getByRole('button', { name: '修改简介' }));
+      const input = screen.getByRole('textbox', { name: '简介' }) as HTMLTextAreaElement;
+      assert.ok(Number.parseFloat(input.style.height) >= input.scrollHeight);
+      assert.equal(input.value, summary);
+      assert.equal(document.activeElement, input);
+      assert.equal(hasUnsavedChanges(), false);
+      assert.equal(onSave.mock.callCount(), 0);
+      fireEvent.click(screen.getByRole('button', { name: '取消' }));
+      assert.equal(screen.queryByRole('region', { name: '未保存修改' }), null);
+      assert.equal(screen.queryByRole('textbox', { name: '简介' }), null);
+      assert.equal(document.activeElement, screen.getByRole('button', { name: '修改简介' }));
+    }
+  } finally {
+    cleanup();
+    if (originalScrollHeight) Object.defineProperty(textareaPrototype, 'scrollHeight', originalScrollHeight);
+    else Reflect.deleteProperty(textareaPrototype, 'scrollHeight');
+    if (originalClientHeight) Object.defineProperty(textareaPrototype, 'clientHeight', originalClientHeight);
+    else Reflect.deleteProperty(textareaPrototype, 'clientHeight');
+  }
+});
+
 test('field generation is scoped and never overwrites the original before adoption', async () => {
   const createProjectProfileDraft = mock.fn(async () => draft);
   const applyAiDraft = mock.fn(async () => draft);
