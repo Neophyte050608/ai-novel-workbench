@@ -121,16 +121,18 @@ function SceneCard({ scene, profile, selected, onClick }: { scene: Scene; profil
   const hasBody = Boolean(scene.currentVersionId && profile?.currentVersion);
   const hasSummary = Boolean(profile?.latestSummary);
   const hasHandoff = Boolean(profile?.latestHandoff);
+  const summaryStale = hasSummary && profile?.summaryStale === true;
+  const handoffStale = hasHandoff && profile?.handoffStale === true;
   const unknown = !profile;
-  const slipStatus = unknown ? 'is-draft' : !hasBody ? 'is-blocked' : hasSummary && hasHandoff ? 'is-canon' : 'is-draft';
+  const slipStatus = unknown ? 'is-draft' : !hasBody ? 'is-blocked' : hasSummary && hasHandoff && !summaryStale && !handoffStale ? 'is-canon' : 'is-draft';
   return <button type="button" aria-label={`#${scene.orderIndex} ${scene.title || '未命名场景'}`} onClick={onClick} className={`spirit-scene-slip ${slipStatus} ${selected ? 'is-active' : ''} paper-card paper-card--surface paper-list-item`}>
     <span className="spirit-scene-slip__meta paper-meta-row--label">#{scene.orderIndex} · {entityLabel(profile?.povCharacter, scene.povCharacterId) ?? 'POV 未定'}</span>
     <span className="spirit-scene-slip__title paper-section-title" title={scene.title || '未命名场景'}>{scene.title || '未命名场景'}</span>
     <div className="spirit-lantern-row" style={{ marginTop: 10 }}>
       <SpiritLantern state={hasPlan ? 'canon' : 'empty'} label={hasPlan ? '计划' : '缺计划'} />
       <SpiritLantern state={unknown ? 'draft' : hasBody ? 'canon' : 'blocked'} label={unknown ? '正文未知' : hasBody ? '正文' : '缺正文'} />
-      <SpiritLantern state={hasSummary ? 'canon' : 'draft'} label={hasSummary ? '摘要' : '缺摘要'} />
-      <SpiritLantern state={hasHandoff ? 'canon' : 'draft'} label={hasHandoff ? '交接' : '缺交接'} />
+      <SpiritLantern state={hasSummary && !summaryStale ? 'canon' : 'draft'} label={summaryStale ? '摘要待更新' : hasSummary ? '摘要' : '缺摘要'} />
+      <SpiritLantern state={hasHandoff && !handoffStale ? 'canon' : 'draft'} label={handoffStale ? '交接待更新' : hasHandoff ? '交接' : '缺交接'} />
     </div>
   </button>;
 }

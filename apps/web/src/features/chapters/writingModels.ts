@@ -32,7 +32,7 @@ export type NextSuggestion =
   | { kind: 'chapterComplete'; label: string };
 
 
-export function buildSceneProgress(scenes: Scene[], profiles: Record<string, SceneProfile | undefined>, hasChapterSummary: boolean): SceneProgress {
+export function buildSceneProgress(scenes: Scene[], profiles: Record<string, SceneProfile | undefined>, hasChapterSummary: boolean, chapterSummaryStale?: boolean): SceneProgress {
   const hardBlockers: WritingIssue[] = [];
   const softWarnings: WritingIssue[] = [];
   if (scenes.length === 0) hardBlockers.push({ key: 'no-scenes', message: '本章还没有场景', target: 'flow' });
@@ -43,8 +43,11 @@ export function buildSceneProgress(scenes: Scene[], profiles: Record<string, Sce
     else if (!profile?.currentVersion) hardBlockers.push({ key: `${scene.id}:invalid-version`, sceneId: scene.id, target: 'version', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：当前正文版本不可用` });
     if (!profile?.latestSummary) softWarnings.push({ key: `${scene.id}:summary`, sceneId: scene.id, target: 'summary', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：摘要未 confirmed` });
     if (!profile?.latestHandoff) softWarnings.push({ key: `${scene.id}:handoff`, sceneId: scene.id, target: 'handoff', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：缺少交接` });
+    if (profile.latestSummary && profile.summaryStale === true) softWarnings.push({ key: `${scene.id}:summary-stale`, sceneId: scene.id, target: 'summary', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：摘要落后于当前正文` });
+    if (profile.latestHandoff && profile.handoffStale === true) softWarnings.push({ key: `${scene.id}:handoff-stale`, sceneId: scene.id, target: 'handoff', message: `#${scene.orderIndex} ${scene.title || '未命名场景'}：交接落后于当前正文` });
   });
   if (!hasChapterSummary) softWarnings.push({ key: 'chapter-summary', target: 'summaries', message: '本章还没有已确认章节摘要' });
+  else if (chapterSummaryStale === true) softWarnings.push({ key: 'chapter-summary-stale', target: 'summaries', message: '本章摘要落后于当前正文' });
   return {
     scenes,
     profiles,
@@ -68,8 +71,11 @@ export function buildSceneProgressFromSummary(item: ChapterProgressItem): SceneP
     else if (!scene.hasValidCurrentVersion) hardBlockers.push({ key: `${scene.id}:invalid-version`, sceneId: scene.id, target: 'version', message: `${label}：当前正文版本不可用` });
     if (!scene.hasConfirmedSummary) softWarnings.push({ key: `${scene.id}:summary`, sceneId: scene.id, target: 'summary', message: `${label}：摘要未 confirmed` });
     if (!scene.hasConfirmedHandoff) softWarnings.push({ key: `${scene.id}:handoff`, sceneId: scene.id, target: 'handoff', message: `${label}：缺少交接` });
+    if (scene.hasConfirmedSummary && scene.isSummaryStale === true) softWarnings.push({ key: `${scene.id}:summary-stale`, sceneId: scene.id, target: 'summary', message: `${label}：摘要落后于当前正文` });
+    if (scene.hasConfirmedHandoff && scene.isHandoffStale === true) softWarnings.push({ key: `${scene.id}:handoff-stale`, sceneId: scene.id, target: 'handoff', message: `${label}：交接落后于当前正文` });
   }
   if (!item.hasConfirmedSummary) softWarnings.push({ key: 'chapter-summary', target: 'summaries', message: '本章还没有已确认章节摘要' });
+  else if (item.isSummaryStale === true) softWarnings.push({ key: 'chapter-summary-stale', target: 'summaries', message: '本章摘要落后于当前正文' });
   return {
     scenes: [], profiles: {}, unknownSceneIds: [],
     sceneCount: item.sceneCount, currentVersionCount: item.currentVersionCount,
