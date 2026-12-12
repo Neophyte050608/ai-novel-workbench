@@ -18,7 +18,7 @@ export function DossierFieldEditor({ fieldKey, value, saving, error, onChange, o
     <div className="spirit-dossier-field-editor__body">
       {field.options ? <Select {...accessibility} value={String(value ?? '')} optionList={field.options} onChange={onChange} style={{ width: '100%' }} />
         : fieldKey === 'estimatedChapters' || fieldKey === 'wordsPerChapter' ? <InputNumber {...accessibility} value={value == null || value === '' ? undefined : Number(value)} min={0} onChange={onChange} style={{ width: '100%' }} />
-          : field.long ? <TextArea {...accessibility} value={String(value ?? '')} onChange={onChange} autosize={{ minRows: 3, maxRows: 12 }} />
+          : field.long ? <TextArea {...accessibility} value={String(value ?? '')} onChange={onChange} autosize={{ minRows: 3 }} />
             : <Input {...accessibility} value={String(value ?? '')} onChange={onChange} />}
       {error && <p id={errorId} role="alert" className="spirit-dossier-error">{error}</p>}
       <div className="spirit-dossier-field-editor__actions paper-toolbar--center paper-meta-row">

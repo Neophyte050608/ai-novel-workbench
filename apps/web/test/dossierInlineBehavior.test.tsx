@@ -302,18 +302,37 @@ test('unavailable selected classifications remain visible and removable after lo
   assert.deepEqual(onChange.mock.calls.map((call) => call.arguments), [['genreIds', []], ['tagIds', []]]);
 });
 
-test('dossier restricts per-field AI polish to narrative prose fields and allows double-click metadata editing', () => {
-  render(<ProjectDossier project={{ ...project, estimatedChapters: 60, wordsPerChapter: 3000, protagonist: '陈默' }}
+test('filled short fields keep manual editing without per-field AI polish', () => {
+  render(<ProjectDossier project={{ ...project, subtitle: '潮声', estimatedChapters: 60, wordsPerChapter: 3000, tone: '沉静', pov: '第三人称', protagonist: '陈默' }}
     onSave={async () => {}} onProjectApplied={async () => {}} onDelete={() => {}} />);
-  assert.ok(screen.getByRole('button', { name: '请书灵润色简介' }));
-  assert.ok(screen.getByRole('button', { name: '请书灵润色主线剧情' }));
-  assert.equal(screen.queryByRole('button', { name: /请书灵.*小说名/ }), null);
-  assert.equal(screen.queryByRole('button', { name: /请书灵.*副标题/ }), null);
-  assert.equal(screen.queryByRole('button', { name: /请书灵.*状态/ }), null);
-  assert.equal(screen.queryByRole('button', { name: /请书灵.*语言/ }), null);
-  assert.equal(screen.queryByRole('button', { name: /请书灵.*预计章节/ }), null);
-  assert.equal(screen.queryByRole('button', { name: /请书灵.*单章字数/ }), null);
-  assert.equal(screen.queryByRole('button', { name: /请书灵.*主角/ }), null);
+  for (const label of ['小说名', '副标题', '状态', '语言', '预计章节', '单章字数', '基调', '视角', '主角']) {
+    assert.ok(screen.getByRole('button', { name: `修改${label}` }));
+    assert.equal(screen.queryByRole('button', { name: new RegExp(`请书灵.*${label}`) }), null);
+  }
   fireEvent.doubleClick(screen.getByText('60'));
   assert.ok(screen.getByRole('button', { name: '保存此项' }));
+});
+
+test('empty short fields keep manual completion without per-field AI completion', () => {
+  render(<ProjectDossier project={project} onSave={async () => {}} onProjectApplied={async () => {}} onDelete={() => {}} />);
+  for (const label of ['副标题', '预计章节', '单章字数', '基调', '视角', '主角']) {
+    assert.ok(screen.getByRole('button', { name: `补写${label}` }));
+    assert.equal(screen.queryByRole('button', { name: new RegExp(`请书灵.*${label}`) }), null);
+  }
+  assert.equal(screen.queryByRole('button', { name: /请书灵.*小说名/ }), null);
+});
+
+test('only supported long narrative fields expose AI polish or completion', () => {
+  const { container } = render(<ProjectDossier project={{ ...project, intro: '封底介绍' }}
+    onSave={async () => {}} onProjectApplied={async () => {}} onDelete={() => {}} />);
+  const actions = [...container.querySelectorAll('.spirit-dossier-field-ai')];
+  assert.deepEqual(actions.map((button) => button.getAttribute('aria-label')), [
+    '请书灵补写一句话梗概', '请书灵润色简介', '请书灵补写故事前提', '请书灵补写核心创意',
+    '请书灵润色主线剧情', '请书灵补写故事种子', '请书灵补写世界观', '请书灵补写时代背景', '请书灵补写写作风格',
+  ]);
+  assert.deepEqual(actions.map((button) => button.textContent?.trim()), [
+    '✦ 补写', '✦ 润色', '✦ 补写', '✦ 补写', '✦ 润色', '✦ 补写', '✦ 补写', '✦ 补写', '✦ 补写',
+  ]);
+  assert.ok(screen.getByRole('button', { name: '修改介绍' }));
+  assert.equal(screen.queryByRole('button', { name: /请书灵.*介绍/ }), null);
 });

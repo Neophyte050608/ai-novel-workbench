@@ -91,7 +91,7 @@ function ProjectDossierFields() {
       <div className="spirit-form-grid paper-form-grid">
         {group.fields.map(({ key, label, long, options }) => {
           const fieldStyle = { gridColumn: long ? '1 / -1' : undefined, minWidth: 0 };
-          if (long) return <div key={key} id={`dossier-field-${key}`} style={fieldStyle}><Form.TextArea field={key} label={label} aria-label={label} autosize={{ minRows: 3, maxRows: 8 }} style={{ width: '100%' }} /></div>;
+          if (long) return <div key={key} id={`dossier-field-${key}`} style={fieldStyle}><Form.TextArea field={key} label={label} aria-label={label} autosize={{ minRows: 3 }} style={{ width: '100%' }} /></div>;
           if (options) return <div key={key} id={`dossier-field-${key}`}><Form.Select field={key} label={label} aria-label={label} style={{ width: '100%' }}>{options.map((option) => <Select.Option key={option.value} value={option.value}>{option.label}</Select.Option>)}</Form.Select></div>;
           if (key === 'estimatedChapters' || key === 'wordsPerChapter') return <div key={key} id={`dossier-field-${key}`}><Form.InputNumber field={key} label={label} aria-label={label} min={0} style={{ width: '100%' }} /></div>;
           const rules = key === 'title' ? [{ required: true, message: t('modules.formTitleRequired') }] : undefined;

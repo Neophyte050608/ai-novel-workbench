@@ -541,7 +541,7 @@
   outline-offset: 3px;
 }
 
-@media (hover: none), (max-width: 600px) {
+@media (hover: none), (pointer: coarse), (max-width: 600px) {
   .spirit-dossier-field > .spirit-dossier-field-actions,
   .spirit-dossier__headline-actions,
   .spirit-dossier__metadata .spirit-dossier-field-actions {
