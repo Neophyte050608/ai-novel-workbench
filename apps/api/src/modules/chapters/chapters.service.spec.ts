@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import type { ChapterProfile } from '@ai-novel/shared-types';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { test } from 'node:test';
 import { PrismaClient } from '@prisma/client';
@@ -26,6 +27,7 @@ function createPrismaStub() {
   const sceneSummaries: AnyRecord[] = [];
   const sceneHandoffs: AnyRecord[] = [];
   const calls: string[] = [];
+  const queries: Array<{ sql: string; values: unknown[] }> = [];
   let idCounter = 1;
 
   const matches = (row: AnyRecord, where: AnyRecord): boolean =>
@@ -73,9 +75,16 @@ function createPrismaStub() {
       calls.push(`${prefix}.findFirst`);
       return selectRow(orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null, select);
     },
-    findMany: async ({ where, orderBy, select, take }: AnyRecord) => {
+    findMany: async ({ where, orderBy, select, take, distinct }: AnyRecord) => {
       calls.push(`${prefix}.findMany`);
-      const found = orderRows(rows.filter((row) => matches(row, where)), orderBy);
+      const seen = new Set<string>();
+      const found = orderRows(rows.filter((row) => matches(row, where)), orderBy).filter(row => {
+        if (!distinct) return true;
+        const key = JSON.stringify(distinct.map((field: string) => row[field]));
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
       return (take === undefined ? found : found.slice(0, take)).map((row) => selectRow(row, select));
     },
     create: async ({ data }: AnyRecord) => {
@@ -106,11 +115,28 @@ function createPrismaStub() {
     sceneVersion: makeModel(sceneVersions, 'scene-version'),
     sceneSummary: makeModel(sceneSummaries, 'scene-summary'),
     sceneHandoff: makeModel(sceneHandoffs, 'scene-handoff'),
-    $queryRaw: async (_query?: { text: string }) => [],
+    $queryRaw: async (query?: { text?: string; sql?: string; values?: unknown[] }) => {
+      if (!query?.sql?.includes('AS "latestConfirmedSummary"')) return [];
+      queries.push({ sql: query.sql, values: query.values ?? [] });
+      calls.push('chapter.progress');
+      const projectId = query.values?.[0];
+      return orderRows(chapters.filter(chapter => chapter.projectId === projectId && chapter.deletedAt === null),
+        [{ orderIndex: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]).map(chapter => {
+        const summary = orderRows(chapterSummaries.filter(summary => summary.chapterId === chapter.id
+          && summary.projectId === projectId && summary.canonStatus === 'confirmed' && summary.deletedAt === null),
+        [{ createdAt: 'desc' }, { id: 'desc' }])[0];
+        const version = chapterVersions.find(version => version.id === chapter.currentVersionId && version.chapterId === chapter.id);
+        return {
+          id: chapter.id,
+          currentVersion: version ? { id: version.id, createdAt: version.createdAt instanceof Date ? version.createdAt.toISOString() : version.createdAt } : null,
+          latestConfirmedSummary: summary ? { versionId: summary.chapterVersionId, updatedAt: summary.updatedAt instanceof Date ? summary.updatedAt.toISOString() : summary.updatedAt } : null,
+        };
+      });
+    },
     $transaction: async (operations: any) => typeof operations === 'function' ? operations(prisma) : Promise.all(operations),
   };
 
-  return { data: { projects, chapters, chapterVersions, chapterSummaries, scenes, sceneVersions, sceneSummaries, sceneHandoffs }, prisma, calls };
+  return { data: { projects, chapters, chapterVersions, chapterSummaries, scenes, sceneVersions, sceneSummaries, sceneHandoffs }, prisma, calls, queries };
 }
 
 function chapterServiceWithSceneStub(prisma: ReturnType<typeof createPrismaStub>['prisma']) {
@@ -209,7 +235,7 @@ async function testAssemblyAndRollupUseOneBatchOnTransactionClient() {
   }
   const tx = { ...prisma };
   const locks: string[] = [];
-  tx.$queryRaw = async (query?: { text: string }) => { locks.push(query?.text ?? ''); return []; };
+  tx.$queryRaw = async (query?: { text?: string; sql?: string; values?: unknown[] }) => { locks.push(query?.text ?? ''); return []; };
   const root = { ...prisma, sceneVersion: { ...prisma.sceneVersion, findMany: async () => { throw new Error('assembly escaped transaction'); } } };
   root.$transaction = async (work: (client: typeof tx) => Promise<unknown>) => work(tx);
   const service = chapterServiceWithSceneStub(root);
@@ -629,6 +655,8 @@ async function testRollupSummaryCombinesConfirmedSceneSummaries() {
 }
 
 async function run() {
+  await testProfileStalenessPreservesFallbackAndConfirmedRecords();
+  await testChapterProfileScopedLatestAndLegacyDates();
   await testSummaryBatchPreservesLatestAndChapterOrder();
   await testBatchProgressPreservesScopeAndPointers();
   await testAssemblyAndRollupUseOneBatchOnTransactionClient();
@@ -645,4 +673,165 @@ async function run() {
   console.log('chapters.service.spec.ts passed');
 }
 
+async function testProfileStalenessPreservesFallbackAndConfirmedRecords() {
+  const { data, prisma } = createPrismaStub();
+  const service = chapterServiceWithSceneStub(prisma);
+  const v1 = await service.createVersion('project-1', 'chapter-1', { content: '旧正文' });
+  await service.activateVersion('project-1', 'chapter-1', v1.id);
+  let profile = await service.getProfile('project-1', 'chapter-1');
+  assert.equal(profile.latestConfirmedSummary, null);
+  assert.equal(profile.summaryStale, false);
+  const summary = await service.createSummary('project-1', 'chapter-1', { chapterVersionId: v1.id, summary: '旧摘要' });
+  await service.confirmSummary('project-1', summary.id);
+  profile = await service.getProfile('project-1', 'chapter-1');
+  assert.equal(profile.summaryStale, false);
+  assert.equal(profile.latestConfirmedSummary?.id, summary.id);
+  const preserved = JSON.stringify(summary);
+  const v2 = await service.updateVersion('project-1', v1.id, { content: '新正文' });
+  assert.equal(data.chapters[0].currentVersionId, v2.id);
+  profile = await service.getProfile('project-1', 'chapter-1');
+  assert.equal(profile.summaryStale, true);
+  const internal: ChapterProfile<Date> = profile;
+  assert.equal(internal.currentVersion?.id, v2.id);
+  assert.equal(profile.currentSummary?.id, summary.id, 'unmatched current summary retains old fallback');
+  assert.equal(JSON.stringify(summary), preserved);
+  const newSummary = await service.createSummary('project-1', 'chapter-1', { chapterVersionId: v2.id, summary: '新摘要' });
+  newSummary.createdAt = new Date('2090-01-01');
+  assert.equal((await service.getProfile('project-1', 'chapter-1')).latestConfirmedSummary?.id, summary.id);
+  await service.confirmSummary('project-1', newSummary.id);
+  assert.equal((await service.getProfile('project-1', 'chapter-1')).summaryStale, false);
+  await service.activateVersion('project-1', 'chapter-1', v1.id);
+  profile = await service.getProfile('project-1', 'chapter-1');
+  assert.equal(profile.summaryStale, true);
+  assert.equal(profile.latestSummary?.id, newSummary.id);
+  assert.equal(profile.latestConfirmedSummary?.id, newSummary.id);
+  assert.equal(profile.currentSummary?.id, summary.id, 'exact matching summary remains distinct from latest confirmed');
+  assert.equal(JSON.stringify(summary), preserved);
+  data.chapters[0].currentVersionId = 'missing';
+  profile = await service.getProfile('project-1', 'chapter-1');
+  assert.equal(profile.summaryStale, false);
+  assert.equal(profile.currentSummary?.id, newSummary.id);
+  assert.equal(data.chapterSummaries.length, 2);
+}
+
+async function testProgressStalenessUsesScopedLatestConfirmedAndValidPointers() {
+  const { data, prisma, calls, queries } = createPrismaStub();
+  const service = chapterServiceWithSceneStub(prisma);
+  const old = new Date('2026-01-01'), current = new Date('2026-02-01'), future = new Date('2099-01-01');
+  data.chapters[0].currentVersionId = 'chapter-current';
+  data.chapters.push({ ...data.chapters[0], id: 'invalid', orderIndex: 1, currentVersionId: 'chapter-current' },
+    { ...data.chapters[0], id: 'legacy', orderIndex: 2, currentVersionId: 'chapter-legacy' },
+    { ...data.chapters[0], id: 'deleted', deletedAt: current });
+  data.chapterVersions.push({ id: 'chapter-current', chapterId: 'chapter-1', createdAt: current },
+    { id: 'chapter-legacy', chapterId: 'legacy', createdAt: current });
+  const chapterBase = { projectId: 'project-1', chapterId: 'chapter-1', canonStatus: 'confirmed',
+    deletedAt: null, createdAt: old, updatedAt: future };
+  data.chapterSummaries.push(
+    { ...chapterBase, id: 'a', chapterVersionId: 'chapter-current' },
+    { ...chapterBase, id: 'z', chapterVersionId: 'old-chapter' },
+    { ...chapterBase, id: 'draft', canonStatus: 'draft', createdAt: future, chapterVersionId: 'chapter-current' },
+    { ...chapterBase, id: 'foreign', projectId: 'project-2', createdAt: future },
+    { ...chapterBase, id: 'deleted-summary', deletedAt: current, createdAt: future },
+    { ...chapterBase, id: 'invalid-summary', chapterId: 'invalid', chapterVersionId: 'other' },
+    { ...chapterBase, id: 'legacy-summary', chapterId: 'legacy', chapterVersionId: null, updatedAt: old },
+  );
+  for (const [id, pointer] of [['s1', 'v1'], ['s2', 'v2'], ['missing', null], ['wrong-scene', 'v1'],
+    ['deleted-version', 'vd'], ['foreign-version', 'vf']] as const) {
+    data.scenes.push({ id, projectId: 'project-1', chapterId: 'chapter-1', orderIndex: data.scenes.length,
+      title: id, currentVersionId: pointer, deletedAt: null, createdAt: old });
+  }
+  data.scenes.push({ ...data.scenes[0], id: 'deleted-scene', deletedAt: current },
+    { ...data.scenes[0], id: 'foreign-scene', projectId: 'project-2' });
+  data.sceneVersions.push(
+    { id: 'v1', projectId: 'project-1', chapterId: 'chapter-1', sceneId: 's1', createdAt: current, deletedAt: null },
+    { id: 'v2', projectId: 'project-1', chapterId: 'chapter-1', sceneId: 's2', createdAt: current, deletedAt: null },
+    { id: 'vd', projectId: 'project-1', chapterId: 'chapter-1', sceneId: 'deleted-version', createdAt: current, deletedAt: current },
+    { id: 'vf', projectId: 'project-2', chapterId: 'chapter-1', sceneId: 'foreign-version', createdAt: current, deletedAt: null },
+  );
+  const sceneBase = { projectId: 'project-1', chapterId: 'chapter-1', sceneId: 's1',
+    canonStatus: 'confirmed', deletedAt: null, createdAt: old, updatedAt: future };
+  data.sceneSummaries.push(
+    { ...sceneBase, id: 'a', sceneVersionId: 'v1' }, { ...sceneBase, id: 'z', sceneVersionId: 'old-v1' },
+    { ...sceneBase, id: 'draft', canonStatus: 'draft', createdAt: future, sceneVersionId: 'v1' },
+    { ...sceneBase, id: 'foreign', projectId: 'project-2', createdAt: future },
+    { ...sceneBase, id: 'wrong-chapter', chapterId: 'chapter-2', createdAt: future },
+    { ...sceneBase, id: 'deleted', deletedAt: current, createdAt: future },
+    { ...sceneBase, id: 'legacy', sceneId: 's2', sceneVersionId: null, updatedAt: old },
+    ...['missing', 'wrong-scene', 'deleted-version', 'foreign-version'].map(sceneId =>
+      ({ ...sceneBase, id: sceneId, sceneId, sceneVersionId: 'other' })),
+  );
+  data.sceneHandoffs.push(
+    { ...sceneBase, id: 'h-a', sceneVersionId: 'old-v1' },
+    { ...sceneBase, id: 'h-z', sceneVersionId: 'v1' },
+    { ...sceneBase, id: 'h-draft', sceneVersionId: 'old-v1', canonStatus: 'draft', createdAt: future },
+    { ...sceneBase, id: 'h-foreign', sceneVersionId: 'old-v1', projectId: 'project-2', createdAt: future },
+    { ...sceneBase, id: 'h-deleted', sceneVersionId: 'old-v1', deletedAt: current, createdAt: future },
+    { ...sceneBase, id: 'h2', sceneId: 's2', sceneVersionId: null, updatedAt: current });
+  const before = JSON.stringify([data.chapterSummaries, data.sceneSummaries, data.sceneHandoffs]);
+  const result = await service.listChaptersProgress('project-1');
+  const first = result.items[0];
+  assert.equal(first.isSummaryStale, true);
+  assert.equal(first.hasConfirmedSummary, true);
+  assert.equal(first.sceneCount, 6);
+  assert.equal(first.currentVersionCount, 2);
+  assert.equal(first.confirmedSummaryCount, 6, 'stale records retain confirmed existence/counts');
+  assert.equal(first.confirmedHandoffCount, 2);
+  assert.deepEqual(first.scenes.map(scene => [scene.id, scene.isSummaryStale, scene.isHandoffStale]), [
+    ['s1', true, false], ['s2', true, false], ['missing', false, false],
+    ['wrong-scene', false, false], ['deleted-version', false, false], ['foreign-version', false, false],
+  ]);
+  assert.equal(result.items[1].isSummaryStale, false, 'chapter pointer to another chapter is invalid');
+  assert.equal(result.items[2].isSummaryStale, true, 'legacy chapter summary uses actual current time');
+  assert.equal(JSON.stringify([data.chapterSummaries, data.sceneSummaries, data.sceneHandoffs]), before);
+  assert.equal(calls.length, 6, 'progress remains six batched reads');
+  assert.equal(queries.length, 1);
+  const query = queries[0];
+  assert.ok(query.values.includes('project-1'));
+  assert.ok(query.sql.includes('c."projectId" ='));
+  assert.ok(query.sql.includes('c."deletedAt" IS NULL'));
+  assert.ok(query.sql.includes('v."chapterId" = c.id'));
+  assert.ok(query.sql.includes('s."projectId" ='));
+  assert.ok(query.sql.includes('s."canonStatus" = \'confirmed\''));
+  assert.ok(query.sql.includes('s."deletedAt" IS NULL'));
+  assert.ok(query.sql.includes('s."createdAt" DESC, s.id DESC'));
+  data.sceneSummaries.find(summary => summary.id === 'z')!.sceneVersionId = 'v1';
+  assert.equal((await service.listChaptersProgress('project-1')).items[0].scenes[0].isSummaryStale, false);
+}
+
+async function testChapterProfileScopedLatestAndLegacyDates() {
+  const { data, prisma } = createPrismaStub();
+  const service = chapterServiceWithSceneStub(prisma);
+  const version = await service.createVersion('project-1', 'chapter-1', { content: '正文' });
+  version.createdAt = new Date('2026-02-02');
+  await service.activateVersion('project-1', 'chapter-1', version.id);
+  const unused = await service.createVersion('project-1', 'chapter-1', { content: '未激活正文' });
+  unused.createdAt = new Date('2099-01-01');
+  const base = { projectId: 'project-1', chapterId: 'chapter-1', canonStatus: 'confirmed',
+    deletedAt: null, createdAt: new Date('2026-02-01'), updatedAt: new Date('2026-02-01') };
+  data.chapterSummaries.push(
+    { ...base, id: 'a', chapterVersionId: version.id },
+    { ...base, id: 'z', chapterVersionId: null },
+    { ...base, id: 'deleted', createdAt: new Date('2099-01-01'), deletedAt: new Date() },
+    { ...base, id: 'foreign', createdAt: new Date('2099-01-01'), projectId: 'project-2' },
+    { ...base, id: 'other-chapter', createdAt: new Date('2099-01-01'), chapterId: 'chapter-2' },
+    { ...base, id: 'draft', createdAt: new Date('2099-01-01'), canonStatus: 'draft' },
+  );
+  let profile = await service.getProfile('project-1', 'chapter-1');
+  assert.equal(profile.latestConfirmedSummary?.id, 'z');
+  assert.equal(profile.currentVersion?.id, version.id, 'legacy fallback uses actual current version');
+  assert.equal(profile.latestSummary?.id, 'z');
+  assert.equal(profile.currentSummary?.id, 'a');
+  assert.equal(profile.summaryStale, true);
+  const legacy = data.chapterSummaries[1];
+  legacy.updatedAt = version.createdAt;
+  assert.equal((await service.getProfile('project-1', 'chapter-1')).summaryStale, false);
+  legacy.updatedAt = 'invalid';
+  assert.equal((await service.getProfile('project-1', 'chapter-1')).summaryStale, false);
+  data.chapters[0].currentVersionId = null;
+  profile = await service.getProfile('project-1', 'chapter-1');
+  assert.equal(profile.summaryStale, false);
+  assert.equal(profile.currentSummary?.id, 'z', 'no pointer keeps latest confirmed fallback');
+}
+
 test('chapter writes, batches, progress scope and profile summaries preserve behavior', run);
+test('progress derives stale flags from scoped latest confirmed records in six reads', testProgressStalenessUsesScopedLatestConfirmedAndValidPointers);

@@ -11,6 +11,7 @@ export {
   characterRelationshipCategory,
 } from './story-preparation';
 export { GENERATION_TASK_TYPES } from './generation';
+export { isDerivedRecordStale } from './writing';
 export type {
   CanonStatus, JsonValue, JsonObject, RecordDates, SourceRecord, SubResourceBase,
   EntityBaseRecord, EntityBase, EntityStateRecord, EntityRuleLinkRecord, EntityInput,

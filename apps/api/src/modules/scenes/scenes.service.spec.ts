@@ -1,4 +1,7 @@
 import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import * as writing from '@ai-novel/shared-types';
+import type { SceneProfile } from '@ai-novel/shared-types';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ScenesService } from './scenes.service';
 
@@ -58,7 +61,16 @@ function createPrismaStub() {
 
   const makeModel = (rows: AnyRecord[], prefix: string) => ({
     findFirst: async ({ where, orderBy, select }: AnyRecord) => selectRow(orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null, select),
-    findMany: async ({ where, orderBy, select }: AnyRecord) => orderRows(rows.filter((row) => matches(row, where)), orderBy).map((row) => selectRow(row, select)),
+    findMany: async ({ where, orderBy, select, distinct }: AnyRecord) => {
+      const seen = new Set<string>();
+      return orderRows(rows.filter((row) => matches(row, where)), orderBy).filter(row => {
+        if (!distinct) return true;
+        const key = JSON.stringify(distinct.map((field: string) => row[field]));
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).map(row => selectRow(row, select));
+    },
     create: async ({ data }: AnyRecord) => {
       const row = { id: `${prefix}-${idCounter++}`, createdAt: now, updatedAt: now, deletedAt: null, ...data };
       rows.push(row);
@@ -290,6 +302,8 @@ async function testHandoffLifecycleActions() {
 }
 
 async function run() {
+  await testProfileDerivesIndependentStalenessWithoutChangingCanon();
+  await testProfileLegacyDatesAndScopedLatestConfirmed();
   await testAggregatedProfilesUseTransactionAndBoundParameters();
   await testChapterBatchReadsRespectClientAndFilters();
   await testChildReadsRejectSoftDeletedParentScene();
@@ -305,6 +319,133 @@ async function run() {
   await testSummaryLifecycleActions();
   await testHandoffLifecycleActions();
   console.log('scenes service behavior tests passed');
+}
+
+test('shared stale predicate uses version identity before safe legacy timestamp fallback', () => {
+  assert.equal(typeof writing.isDerivedRecordStale, 'function');
+  const stale = writing.isDerivedRecordStale;
+  const current = { id: 'v2', createdAt: new Date('2026-02-02T00:00:00Z') };
+  const cases: Array<[Parameters<typeof stale>[0], Parameters<typeof stale>[1], boolean]> = [
+    [null, current, false], [undefined, current, false], [{ versionId: 'v1' }, null, false],
+    [{ versionId: 'v1' }, undefined, false],
+    [{ versionId: 'v2', updatedAt: 'invalid' }, current, false],
+    [{ versionId: 'v1', updatedAt: '2099-01-01' }, current, true],
+    [{ versionId: 'v1' }, { id: 'v2', createdAt: 'invalid' }, true],
+    [{ versionId: '', updatedAt: '2026-02-01T00:00:00Z' }, current, true],
+    [{ versionId: ' \t ', updatedAt: '2026-02-01T00:00:00Z' }, current, true],
+    [{ versionId: null, updatedAt: new Date('2026-02-01T00:00:00Z') }, current, true],
+    [{ updatedAt: '2026-02-02T00:00:00Z' }, current, false],
+    [{ updatedAt: new Date('2026-02-02T00:00:00Z') }, current, false],
+    [{ updatedAt: '2099-01-01' }, current, false],
+    [{ updatedAt: 'invalid' }, current, false],
+    [{ updatedAt: new Date(NaN) }, current, false],
+    [{ updatedAt: null }, current, false], [{}, current, false],
+    [{ updatedAt: '2026-01-01' }, { id: 'v2', createdAt: 'invalid' }, false],
+    [{ updatedAt: '2026-01-01' }, { id: 'v2', createdAt: new Date(NaN) }, false],
+    [{ updatedAt: '2026-01-01' }, { id: 'v2' }, false],
+    [{ updatedAt: '' }, current, false],
+  ];
+  for (const [record, version, expected] of cases) assert.equal(stale(record, version), expected);
+  const record = Object.freeze({ versionId: 'v1', updatedAt: current.createdAt });
+  assert.equal(stale(record, Object.freeze(current)), true);
+});
+
+async function testProfileDerivesIndependentStalenessWithoutChangingCanon() {
+  const { data, prisma } = createPrismaStub();
+  const service = new ScenesService(prisma as any);
+  const scene = await service.createScene('project-1', 'chapter-1', {
+    title: '一', povCharacterId: 'character-1', primaryLocationId: 'location-1',
+  });
+  const plan = await service.createPlan('project-1', scene.id, {
+    goal: 'goal', outline: 'outline', conflict: 'conflict', choice: 'choice',
+    consequence: 'consequence', readerPayoff: 'payoff',
+  });
+  await service.activatePlan('project-1', scene.id, plan.id);
+  const v1 = await service.createVersion('project-1', scene.id, { content: '旧正文' });
+  await service.activateVersion('project-1', scene.id, v1.id);
+  const summary = await service.createSummary('project-1', scene.id, { sceneVersionId: v1.id, summary: '旧摘要' });
+  const handoff = await service.createHandoff('project-1', scene.id, { sceneVersionId: v1.id, createdBy: 'user' });
+  await service.confirmSummary('project-1', summary.id);
+  await service.confirmHandoff('project-1', handoff.id);
+  let profile = await service.getProfile('project-1', scene.id);
+  assert.equal(profile.summaryStale, false);
+  assert.equal(profile.handoffStale, false);
+  const originalCanon = JSON.stringify([summary, handoff]);
+  const v2 = await service.updateVersion('project-1', v1.id, { content: '新正文' });
+  assert.equal(scene.currentVersionId, v2.id);
+  profile = await service.getProfile('project-1', scene.id);
+  assert.equal(profile.summaryStale, true);
+  assert.equal(profile.handoffStale, true);
+  assert.equal(profile.readiness.ready, true);
+  assert.equal(profile.readiness.score, profile.readiness.total);
+  assert.ok(profile.readiness.warnings.some(warning => /summary.*outdated/i.test(warning)));
+  assert.ok(profile.readiness.warnings.some(warning => /handoff.*outdated/i.test(warning)));
+  assert.equal(JSON.stringify([summary, handoff]), originalCanon);
+
+  const newSummary = await service.createSummary('project-1', scene.id, { sceneVersionId: v2.id, summary: '新摘要' });
+  newSummary.createdAt = new Date('2090-01-01');
+  profile = await service.getProfile('project-1', scene.id);
+  assert.equal(profile.latestSummary?.id, summary.id, 'newer draft must not replace confirmed');
+  await service.confirmSummary('project-1', newSummary.id);
+  profile = await service.getProfile('project-1', scene.id);
+  assert.equal(profile.summaryStale, false);
+  assert.equal(profile.handoffStale, true, 'summary confirmation does not refresh handoff');
+  assert.equal(handoff.canonStatus, 'confirmed');
+  await service.activateVersion('project-1', scene.id, v1.id);
+  profile = await service.getProfile('project-1', scene.id);
+  assert.equal(profile.summaryStale, true, 'switching to an older current version still uses identity');
+  assert.equal(profile.handoffStale, false);
+  assert.equal(JSON.stringify([summary, handoff]), originalCanon);
+  await service.activateVersion('project-1', scene.id, v2.id);
+  const newHandoff = await service.createHandoff('project-1', scene.id, { sceneVersionId: v2.id });
+  newHandoff.createdAt = new Date('2090-01-01');
+  profile = await service.getProfile('project-1', scene.id);
+  assert.equal(profile.latestHandoff?.id, handoff.id, 'newer handoff draft does not replace confirmed');
+  await service.confirmHandoff('project-1', newHandoff.id);
+  profile = await service.getProfile('project-1', scene.id);
+  const internal: SceneProfile<Date> = profile;
+  assert.equal(internal.currentVersion?.id, v2.id);
+  assert.equal(profile.summaryStale, false);
+  assert.equal(profile.handoffStale, false);
+  assert.equal(data.sceneSummaries.length, 2);
+  assert.equal(data.sceneHandoffs.length, 2);
+}
+
+async function testProfileLegacyDatesAndScopedLatestConfirmed() {
+  const { data, prisma } = createPrismaStub();
+  const service = new ScenesService(prisma as any);
+  const scene = await service.createScene('project-1', 'chapter-1', { title: '一' });
+  let profile = await service.getProfile('project-1', scene.id);
+  assert.equal(profile.summaryStale, false);
+  assert.equal(profile.handoffStale, false);
+  const version = await service.createVersion('project-1', scene.id, { content: '正文' });
+  version.createdAt = new Date('2026-02-02');
+  await service.activateVersion('project-1', scene.id, version.id);
+  const unused = await service.createVersion('project-1', scene.id, { content: '未激活正文' });
+  unused.createdAt = new Date('2099-01-01');
+  const base = { projectId: 'project-1', chapterId: 'chapter-1', sceneId: scene.id,
+    canonStatus: 'confirmed', deletedAt: null, createdAt: new Date('2026-02-01'), updatedAt: new Date('2026-02-01') };
+  data.sceneSummaries.push(
+    { ...base, id: 'a', sceneVersionId: version.id },
+    { ...base, id: 'z', sceneVersionId: null },
+    { ...base, id: 'deleted', createdAt: new Date('2099-01-01'), deletedAt: new Date() },
+    { ...base, id: 'foreign', createdAt: new Date('2099-01-01'), projectId: 'project-2' },
+    { ...base, id: 'wrong-chapter', createdAt: new Date('2099-01-01'), chapterId: 'chapter-2' },
+    { ...base, id: 'draft', createdAt: new Date('2099-01-01'), canonStatus: 'draft' },
+  );
+  data.sceneHandoffs.push({ ...base, id: 'handoff', sceneVersionId: null, updatedAt: version.createdAt });
+  profile = await service.getProfile('project-1', scene.id);
+  assert.equal(profile.latestSummary?.id, 'z', 'createdAt ties use descending id');
+  assert.equal(profile.currentVersion?.id, version.id, 'legacy fallback uses current pointer rather than newest body');
+  assert.equal(profile.summaryStale, true);
+  assert.equal(profile.handoffStale, false, 'equal legacy dates are current');
+  data.sceneSummaries[1].updatedAt = new Date(NaN);
+  assert.equal((await service.getProfile('project-1', scene.id)).summaryStale, false);
+  scene.currentVersionId = 'missing';
+  profile = await service.getProfile('project-1', scene.id);
+  assert.equal(profile.currentVersion, null);
+  assert.equal(profile.summaryStale, false);
+  assert.equal(profile.handoffStale, false);
 }
 
 async function testAggregatedProfilesUseTransactionAndBoundParameters() {
@@ -336,9 +477,9 @@ async function testChapterBatchReadsRespectClientAndFilters() {
   await service.listConfirmedSummariesForScenes('p', 'c', ['s']);
   assert.deepEqual(calls, [
     { model: 'scene', args: { where: { projectId: 'p', deletedAt: null }, select: { id: true, chapterId: true, orderIndex: true, title: true, currentVersionId: true }, orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] } },
-    { model: 'summary', args: { where: { projectId: 'p', canonStatus: 'confirmed', deletedAt: null }, select: { sceneId: true }, distinct: ['sceneId'] } },
-    { model: 'handoff', args: { where: { projectId: 'p', canonStatus: 'confirmed', deletedAt: null }, select: { sceneId: true }, distinct: ['sceneId'] } },
-    { model: 'version', args: { where: { projectId: 'p', id: { in: ['v'] }, deletedAt: null }, select: { id: true, sceneId: true, chapterId: true } } },
+    { model: 'summary', args: { where: { projectId: 'p', canonStatus: 'confirmed', deletedAt: null }, select: { chapterId: true, sceneId: true, sceneVersionId: true, updatedAt: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], distinct: ['chapterId', 'sceneId'] } },
+    { model: 'handoff', args: { where: { projectId: 'p', canonStatus: 'confirmed', deletedAt: null }, select: { chapterId: true, sceneId: true, sceneVersionId: true, updatedAt: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], distinct: ['chapterId', 'sceneId'] } },
+    { model: 'version', args: { where: { projectId: 'p', id: { in: ['v'] }, deletedAt: null }, select: { id: true, sceneId: true, chapterId: true, createdAt: true } } },
     { model: 'version', args: { where: { projectId: 'p', chapterId: 'c', id: { in: ['v'] }, deletedAt: null }, select: { id: true, sceneId: true, content: true } } },
     { model: 'summary', args: { where: { projectId: 'p', chapterId: 'c', sceneId: { in: ['s'] }, canonStatus: 'confirmed', deletedAt: null }, orderBy: [{ createdAt: 'desc' }] } },
   ]);
@@ -348,7 +489,4 @@ async function testChapterBatchReadsRespectClientAndFilters() {
   assert.equal(calls.length, 6);
 }
 
-run().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+test('scene writes, profile readiness and derived canon preserve behavior', run);

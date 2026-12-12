@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { ChapterStatus, ChapterVersionSource, Prisma } from '@prisma/client';
 import type { Chapter, ChapterSummary, ChapterVersion } from '@prisma/client';
 import type { ChapterProgressItem } from '@ai-novel/shared-types';
+import { isDerivedRecordStale } from '@ai-novel/shared-types';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AssembleChapterFromScenesDto } from './dto/assemble-chapter-from-scenes.dto';
 import { CreateChapterDto } from './dto/create-chapter.dto';
@@ -19,6 +20,12 @@ import { ScenesService } from '../scenes/scenes.service';
 
 const chapterOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }, { id: 'asc' as const }];
 const latestVersionOrderBy = [{ createdAt: 'desc' as const }];
+const latestSummaryOrderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+type ChapterProgressRow = {
+  id: string;
+  currentVersion: { id: string; createdAt: string | Date } | null;
+  latestConfirmedSummary: { versionId: string | null; updatedAt: string | Date } | null;
+};
 const chapterStatuses = new Set<string>(Object.values(ChapterStatus));
 const chapterVersionSources = new Set<string>(Object.values(ChapterVersionSource));
 type ChapterData = CreateChapterDto | UpdateChapterDto;
@@ -167,22 +174,30 @@ export class ChaptersService {
   async listChaptersProgress(projectId: string): Promise<{ items: ChapterProgressItem[] }> {
     await this.ensureProject(projectId);
     const [chapters, scenes, sceneSummaries, sceneHandoffs] = await Promise.all([
-      // Keep confirmed chapter-summary existence in this SQL read so permission
-      // and current scene-version validation both fit the six-query budget.
-      this.prisma.chapter.findMany({
-        where: { projectId, deletedAt: null },
-        select: { id: true, _count: { select: { summaries: { where: { projectId, canonStatus: 'confirmed', deletedAt: null } } } } },
-        orderBy: chapterOrderBy,
-      }),
+      // Scalar subqueries keep chapter pointers and the latest confirmed summary
+      // in one read; scene data remains owned by ScenesService.
+      this.prisma.$queryRaw<ChapterProgressRow[]>(Prisma.sql`
+        SELECT c.id,
+          (SELECT jsonb_build_object('id', v.id, 'createdAt', v."createdAt" AT TIME ZONE 'UTC')
+            FROM "ChapterVersion" v WHERE v.id = c."currentVersionId" AND v."chapterId" = c.id) AS "currentVersion",
+          (SELECT jsonb_build_object('versionId', s."chapterVersionId", 'updatedAt', s."updatedAt" AT TIME ZONE 'UTC')
+            FROM "ChapterSummary" s WHERE s."projectId" = ${projectId} AND s."chapterId" = c.id
+              AND s."canonStatus" = 'confirmed' AND s."deletedAt" IS NULL
+            ORDER BY s."createdAt" DESC, s.id DESC LIMIT 1) AS "latestConfirmedSummary"
+        FROM "Chapter" c WHERE c."projectId" = ${projectId} AND c."deletedAt" IS NULL
+        ORDER BY c."orderIndex" ASC, c."createdAt" ASC, c.id ASC
+      `),
       this.scenes.listProjectScenesForProgress(projectId),
       this.scenes.listConfirmedSummarySceneIds(projectId),
       this.scenes.listConfirmedHandoffSceneIds(projectId),
     ]);
     const versionIds = scenes.flatMap(scene => scene.currentVersionId ? [scene.currentVersionId] : []);
     const versions = versionIds.length ? await this.scenes.listActiveVersionPointers(projectId, versionIds) : [];
-    const validVersions = new Set(versions.map(version => `${version.chapterId}:${version.sceneId}:${version.id}`));
+    const validVersions = new Map(versions.map(version => [`${version.chapterId}:${version.sceneId}:${version.id}`, version]));
     const sceneSummaryIds = new Set(sceneSummaries.map(summary => summary.sceneId));
     const sceneHandoffIds = new Set(sceneHandoffs.map(handoff => handoff.sceneId));
+    const summariesByScene = new Map(sceneSummaries.map(summary => [`${summary.chapterId}:${summary.sceneId}`, summary]));
+    const handoffsByScene = new Map(sceneHandoffs.map(handoff => [`${handoff.chapterId}:${handoff.sceneId}`, handoff]));
     const scenesByChapter = new Map<string, typeof scenes>();
     for (const scene of scenes) {
       const group = scenesByChapter.get(scene.chapterId) ?? [];
@@ -191,14 +206,22 @@ export class ChaptersService {
     }
     return {
       items: chapters.map(chapter => {
-        const sceneItems = (scenesByChapter.get(chapter.id) ?? []).map(scene => ({
-          id: scene.id, orderIndex: scene.orderIndex, title: scene.title, currentVersionId: scene.currentVersionId,
-          hasValidCurrentVersion: Boolean(scene.currentVersionId && validVersions.has(`${chapter.id}:${scene.id}:${scene.currentVersionId}`)),
-          hasConfirmedSummary: sceneSummaryIds.has(scene.id),
-          hasConfirmedHandoff: sceneHandoffIds.has(scene.id),
-        }));
+        const sceneItems = (scenesByChapter.get(chapter.id) ?? []).map(scene => {
+          const currentVersion = scene.currentVersionId ? validVersions.get(`${chapter.id}:${scene.id}:${scene.currentVersionId}`) : null;
+          const summary = summariesByScene.get(`${chapter.id}:${scene.id}`);
+          const handoff = handoffsByScene.get(`${chapter.id}:${scene.id}`);
+          return {
+            id: scene.id, orderIndex: scene.orderIndex, title: scene.title, currentVersionId: scene.currentVersionId,
+            hasValidCurrentVersion: Boolean(currentVersion),
+            hasConfirmedSummary: sceneSummaryIds.has(scene.id),
+            hasConfirmedHandoff: sceneHandoffIds.has(scene.id),
+            isSummaryStale: isDerivedRecordStale(summary ? { versionId: summary.sceneVersionId, updatedAt: summary.updatedAt } : null, currentVersion),
+            isHandoffStale: isDerivedRecordStale(handoff ? { versionId: handoff.sceneVersionId, updatedAt: handoff.updatedAt } : null, currentVersion),
+          };
+        });
         return {
-          chapterId: chapter.id, hasConfirmedSummary: chapter._count.summaries > 0, sceneCount: sceneItems.length,
+          chapterId: chapter.id, hasConfirmedSummary: Boolean(chapter.latestConfirmedSummary), sceneCount: sceneItems.length,
+          isSummaryStale: isDerivedRecordStale(chapter.latestConfirmedSummary, chapter.currentVersion),
           currentVersionCount: sceneItems.filter(scene => scene.hasValidCurrentVersion).length,
           confirmedSummaryCount: sceneItems.filter(scene => scene.hasConfirmedSummary).length,
           confirmedHandoffCount: sceneItems.filter(scene => scene.hasConfirmedHandoff).length,
@@ -593,7 +616,7 @@ export class ChaptersService {
       chapter.currentVersionId ? this.prisma.chapterVersion.findFirst({ where: { id: chapter.currentVersionId, chapterId: chapter.id } }) : null,
       this.prisma.chapterVersion.findMany({ where: { chapterId: chapter.id }, orderBy: latestVersionOrderBy }),
       this.scenes.listChapterScenes(projectId, chapter.id),
-      this.prisma.chapterSummary.findMany({ where: { projectId, chapterId: chapter.id, deletedAt: null }, orderBy: latestVersionOrderBy }),
+      this.prisma.chapterSummary.findMany({ where: { projectId, chapterId: chapter.id, deletedAt: null }, orderBy: latestSummaryOrderBy }),
     ]);
     const latestSummary = summaries.find(summary => summary.canonStatus === 'confirmed') ?? null;
     const currentSummary = chapter.currentVersionId
@@ -607,6 +630,10 @@ export class ChaptersService {
       scenes,
       summaries,
       latestSummary,
+      latestConfirmedSummary: latestSummary,
+      summaryStale: isDerivedRecordStale(
+        latestSummary ? { versionId: latestSummary.chapterVersionId, updatedAt: latestSummary.updatedAt } : null, currentVersion,
+      ),
       currentSummary: currentSummary ?? latestSummary,
       stats: {
         currentWordCount: currentVersion ? this.countWords(currentVersion.content) : 0,

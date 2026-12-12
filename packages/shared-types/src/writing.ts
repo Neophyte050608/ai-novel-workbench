@@ -1,4 +1,16 @@
 import type { CanonStatus, OptionalText, RecordDates, SourceRecord, SubResourceBase } from './common';
+/** Nonblank version identity takes precedence over safe legacy timestamp fallback. */
+export function isDerivedRecordStale(
+  record: { versionId?: string | null; updatedAt?: string | Date | null } | null | undefined,
+  currentVersion: { id: string; createdAt?: string | Date | null } | null | undefined,
+): boolean {
+  if (!record || !currentVersion) return false;
+  if (typeof record.versionId === 'string' && record.versionId.trim().length > 0) return record.versionId !== currentVersion.id;
+  const timestamp = (value: string | Date | null | undefined) =>
+    value instanceof Date ? value.getTime() : typeof value === 'string' ? Date.parse(value) : NaN;
+  const updatedAt = timestamp(record.updatedAt), createdAt = timestamp(currentVersion.createdAt);
+  return Number.isFinite(updatedAt) && Number.isFinite(createdAt) && createdAt > updatedAt;
+}
 
 export interface VolumeLite {
   id: string;
@@ -17,10 +29,12 @@ export interface ChapterProgressSceneItem {
   hasValidCurrentVersion: boolean;
   hasConfirmedSummary: boolean;
   hasConfirmedHandoff: boolean;
+  isSummaryStale?: boolean; isHandoffStale?: boolean;
 }
 export interface ChapterProgressItem {
   chapterId: string;
   hasConfirmedSummary: boolean;
+  isSummaryStale?: boolean;
   sceneCount: number;
   currentVersionCount: number;
   confirmedSummaryCount: number;
@@ -53,6 +67,7 @@ export interface ChapterProfile<TDate = string> {
   summaries: ChapterSummary<TDate>[];
   latestSummary?: ChapterSummary<TDate> | null;
   currentSummary?: ChapterSummary<TDate> | null;
+  latestConfirmedSummary?: ChapterSummary<TDate> | null; summaryStale?: boolean;
   stats: { currentWordCount: number; versionCount: number; sceneCount: number; summaryCount: number };
   readiness: { hasCurrentVersion: boolean; canAssembleFromScenes: boolean };
 }
@@ -137,6 +152,7 @@ export interface SceneProfile<TDate = string> {
   currentVersion?: SceneVersion<TDate> | null;
   latestSummary?: SceneSummary<TDate> | null;
   latestHandoff?: SceneHandoff<TDate> | null;
+  summaryStale?: boolean; handoffStale?: boolean;
   povCharacter?: Record<string, unknown> | null;
   primaryLocation?: Record<string, unknown> | null;
   readiness?: SceneReadiness;

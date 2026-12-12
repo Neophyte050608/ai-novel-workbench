@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type Scene, type ScenePlan, type SceneVersion, type SceneSummary, type SceneHandoff } from '@prisma/client';
+import { isDerivedRecordStale } from '@ai-novel/shared-types';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateSceneDto } from './dto/create-scene.dto';
 import { UpdateSceneDto } from './dto/update-scene.dto';
@@ -18,6 +19,7 @@ import { lockChapter, lockProject, lockScene } from '../../infrastructure/prisma
 const sceneOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 const childOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 const latestOrderBy = [{ createdAt: 'desc' as const }];
+const latestDerivedOrderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
 const sceneStatuses = new Set(['planned', 'writing', 'reviewing', 'done']);
 
 type SceneData = Omit<UpdateSceneDto, never>;
@@ -164,20 +166,26 @@ export class ScenesService {
 
   listConfirmedSummarySceneIds(projectId: string) {
     return this.prisma.sceneSummary.findMany({
-      where: { projectId, canonStatus: 'confirmed', deletedAt: null }, select: { sceneId: true }, distinct: ['sceneId'],
+      where: { projectId, canonStatus: 'confirmed', deletedAt: null },
+      select: { chapterId: true, sceneId: true, sceneVersionId: true, updatedAt: true },
+      orderBy: latestDerivedOrderBy,
+      distinct: ['chapterId', 'sceneId'],
     });
   }
 
   listConfirmedHandoffSceneIds(projectId: string) {
     return this.prisma.sceneHandoff.findMany({
-      where: { projectId, canonStatus: 'confirmed', deletedAt: null }, select: { sceneId: true }, distinct: ['sceneId'],
+      where: { projectId, canonStatus: 'confirmed', deletedAt: null },
+      select: { chapterId: true, sceneId: true, sceneVersionId: true, updatedAt: true },
+      orderBy: latestDerivedOrderBy,
+      distinct: ['chapterId', 'sceneId'],
     });
   }
 
   async listActiveVersionPointers(projectId: string, versionIds: string[]) {
     if (!versionIds.length) return [];
     return this.prisma.sceneVersion.findMany({
-      where: { projectId, id: { in: versionIds }, deletedAt: null }, select: { id: true, sceneId: true, chapterId: true },
+      where: { projectId, id: { in: versionIds }, deletedAt: null }, select: { id: true, sceneId: true, chapterId: true, createdAt: true },
     });
   }
 
@@ -346,8 +354,8 @@ export class ScenesService {
       scene.currentVersionId
         ? this.prisma.sceneVersion.findFirst({ where: { id: scene.currentVersionId, projectId, chapterId: scene.chapterId, sceneId: scene.id, deletedAt: null } })
         : null,
-      this.prisma.sceneSummary.findFirst({ where: { projectId, sceneId: scene.id, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestOrderBy }),
-      this.prisma.sceneHandoff.findFirst({ where: { projectId, sceneId: scene.id, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestOrderBy }),
+      this.prisma.sceneSummary.findFirst({ where: { projectId, chapterId: scene.chapterId, sceneId: scene.id, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestDerivedOrderBy }),
+      this.prisma.sceneHandoff.findFirst({ where: { projectId, chapterId: scene.chapterId, sceneId: scene.id, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestDerivedOrderBy }),
       scene.povCharacterId ? this.prisma.character.findFirst({ where: { id: scene.povCharacterId, projectId, deletedAt: null } }) : null,
       scene.primaryLocationId ? this.prisma.location.findFirst({ where: { id: scene.primaryLocationId, projectId, deletedAt: null } }) : null,
       this.prisma.scene.findFirst({
@@ -361,15 +369,23 @@ export class ScenesService {
       ? await this.prisma.sceneHandoff.findFirst({ where: { projectId, sceneId: previousScene.id, canonStatus: 'confirmed', deletedAt: null }, orderBy: latestOrderBy })
       : null;
 
+    const summaryStale = isDerivedRecordStale(
+      latestSummary ? { versionId: latestSummary.sceneVersionId, updatedAt: latestSummary.updatedAt } : null, currentVersion,
+    );
+    const handoffStale = isDerivedRecordStale(
+      latestHandoff ? { versionId: latestHandoff.sceneVersionId, updatedAt: latestHandoff.updatedAt } : null, currentVersion,
+    );
     return {
       scene,
       currentPlan,
       currentVersion,
       latestSummary,
       latestHandoff,
+      summaryStale,
+      handoffStale,
       povCharacter,
       primaryLocation,
-      readiness: this.buildReadiness(scene, currentPlan, latestSummary, latestHandoff, povCharacter, primaryLocation, previousScene, previousHandoff),
+      readiness: this.buildReadiness(scene, currentPlan, latestSummary, latestHandoff, povCharacter, primaryLocation, previousScene, previousHandoff, summaryStale, handoffStale),
     };
   }
 
@@ -994,6 +1010,8 @@ export class ScenesService {
     primaryLocation: unknown,
     previousScene: unknown,
     previousHandoff: unknown,
+    summaryStale: boolean,
+    handoffStale: boolean,
   ) {
     const items: ReadinessItem[] = [
       { key: 'povCharacter', ready: Boolean(povCharacter), message: 'Scene should have a valid POV character.' },
@@ -1011,6 +1029,8 @@ export class ScenesService {
     const contextWarnings = [
       ...(latestSummary ? [] : ['Scene has no confirmed summary available for context.']),
       ...(latestHandoff ? [] : ['Scene has no confirmed handoff available for context.']),
+      ...(summaryStale ? ['Scene confirmed summary is outdated for the current text version.'] : []),
+      ...(handoffStale ? ['Scene confirmed handoff is outdated for the current text version.'] : []),
     ];
     return {
       ready: missing.length === 0,
