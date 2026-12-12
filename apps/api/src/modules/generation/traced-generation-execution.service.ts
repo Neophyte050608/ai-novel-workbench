@@ -149,6 +149,10 @@ export class TracedGenerationExecutionService {
         throw new BadRequestException({
           error: 'OUTPUT_TRUNCATED',
           message: '模型输出达到长度上限，方案未完整生成。请重试或缩小本次生成范围。',
+          details: {
+            maxTokens: input.maxTokens,
+            ...(result.tokenUsage?.completionTokens !== undefined ? { completionTokens: result.tokenUsage.completionTokens } : {}),
+          },
         });
       }
       failureCode = 'parse_error';
@@ -227,7 +231,7 @@ export class TracedGenerationExecutionService {
               failedProgress = await this.progress.write(tx, { ...state, status: 'failed', text: rawOutputText, error: failure.message });
               rawOutputText = failedProgress.text;
             }
-            await tx.generationTask.update({ where: { id: task.id }, data: { status: 'failed', error: failure, finishedAt } });
+            await tx.generationTask.update({ where: { id: task.id }, data: { status: 'failed', error: failure, finishedAt, tokenUsage: usage } });
             if (attemptId) {
               await tx.generationTaskAttempt.update({
                 where: { id: attemptId }, data: { status: 'failed', error: failure, rawOutputText, tokenUsage: usage, endedAt: finishedAt },

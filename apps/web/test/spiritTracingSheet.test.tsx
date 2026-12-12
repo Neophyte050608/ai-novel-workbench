@@ -40,8 +40,8 @@ const bus = await import('../src/shared/book-spirit/bookSpiritBus');
 const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); bus.resetBookSpiritBusForTests(); window.localStorage.clear(); globalThis.fetch = originalFetch; });
 
-test('co-writing coordinates stay inside the viewport with space reserved for footer actions', async () => {
-  const { resolveBookSpiritCoWritingPosition } = await import('../src/shared/book-spirit/bookSpiritCoWritingModel');
+test('co-writing coordinates dock outside the sheet on desktop and stay inside narrow viewports', async () => {
+  const { resolveBookSpiritCoWritingPosition, resolveBookSpiritCoWritingSize } = await import('../src/shared/book-spirit/bookSpiritCoWritingModel');
   for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 640 }, { width: 320, height: 240 }]) {
     const size = { width: 90, height: 120 };
     const position = resolveBookSpiritCoWritingPosition(
@@ -51,10 +51,17 @@ test('co-writing coordinates stay inside the viewport with space reserved for fo
     assert.ok(position.x + size.width <= viewport.width - 12);
     assert.ok(position.y + size.height <= viewport.height - 12);
   }
-  assert.deepEqual(resolveBookSpiritCoWritingPosition(
-    { left: 230, top: 70, width: 980, height: 740 },
-    { width: 184, height: 228 }, { width: 1440, height: 900 },
-  ), { x: 1026, y: 590 });
+  const desktopSheet = { left: 230, top: 70, width: 980, height: 740 };
+  const desktopPos = resolveBookSpiritCoWritingPosition(desktopSheet, { width: 184, height: 228 }, { width: 1440, height: 900 });
+  assert.deepEqual(desktopPos, { x: 1222, y: 590 });
+  assert.ok(desktopPos.x >= desktopSheet.left + desktopSheet.width + 12);
+
+  const laptopSheet = { left: 150, top: 56, width: 980, height: 688 };
+  const laptopSize = resolveBookSpiritCoWritingSize(laptopSheet, { width: 184, height: 228, scale: 1 }, { width: 1280, height: 800 });
+  const laptopPos = resolveBookSpiritCoWritingPosition(laptopSheet, laptopSize, { width: 1280, height: 800 });
+  assert.equal(laptopSize.width, 126);
+  assert.ok(laptopPos.x >= laptopSheet.left + laptopSheet.width + 12);
+  assert.ok(laptopPos.x + laptopSize.width <= 1280 - 12);
 });
 
 test('co-writing bus keeps project scope and restores the previous sheet when the top sheet unmounts', () => {
@@ -242,6 +249,60 @@ test('edited planning drafts still save before applying selected indexes through
   assert.deepEqual(requests[1]?.body, { selectedIndexes: [0] });
   const payload = requests[0]?.body?.payload as { volumes: Array<{ title: string }> };
   assert.equal(payload.volumes[0].title, '作者改过的卷名');
+});
+
+test('planning batch review uses indexed focus, overview reading mode, and a single ribbon feedback entry', async () => {
+  const { PlanningAiDialog } = await import('../src/features/planning/PlanningAiDialog');
+  const draft: GeneratedDraft = {
+    id: 'd-vol-batch', projectId: 'p1', targetType: 'volumes', targetId: 'p1',
+    draftType: 'create', status: 'pending',
+    payload: {
+      volumes: [
+        { title: '第一卷 潮起', goal: '开局立意', summary: '主角入港。' },
+        { title: '第二卷 暗涌', goal: '冲突升级', summary: '线索收束。' },
+        { title: '第三卷 决潮', goal: '高潮对决', summary: '终局揭晓。' },
+      ],
+    },
+    createdAt: '', updatedAt: '',
+  };
+  const writes: Array<{ url: string; body: Record<string, unknown> }> = [];
+  globalThis.fetch = (async (input, init) => {
+    const url = String(input);
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (!url.endsWith('/context')) writes.push({ url, body });
+    return new Response(JSON.stringify(url.endsWith('/context') ? { payload: {} } : url.endsWith('/stream')
+      ? { taskId: 'vol-task' } : { ...draft, payload: body.payload ?? draft.payload, feedback: body.feedback }), { status: 200 });
+  }) as typeof fetch;
+
+  render(<PlanningAiDialog visible mode="volumes" projectId="p1" existingVolumeCount={0} existingPlanCount={0}
+    pendingDraft={draft} onClose={() => undefined} onDraftsChanged={async () => undefined} onApplied={async () => undefined} />);
+
+  // Only one volume editor is mounted at a time (no vertical waterfall of stacked forms)
+  assert.ok(screen.getByDisplayValue('第一卷 潮起'));
+  assert.equal(screen.queryByDisplayValue('第二卷 暗涌'), null);
+  assert.equal(screen.queryByRole('button', { name: '按反馈重新生成' }), null);
+
+  // Switch via index strip / next button
+  fireEvent.click(screen.getByRole('button', { name: '下一卷' }));
+  assert.ok(screen.getByDisplayValue('第二卷 暗涌'));
+  assert.equal(screen.queryByDisplayValue('第一卷 潮起'), null);
+
+  // Switch to read-only overview mode and jump directly to volume 3
+  fireEvent.click(screen.getByRole('button', { name: '总览全卷' }));
+  assert.equal(screen.queryByDisplayValue('第二卷 暗涌'), null);
+  assert.ok(screen.getByText('主角入港。'));
+  assert.ok(screen.getByText('终局揭晓。'));
+  fireEvent.click(screen.getAllByRole('button', { name: '细修此卷' })[2]);
+  assert.ok(screen.getByDisplayValue('第三卷 决潮'));
+
+  // Single top ribbon feedback entry saves edits and regenerates
+  fireEvent.change(screen.getByDisplayValue('第三卷 决潮'), { target: { value: '第三卷 潮落' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '修改意见' }), { target: { value: '拉大第二卷和第三卷矛盾' } });
+  fireEvent.click(screen.getByRole('button', { name: '按意见重拟' }));
+  await waitFor(() => assert.equal(writes.length, 2));
+  assert.equal((writes[0].body.payload as { volumes: Array<{ title: string }> }).volumes[2].title, '第三卷 潮落');
+  assert.equal(writes[1].body.sourceDraftId, 'd-vol-batch');
+  assert.equal(writes[1].body.feedback, '拉大第二卷和第三卷矛盾');
 });
 
 test('chapter feedback regeneration saves edited prose before using the same draft as its source', async () => {

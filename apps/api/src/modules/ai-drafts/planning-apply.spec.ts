@@ -52,6 +52,13 @@ function createPlanningPrismaStub() {
     },
   ];
   const drafts: Row[] = [];
+  const tasks: Row[] = [];
+  const attempts: Row[] = [];
+  const chapters: Row[] = [
+    { id: 'ch-linked', projectId: 'proj-1', title: '第一章', status: 'writing', deletedAt: null, currentVersionId: null, createdAt: new Date('2026-12-01T00:00:00Z'), updatedAt: new Date('2026-12-01T00:00:00Z') },
+  ];
+  const chapterVersions: Row[] = [];
+  const chapterSummaries: Row[] = [];
 
   function matches(row: Row, where: Row = {}) {
     return Object.entries(where).every(([key, value]) => {
@@ -118,9 +125,39 @@ function createPlanningPrismaStub() {
         return row;
       },
     },
+    generationTask: {
+      findFirst: async ({ where }: Row) => tasks.find((t) => matches(t, where)) ?? null,
+    },
+    generationTaskAttempt: {
+      findFirst: async ({ where }: Row) => attempts.find((a) => matches(a, where)) ?? null,
+    },
+    chapter: {
+      findFirst: async ({ where }: Row) => chapters.find((c) => matches(c, where)) ?? null,
+      update: async ({ where, data }: Row) => {
+        const row = chapters.find((c) => c.id === where.id);
+        Object.assign(row!, data, { updatedAt: new Date() });
+        return row;
+      },
+    },
+    chapterVersion: {
+      findFirst: async ({ where, orderBy }: Row) => sortByOrder(chapterVersions.filter((v) => matches(v, where)), orderBy)[0] ?? null,
+      create: async ({ data }: Row) => {
+        const row = { id: `ch-ver-${seq++}`, deletedAt: null, createdAt: new Date(), updatedAt: new Date(), ...data };
+        chapterVersions.push(row);
+        return row;
+      },
+    },
+    chapterSummary: {
+      findFirst: async ({ where, orderBy }: Row) => sortByOrder(chapterSummaries.filter((s) => matches(s, where)), orderBy)[0] ?? null,
+      create: async ({ data }: Row) => {
+        const row = { id: `ch-sum-${seq++}`, deletedAt: null, createdAt: new Date(), updatedAt: new Date(), ...data };
+        chapterSummaries.push(row);
+        return row;
+      },
+    },
   };
 
-  return { prisma, volumes, plans, drafts };
+  return { prisma, volumes, plans, drafts, tasks, attempts, chapters, chapterVersions, chapterSummaries };
 }
 
 test('applyDraft for volumes appends selected volumes after existing orderIndex and rejects invalid indexes', async () => {
@@ -220,4 +257,104 @@ test('applyDraft for chapter_plan updates only writable content fields and rejec
     payload: { title: '不应生效' },
   });
   await assert.rejects(() => service.applyDraft('proj-1', archivedDraft.id), BadRequestException);
+});
+
+test('applyDraft accepts traced planning and chapter drafts with sourceAttemptId and no sceneId', async () => {
+  const { prisma, volumes, plans, drafts, tasks, attempts, chapterVersions, chapterSummaries } = createPlanningPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+
+  const registerTracedDraft = (spec: {
+    id: string;
+    taskType: string;
+    targetType: string;
+    targetId: string;
+    chapterId?: string | null;
+    input?: Row;
+    payload: Row;
+  }) => {
+    const taskId = `task-${spec.id}`;
+    const attemptId = `att-${spec.id}`;
+    tasks.push({
+      id: taskId,
+      projectId: 'proj-1',
+      type: spec.taskType,
+      status: 'succeeded',
+      inputFrozenAt: new Date('2026-12-12T00:00:00Z'),
+      chapterId: spec.chapterId ?? null,
+      sceneId: null,
+      input: spec.input ?? {},
+    });
+    attempts.push({ id: attemptId, taskId, projectId: 'proj-1', status: 'succeeded' });
+    drafts.push({
+      id: spec.id,
+      projectId: 'proj-1',
+      targetType: spec.targetType,
+      targetId: spec.targetId,
+      draftType: spec.taskType,
+      payload: spec.payload,
+      status: 'pending',
+      sourceTaskId: taskId,
+      sourceAttemptId: attemptId,
+      outputIndex: 0,
+      generationMetadata: {},
+      deletedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  };
+
+  registerTracedDraft({
+    id: 'traced-volumes',
+    taskType: 'generateVolumes',
+    targetType: 'volumes',
+    targetId: 'proj-1',
+    payload: { volumes: [{ title: '第一卷 启程', goal: '破局', summary: '概览' }] },
+  });
+  registerTracedDraft({
+    id: 'traced-plans',
+    taskType: 'generateChapterPlans',
+    targetType: 'chapter_plans',
+    targetId: 'vol-existing',
+    input: { request: { volumeId: 'vol-existing' } },
+    payload: { volumeId: 'vol-existing', plans: [{ title: '第一章 开篇', goal: '立意' }] },
+  });
+  registerTracedDraft({
+    id: 'traced-plan',
+    taskType: 'generateChapterPlan',
+    targetType: 'chapter_plan',
+    targetId: 'plan-existing',
+    input: { request: { planId: 'plan-existing' } },
+    payload: { title: '补写后的计划', goal: '更清晰的目标' },
+  });
+  registerTracedDraft({
+    id: 'traced-ch-ver',
+    taskType: 'generateChapter',
+    targetType: 'chapter_version',
+    targetId: 'ch-linked',
+    chapterId: 'ch-linked',
+    payload: { content: '正文内容' },
+  });
+  registerTracedDraft({
+    id: 'traced-ch-sum',
+    taskType: 'summarizeChapter',
+    targetType: 'chapter_summary',
+    targetId: 'ch-linked',
+    chapterId: 'ch-linked',
+    payload: { summary: '章节摘要' },
+  });
+
+  assert.equal((await service.applyDraft('proj-1', 'traced-volumes', { selectedIndexes: [0] })).status, 'applied');
+  assert.equal(volumes.some((v) => v.title === '第一卷 启程'), true);
+
+  assert.equal((await service.applyDraft('proj-1', 'traced-plans', { selectedIndexes: [0] })).status, 'applied');
+  assert.equal(plans.some((p) => p.title === '第一章 开篇'), true);
+
+  assert.equal((await service.applyDraft('proj-1', 'traced-plan')).status, 'applied');
+  assert.equal(plans.find((p) => p.id === 'plan-existing')?.title, '补写后的计划');
+
+  assert.equal((await service.applyDraft('proj-1', 'traced-ch-ver', { activate: true })).status, 'applied');
+  assert.equal(chapterVersions.length, 1);
+
+  assert.equal((await service.applyDraft('proj-1', 'traced-ch-sum')).status, 'applied');
+  assert.equal(chapterSummaries.length, 1);
 });

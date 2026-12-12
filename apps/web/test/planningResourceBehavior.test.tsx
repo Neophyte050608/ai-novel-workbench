@@ -380,6 +380,63 @@ test('source disclosure preserves distinct source types and clearly identifies c
   assert.equal(view.container.querySelectorAll('li').length, 2);
 });
 
+test('source board supports category stamp filtering, relationship link slips, and bookmark wall spotlight', () => {
+  const longBio = '主角 · 嘴贫、算得精、认死理；对每一平米的用途有近乎偏执的专业直觉，穷怕了所以习惯性先压缩自己，心里把账算得极清。';
+  const sources = [
+    { id: 'project:p1', kind: '小说卷宗', name: '方寸返现', note: '八平米隔断房里的空间返现故事。' },
+    { id: 'character:c1', kind: '人物', name: '陈默', note: longBio },
+    { id: 'character:c2', kind: '人物', name: '陆维亭', note: '对手 · 表面温文克制，实则精于算计。' },
+    { id: 'relationship:r1', kind: '人物关系', name: '陈默 ↔ 陆维亭 · 商业死敌（敌对）', note: '两人在拆迁补偿方案上针锋相对。' },
+  ];
+  const view = render(<GenerationSources sources={sources} />);
+  fireEvent.click(view.container.querySelector('summary')!);
+
+  assert.equal(view.container.querySelectorAll('li').length, 4);
+  assert.ok(view.container.querySelector('[data-archetype="anchor"]'));
+  assert.ok(view.container.querySelector('.generation-source-thread__tag'));
+  assert.ok(screen.getByText('商业死敌（敌对）'));
+
+  // Filter to relationships only
+  fireEvent.click(screen.getByRole('button', { name: /人物关系/ }));
+  assert.equal(view.container.querySelectorAll('li').length, 1);
+
+  // Switch back to all and unfold long slip
+  fireEvent.click(screen.getByRole('button', { name: /全部/ }));
+  assert.equal(view.container.querySelectorAll('li').length, 4);
+  const expandBtn = screen.getByRole('button', { name: '展读' });
+  fireEvent.click(expandBtn);
+  assert.equal(screen.getByRole('button', { name: '收起' }).getAttribute('aria-expanded'), 'true');
+
+  // Switch to bookmark wall + spotlight stepper
+  fireEvent.click(screen.getByRole('button', { name: '书签墙' }));
+  const spotlight = screen.getByRole('region', { name: '当前选中资料详情' });
+  assert.match(spotlight.textContent ?? '', /方寸返现/);
+  fireEvent.click(screen.getByRole('button', { name: '下一项参考资料' }));
+  assert.match(spotlight.textContent ?? '', /陈默/);
+});
+
+test('source board folds large sets progressively instead of nesting scrollboxes, and page scrollMode avoids inner scroll controls', () => {
+  const manySources = [
+    { id: 'project:p1', kind: '小说卷宗', name: '方寸返现', note: '主线设定。' },
+    ...Array.from({ length: 11 }, (_, idx) => ({
+      id: `relationship:r${idx + 1}`, kind: '人物关系',
+      name: `角色${idx + 1} ↔ 陈默 · 同盟`, note: `第 ${idx + 1} 条已确认关系说明。`,
+    })),
+  ];
+  const view = render(<GenerationSources sources={manySources} />);
+  fireEvent.click(view.container.querySelector('summary')!);
+  assert.equal(view.container.querySelectorAll('li').length, 9);
+  fireEvent.click(screen.getByRole('button', { name: /展开其余 3 项参考资料/ }));
+  assert.equal(view.container.querySelectorAll('li').length, 12);
+  fireEvent.click(screen.getByRole('button', { name: /收起部分纸笺/ }));
+  assert.equal(view.container.querySelectorAll('li').length, 9);
+
+  const pagePreview = render(<StreamingPreview title="地点建议" taskId="p1" status="failed" hasText scrollMode="page"
+    groups={[{ fields: [{ label: '环境', value: '城中村临街第一排。' }] }]} />);
+  assert.equal(pagePreview.container.querySelector('.streaming-preview')?.getAttribute('data-scroll-mode'), 'page');
+  assert.ok(screen.getByText('内容已保留，随页面继续浏览'));
+});
+
 test('generation preview stops following when the author scrolls up and resumes on request', () => {
   const groups = [{ fields: [{ label: '简介', value: '正文' }] }];
   const view = render(<StreamingPreview title="方案" taskId="one" status="running" hasText groups={groups} />);

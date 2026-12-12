@@ -114,6 +114,7 @@ export function StoryPreparationWorkspace({ project, onOpenDossier, onOpenStage,
           <Button size="small" disabled={Boolean(state.busy)} onClick={() => void state.retry()}>重试加载</Button></div> : null}
         {state.notice ? <p className="preparation-desk-notice" role="status">{state.notice}</p> : null}
         {streamPreview ? <StreamingPreview title={`${kindLabels[state.kind]}建议`} status={state.stream.progress?.status ?? 'pending'}
+          scrollMode="page"
           startedAt={state.stream.progress?.startedAt} hasText={Boolean(state.stream.progress?.text)} connecting={state.stream.connecting}
           taskId={state.stream.progress?.taskId} error={state.error} stopping={state.stream.stopping}
           onStop={state.stream.active && state.stream.progress ? state.stream.stop : undefined} onReturn={state.stream.dismiss}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import {
   BOOK_SPIRIT_FALLBACK_URL,
   BOOK_SPIRIT_MODEL_URL,
@@ -42,7 +42,7 @@ const MOOD_MOTION_GROUP: Record<BookSpiritLive2DMood, string> = {
   happy: 'Happy',
 };
 
-export function BookSpiritLive2DStage({
+export const BookSpiritLive2DStage = memo(function BookSpiritLive2DStage({
   mood,
   happyToken = 0,
   width = 184,
@@ -99,7 +99,7 @@ export function BookSpiritLive2DStage({
     window.addEventListener('pointerup', measure);
 
     const handlePointerMove = (event: PointerEvent) => {
-      if (!model || !hostRef.current || document.hidden) return;
+      if (!model || !hostRef.current || document.hidden || event.buttons !== 0) return;
       pointer = { x: event.clientX, y: event.clientY };
       if (rafGaze) return;
       rafGaze = window.requestAnimationFrame(() => {
@@ -140,7 +140,7 @@ export function BookSpiritLive2DStage({
           antialias: true,
           autoDensity: true,
           resolution: dpr,
-          preserveDrawingBuffer: false,
+          preserveDrawingBuffer: true,
         });
         app = pixiApp;
 
@@ -236,8 +236,6 @@ export function BookSpiritLive2DStage({
       <canvas
         ref={canvasRef}
         className="spirit-live2d-stage__canvas"
-        width={width}
-        height={height}
       />
       {status !== 'ready' ? (
         <img
@@ -249,4 +247,4 @@ export function BookSpiritLive2DStage({
       ) : null}
     </div>
   );
-}
+});

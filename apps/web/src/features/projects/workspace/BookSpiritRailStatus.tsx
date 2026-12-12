@@ -25,7 +25,7 @@ export function BookSpiritRailStatus({ projectId, onSectionChange, ...shell }: O
     <WorkbenchShell {...shell} companion={<div className="spirit-workbench-spirit-lite paper-toolbar--center" data-book-spirit-trigger="true">
       <button type="button" className="spirit-workbench-spirit-lite__call paper-toolbar--center paper-list-item" aria-expanded={open} onClick={() => setOpen(value => !value)}>
         <span className="spirit-workbench-spirit-lite__dot" aria-hidden="true" />
-        <span className="spirit-workbench-spirit-lite__copy"><strong>案头书灵 · Ctrl+K</strong><small>{label} · {pending} 笺待审</small></span>
+        <span className="spirit-workbench-spirit-lite__copy"><strong>案头书灵 · Ctrl+K</strong><small>{pending > 0 ? `${label} · ${pending} 笺待审` : label}</small></span>
       </button>
       <Button theme="borderless" size="small" onClick={() => setHomeToken(value => value + 1)}>归位</Button>
     </div>} />

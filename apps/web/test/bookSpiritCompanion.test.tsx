@@ -738,3 +738,74 @@ test('co-writing temporarily moves a minimized companion and returns to its save
   assert.equal(dock.style.top, '80px');
   assert.ok(screen.getByRole('button', { name: '展开书灵灵签' }));
 });
+
+test('story_cast catalog drafts do not trigger pending draft reminders or badges', async () => {
+  const drafts = [
+    makeDraft({ id: 'cast-1', targetType: 'story_cast', payload: { cast: [{ key: 'c1', name: '陈默' }] } }),
+    makeDraft({ id: 'cast-2', targetType: 'story_cast', payload: { cast: [{ key: 'c2', name: '林小满' }] } }),
+  ];
+  globalThis.fetch = (async () => Response.json(drafts)) as typeof fetch;
+  const counts: number[] = [];
+  function Harness() {
+    const [open, setOpen] = React.useState(false);
+    return <BookSpiritDeskCompanion projectId="proj-1" activeSection="preparation" open={open}
+      onOpenChange={setOpen} onPendingCountChange={(count) => counts.push(count)}
+      onNavigateAndDispatch={() => undefined} />;
+  }
+  const { container } = render(<Harness />);
+  await waitFor(() => assert.equal(counts.at(-1), 0));
+  assert.equal(container.querySelector('.spirit-desk-dock')?.getAttribute('data-book-spirit-mood'), 'idle');
+  assert.equal(screen.queryByText(/笺待审/), null);
+  fireEvent.click(screen.getByRole('button', { name: '唤醒书灵灵签' }));
+  assert.equal(screen.queryByText(/全书待审灵签/), null);
+  assert.equal(screen.queryByText(/待审 2/), null);
+});
+
+test('left-docked Book Spirit clears desktop workbench rail and orbit stays clear of the avatar and bottom dock', () => {
+  const leftDocked = model.resolveDockedBookSpiritPosition('left', { width: 184, height: 228 }, { width: 1440, height: 900 }, 240);
+  assert.equal(leftDocked.x, 254);
+  const orbit = model.resolveBookSpiritOrbitPlacement(
+    { left: 254, top: 652, width: 184, height: 228 },
+    { width: 1440, height: 900 },
+    { width: 316, height: 320 },
+  );
+  assert.equal(orbit.horizontal, 'right');
+  assert.ok(orbit.left >= 254 + 184 + 6);
+  assert.ok(orbit.top + orbit.maxHeight <= 652 + Math.round(228 * 0.48));
+});
+
+test('drag release avoids glide snap-back, drop sense stays outside transformed dock, and side flip glides', async () => {
+  const { spiritDropAttributes } = await import('../src/shared/book-spirit/bookSpiritDrop');
+  globalThis.fetch = (async () => Response.json([])) as typeof fetch;
+  const target = document.createElement('section');
+  for (const [key, value] of Object.entries(spiritDropAttributes('proj-1', 'dossier-field', '润色简介', {
+    section: 'info', action: 'dossier-field', fieldKey: 'summary',
+  }))) target.setAttribute(key, value);
+  document.body.append(target);
+  const previous = document.elementsFromPoint;
+  document.elementsFromPoint = () => [target];
+  try {
+    const { container } = render(<BookSpiritDeskCompanion projectId="proj-1" activeSection="info" open={false}
+      onOpenChange={() => undefined} onNavigateAndDispatch={() => undefined} />);
+    const dock = container.querySelector('.spirit-desk-dock') as HTMLElement;
+    dock.getBoundingClientRect = () => new window.DOMRect(400, 300, 184, 228);
+    const stage = screen.getByRole('button', { name: '唤醒书灵灵签' });
+    fireEvent.pointerDown(stage, { button: 0, clientX: 440, clientY: 340 });
+    fireEvent.pointerMove(window, { clientX: 520, clientY: 420 });
+    await waitFor(() => assert.ok(screen.getByText('松手 · 润色简介')));
+    const sense = screen.getByText('松手 · 润色简介');
+    assert.equal(dock.contains(sense), false);
+    document.elementsFromPoint = () => [];
+    fireEvent.pointerUp(window, { clientX: 520, clientY: 420 });
+    assert.equal(dock.classList.contains('is-gliding'), false);
+    assert.equal(dock.style.transform, '');
+    assert.equal(dock.style.left, '480px');
+    assert.equal(dock.style.top, '380px');
+    fireEvent.click(screen.getByRole('button', { name: '移到右下角' }));
+    assert.equal(dock.classList.contains('is-gliding'), true);
+  } finally {
+    document.elementsFromPoint = previous;
+    target.remove();
+  }
+});
+

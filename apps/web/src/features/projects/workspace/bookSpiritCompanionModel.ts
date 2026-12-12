@@ -8,13 +8,17 @@ import { listAiDrafts } from '../../ai-drafts/api';
 import { getActiveBookSpiritStreamCount, getBookSpiritContext, subscribeBookSpiritActivity, subscribeBookSpiritContext } from '../../../shared/book-spirit/bookSpiritBus';
 import type { BookSpiritLive2DMood } from '../../../shared/ui/book-spirit/BookSpiritLive2DStage';
 
+export function isReviewablePendingDraft(draft: GeneratedDraft): boolean {
+  return draft.status === 'pending' && draft.targetType !== 'story_cast';
+}
+
 export function useBookSpiritActivity({ projectId, activeSection, open, streaming, onPendingCountChange, onMoodChange }: {
   projectId: string; activeSection: WorkspaceSection; open: boolean; streaming?: boolean;
   onPendingCountChange?: (count: number) => void; onMoodChange?: (mood: BookSpiritLive2DMood) => void;
 }) {
   const client = useQueryClient();
   const query = useQuery({ queryKey: queryKeys.aiDrafts(projectId), queryFn: () => listAiDrafts(projectId, { status: 'pending' }) });
-  const pendingDrafts = useMemo(() => query.data ?? [], [query.data]);
+  const pendingDrafts = useMemo(() => (query.data ?? []).filter(isReviewablePendingDraft), [query.data]);
   const [whisper, setWhisper] = useState<{ text: string; draft?: PendingDraftSummary } | null>(null);
   const [context, setContext] = useState<BookSpiritContextSnapshot | undefined>(() => getBookSpiritContext(projectId));
   const [activeStreams, setActiveStreams] = useState(() => getActiveBookSpiritStreamCount());
@@ -28,7 +32,7 @@ export function useBookSpiritActivity({ projectId, activeSection, open, streamin
     await client.invalidateQueries({ queryKey: queryKeys.aiDrafts(projectId), exact: true });
   }, [client, projectId]);
   useEffect(() => {
-    const items = query.data?.filter(draft => draft.projectId === projectId && draft.status === 'pending') ?? [];
+    const items = query.data?.filter((draft) => draft.projectId === projectId && isReviewablePendingDraft(draft)) ?? [];
     const added = items.find(draft => !previous.current.some(item => item.id === draft.id));
     previous.current = items;
     onPendingCountChange?.(items.length);
@@ -134,11 +138,11 @@ export function resolveBookSpiritOrbitPlacement(
   const horizontal = anchor.left + anchor.width / 2 < viewport.width / 2 ? 'right' : 'left';
   const vertical = anchor.top + anchor.height / 2 < viewport.height / 2 ? 'below' : 'above';
   const width = Math.min(content.width, Math.max(0, viewport.width - margin * 2));
-  const maxHeight = Math.min(content.height, Math.max(0, viewport.height - margin * 2));
-  const desiredLeft = horizontal === 'right' ? anchor.left + anchor.width - 16 : anchor.left - width + 16;
+  const maxHeight = Math.min(content.height, Math.max(0, viewport.height - margin * 2), 520);
+  const desiredLeft = horizontal === 'right' ? anchor.left + anchor.width + 6 : anchor.left - width - 6;
   const fitsBeside = desiredLeft >= margin && desiredLeft + width <= viewport.width - margin;
   const desiredTop = fitsBeside
-    ? (vertical === 'above' ? anchor.top + anchor.height - maxHeight - 12 : anchor.top + 12)
+    ? (vertical === 'above' ? anchor.top + Math.round(anchor.height * 0.48) - maxHeight : anchor.top + 12)
     : (vertical === 'above' ? anchor.top - maxHeight - 10 : anchor.top + anchor.height + 10);
   return {
     horizontal,
@@ -148,6 +152,21 @@ export function resolveBookSpiritOrbitPlacement(
     left: Math.round(Math.max(margin, Math.min(viewport.width - width - margin, desiredLeft))),
     top: Math.round(Math.max(margin, Math.min(viewport.height - maxHeight - margin, desiredTop))),
   };
+}
+
+export function resolveDockedBookSpiritPosition(
+  side: BookSpiritDockSide,
+  dockSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+  railRight?: number,
+): BookSpiritDockPosition {
+  const leftInset = side === 'left' && viewport.width > 1080 && typeof railRight === 'number' && railRight > 0
+    ? Math.round(railRight + 14)
+    : 22;
+  return clampBookSpiritPosition({
+    x: side === 'left' ? leftInset : viewport.width - dockSize.width - 22,
+    y: viewport.height - dockSize.height - 20,
+  }, dockSize, viewport);
 }
 
 export type BookSpiritJumpPatch = {
@@ -294,7 +313,7 @@ export function writeBookSpiritPrefs(prefs: BookSpiritDockPrefs) {
 }
 
 function draftCount(drafts: GeneratedDraft[], predicate: (draft: GeneratedDraft) => boolean): number {
-  return drafts.reduce((sum, draft) => (draft.status === 'pending' && predicate(draft) ? sum + 1 : sum), 0);
+  return drafts.reduce((sum, draft) => (isReviewablePendingDraft(draft) && predicate(draft) ? sum + 1 : sum), 0);
 }
 
 function pendingBadge(count: number, fallback?: string): string | undefined {
@@ -342,7 +361,7 @@ export function buildContextualActions(
   if (activeSection === 'preparation') {
     const charPending = draftCount(
       pendingDrafts,
-      (d) => ['story_character', 'story_relationship', 'story_cast', 'character', 'character_relationship'].includes(d.targetType),
+      (d) => ['story_character', 'story_relationship', 'character', 'character_relationship'].includes(d.targetType),
     );
     const locPending = draftCount(
       pendingDrafts,

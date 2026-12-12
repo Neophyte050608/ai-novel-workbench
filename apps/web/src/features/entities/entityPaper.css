@@ -188,8 +188,10 @@
 }
 
 .spirit-character-inline-field > .semi-button, .spirit-location-inline-field > .semi-button, .spirit-location-summary-field > .semi-button {
-  float: right;
+  float: right; opacity: 0; pointer-events: none; transition: opacity var(--spirit-motion-fast);
 }
+:is(.spirit-character-inline-field, .spirit-location-inline-field, .spirit-location-summary-field):is(:hover, :focus-within) > .semi-button { opacity: 1; pointer-events: auto; }
+@media (hover: none), (max-width: 600px) { :is(.spirit-character-inline-field, .spirit-location-inline-field, .spirit-location-summary-field) > .semi-button { opacity: 1; pointer-events: auto; } }
 
 .spirit-character-state-node {
   grid-template-columns: 18px minmax(0, 1fr);

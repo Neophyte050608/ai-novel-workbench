@@ -98,7 +98,8 @@
 @media (max-width: 980px) {
   .ai-create-workspace { height: auto; min-height: 0; }
   .ai-create-review-pane > .streaming-preview .streaming-preview-body {
-    max-height: 55vh;
+    max-height: none;
+    overflow: visible;
     flex: none;
   }
 }

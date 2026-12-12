@@ -246,9 +246,19 @@ export class AiDraftsService {
       if (draft.sourceAttemptId) {
         const references = this.generationReferences.withClient(client);
         await references.validateDraftSource(projectId, draft);
-        if (draft.targetType === 'chapter_scenes') {
+        if (['chapter_scenes', 'chapter_version', 'chapter_summary'].includes(draft.targetType)) {
           const task = await references.task(projectId, draft.sourceTaskId!);
           await references.chapterTarget(projectId, task.chapterId!);
+        } else if (draft.targetType === 'volumes') {
+          await references.ensureProject(projectId);
+        } else if (draft.targetType === 'chapter_plans') {
+          if (draft.targetId && draft.targetId !== projectId) {
+            await references.planningVolumeTarget(projectId, draft.targetId);
+          } else {
+            await references.ensureProject(projectId);
+          }
+        } else if (draft.targetType === 'chapter_plan') {
+          await references.planningChapterPlanTarget(projectId, draft.targetId!);
         } else if (draft.targetType !== 'project_profile' && !draft.targetType.startsWith('story_')) {
           const task = await references.task(projectId, draft.sourceTaskId!);
           await references.target(projectId, task.chapterId!, task.sceneId!);

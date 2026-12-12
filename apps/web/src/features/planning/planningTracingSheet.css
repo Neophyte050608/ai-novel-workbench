@@ -1,14 +1,273 @@
 .spirit-planning-ai-ribbon { display: flex; align-items: center; gap: 8px; }
 .spirit-planning-ai-ribbon > .generation-sources { max-width: 210px; flex: none; }
 .spirit-planning-ai-ribbon > .semi-button { flex: none; }
-.spirit-tracing-sheet .spirit-planning-ai-body { gap: 10px; }
-.spirit-tracing-sheet .spirit-planning-ai-banner { background: transparent; padding: 4px 0 8px; border: 0; border-bottom: 1px solid var(--spirit-border); border-radius: 0; }
-.spirit-tracing-sheet .spirit-planning-ai-banner > .book-spirit-avatar { display: none; }
-.spirit-tracing-sheet .spirit-planning-ai-count-row { padding: 6px 10px; }
-.spirit-tracing-sheet .spirit-planning-ai-footer { justify-content: flex-start; gap: 8px; }
-.spirit-tracing-sheet .spirit-planning-ai-feedback .profile-ai-input textarea { min-height: 52px; height: 52px; }
-@media (max-width: 600px) {
+.spirit-tracing-sheet .spirit-planning-ai-body { gap: 12px; }
+.spirit-tracing-sheet .spirit-planning-ai-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0 10px;
+  border: 0;
+  border-bottom: 1px solid var(--spirit-border);
+  border-radius: 0;
+  background: transparent;
+}
+.spirit-tracing-sheet .spirit-planning-ai-count-row { padding: 8px 12px; }
+.spirit-tracing-sheet .spirit-planning-ai-footer { justify-content: space-between; gap: 10px; }
+
+.spirit-planning-ai-review {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.spirit-planning-ai-review__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.spirit-planning-ai-review__controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.spirit-planning-ai-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--spirit-border);
+  border-radius: 6px;
+  background: var(--spirit-paper-2);
+}
+.spirit-planning-ai-view-toggle button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--spirit-ink-2);
+  font: 500 12px/1.4 var(--spirit-font-sans);
+  padding: 4px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+.spirit-planning-ai-view-toggle button.is-active {
+  background: var(--spirit-paper);
+  color: var(--spirit-lilac-text);
+  box-shadow: var(--spirit-shadow-xs, 0 1px 2px rgba(24, 21, 18, 0.06));
+}
+
+/* Indexed candidate strip */
+.spirit-planning-ai-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.spirit-planning-ai-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 5px 10px 5px 8px;
+  border: 1px solid var(--spirit-border);
+  border-radius: 8px;
+  background: var(--spirit-paper-2);
+  transition: border-color 140ms ease, background 140ms ease, opacity 140ms ease;
+}
+.spirit-planning-ai-pill.is-unselected { opacity: 0.62; }
+.spirit-planning-ai-pill.is-active {
+  opacity: 1;
+  border-color: var(--spirit-lilac-border);
+  background: var(--spirit-paper);
+  box-shadow: inset 0 -2px 0 var(--spirit-lilac);
+}
+.spirit-planning-ai-pill .semi-checkbox {
+  flex: none;
+  font-size: 12px;
+  color: var(--spirit-ink-2);
+}
+.spirit-planning-ai-pill__trigger {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 13px/1.4 var(--spirit-font-serif);
+  color: var(--spirit-ink);
+  cursor: pointer;
+  text-align: left;
+}
+.spirit-planning-ai-pill.is-active .spirit-planning-ai-pill__trigger { color: var(--spirit-lilac-text); }
+
+/* Calm paper manuscript sheet (focused editing & single-plan) */
+.spirit-planning-ai-sheet {
+  padding: 18px 22px 22px;
+  border: 1px solid var(--spirit-border);
+  border-left: 3px solid var(--spirit-lilac);
+  border-radius: 8px;
+  background: var(--spirit-paper);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.spirit-planning-ai-sheet.is-unselected {
+  border-left-color: var(--spirit-border-strong);
+  background: color-mix(in srgb, var(--spirit-paper) 88%, var(--spirit-paper-2));
+}
+.spirit-planning-ai-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--spirit-border);
+}
+.spirit-planning-ai-sheet__meta,
+.spirit-planning-ai-sheet__nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.spirit-planning-ai-sheet__index {
+  font: 600 13px/1.4 var(--spirit-font-serif);
+  color: var(--spirit-ink);
+}
+.spirit-planning-ai-sheet__badge {
+  font: 11px/1.4 var(--spirit-font-sans);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--spirit-paper-2);
+  color: var(--spirit-ink-3);
+}
+.spirit-planning-ai-sheet__badge.is-selected {
+  background: var(--spirit-lilac-soft);
+  color: var(--spirit-lilac-text);
+}
+
+.spirit-planning-ai-paper-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.spirit-planning-ai-plan-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 16px;
+  align-items: end;
+}
+.spirit-paper-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.spirit-paper-field > span {
+  font: 500 12px/1.4 var(--spirit-font-sans);
+  color: var(--spirit-ink-3);
+  letter-spacing: 0.02em;
+}
+.spirit-paper-field .semi-input-wrapper,
+.spirit-paper-field .semi-input-textarea-wrapper {
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: 1px solid var(--spirit-border);
+  border-radius: 4px;
+  padding-inline: 4px;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.spirit-paper-field .semi-input-wrapper:hover,
+.spirit-paper-field .semi-input-textarea-wrapper:hover {
+  background: color-mix(in srgb, var(--spirit-paper-2) 60%, transparent);
+  border-color: var(--spirit-border);
+}
+.spirit-paper-field .semi-input-wrapper-focus,
+.spirit-paper-field .semi-input-textarea-wrapper-focus {
+  background: var(--spirit-paper);
+  border-color: var(--spirit-lilac-border);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--spirit-lilac) 14%, transparent);
+}
+.spirit-paper-field--title .semi-input {
+  font: 600 17px/1.5 var(--spirit-font-serif);
+  color: var(--spirit-ink);
+  padding: 4px 2px;
+}
+.spirit-paper-field--pov .semi-input {
+  font: 14px/1.6 var(--spirit-font-serif);
+  color: var(--spirit-ink);
+}
+.spirit-paper-field .semi-input-textarea {
+  font: 14.5px/1.85 var(--spirit-font-serif);
+  color: var(--spirit-ink);
+  padding: 6px 2px;
+  overflow-y: hidden;
+  resize: none;
+}
+
+/* Pure reading overview mode */
+.spirit-planning-ai-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.spirit-planning-ai-overview__item {
+  padding: 16px 20px;
+  border: 1px solid var(--spirit-border);
+  border-left: 3px solid var(--spirit-lilac);
+  border-radius: 8px;
+  background: var(--spirit-paper);
+}
+.spirit-planning-ai-overview__item.is-unselected {
+  opacity: 0.65;
+  border-left-color: var(--spirit-border-strong);
+}
+.spirit-planning-ai-overview__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed var(--spirit-border);
+}
+.spirit-planning-ai-overview__title {
+  flex: 1;
+  min-width: 140px;
+  margin: 0;
+  font: 600 16px/1.45 var(--spirit-font-serif);
+  color: var(--spirit-ink);
+}
+.spirit-planning-ai-overview__pov {
+  font: 12px/1.4 var(--spirit-font-sans);
+  color: var(--spirit-ink-3);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--spirit-paper-2);
+}
+.spirit-planning-ai-overview__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font: 14.5px/1.85 var(--spirit-font-serif);
+  color: var(--spirit-ink);
+}
+.spirit-planning-ai-overview__body p { margin: 0; }
+.spirit-planning-ai-overview__prose { white-space: pre-wrap; color: var(--spirit-ink-2); }
+.spirit-planning-ai-overview__empty { color: var(--spirit-ink-3); font-style: italic; }
+.spirit-planning-ai-overview__constraints {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  color: var(--spirit-ink-2);
+  font-size: 13.5px;
+}
+
+@media (max-width: 680px) {
   .spirit-planning-ai-ribbon { flex-wrap: wrap; }
   .spirit-planning-ai-ribbon > .profile-ai-input { flex-basis: 100%; }
-  .spirit-tracing-sheet .spirit-planning-ai-fields--grid { grid-template-columns: minmax(0, 1fr); }
+  .spirit-planning-ai-plan-top { grid-template-columns: minmax(0, 1fr); }
+  .spirit-planning-ai-sheet { padding: 14px; }
 }

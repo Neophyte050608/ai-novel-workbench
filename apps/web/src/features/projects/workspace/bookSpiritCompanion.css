@@ -9,9 +9,15 @@
   flex-direction: column;
   align-items: center;
   pointer-events: none;
+}
+.spirit-desk-dock.is-gliding {
   transition: left 360ms var(--spirit-motion-ease), top 360ms var(--spirit-motion-ease);
 }
-.spirit-desk-dock.is-dragging { transition: none; }
+.spirit-desk-dock.is-dragging {
+  transition: none;
+  will-change: transform;
+  backface-visibility: hidden;
+}
 .spirit-desk-dock.is-cowriting .spirit-desk-avatar-controls { display: none; }
 .spirit-desk-dock.is-cowriting .spirit-desk-stage-btn { cursor: default; }
 .spirit-desk-dock.is-cowriting .spirit-desk-avatar-wrap,
@@ -155,7 +161,7 @@
 .spirit-desk-catalog {
   width: 100%;
   flex: none;
-  max-height: 200px;
+  max-height: 184px;
   overflow-y: auto;
   border-radius: 6px;
   background: var(--spirit-paper);
@@ -224,8 +230,15 @@
 }
 .spirit-desk-stage-btn { position: absolute; top: 0; left: 0; width: 184px; height: 228px; transform-origin: top left; border: 0; padding: 0; background: transparent; cursor: grab; touch-action: none; display: flex; flex-direction: column; align-items: center; }
 .spirit-desk-pill {
-  position: relative;
-  margin-top: -12px;
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  max-width: calc(100% - 8px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 3px 10px;
   display: inline-flex;
   align-items: center;

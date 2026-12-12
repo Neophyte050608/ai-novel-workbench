@@ -301,3 +301,19 @@ test('unavailable selected classifications remain visible and removable after lo
   fireEvent.click(screen.getByRole('button', { name: /旧标签.*已停用/ }));
   assert.deepEqual(onChange.mock.calls.map((call) => call.arguments), [['genreIds', []], ['tagIds', []]]);
 });
+
+test('dossier restricts per-field AI polish to narrative prose fields and allows double-click metadata editing', () => {
+  render(<ProjectDossier project={{ ...project, estimatedChapters: 60, wordsPerChapter: 3000, protagonist: '陈默' }}
+    onSave={async () => {}} onProjectApplied={async () => {}} onDelete={() => {}} />);
+  assert.ok(screen.getByRole('button', { name: '请书灵润色简介' }));
+  assert.ok(screen.getByRole('button', { name: '请书灵润色主线剧情' }));
+  assert.equal(screen.queryByRole('button', { name: /请书灵.*小说名/ }), null);
+  assert.equal(screen.queryByRole('button', { name: /请书灵.*副标题/ }), null);
+  assert.equal(screen.queryByRole('button', { name: /请书灵.*状态/ }), null);
+  assert.equal(screen.queryByRole('button', { name: /请书灵.*语言/ }), null);
+  assert.equal(screen.queryByRole('button', { name: /请书灵.*预计章节/ }), null);
+  assert.equal(screen.queryByRole('button', { name: /请书灵.*单章字数/ }), null);
+  assert.equal(screen.queryByRole('button', { name: /请书灵.*主角/ }), null);
+  fireEvent.doubleClick(screen.getByText('60'));
+  assert.ok(screen.getByRole('button', { name: '保存此项' }));
+});

@@ -57,32 +57,32 @@ type WritingInput = BaseGenerationInputDto & {
 const writingTasks = {
   chapterScenes: {
     taskType: 'generateChapterScenes', intent: 'chapter_scenes', purpose: 'generate_chapter_scenes',
-    target: 'chapter_scenes', temperature: 0.7, maxTokens: 2800,
+    target: 'chapter_scenes', temperature: 0.7, maxTokens: 6000,
     messages: chapterScenesMessages, parse: parseChapterScenesOutput,
   },
   scenePlan: {
     taskType: 'generateScenePlan', intent: 'scene_plan', purpose: 'generate_scene_plan',
-    target: 'scene_plan', temperature: 0.7, maxTokens: 2400,
+    target: 'scene_plan', temperature: 0.7, maxTokens: 6000,
     messages: scenePlanMessages, parse: parseScenePlanOutput,
   },
   sceneVersion: {
     taskType: 'generateScene', intent: 'scene_version', purpose: 'generate_scene',
-    target: 'scene_version', temperature: 0.78, maxTokens: 3200,
+    target: 'scene_version', temperature: 0.78, maxTokens: 6000,
     messages: sceneVersionMessages, parse: parseSceneVersionOutput,
   },
   sceneRecap: {
     taskType: 'summarizeScene', intent: 'scene_recap', purpose: 'summarize_scene',
-    target: 'scene_summary', temperature: 0.35, maxTokens: 2800,
+    target: 'scene_summary', temperature: 0.35, maxTokens: 6000,
     messages: sceneRecapMessages, parse: parseSceneRecapOutput,
   },
   chapterVersion: {
     taskType: 'generateChapter', intent: 'chapter_version', purpose: 'generate_chapter',
-    target: 'chapter_version', temperature: 0.78, maxTokens: 4000,
+    target: 'chapter_version', temperature: 0.78, maxTokens: 6400,
     messages: chapterVersionMessages, parse: parseChapterVersionOutput,
   },
   chapterSummary: {
     taskType: 'summarizeChapter', intent: 'chapter_summary', purpose: 'summarize_chapter',
-    target: 'chapter_summary', temperature: 0.35, maxTokens: 2400,
+    target: 'chapter_summary', temperature: 0.35, maxTokens: 6000,
     messages: chapterSummaryMessages, parse: parseChapterSummaryOutput,
   },
 } as const;
@@ -223,7 +223,7 @@ export class SceneWritingGenerationService {
     let maxTokens: number = spec.maxTokens;
     if (task === 'chapterScenes') {
       request.count = count;
-      maxTokens = Math.max(2800, count * 900);
+      maxTokens = Math.min(8192, Math.max(6000, count * 1400));
     }
     if (task === 'sceneRecap') request.scope = scope;
     if (task === 'sceneVersion' || task === 'chapterVersion') {
@@ -244,8 +244,8 @@ export class SceneWritingGenerationService {
       Object.assign(request, { mode, targetWordCount });
       temperature = versionTemperatures[mode];
       maxTokens = task === 'sceneVersion'
-        ? Math.min(8192, Math.max(3200, Math.round(targetWordCount * 2.2)))
-        : Math.min(12000, Math.max(4000, Math.round(targetWordCount * 2.2)));
+        ? Math.min(8192, Math.max(6000, Math.round(targetWordCount * 2.5)))
+        : Math.min(12000, Math.max(6400, Math.round(targetWordCount * 2.5)));
     }
     const adjustmentSource = task === 'sceneRecap'
       ? sources.map((source) => ({ id: source.id, targetType: source.targetType, payload: source.payload, candidate: true }))

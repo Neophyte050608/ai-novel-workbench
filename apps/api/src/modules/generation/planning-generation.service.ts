@@ -119,7 +119,9 @@ export class PlanningGenerationService {
       ...(sources[0] ? { adjustmentSource: { id: sources[0].id, payload: sources[0].payload, candidate: true } } : {}),
     };
     const tokenLimits = {
-      volumes: 3600, chapterPlans: Math.min(6000, Math.max(3200, count * 520)), chapterPlan: 2800,
+      volumes: Math.min(8192, Math.max(6000, count * 2400)),
+      chapterPlans: Math.min(8192, Math.max(6000, count * 1200)),
+      chapterPlan: 6000,
     };
     return prepareGenerationExecution(dto, context, payload, {
       taskType: spec.taskType, intent: spec.intent, volumeId, planId,

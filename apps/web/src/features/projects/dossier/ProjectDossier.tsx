@@ -136,6 +136,9 @@ function ProjectDossierReadOnly({
   const tocGroups = getDossierTocGroups(fullEditing ? { ...project, ...editor.values } as Project : project);
   const completeness = getDossierCompleteness(project);
   const longFieldKeys = projectInfoGroups.flatMap((group) => group.fields).filter((field) => field.long).map((field) => field.key);
+  const longFieldKeySet = new Set<string>(longFieldKeys);
+  const aiPolishFieldKeys = new Set<string>(profileEditableFields.filter((field) => !('numeric' in field && field.numeric) && longFieldKeySet.has(field.key)).map((field) => field.key));
+  const aiDropFieldKeys = new Set<string>(profileEditableFields.filter((field) => !('numeric' in field && field.numeric)).map((field) => field.key));
   const bannerKeys = new Set(tocGroups.flatMap((group) => group.items.filter((item) => item.target === 'banner').map((item) => item.key)));
   const highlightedKeys = new Set(recentlyAppliedKeys);
   const isEmpty = filledItems.length === 0;
@@ -155,13 +158,13 @@ function ProjectDossierReadOnly({
   };
   const canEdit = !suggestion.key && !editor.saving;
   const fieldDrop = (key: DossierItem['key'], label: string, empty = false) => (
-    !editor.mode && !suggestion.key && !aiOpen && profileEditableFields.some((field) => field.key === key)
+    !editor.mode && !suggestion.key && !aiOpen && aiDropFieldKeys.has(key)
       ? spiritDropAttributes(project.id, 'dossier-field', `请书灵${empty ? '补写' : '润色'}「${label}」`,
         { section: 'info', action: 'dossier-field', fieldKey: key }) : {}
   );
   const fieldActions = (key: DossierItem['key'], label: string, empty = false) => <div className="spirit-dossier-field-actions paper-meta-row">
     <Button theme="borderless" size="small" disabled={!canEdit} aria-label={`${empty ? '补写' : '修改'}${label}`} onClick={() => editor.start(key)}>{key === 'title' ? '改书名' : key === 'subtitle' ? '改副标题' : empty ? '补写' : '改'}</Button>
-    {profileEditableFields.some((field) => field.key === key) && <Button theme="borderless" size="small" className="spirit-dossier-field-ai" disabled={Boolean(editor.mode) || Boolean(suggestion.key)} aria-label={`请书灵${empty ? '补写' : '润色'}${label}`} onClick={() => void suggestion.generate(key as ProjectProfileDraftFieldKey)}>请书灵{empty ? '补写' : '润色'}</Button>}
+    {aiPolishFieldKeys.has(key) && <Button theme="borderless" size="small" className="spirit-dossier-field-ai" disabled={Boolean(editor.mode) || Boolean(suggestion.key)} aria-label={`请书灵${empty ? '补写' : '润色'}${label}`} onClick={() => void suggestion.generate(key as ProjectProfileDraftFieldKey)}>✦ {empty ? '补写' : '润色'}</Button>}
   </div>;
   const renderEditor = (key: DossierItem['key']) => <DossierFieldEditor key={key} fieldKey={key} value={editor.values[key]} saving={editor.saving} error={editor.error} onChange={(value) => editor.update(key, value)} onSave={() => void editor.save()} onCancel={editor.exit} />;
 
@@ -194,15 +197,17 @@ function ProjectDossierReadOnly({
                 <span>完整度 {completeness.filled}/20</span>
               </div>
             </div>
-            <div className="spirit-dossier__headline-actions paper-meta-row">
-              <div {...fieldDrop('title', '小说名')}>{fieldActions('title', '小说名')}</div>
-              <div {...fieldDrop('subtitle', '副标题', !project.subtitle)}>{fieldActions('subtitle', '副标题', !project.subtitle)}</div>
-            </div>
             <div className="spirit-dossier__banner-main paper-list">
-              <h2>
-                <span>{project.title || '未命名小说'}</span>
-                {project.subtitle ? <small className="spirit-dossier__subtitle">{project.subtitle}</small> : null}
-              </h2>
+              <div className="spirit-dossier__headline-row">
+                <h2>
+                  <span {...fieldDrop('title', '小说名')} onDoubleClick={() => { if (canEdit) editor.start('title'); }}>{project.title || '未命名小说'}</span>
+                  {project.subtitle ? <small className="spirit-dossier__subtitle" {...fieldDrop('subtitle', '副标题')} onDoubleClick={() => { if (canEdit) editor.start('subtitle'); }}>{project.subtitle}</small> : null}
+                </h2>
+                <div className="spirit-dossier__headline-actions paper-meta-row">
+                  {fieldActions('title', '小说名')}
+                  {fieldActions('subtitle', '副标题', !project.subtitle)}
+                </div>
+              </div>
               <div className="spirit-dossier__taxonomy paper-meta-row">
                 {project.genres.map(({ genre, isPrimary }) => <SpiritSealTag key={genre.id} tone={isPrimary ? 'cinnabar' : 'gold'}>{genre.name}</SpiritSealTag>)}
                 {project.tags.map(({ tag }) => <SpiritSealTag key={tag.id} tone="default">{tag.name}</SpiritSealTag>)}
@@ -211,7 +216,7 @@ function ProjectDossierReadOnly({
             <dl className="spirit-dossier__metadata">
               {(['status', 'language', 'estimatedChapters', 'wordsPerChapter'] as const).map((key) => {
                 const label = projectInfoGroups.flatMap((group) => group.fields).find((field) => field.key === key)!.label;
-                return <div key={key}><dt>{label}</dt><dd>{renderValue(key)}</dd>{fieldActions(key, label, project[key] == null)}</div>;
+                return <div key={key} className="spirit-dossier__meta-cell" onDoubleClick={(event) => { if (canEdit && !(event.target as HTMLElement).closest('button')) editor.start(key); }}><dt>{label}</dt><dd>{renderValue(key)}</dd>{fieldActions(key, label, project[key] == null)}</div>;
               })}
             </dl>
           </SheenCard>

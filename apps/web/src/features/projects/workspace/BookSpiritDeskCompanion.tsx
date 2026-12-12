@@ -1,81 +1,48 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button, Input } from '@douyinfe/semi-ui';
-import {
-  dispatchBookSpiritCommand,
-  getBookSpiritCoWritingState,
-  publishBookSpiritDockRect,
-  subscribeBookSpiritCoWritingState,
-  type BookSpiritCommand,
-} from '../../../shared/book-spirit/bookSpiritBus';
+import { dispatchBookSpiritCommand, getBookSpiritCoWritingState, publishBookSpiritDockRect, subscribeBookSpiritCoWritingState, type BookSpiritCommand } from '../../../shared/book-spirit/bookSpiritBus';
 import { spiritDropTargetAtPoint, type SpiritDropTarget } from '../../../shared/book-spirit/bookSpiritDrop';
 import '../../../shared/ui/book-spirit/spiritDrop.css';
 import type { WorkspaceSection } from '../../../shared/navigation/workspaceLocation';
 import { BookSpiritLive2DStage, type BookSpiritLive2DMood } from '../../../shared/ui/book-spirit/BookSpiritLive2DStage';
 import {
-  buildOrbitSlips,
-  useBookSpiritActivity,
-  useBookSpiritOrbitSize,
-  bookSpiritDockSize,
-  buildFullAiCatalog,
-  clampBookSpiritPosition,
-  describePendingDraft,
-  readBookSpiritPrefs,
-  resolveBookSpiritOrbitPlacement,
-  resolveBookSpiritPrompt,
-  sectionDisplayLabel,
-  writeBookSpiritPrefs,
-  type BookSpiritAction,
-  type BookSpiritDockPosition,
-  type BookSpiritDockPrefs,
-  type BookSpiritJumpPatch,
-  type PendingDraftSummary,
+  buildOrbitSlips, useBookSpiritActivity, useBookSpiritOrbitSize, bookSpiritDockSize, buildFullAiCatalog,
+  clampBookSpiritPosition, describePendingDraft, readBookSpiritPrefs, resolveBookSpiritOrbitPlacement,
+  resolveBookSpiritPrompt, resolveDockedBookSpiritPosition, sectionDisplayLabel, writeBookSpiritPrefs,
+  type BookSpiritAction, type BookSpiritDockPosition, type BookSpiritDockPrefs, type BookSpiritJumpPatch, type PendingDraftSummary,
 } from './bookSpiritCompanionModel';
 import './bookSpiritCompanion.css';
-import { resolveBookSpiritCoWritingPosition } from '../../../shared/book-spirit/bookSpiritCoWritingModel';
+import { resolveBookSpiritCoWritingPosition, resolveBookSpiritCoWritingSize } from '../../../shared/book-spirit/bookSpiritCoWritingModel';
 
 export interface BookSpiritDeskCompanionProps {
-  projectId: string;
-  activeSection: WorkspaceSection;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onNavigateAndDispatch: (
-    section: WorkspaceSection,
-    command: BookSpiritCommand,
-    jumpPatch?: BookSpiritJumpPatch,
-  ) => void;
-  onPendingCountChange?: (count: number) => void;
-  onMoodChange?: (mood: BookSpiritLive2DMood) => void;
-  homeToken?: number;
-  onDockPrefsChange?: (prefs: BookSpiritDockPrefs) => void;
+  projectId: string; activeSection: WorkspaceSection; open: boolean; onOpenChange: (open: boolean) => void;
+  onNavigateAndDispatch: (section: WorkspaceSection, command: BookSpiritCommand, jumpPatch?: BookSpiritJumpPatch) => void;
+  onPendingCountChange?: (count: number) => void; onMoodChange?: (mood: BookSpiritLive2DMood) => void;
+  homeToken?: number; onDockPrefsChange?: (prefs: BookSpiritDockPrefs) => void;
 }
 
 export function BookSpiritDeskCompanion({
-  projectId,
-  activeSection,
-  open,
-  onOpenChange,
-  onNavigateAndDispatch,
-  onPendingCountChange,
-  onMoodChange,
-  homeToken = 0,
-  onDockPrefsChange,
+  projectId, activeSection, open, onOpenChange, onNavigateAndDispatch, onPendingCountChange, onMoodChange, homeToken = 0, onDockPrefsChange,
 }: BookSpiritDeskCompanionProps) {
   const dockRef = useRef<HTMLDivElement>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const suppressClickRef = useRef(false);
   const [prefs, setPrefs] = useState<BookSpiritDockPrefs>(() => readBookSpiritPrefs());
   const [isDragging, setIsDragging] = useState(false);
+  const [gliding, setGliding] = useState(false);
   const [dropSense, setDropSense] = useState<{ label: string; x: number; y: number }>();
   const [dropReturnPosition, setDropReturnPosition] = useState<BookSpiritDockPosition>();
   const [viewportSize, setViewportSize] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1280,
     height: typeof window !== 'undefined' ? window.innerHeight : 800,
   }));
-  const [catalogOpen, setCatalogOpen] = useState(false);
-  const [pendingOpen, setPendingOpen] = useState(false);
+  const [expandedPanel, setExpandedPanel] = useState<'pending' | 'catalog' | null>(null);
+  const catalogOpen = open && expandedPanel === 'catalog';
+  const pendingOpen = open && expandedPanel === 'pending';
   const [instruction, setInstruction] = useState('');
   const [routeHint, setRouteHint] = useState('');
   const [coWriting, setCoWriting] = useState(() => getBookSpiritCoWritingState(projectId));
+  useEffect(() => { if (!open) setExpandedPanel(null); }, [open]);
   useEffect(() => {
     const sync = () => setCoWriting(getBookSpiritCoWritingState(projectId));
     sync();
@@ -136,9 +103,15 @@ export function BookSpiritDeskCompanion({
   useEffect(() => {
     if (previousHomeToken.current === homeToken) return;
     previousHomeToken.current = homeToken;
+    setGliding(true);
     setDropReturnPosition(undefined);
     updatePrefs({ side: 'right', position: undefined, minimized: false });
   }, [homeToken, updatePrefs]);
+  useEffect(() => {
+    if (!gliding) return;
+    const timer = window.setTimeout(() => setGliding(false), 400);
+    return () => window.clearTimeout(timer);
+  }, [gliding]);
 
   useEffect(() => () => {
     dragCleanupRef.current?.();
@@ -147,9 +120,10 @@ export function BookSpiritDeskCompanion({
 
   const hasCustomPosition = Boolean(prefs.position);
   const effectiveMinimized = prefs.minimized && !coWriting;
-  const dockSize = coWriting && viewportSize.width < 600
-    ? { width: 84, height: 104, scale: 84 / 184 }
-    : bookSpiritDockSize(viewportSize, effectiveMinimized);
+  const baseDockSize = bookSpiritDockSize(viewportSize, effectiveMinimized);
+  const dockSize = coWriting
+    ? resolveBookSpiritCoWritingSize(coWriting.sheetRect, baseDockSize, viewportSize)
+    : baseDockSize;
 
   useEffect(() => {
     const syncWithinViewport = () => {
@@ -218,6 +192,7 @@ export function BookSpiritDeskCompanion({
         setIsDragging(true);
         onOpenChange(false);
       }
+      const hit = spiritDropTargetAtPoint(moveEvent.clientX, moveEvent.clientY, projectId, dockEl);
       const nextPos = clampBookSpiritPosition(
         { x: originX + dx, y: originY + dy },
         { width: boxW, height: boxH },
@@ -225,7 +200,6 @@ export function BookSpiritDeskCompanion({
       );
       latestPos = nextPos;
       dockEl.style.transform = `translate(${nextPos.x - originX}px, ${nextPos.y - originY}px)`;
-      const hit = spiritDropTargetAtPoint(moveEvent.clientX, moveEvent.clientY, projectId, dockEl);
       if (hit?.element !== activeHit?.element) {
         activeHit?.element.classList.remove('is-spirit-drop-active');
         hit?.element.classList.add('is-spirit-drop-active');
@@ -255,22 +229,33 @@ export function BookSpiritDeskCompanion({
           : spiritDropTargetAtPoint(endEvent.clientX, endEvent.clientY, projectId, dockEl);
         if (hit) {
           const left = latestPos.x + boxW / 2 < window.innerWidth / 2;
-          setDropReturnPosition(clampBookSpiritPosition({
-            x: left ? 22 : window.innerWidth - boxW - 22,
-            y: window.innerHeight - boxH - 18,
-          }, { width: boxW, height: boxH }, { width: window.innerWidth, height: window.innerHeight }));
+          const desktopRailRight = window.innerWidth > 1080
+            ? document.querySelector<HTMLElement>('.spirit-workbench-rail')?.getBoundingClientRect().right
+            : undefined;
+          dockEl.style.left = `${latestPos.x}px`;
+          dockEl.style.top = `${latestPos.y}px`;
+          dockEl.style.transform = '';
+          setDropReturnPosition(resolveDockedBookSpiritPosition(
+            left ? 'left' : 'right', { width: boxW, height: boxH }, { width: window.innerWidth, height: window.innerHeight }, desktopRailRight,
+          ));
           dispatchBookSpiritCommand(projectId, hit.command);
         } else if (endEvent.type !== 'pointercancel') {
+          dockEl.style.left = `${latestPos.x}px`;
+          dockEl.style.top = `${latestPos.y}px`;
+          dockEl.style.transform = '';
           setDropReturnPosition(undefined);
           const nextSide = latestPos.x + boxW / 2 < window.innerWidth / 2 ? 'left' : 'right';
           updatePrefs({ position: latestPos, side: nextSide });
+        } else {
+          dockEl.style.transform = '';
         }
         window.setTimeout(() => {
           suppressClickRef.current = false;
         }, 0);
+      } else {
+        dockEl.style.transform = '';
       }
       clearHit();
-      dockEl.style.transform = '';
       setIsDragging(false);
     };
 
@@ -303,11 +288,13 @@ export function BookSpiritDeskCompanion({
   }, [coWriting, onOpenChange, open]);
 
   const activePosition = dropReturnPosition ?? prefs.position ?? null;
+  const railRight = typeof document !== 'undefined' && viewportSize.width > 1080
+    ? document.querySelector<HTMLElement>('.spirit-workbench-rail')?.getBoundingClientRect().right
+    : undefined;
 
-  const homePosition = clampBookSpiritPosition(activePosition ?? {
-    x: prefs.side === 'left' ? 22 : viewportSize.width - dockSize.width - 22,
-    y: viewportSize.height - dockSize.height - 18,
-  }, dockSize, viewportSize);
+  const homePosition = activePosition
+    ? clampBookSpiritPosition(activePosition, dockSize, viewportSize)
+    : resolveDockedBookSpiritPosition(prefs.side, dockSize, viewportSize, railRight);
   const anchorPosition = coWriting
     ? resolveBookSpiritCoWritingPosition(coWriting.sheetRect, dockSize, viewportSize)
     : homePosition;
@@ -354,6 +341,8 @@ export function BookSpiritDeskCompanion({
       : '唤出书灵';
 
   return (
+    <>
+    {dropSense ? <span role="status" className="spirit-drop-sense" style={{ left: dropSense.x, top: dropSense.y }}>松手 · {dropSense.label}</span> : null}
     <div
       ref={dockRef}
       className={[
@@ -361,6 +350,7 @@ export function BookSpiritDeskCompanion({
         prefs.side === 'left' ? 'is-left' : 'is-right',
         activePosition ? 'is-free' : '',
         isDragging ? 'is-dragging' : '',
+        !isDragging && (gliding || coWriting || dropReturnPosition) ? 'is-gliding' : '',
         coWriting ? 'is-cowriting' : '',
       ].filter(Boolean).join(' ')}
       style={dockStyle}
@@ -368,7 +358,6 @@ export function BookSpiritDeskCompanion({
       data-book-spirit-positioned={activePosition ? 'custom' : 'docked'}
       data-book-spirit-cowriting={Boolean(coWriting)}
     >
-      {dropSense ? <span role="status" className="spirit-drop-sense" style={{ left: dropSense.x, top: dropSense.y }}>松手 · {dropSense.label}</span> : null}
       {open && !coWriting ? (
         <section
           ref={orbitRef}
@@ -403,7 +392,7 @@ export function BookSpiritDeskCompanion({
           {pendingSummaries.length > 0 ? (
             <section className="spirit-desk-pending" aria-label="待审灵签">
               <button type="button" className="spirit-desk-pending__toggle" aria-expanded={pendingOpen}
-                onClick={() => setPendingOpen((value) => !value)}>
+                onClick={() => setExpandedPanel((value) => (value === 'pending' ? null : 'pending'))}>
                 <span>✦ 全书待审灵签 · {pendingSummaries.length} 份</span>
                 <span>{pendingOpen ? '收起 ▴' : '展开 ▾'}</span>
               </button>
@@ -445,7 +434,7 @@ export function BookSpiritDeskCompanion({
           <footer className="spirit-desk-orbit-meta">
             <span>{sectionDisplayLabel(activeSection)} · 直达后填写要求</span>
             <Button theme="borderless" size="small" aria-expanded={catalogOpen}
-              onClick={() => setCatalogOpen((value) => !value)}>全部能力 {catalogOpen ? '▴' : '▾'}</Button>
+              onClick={() => setExpandedPanel((value) => (value === 'catalog' ? null : 'catalog'))}>全部能力 {catalogOpen ? '▴' : '▾'}</Button>
             <Button theme="borderless" size="small" aria-label="关闭书灵灵签" onClick={() => onOpenChange(false)}>×</Button>
           </footer>
           {catalogOpen ? (
@@ -464,7 +453,7 @@ export function BookSpiritDeskCompanion({
         </section>
       ) : null}
 
-      {!open && !coWriting && whisper ? (
+      {!open && !coWriting && !isDragging && whisper ? (
         <div className="spirit-desk-whisper" style={{
           left: orbitPlacement.left,
           top: Math.max(12, Math.min(viewportSize.height - 52, anchorPosition.y + dockSize.height * .38)),
@@ -501,39 +490,24 @@ export function BookSpiritDeskCompanion({
       ) : (
         <div className="spirit-desk-avatar-wrap" style={{ width: dockSize.width, height: dockSize.height }}>
           <div className="spirit-desk-avatar-controls" hidden={Boolean(coWriting)}>
-            <button
-              type="button"
-              className="spirit-desk-micro-btn"
+            <button type="button" className="spirit-desk-micro-btn"
               title={prefs.side === 'right' ? '移到左下角' : '移到右下角'}
               aria-label={prefs.side === 'right' ? '移到左下角' : '移到右下角'}
-              onClick={() => updatePrefs({ side: prefs.side === 'right' ? 'left' : 'right', position: undefined })}
-            >
-              ⇄
-            </button>
-            <button
-              type="button"
-              className="spirit-desk-micro-btn"
-              title="收起为灵印"
-              aria-label="收起为灵印"
-              onClick={() => {
-                onOpenChange(false);
-                updatePrefs({ minimized: true });
-              }}
-            >
-              —
-            </button>
+              onClick={() => { setGliding(true); updatePrefs({ side: prefs.side === 'right' ? 'left' : 'right', position: undefined }); }}>⇄</button>
+            <button type="button" className="spirit-desk-micro-btn" title="收起为灵印" aria-label="收起为灵印"
+              onClick={() => { onOpenChange(false); updatePrefs({ minimized: true }); }}>—</button>
           </div>
           <button
             type="button"
             className="spirit-desk-stage-btn"
-            style={{ transform: `scale(${dockSize.scale})` }}
+            style={dockSize.scale === 1 ? undefined : { transform: `scale(${dockSize.scale})` }}
             aria-label="唤醒书灵灵签"
             aria-expanded={open}
             title="轻点展开环身灵签 (Ctrl+K)，按住拖动可自由摆放"
             onPointerDown={handleDragPointerDown}
             onClick={handleToggleOpen}
           >
-            <BookSpiritLive2DStage mood={mood} happyToken={happyToken} />
+            <BookSpiritLive2DStage mood={mood} happyToken={happyToken} height={200} />
             <span className={`spirit-desk-pill ${mood === 'writing' ? 'is-writing' : ''}`}>
               <span className="spirit-desk-pill__dot" aria-hidden="true" />
               <span>{pillText}</span>
@@ -542,5 +516,6 @@ export function BookSpiritDeskCompanion({
         </div>
       )}
     </div>
+    </>
   );
 }

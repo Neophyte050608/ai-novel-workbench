@@ -31,24 +31,55 @@
 .spirit-tracing-sheet__ribbon .profile-ai-input { min-width: 0; flex: 1; display: flex; align-items: center; gap: 8px; }
 .spirit-tracing-sheet__ribbon .profile-ai-input > span { display: none; }
 .spirit-tracing-sheet__ribbon .profile-ai-input textarea { min-width: 0; width: 100%; min-height: 32px; height: 32px; padding: 5px 8px; resize: vertical; font: 13px/1.5 var(--spirit-font-serif); }
-.spirit-tracing-sheet__ribbon .generation-sources { border: 1px solid var(--spirit-gold-border); border-radius: 6px; padding: 3px 8px; }
-.spirit-tracing-sheet__ribbon .generation-sources[open] { max-height: 160px; overflow: auto; }
-.spirit-tracing-sheet__ribbon .generation-sources summary { color: var(--spirit-gold-text); white-space: nowrap; }
-.spirit-tracing-sheet__ribbon .generation-sources-kinds { display: none; }
-.spirit-tracing-sheet__reading { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-y: auto; overscroll-behavior: contain; padding: 14px 20px; }
+.spirit-tracing-sheet__ribbon .generation-sources {
+  position: relative;
+  border: 1px solid var(--spirit-gold-border);
+  border-radius: 6px;
+  background: var(--spirit-paper);
+}
+.spirit-tracing-sheet__ribbon .generation-sources__summary {
+  padding: 4px 10px;
+  gap: 6px;
+  color: var(--spirit-gold-text);
+  white-space: nowrap;
+}
+.spirit-tracing-sheet__ribbon .generation-sources__title { color: var(--spirit-gold-text); font-size: 12px; }
+.spirit-tracing-sheet__ribbon .generation-sources-kinds,
+.spirit-tracing-sheet__ribbon .generation-sources__cue { display: none; }
+.spirit-tracing-sheet__ribbon .generation-sources__panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(600px, calc(100vw - 48px));
+  max-height: min(56vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  z-index: 30;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--spirit-gold-border);
+  border-radius: 8px;
+  box-shadow: var(--spirit-shadow-md);
+}
+.spirit-tracing-sheet__ribbon .generation-sources__grid {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.spirit-tracing-sheet__reading { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-y: auto; overscroll-behavior: contain; padding: 16px 24px 36px; }
 .spirit-tracing-sheet__reading.is-comparing { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .spirit-tracing-sheet__original { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.95 var(--spirit-font-serif); padding: 14px; background: var(--spirit-paper-2); border: 1px dashed var(--spirit-border-strong); border-radius: 6px; align-self: start; }
 .spirit-tracing-sheet__original[hidden] { display: none; }
 .spirit-tracing-sheet__draft { min-width: 0; }
-.spirit-tracing-sheet__foot { flex: none; box-sizing: border-box; min-height: 36px; padding: 8px 200px 8px 16px; border-top: 1px solid var(--spirit-border); background: var(--spirit-paper); font-size: 11px; color: var(--spirit-ink-3); }
-.spirit-tracing-sheet__foot > div { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+.spirit-tracing-sheet__foot { flex: none; box-sizing: border-box; min-height: 44px; padding: 10px 20px; border-top: 1px solid var(--spirit-border); background: var(--spirit-paper); font-size: 12px; color: var(--spirit-ink-3); }
+.spirit-tracing-sheet__foot > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+@media (max-width: 1180px) {
+  .spirit-tracing-sheet__foot { padding-right: 112px; }
+}
 .spirit-tracing-sheet__guard { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 16px; font-size: 12px; color: var(--spirit-cinnabar-text); background: var(--spirit-cinnabar-soft); }
 .spirit-tracing-sheet .streaming-preview { display: flex; flex-direction: column; min-height: 52vh; border: 0; }
 .spirit-tracing-sheet .generation-status { padding: 6px 10px; }
 .spirit-tracing-sheet .generation-status-avatar { display: none; }
 .spirit-tracing-sheet .generation-status-description { margin-top: 4px; }
 .spirit-tracing-sheet .generation-status-phases { margin-top: 6px; }
-.spirit-tracing-sheet .streaming-preview-body { flex: 1; min-height: 35vh; max-height: none; padding: 12px; }
+.spirit-tracing-sheet .streaming-preview-body { flex: 1; min-height: 35vh; max-height: none; overflow: visible; padding: 12px; }
 .spirit-tracing-sheet textarea { max-width: 100%; box-sizing: border-box; }
 @media (max-width: 600px) {
   .spirit-tracing-sheet { width: calc(100vw - 24px) !important; }

@@ -96,9 +96,10 @@ export class StoryPreparationGenerationService {
         return source ? { ...draft, payload: source.payload } : draft;
       }),
     };
+    const itemCount = ['complete', 'classify'].includes(mode) ? dto.targetIds!.length : count;
     return prepareGenerationExecution(dto, { ...context, sourceRefs }, payload, {
       taskType: 'generateStoryEntities', intent: 'story_entities',
-      maxTokens: Math.max(3200, (['complete', 'classify'].includes(mode) ? dto.targetIds!.length : count) * 1300),
+      maxTokens: Math.min(12000, Math.max(6000, itemCount * 1600)),
       messages: storyEntityMessages(payload),
       parse: (text) => parseStoryPreparationOutput(text, payload),
     }, 0.8, [

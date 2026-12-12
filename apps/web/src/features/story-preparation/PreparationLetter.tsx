@@ -22,7 +22,7 @@ export function PreparationLetter({ project, state, onSkeleton, onPaperHeight }:
   const valid = Number.isInteger(count) && count >= 1 && count <= 10 && (!preparing || Boolean(state.catalog));
   const confirmedCharacters = state.characters.filter((item) => item.canonStatus === 'confirmed');
   const confirmedLocations = state.locations.filter((item) => item.canonStatus === 'confirmed');
-  const references = state.drafts.filter((draft) => draft.status === 'pending');
+  const references = state.drafts.filter((draft) => draft.status === 'pending' && draft.targetType !== 'story_cast');
   const names = Object.fromEntries([
     [`project:${project.id}`, project.title],
     ...state.characters.flatMap((item) => [[`character:${item.id}`, item.name], [`character_candidate:${item.id}`, item.name]]),
@@ -49,11 +49,13 @@ export function PreparationLetter({ project, state, onSkeleton, onPaperHeight }:
       const rect = element.getBoundingClientRect();
       const desk = element.offsetParent?.getBoundingClientRect();
       const bottom = Number.parseFloat(window.getComputedStyle(element).getPropertyValue('--preparation-letter-bottom')) || 16;
-      const baselineBottom = desk ? desk.bottom - bottom : rect.bottom;
+      const anchorBottom = desk ? Math.min(desk.bottom, window.innerHeight) : window.innerHeight;
+      const baselineBottom = anchorBottom - bottom;
       const baselineTop = baselineBottom - rect.height;
-      const overlaps = dock && desk && rect.left < dock.left + dock.width && rect.right > dock.left
+      const overlaps = dock && rect.left < dock.left + dock.width && rect.right > dock.left
         && baselineTop < dock.top + dock.height && baselineBottom > dock.top;
-      const next = overlaps ? Math.max(0, Math.min(desk!.bottom - dock!.top + 10, desk!.height - rect.height - 10)) : 0;
+      const maxLift = Math.max(0, Math.min(desk?.height ?? window.innerHeight, window.innerHeight) - rect.height - 24);
+      const next = overlaps ? Math.max(0, Math.min(anchorBottom - dock!.top + 10, maxLift)) : 0;
       setLift((current) => current === next ? current : next);
       onPaperHeight(rect.height + next);
     };

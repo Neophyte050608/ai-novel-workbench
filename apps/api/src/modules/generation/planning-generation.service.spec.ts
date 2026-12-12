@@ -163,3 +163,27 @@ test('generateChapterPlan validates planId, feedback, count bounds, and sourceDr
   await assert.rejects(() => service.generateChapterPlan('proj-1', { planId: 'plan-1', feedback: '改写' }), BadRequestException);
   await assert.rejects(() => service.generateChapterPlan('proj-1', { planId: 'plan-1', sourceDraftId: 'draft-applied' }), ConflictException);
 });
+
+test('planning tasks scale maxTokens with count while keeping a generous floor and safe ceiling', async () => {
+  const volumesFixture = createFixture(JSON.stringify({
+    volumes: [{ title: '第一卷 潮起', goal: '确立矛盾', summary: '开篇卷纲' }],
+  }));
+  await volumesFixture.service.generateVolumes('proj-1', { count: 2 });
+  await volumesFixture.service.generateVolumes('proj-1', { count: 3 });
+  await volumesFixture.service.generateVolumes('proj-1', { count: 6 });
+  assert.deepEqual(volumesFixture.execution.inputs.map((item) => item.maxTokens), [6000, 7200, 8192]);
+
+  const plansFixture = createFixture(JSON.stringify({
+    plans: [{ title: '第一章', goal: '开篇', outline: '大纲', pov: null, constraints: [] }],
+  }));
+  await plansFixture.service.generateChapterPlans('proj-1', { count: 5 });
+  await plansFixture.service.generateChapterPlans('proj-1', { count: 6 });
+  await plansFixture.service.generateChapterPlans('proj-1', { count: 10 });
+  assert.deepEqual(plansFixture.execution.inputs.map((item) => item.maxTokens), [6000, 7200, 8192]);
+
+  const planFixture = createFixture(JSON.stringify({
+    title: '第一章', goal: '补写目标', outline: '补写大纲', pov: null, constraints: [],
+  }));
+  await planFixture.service.generateChapterPlan('proj-1', { planId: 'plan-1' });
+  assert.equal(planFixture.execution.inputs[0].maxTokens, 6000);
+});

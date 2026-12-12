@@ -17,7 +17,7 @@ import { WorldItemsService } from '../world-items/world-items.service';
 import { StoryItemsService } from '../story-items/story-items.service';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { RelationshipsService } from '../relationships/relationships.service';
-import { characterRoleOptions, missingStoryFields, storyCharacterFields, storyLocationFields } from '@ai-novel/shared-types';
+import { characterRelationshipOptions, characterRoleOptions, missingStoryFields, storyCharacterFields, storyLocationFields } from '@ai-novel/shared-types';
 
 type SourceRef = { type: string; id: string; label?: string };
 type JsonRecord = Record<string, any>;
@@ -499,7 +499,10 @@ export class ContextBuilderService {
     const refs: SourceRef[] = [];
     addSourceRef(refs, 'project', project.id, project.title);
 
-    const [{ genres, tags }, selectedDrafts, characters, locations, relationships, factions, worldRules] = await Promise.all([
+    const [
+      { genres, tags }, selectedDrafts, characters, locations, relationships, factions, worldRules,
+      selectedCharacters, selectedLocations, characterDirectory, locationDirectory,
+    ] = await Promise.all([
       this.projects.getContextTaxonomy(project.id),
       this.findSelectedDrafts(project, dto, project.id),
       this.characters.listForContext(project.id, topAssetLimit),
@@ -507,22 +510,42 @@ export class ContextBuilderService {
       this.relationships.listConfirmedForContext(project.id, topAssetLimit),
       this.factions.listForContext(project.id, topAssetLimit),
       this.worldRules.listForContext(project.id, topAssetLimit),
-    ]);
-
-    this.addTaxonomyRefs(refs, { genres, tags });
-    selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
-    characters.forEach((item) => addSourceRef(refs, 'character', item.id, item.name));
-    locations.forEach((item) => addSourceRef(refs, 'location', item.id, item.name));
-    relationships.forEach((item) => addSourceRef(refs, 'relationship', item.id, item.relationType));
-    factions.forEach((item) => addSourceRef(refs, 'faction', item.id, item.name));
-    worldRules.forEach((item) => addSourceRef(refs, 'world_rule', item.id, item.title));
-    const [selectedCharacters, selectedLocations, characterDirectory, locationDirectory] = await Promise.all([
       this.characters.listSelectedForContext(project.id, dto.selectedCharacterIds ?? []),
       this.locations.listSelectedForContext(project.id, dto.selectedLocationIds ?? []),
       this.characters.listNameDirectoryForContext(project.id),
       this.locations.listNameDirectoryForContext(project.id),
     ]);
     if ([...selectedCharacters, ...selectedLocations].some((item) => item.canonStatus === 'archived')) throw new BadRequestException('archived story entities cannot be selected as preparation context');
+
+    const entityNames = new Map<string, string>();
+    characterDirectory.forEach((item) => entityNames.set(`character:${item.id}`, item.name));
+    locationDirectory.forEach((item) => entityNames.set(`location:${item.id}`, item.name));
+    characters.forEach((item) => entityNames.set(`character:${item.id}`, item.name));
+    locations.forEach((item) => entityNames.set(`location:${item.id}`, item.name));
+    factions.forEach((item) => entityNames.set(`faction:${item.id}`, item.name));
+    const relationTypeLabels = new Map<string, string>(
+      characterRelationshipOptions.map((option) => [option.value, option.label]),
+    );
+    const formatRelationshipRefLabel = (item: AnyRecord) => {
+      const sourceName = entityNames.get(`${item.sourceType}:${item.sourceId}`);
+      const targetName = entityNames.get(`${item.targetType}:${item.targetId}`);
+      const customLabel = typeof item.label === 'string' ? item.label.trim() : '';
+      const rawType = typeof item.relationType === 'string' ? item.relationType.trim() : '';
+      const typeLabel = relationTypeLabels.get(rawType) ?? rawType;
+      const tag = customLabel && typeLabel && customLabel !== typeLabel && typeLabel !== '其他 / 未分类'
+        ? `${customLabel}（${typeLabel}）`
+        : customLabel || typeLabel;
+      if (sourceName && targetName) return tag ? `${sourceName} ↔ ${targetName} · ${tag}` : `${sourceName} ↔ ${targetName}`;
+      return tag || undefined;
+    };
+
+    this.addTaxonomyRefs(refs, { genres, tags });
+    selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
+    characters.forEach((item) => addSourceRef(refs, 'character', item.id, item.name));
+    locations.forEach((item) => addSourceRef(refs, 'location', item.id, item.name));
+    relationships.forEach((item) => addSourceRef(refs, 'relationship', item.id, formatRelationshipRefLabel(item)));
+    factions.forEach((item) => addSourceRef(refs, 'faction', item.id, item.name));
+    worldRules.forEach((item) => addSourceRef(refs, 'world_rule', item.id, item.title));
     selectedCharacters.forEach((item) => addSourceRef(refs, 'character_candidate', item.id, item.name));
     selectedLocations.forEach((item) => addSourceRef(refs, 'location_candidate', item.id, item.name));
 

@@ -18,7 +18,7 @@ type CreateProjectProfileDraftDto = {
   requestKey?: string;
 };
 
-const maxTokens = 3200;
+const maxTokens = 8000;
 const newProjectMaxTokens = 8000;
 type ProfileCandidate = {
   id: string; sourceTaskId: string | null; sourceAttemptId: string | null;
