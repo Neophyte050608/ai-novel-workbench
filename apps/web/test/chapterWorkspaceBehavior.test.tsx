@@ -4,7 +4,10 @@ import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
 import test, { afterEach, mock } from 'node:test';
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from './queryTestUtils';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from './queryTestUtils';
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../src/shared/query/keys';
+import type { SceneProfile } from '../src/features/chapters/sceneTypes';
 import type { Chapter, ChapterProfile } from '../src/features/chapters/types';
 import type { GeneratedDraft } from '../src/features/ai-drafts/types';
 import type { ChapterSceneAiDialogProps } from '../src/features/chapters/ChapterSceneAiDialog';
@@ -68,6 +71,8 @@ Object.assign(globalThis, {
 });
 const canvas = mock.method(window.HTMLCanvasElement.prototype, 'getContext', () => ({ fillRect() {} }));
 const { ChapterWorkspace } = await import('../src/features/chapters/ChapterWorkspace');
+const { WritingFlowPanel } = await import('../src/features/chapters/ChapterFlowPanel');
+const { ChapterSummaryPanel } = await import('../src/features/chapters/ChapterSummaryPanel');
 const { ChapterNavigator } = await import('../src/features/chapters/ChapterNavigator');
 const { ChapterSceneAiDialog } = await import('../src/features/chapters/ChapterSceneAiDialog');
 const { ChapterChapterAiDialog } = await import('../src/features/chapters/ChapterChapterAiDialog');
@@ -124,6 +129,9 @@ function setup(options: {
   aiDrafts?: unknown[];
   chapterItems?: Chapter[];
   progressError?: boolean;
+  sceneSummaries?: unknown[];
+  sceneHandoffs?: unknown[];
+  sceneCurrentVersionId?: string;
 } = {}) {
   window.history.replaceState(null, '', `/?view=workspace&projectId=${projectId}&section=chapters${options.withoutChapterId ? '' : '&chapterId=a'}&chapterTab=body`);
   const calls: { path: string; method: string; body?: unknown }[] = [];
@@ -148,10 +156,12 @@ function setup(options: {
     else if (chapter && path.endsWith('/profile')) data = await (options.getProfile?.(chapter) ?? profile(chapter, applied ? 'Refreshed server body' : undefined));
     else if (chapter && path.endsWith('/versions') && method === 'POST') data = options.save ? await options.save : { id: 'saved' };
     else if (chapter && path.endsWith('/activate')) data = options.activate ? await options.activate() : chapter;
-    else if (path === '/chapters/a/scenes' && options.withDraft) data = options.secondScene ? [scene, { ...scene, id: 'scene-b', title: 'Scene B', orderIndex: 1 }] : [{ ...scene, currentPlanId: options.sceneCurrentPlanId }];
+    else if (path === '/chapters/a/scenes' && options.withDraft) data = options.secondScene ? [{ ...scene, currentVersionId: options.sceneCurrentVersionId }, { ...scene, id: 'scene-b', title: 'Scene B', orderIndex: 1 }] : [{ ...scene, currentPlanId: options.sceneCurrentPlanId, currentVersionId: options.sceneCurrentVersionId }];
     else if (path === '/scenes/scene-b/profile') data = { scene: { ...scene, id: 'scene-b', title: 'Scene B' } };
     else if (path === '/scenes/scene-a/profile') data = options.sceneProfile ? await options.sceneProfile() : { scene, currentPlan: applied ? { id: 'applied-plan', goal: 'New scene goal' } : null };
     else if (path === '/scenes/scene-a/plans') data = options.scenePlans ?? [];
+    else if (path === '/scenes/scene-a/summaries') data = options.sceneSummaries ?? [];
+    else if (path === '/scenes/scene-a/handoffs') data = options.sceneHandoffs ?? [];
     else if (path === '/ai-drafts?status=pending') data = options.aiDrafts ?? (options.withDraft && !applied ? [draft] : []);
     else if (path === '/ai-drafts/plan-draft/apply') { applied = true; data = draft; }
     if (!input.startsWith(base)) return originalFetch(input, init);
@@ -175,6 +185,221 @@ const save = () => fireEvent.click(screen.getByRole('button', { name: '保存为
 const switchToB = () => fireEvent.click(screen.getByRole('button', { name: /Chapter B/ }));
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
 const renderMetrics = globalThis as typeof globalThis & { __t06NavigatorRenders: number; __t06WorkspaceRenders: number; __t06FlowRenders: number; __t06ContextRenders: number };
+
+// B3 exercises real UI and query composition with mock API responses, without HTTP/LLM/DB.
+const recapScene = { ...scene, currentVersionId: 'scene-current' };
+const confirmedSummary = { id: 'confirmed-summary', projectId, chapterId: 'a', sceneId: scene.id,
+  summary: '已确认场景摘要', canonStatus: 'confirmed' as const, sceneVersionId: 'scene-old', createdAt: updatedAt, updatedAt };
+const confirmedHandoff = { ...confirmedSummary, id: 'confirmed-handoff', readerKnows: ['已确认交接'] };
+const recapProfile: SceneProfile = { scene: recapScene, latestSummary: confirmedSummary, latestHandoff: confirmedHandoff,
+  summaryStale: true, handoffStale: true };
+const recapSummaries = [
+  { ...confirmedSummary, id: 'draft-first', summary: '较新的草稿', canonStatus: 'draft' as const },
+  { ...confirmedSummary, id: 'archived-second', summary: '已归档摘要', canonStatus: 'archived' as const },
+  { ...confirmedSummary, id: 'older-confirmed', summary: '更早的确认摘要' },
+  confirmedSummary,
+];
+const recapHandoffs = recapSummaries.map(item => ({ ...item, id: item.id === confirmedSummary.id ? confirmedHandoff.id : item.id,
+  readerKnows: [item.summary] }));
+function flowProps(kind: 'summary' | 'handoff'): React.ComponentProps<typeof WritingFlowPanel> {
+  return { loading: false, scenes: [recapScene], allScenes: [recapScene], profiles: { [scene.id]: recapProfile },
+    selectedScene: recapScene, selectedSceneProfile: recapProfile, sceneTab: kind, setSceneTab: mock.fn(),
+    sceneFilter: 'all', setSceneFilter: mock.fn(), plans: [], versions: [], summaries: recapSummaries, handoffs: recapHandoffs,
+    onAiGenerateSceneRecap: mock.fn(), onSelectScene: mock.fn(), onCreateScene: mock.fn(), onEditScene: mock.fn(),
+    onDeleteScene: mock.fn(), onCreateResource: mock.fn(), onEditResource: mock.fn(), onDeleteResource: mock.fn(),
+    onActivateResource: mock.fn(), onLifecycle: mock.fn() };
+}
+
+for (const kind of ['summary', 'handoff'] as const) {
+  const label = kind === 'summary' ? '摘要' : '交接';
+  test(`B3 real scene ${kind} stale notice edits the authoritative confirmed record and opens one scoped AI action`, () => {
+    const props = flowProps(kind);
+    const ai = mock.fn(), edit = mock.fn(), lifecycle = mock.fn();
+    const view = render(<WritingFlowPanel {...props} onAiGenerateSceneRecap={ai} onEditResource={edit} onLifecycle={lifecycle} />);
+    const { container } = view;
+    const detail = within(screen.getByRole('region', { name: '当前场景详情' }));
+    const notice = detail.getByText(`当前正文已更新，已确认${label}基于旧版本`).closest('.paper-card--inset')!;
+    assert.ok(notice);
+    assert.ok(notice.compareDocumentPosition(container.querySelector('.spirit-memory-slip')!) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.equal(detail.getAllByRole('button', { name: 'AI 重新提炼' }).length, 1);
+    assert.equal(detail.queryByRole('button', { name: `AI 提炼${label}` }), null);
+    assert.equal(ai.mock.callCount(), 0);
+    assert.equal(edit.mock.callCount(), 0);
+    fireEvent.click(detail.getByRole('button', { name: 'AI 重新提炼' }));
+    fireEvent.click(detail.getByRole('button', { name: '编辑当前记录' }));
+    assert.deepEqual(ai.mock.calls.map(call => call.arguments), [[kind]]);
+    assert.deepEqual(edit.mock.calls.map(call => call.arguments), [[kind, kind === 'summary' ? confirmedSummary : confirmedHandoff]]);
+    const first = within(container.querySelector('.spirit-memory-slip') as HTMLElement);
+    fireEvent.click(first.getByRole('button', { name: '编辑', exact: true }));
+    fireEvent.click(first.getByRole('button', { name: '确认', exact: true }));
+    assert.deepEqual(edit.mock.calls[1].arguments, [kind, kind === 'summary' ? recapSummaries[0] : recapHandoffs[0]]);
+    assert.deepEqual(lifecycle.mock.calls[0].arguments, [kind, kind === 'summary' ? recapSummaries[0] : recapHandoffs[0], 'confirm']);
+    assert.equal(container.querySelectorAll('.spirit-memory-slip.is-canon').length, 2);
+    assert.ok(screen.getByRole('button', { name: '恢复', exact: true }));
+    view.rerender(<WritingFlowPanel {...props} onAiGenerateSceneRecap={ai} onEditResource={edit} onLifecycle={lifecycle} hasPendingSceneSummaryDraft hasPendingSceneHandoffDraft />);
+    assert.equal(detail.queryByRole('button', { name: 'AI 重新提炼' }), null);
+    assert.equal(detail.getAllByRole('button', { name: `审阅${label}草案` }).length, 1);
+    fireEvent.click(detail.getByRole('button', { name: `审阅${label}草案` }));
+    assert.deepEqual(ai.mock.calls.map(call => call.arguments), [[kind], [kind]]);
+    assert.ok(detail.getByRole('button', { name: '编辑当前记录' }));
+  });
+
+  test(`B3 real scene ${kind} only warns for strict stale true and uses the selected profile`, () => {
+    for (const stale of [false, undefined]) {
+      const props = flowProps(kind);
+      render(<WritingFlowPanel {...props} selectedSceneProfile={{ ...recapProfile, summaryStale: stale, handoffStale: stale }} />);
+      const detail = within(screen.getByRole('region', { name: '当前场景详情' }));
+      assert.equal(detail.queryByText(`当前正文已更新，已确认${label}基于旧版本`), null);
+      assert.equal(detail.queryByRole('button', { name: '编辑当前记录' }), null);
+      assert.equal(detail.getAllByRole('button', { name: `AI 提炼${label}` }).length, 1);
+      cleanup();
+    }
+  });
+
+  test(`B3 real scene ${kind} version tags require both real version ids`, () => {
+    for (const currentVersionId of ['scene-current', undefined]) {
+      const props = flowProps(kind);
+      const versions = ['scene-old', 'scene-current', undefined];
+      const summaries = versions.map((sceneVersionId, i) => ({ ...confirmedSummary, id: `summary-${i}`, sceneVersionId }));
+      const handoffs = versions.map((sceneVersionId, i) => ({ ...confirmedHandoff, id: `handoff-${i}`, sceneVersionId }));
+      const { container } = render(<WritingFlowPanel {...props} summaries={summaries} handoffs={handoffs}
+        selectedScene={{ ...recapScene, currentVersionId }}
+        selectedSceneProfile={{ ...recapProfile, scene: { ...recapScene, currentVersionId }, summaryStale: false, handoffStale: false }} />);
+      const articles = Array.from(container.querySelectorAll<HTMLElement>('.spirit-memory-slip'));
+      assert.equal(articles.length, 3);
+      articles.forEach((article, i) => assert.equal(within(article).queryAllByText('基于旧版正文').length, currentVersionId && i === 0 ? 1 : 0));
+      cleanup();
+    }
+  });
+
+  test(`B3 real scene ${kind} pending draft keeps one review action and absent authority never edits an arbitrary record`, () => {
+    const props = flowProps(kind), ai = mock.fn();
+    render(<WritingFlowPanel {...props} onAiGenerateSceneRecap={ai}
+      hasPendingSceneSummaryDraft hasPendingSceneHandoffDraft
+      selectedSceneProfile={{ ...recapProfile, latestSummary: null, latestHandoff: null }} />);
+    const detail = within(screen.getByRole('region', { name: '当前场景详情' }));
+    assert.equal(detail.getAllByRole('button', { name: `审阅${label}草案` }).length, 1);
+    assert.equal(detail.queryByRole('button', { name: 'AI 重新提炼' }), null);
+    assert.equal(detail.queryByRole('button', { name: '编辑当前记录' }), null);
+    fireEvent.click(detail.getByRole('button', { name: `审阅${label}草案` }));
+    assert.deepEqual(ai.mock.calls.map(call => call.arguments), [[kind]]);
+  });
+}
+
+const chapterSummary = { id: 'chapter-confirmed', chapterId: 'a', summary: '已确认章节摘要', canonStatus: 'confirmed' as const,
+  chapterVersionId: 'chapter-old', createdAt: updatedAt, updatedAt };
+function summaryProps(): React.ComponentProps<typeof ChapterSummaryPanel> {
+  return { summaries: [chapterSummary], currentSummary: chapterSummary, currentVersionId: 'version-a', rollingUp: false,
+    onOpenSummaryAi: mock.fn(), onRollup: mock.fn(), onCreate: mock.fn(), onEdit: mock.fn(), onAction: mock.fn() };
+}
+
+test('B3 real chapter summary stale actions are single, explicit and preserve loading and pending review', () => {
+  const ai = mock.fn(), rollup = mock.fn();
+  const props = summaryProps();
+  const view = render(<ChapterSummaryPanel {...props} summaryStale onOpenSummaryAi={ai} onRollup={rollup} />);
+  const notice = screen.getByText('当前正文已更新，已确认章节摘要基于旧版本').closest('.paper-card--inset')!;
+  assert.ok(notice);
+  assert.ok(notice.compareDocumentPosition(view.container.querySelector('article')!) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.equal(screen.getAllByRole('button', { name: 'AI 重新提炼' }).length, 1);
+  assert.equal(screen.getAllByRole('button', { name: '重新从场景汇总' }).length, 1);
+  assert.equal(screen.queryByRole('button', { name: 'AI 提炼章节摘要' }), null);
+  assert.equal(screen.queryByRole('button', { name: '从场景摘要汇总', exact: true }), null);
+  assert.equal(ai.mock.callCount() + rollup.mock.callCount(), 0);
+  fireEvent.click(screen.getByRole('button', { name: 'AI 重新提炼' }));
+  fireEvent.click(screen.getByRole('button', { name: '重新从场景汇总' }));
+  assert.equal(ai.mock.callCount(), 1);
+  assert.equal(rollup.mock.callCount(), 1);
+  view.rerender(<ChapterSummaryPanel {...props} summaryStale rollingUp hasPendingSummaryDraft onOpenSummaryAi={ai} onRollup={rollup} />);
+  assert.equal(screen.queryByRole('button', { name: 'AI 重新提炼' }), null);
+  assert.equal(screen.getAllByRole('button', { name: '审阅摘要草案' }).length, 1);
+  assert.ok(screen.getByRole('button', { name: '重新从场景汇总' }).classList.contains('semi-button-loading'));
+  assert.equal(rollup.mock.callCount(), 1);
+  fireEvent.click(screen.getByRole('button', { name: '审阅摘要草案' }));
+  assert.equal(ai.mock.callCount(), 2);
+});
+
+test('B3 real chapter summary normal actions and per-record versions stay accurate with absent ids', () => {
+  for (const summaryStale of [false, undefined]) {
+    for (const currentVersionId of ['version-a', undefined]) {
+      const props = summaryProps();
+      const summaries = ['chapter-old', 'version-a', undefined].map((chapterVersionId, i) => ({ ...chapterSummary, id: `chapter-summary-${i}`, chapterVersionId }));
+      const { container } = render(<ChapterSummaryPanel {...props} summaries={summaries} summaryStale={summaryStale} currentVersionId={currentVersionId} />);
+      assert.equal(screen.queryByText('当前正文已更新，已确认章节摘要基于旧版本'), null);
+      assert.equal(screen.getAllByRole('button', { name: 'AI 提炼章节摘要' }).length, 1);
+      assert.equal(screen.getAllByRole('button', { name: '从场景摘要汇总', exact: true }).length, 1);
+      const articles = Array.from(container.querySelectorAll<HTMLElement>('article'));
+      articles.forEach((article, i) => assert.equal(within(article).queryAllByText('基于旧版正文').length, currentVersionId && i === 0 ? 1 : 0));
+      assert.ok(within(articles[0]).getByText(/版本 chapter-/));
+      assert.equal(within(articles[1]).queryAllByText('当前正文版本').length, currentVersionId ? 1 : 0);
+      cleanup();
+    }
+  }
+});
+
+test('B3 real workspace carries chapter and selected scene flags and warning clicks focus the right tabs', async () => {
+  const calls = setup({ withDraft: true, secondScene: true, sceneCurrentVersionId: recapScene.currentVersionId,
+    sceneProfile: () => recapProfile, sceneSummaries: recapSummaries, sceneHandoffs: recapHandoffs,
+    getProfile: chapter => chapter.id === 'a' ? { ...profile(chapter), currentSummary: chapterSummary, latestConfirmedSummary: chapterSummary,
+      summaries: [chapterSummary], summaryStale: true } : profile(chapter) });
+  await screen.findByRole('button', { name: /本章摘要落后于当前正文/ });
+  fireEvent.click(screen.getByRole('button', { name: /本章摘要落后于当前正文/ }));
+  assert.equal(screen.getByRole('tab', { name: '章节摘要' }).getAttribute('aria-selected'), 'true');
+  assert.ok(screen.getByText('当前正文已更新，已确认章节摘要基于旧版本'));
+  for (const [warning, label] of [['摘要落后于当前正文', '摘要'], ['交接落后于当前正文', '交接']] as const) {
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`#0 Scene A：${warning}`) }));
+    assert.equal(screen.getByRole('tab', { name: '写作流' }).getAttribute('aria-selected'), 'true');
+    assert.equal(screen.getByRole('tab', { name: label, exact: true }).getAttribute('aria-selected'), 'true');
+    await screen.findByText(`当前正文已更新，已确认${label}基于旧版本`);
+  }
+  fireEvent.click(screen.getByRole('button', { name: '编辑当前记录' }));
+  await screen.findByRole('textbox', { name: '读者已知信息' });
+  assert.deepEqual(JSON.parse(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '读者已知信息' }).value), confirmedHandoff.readerKnows);
+  fireEvent.click(screen.getByRole('button', { name: '取消', exact: true }));
+  fireEvent.click(within(screen.getByRole('region', { name: '本章场景' })).getByRole('button', { name: '#1 Scene B', exact: true }));
+  assert.equal(screen.queryByText('当前正文已更新，已确认交接基于旧版本'), null);
+  switchToB();
+  await waitFor(() => assert.equal(screen.queryByRole('button', { name: /本章摘要落后于当前正文/ }), null));
+  assert.equal(calls.filter(call => call.method !== 'GET').length, 0);
+});
+
+test('B3 real reads recomputes selected chapter progress when only summaryStale changes', async () => {
+  const stableProfile = { ...profile(chapters[0]), currentSummary: chapterSummary, latestConfirmedSummary: chapterSummary, summaryStale: false };
+  mock.method(globalThis, 'fetch', async (input: string) => {
+    if (input.endsWith('/chapters')) return Response.json(chapters);
+    if (input.endsWith('/chapters/a/profile')) return Response.json(stableProfile);
+    if (input.endsWith('/chapters/a/scenes')) return Response.json([recapScene]);
+    if (input.endsWith('/scenes/scene-a/profile')) return Response.json(recapProfile);
+    if (input.endsWith('/chapters/progress')) return Response.json({ items: [
+      { chapterId: 'a', hasConfirmedSummary: true, isSummaryStale: true, scenes: [] },
+      { chapterId: 'b', hasConfirmedSummary: true, isSummaryStale: true, scenes: [] },
+    ] });
+    return Response.json([]);
+  });
+  const { result } = renderHook(() => {
+    const chapterScope = React.useRef({ id: 'a' }), selectedSceneRef = React.useRef<string>();
+    const ignoreSelection = React.useCallback(() => {}, []);
+    const client = useQueryClient();
+    const reads = useChapterWorkspaceReads({ projectId, selectedChapterId: 'a', chapterScope, selectedSceneRef,
+      setSelectedChapterId: ignoreSelection, setSelectedSceneId: ignoreSelection, hasDirtyBody: () => false });
+    return { reads, client };
+  });
+  await waitFor(() => assert.equal(result.current.reads.list.chapterProgress.a?.sceneCount, 1));
+  const original = result.current.reads;
+  assert.equal(original.list.chapterProgress.a.softWarnings.some(item => item.key === 'chapter-summary-stale'), false);
+  assert.ok(original.list.chapterProgress.b.softWarnings.some(item => item.key === 'chapter-summary-stale'));
+  await act(async () => {
+    result.current.client.setQueryData<ChapterProfile>(queryKeys.chapterProfile(projectId, 'a'), current => ({ ...current!, summaryStale: true }));
+  });
+  await waitFor(() => assert.ok(result.current.reads.list.chapterProgress.a.softWarnings.some(item => item.key === 'chapter-summary-stale')));
+  assert.equal(result.current.reads.detail.profile?.currentSummary, original.detail.profile?.currentSummary);
+  assert.equal(result.current.reads.detail.chapterScenes, original.detail.chapterScenes);
+  assert.equal(result.current.reads.detail.sceneProfiles, original.detail.sceneProfiles);
+  assert.ok(result.current.reads.list.chapterProgress.b.softWarnings.some(item => item.key === 'chapter-summary-stale'));
+  await act(async () => {
+    result.current.client.setQueryData<ChapterProfile>(queryKeys.chapterProfile(projectId, 'a'), current => ({ ...current!, summaryStale: false }));
+  });
+  await waitFor(() => assert.equal(result.current.reads.list.chapterProgress.a.softWarnings.some(item => item.key === 'chapter-summary-stale'), false));
+});
 
 const sceneCandidates = [
   { title: '雨夜归港', povCharacterId: 'lin', povCharacterName: '林砚', primaryLocationId: 'harbor', primaryLocationName: '旧码头', goal: '找到货单', outline: '循灯潜入。\n避开暗哨。' },

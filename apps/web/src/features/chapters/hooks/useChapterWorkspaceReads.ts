@@ -76,9 +76,9 @@ export function useChapterWorkspaceReads({ projectId, selectedChapterId, chapter
   const sceneProfiles = useMemo(() => scenesQuery.data?.profiles ?? {}, [scenesQuery.data]);
   const chapterProgress = useMemo(() => {
     const result = Object.fromEntries((progressQuery.data?.items ?? []).map(item => [item.chapterId, buildSceneProgressFromSummary(item)]));
-    if (selectedChapterId && scenesQuery.data) result[selectedChapterId] = buildSceneProgress(chapterScenes, sceneProfiles, Boolean(profile?.currentSummary));
+    if (selectedChapterId && scenesQuery.data) result[selectedChapterId] = buildSceneProgress(chapterScenes, sceneProfiles, Boolean(profile?.currentSummary), profile?.summaryStale);
     return result;
-  }, [chapterScenes, profile?.currentSummary, progressQuery.data, sceneProfiles, scenesQuery.data, selectedChapterId]);
+  }, [chapterScenes, profile?.currentSummary, profile?.summaryStale, progressQuery.data, sceneProfiles, scenesQuery.data, selectedChapterId]);
   useEffect(() => {
     if (!chaptersQuery.data || dirtyBody.current()) return;
     const current = chapterScope.current.id;
