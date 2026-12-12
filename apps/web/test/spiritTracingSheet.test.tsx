@@ -321,8 +321,8 @@ test('chapter feedback regeneration saves edited prose before using the same dra
     confirmedSceneSummaryCount={0} hasDirtyBody={false} pendingVersionDraft={draft}
     onClose={() => {}} onSwitchMode={() => {}} onDraftsChanged={async () => {}} onApplied={async () => {}} />);
   fireEvent.change(screen.getByRole('textbox', { name: '章节正文草案内容' }), { target: { value: '作者修订后的正文' } });
-  fireEvent.change(screen.getByRole('textbox', { name: '不满意？按反馈重写这份章节正文' }), { target: { value: '加强留白' } });
-  fireEvent.click(screen.getByRole('button', { name: '按反馈重写本章正文' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '重写批注' }), { target: { value: '加强留白' } });
+  fireEvent.click(screen.getByRole('button', { name: '按批注重写' }));
   await waitFor(() => assert.equal(writes.length, 2));
   assert.deepEqual(writes[0].body.payload && (writes[0].body.payload as { content: string }).content, '作者修订后的正文');
   assert.equal(writes[1].body.sourceDraftId, draft.id);

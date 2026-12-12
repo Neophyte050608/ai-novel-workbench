@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from './quer
 import type { Chapter, ChapterProfile } from '../src/features/chapters/types';
 import type { GeneratedDraft } from '../src/features/ai-drafts/types';
 import type { ChapterSceneAiDialogProps } from '../src/features/chapters/ChapterSceneAiDialog';
+import type { ChapterChapterAiDialogProps } from '../src/features/chapters/ChapterChapterAiDialog';
 
 // Node does not apply Vite's stylesheet handling or import.meta.env transform.
 const hooks = registerHooks({
@@ -68,6 +69,7 @@ const canvas = mock.method(window.HTMLCanvasElement.prototype, 'getContext', () 
 const { ChapterWorkspace } = await import('../src/features/chapters/ChapterWorkspace');
 const { ChapterNavigator } = await import('../src/features/chapters/ChapterNavigator');
 const { ChapterSceneAiDialog } = await import('../src/features/chapters/ChapterSceneAiDialog');
+const { ChapterChapterAiDialog } = await import('../src/features/chapters/ChapterChapterAiDialog');
 const { useProjectNavigation } = await import('../src/features/projects/workspace/useProjectNavigation');
 const { useChapterSceneResources } = await import('../src/features/chapters/hooks/useChapterSceneResources');
 const { useChapterWorkspaceReads } = await import('../src/features/chapters/hooks/useChapterWorkspaceReads');
@@ -201,6 +203,166 @@ function setupSceneAi(overrides: Partial<ChapterSceneAiDialogProps> = {}) {
   const view = render(<ChapterSceneAiDialog {...props} />);
   return { ...view, props, writes, dialog: within(screen.getByRole('dialog')) };
 }
+
+function setupChapterAi(overrides: Partial<ChapterChapterAiDialogProps> = {}, failSave = false) {
+  const versionDraft: GeneratedDraft = {
+    id: 'chapter-version-draft', projectId, targetType: 'chapter_version', targetId: 'a', draftType: 'create',
+    status: 'pending', payload: { content: '候选正文', changeSummary: '衔接转场' },
+    generationMetadata: { mode: 'polish', targetWordCount: 2400 }, createdAt: updatedAt, updatedAt,
+  };
+  const summaryDraft: GeneratedDraft = {
+    ...versionDraft, id: 'chapter-summary-draft', targetType: 'chapter_summary',
+    payload: { summary: '候选摘要', keyEvents: ['追查货单'], characterChanges: ['林砚决定返港'], newFacts: ['暗号藏在灯塔'] },
+  };
+  const props: ChapterChapterAiDialogProps = {
+    visible: true, mode: 'chapter_version', projectId, chapter: chapters[0],
+    currentVersion: profile(chapters[0]).currentVersion, confirmedSceneSummaryCount: 1, hasDirtyBody: false,
+    pendingVersionDraft: versionDraft, pendingSummaryDraft: summaryDraft,
+    onClose: mock.fn(), onSwitchMode: mock.fn(), onDraftsChanged: mock.fn(async () => {}),
+    onApplied: mock.fn(async () => {}), ...overrides,
+  };
+  const writes: Array<{ path: string; method: string; body: Record<string, unknown> }> = [];
+  let saved = props.mode === 'chapter_version' ? props.pendingVersionDraft! : props.pendingSummaryDraft!;
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    assert.ok(input.startsWith(base), `unexpected request: ${input}`);
+    const path = input.slice(base.length), method = init?.method ?? 'GET';
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    if (path.endsWith('/context')) return Response.json({ payload: {} });
+    if (method === 'GET') return Response.json({ taskId: 'a2-stream', status: 'running' });
+    writes.push({ path, method, body });
+    if (method === 'PATCH') {
+      if (failSave) return Response.json({ message: 'mock save failed' }, { status: 500 });
+      saved = { ...saved, ...body, updatedAt: '2026-01-02T00:00:00.000Z' } as GeneratedDraft;
+    }
+    if (path.endsWith('/stream')) return Response.json({ taskId: 'a2-stream' });
+    return Response.json({ ...saved, status: path.endsWith('/apply') ? 'applied' : path.endsWith('/discard') ? 'discarded' : 'pending' });
+  });
+  const view = render(<React.StrictMode><ChapterChapterAiDialog {...props} /></React.StrictMode>);
+  return { ...view, props, writes, dialog: within(screen.getByRole('dialog')) };
+}
+
+for (const mode of ['chapter_version', 'chapter_summary'] as const) {
+  test(`A2 ${mode} has one ribbon feedback entry and saves edited text before regeneration`, async () => {
+    const { dialog, writes } = setupChapterAi({ mode });
+    assert.ok(!document.querySelector('.spirit-scene-ai-feedback-box'), 'review must only show the ribbon feedback input');
+    assert.equal(dialog.getAllByRole('textbox', { name: /批注/ }).length, 1);
+    const field = mode === 'chapter_version'
+      ? dialog.getByRole('textbox', { name: '章节正文草案内容' }) : dialog.getByPlaceholderText('浓缩概括本章推进与结果');
+    fireEvent.change(field, { target: { value: '本次审阅修订' } });
+    fireEvent.change(dialog.getByRole('textbox', { name: /批注/ }), { target: { value: '强化收束节奏' } });
+    fireEvent.click(dialog.getByRole('button', { name: mode === 'chapter_version' ? '按批注重写' : '按批注重拟' }));
+    await waitFor(() => assert.ok(writes.some(({ path }) => path.endsWith('/stream'))));
+    assert.deepEqual(writes.map(({ method }) => method), ['PATCH', 'POST']);
+    assert.equal(writes[1].body.sourceDraftId, mode === 'chapter_version' ? 'chapter-version-draft' : 'chapter-summary-draft');
+    assert.equal(writes[1].body.feedback, '强化收束节奏');
+    assert.equal(writes[1].path, `/ai-drafts/generation/${mode.replace('_', '-')}/stream`);
+    assert.equal((writes[0].body.payload as Record<string, unknown>)[mode === 'chapter_version' ? 'content' : 'summary'], '本次审阅修订');
+    if (mode === 'chapter_version') {
+      assert.equal(writes[1].body.mode, 'polish');
+      assert.equal(writes[1].body.targetWordCount, 2400);
+    }
+  });
+
+  test(`A2 ${mode} compose keeps a single ribbon generation trigger and a return-to-review link`, async () => {
+    const { dialog, writes } = setupChapterAi({ mode });
+    fireEvent.click(dialog.getByRole('button', { name: mode === 'chapter_version' ? '重新生成' : '重新提炼' }));
+    const compose = document.querySelector('.spirit-scene-ai-compose')!;
+    assert.equal(within(compose as HTMLElement).getAllByRole('button').length, 1, 'compose only offers returning to the pending draft');
+    assert.equal(dialog.getAllByRole('button', { name: mode === 'chapter_version' ? '请书灵落笔' : '开始提炼章节摘要' }).length, 1);
+    if (mode === 'chapter_version') {
+      assert.equal(dialog.getAllByRole('radio').length, 4);
+      fireEvent.click(dialog.getByRole('radio', { name: /按章纲起草/ }));
+      assert.ok(dialog.getByText('目标字数'));
+    }
+    fireEvent.click(dialog.getByRole('button', { name: /返回已有待审/ }));
+    assert.ok(dialog.getByRole('button', { name: mode === 'chapter_version' ? '采纳为新章节版本' : '采纳为章节摘要草稿' }));
+    assert.equal(writes.length, 0);
+    fireEvent.click(dialog.getByRole('button', { name: mode === 'chapter_version' ? '重新生成' : '重新提炼' }));
+    fireEvent.click(dialog.getByRole('button', { name: mode === 'chapter_version' ? '请书灵落笔' : '开始提炼章节摘要' }));
+    await waitFor(() => assert.ok(writes.some(({ path }) => path.endsWith('/stream'))));
+    assert.equal(writes.length, 1);
+    if (mode === 'chapter_version') assert.equal(writes[0].body.mode, 'draft');
+  });
+
+  test(`A2 ${mode} failed save blocks apply and feedback streaming, and keeps close protection`, async () => {
+    const { dialog, writes, props } = setupChapterAi({ mode }, true);
+    const field = mode === 'chapter_version'
+      ? dialog.getByRole('textbox', { name: '章节正文草案内容' }) : dialog.getByPlaceholderText('浓缩概括本章推进与结果');
+    fireEvent.change(field, { target: { value: '失败后保留本地修订' } });
+    fireEvent.click(dialog.getByRole('button', { name: mode === 'chapter_version' ? '采纳为新章节版本' : '采纳为章节摘要草稿' }));
+    await screen.findByText(mode === 'chapter_version' ? '采纳章节正文失败' : '采纳章节摘要失败');
+    fireEvent.change(dialog.getByRole('textbox', { name: /批注/ }), { target: { value: '请重拟' } });
+    fireEvent.click(dialog.getByRole('button', { name: mode === 'chapter_version' ? '按批注重写' : '按批注重拟' }));
+    await screen.findByText('提交反馈重生成失败');
+    assert.deepEqual(writes.map(({ method }) => method), ['PATCH', 'PATCH']);
+    assert.equal((field as HTMLTextAreaElement).value, '失败后保留本地修订');
+    fireEvent.click(dialog.getByRole('button', { name: '收起夹页' }));
+    assert.ok(dialog.getByRole('alert').textContent?.includes('未保存修改'));
+    fireEvent.click(dialog.getByRole('button', { name: '继续执笔' }));
+    assert.equal((props.onClose as ReturnType<typeof mock.fn>).mock.callCount(), 0);
+    fireEvent.click(dialog.getByRole('button', { name: '收起夹页' }));
+    fireEvent.click(dialog.getByRole('button', { name: '放弃修改并收起' }));
+    assert.equal((props.onClose as ReturnType<typeof mock.fn>).mock.callCount(), 1);
+  });
+}
+
+test('A2 edited chapter body saves before apply, preserves activation choice and offers summary continuation', async () => {
+  const applied = mock.fn(async () => {}), switched = mock.fn();
+  const { dialog, writes } = setupChapterAi({ onApplied: applied, onSwitchMode: switched });
+  const field = dialog.getByRole<HTMLTextAreaElement>('textbox', { name: '章节正文草案内容' });
+  fireEvent.change(field, { target: { value: '修订后的正文与结尾' } });
+  field.setSelectionRange(3, 5);
+  fireEvent.click(dialog.getByRole('button', { name: '对照原文' }));
+  assert.ok(dialog.getByRole('complementary', { name: '原文对照' }).textContent?.includes('Server A'));
+  assert.equal(field.value, '修订后的正文与结尾');
+  assert.equal(field.selectionStart, 3);
+  assert.equal(field.selectionEnd, 5);
+  fireEvent.click(dialog.getByRole('checkbox', { name: '采纳后设为当前章节正文' }));
+  fireEvent.click(dialog.getByRole('button', { name: '采纳为新章节版本' }));
+  await waitFor(() => assert.equal(applied.mock.callCount(), 1));
+  assert.deepEqual(writes.map(({ method }) => method), ['PATCH', 'POST']);
+  assert.deepEqual(writes[1].body, { activate: false });
+  assert.equal((writes[0].body.payload as { content: string }).content, '修订后的正文与结尾');
+  fireEvent.click(await dialog.findByRole('button', { name: '顺手 AI 提炼本章摘要' }));
+  assert.deepEqual(switched.mock.calls[0].arguments, ['chapter_summary']);
+});
+
+test('A2 all summary fields save as draft payload before apply without confirming canon', async () => {
+  const closed = mock.fn();
+  const { dialog, writes } = setupChapterAi({ mode: 'chapter_summary', onClose: closed });
+  const fields = document.querySelector('.spirit-scene-ai-review')!.querySelectorAll('textarea');
+  assert.equal(fields.length, 4);
+  ['摘要已修订', '事件一\n事件二', '人物决断', '事实一\n事实二'].forEach((value, index) => fireEvent.change(fields[index], { target: { value } }));
+  fireEvent.click(dialog.getByRole('button', { name: '采纳为章节摘要草稿' }));
+  await waitFor(() => assert.equal(closed.mock.callCount(), 1));
+  assert.deepEqual(writes.map(({ method }) => method), ['PATCH', 'POST']);
+  const payload = writes[0].body.payload as Record<string, unknown>;
+  assert.equal(payload.summary, '摘要已修订');
+  assert.deepEqual(payload.keyEvents, ['事件一', '事件二']);
+  assert.deepEqual(payload.characterChanges, ['人物决断']);
+  assert.deepEqual(payload.newFacts, ['事实一', '事实二']);
+  assert.equal(payload.chapterVersionId, 'version-a');
+  assert.deepEqual(writes[1].body, {});
+  assert.equal('canonStatus' in payload, false);
+  assert.equal(writes.some(({ path }) => path.includes('confirm')), false);
+});
+
+test('A2 standalone save clears dirty state and discard never writes a chapter version', async () => {
+  const changed = mock.fn(async () => {});
+  const { dialog, writes } = setupChapterAi({ onDraftsChanged: changed });
+  fireEvent.change(dialog.getByRole('textbox', { name: '章节正文草案内容' }), { target: { value: '单独保存的修订' } });
+  fireEvent.click(dialog.getByRole('button', { name: '保存修改' }));
+  await waitFor(() => assert.equal(changed.mock.callCount(), 1));
+  await waitFor(() => assert.equal(dialog.queryByRole('button', { name: '保存修改' }), null));
+  fireEvent.click(dialog.getByRole('button', { name: '丢弃草案' }));
+  await screen.findByText('确认丢弃这份章节正文草案？');
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  await waitFor(() => assert.equal(changed.mock.callCount(), 2));
+  assert.deepEqual(writes.map(({ method, path }) => [method, path]), [
+    ['PATCH', '/ai-drafts/chapter-version-draft'], ['POST', '/ai-drafts/chapter-version-draft/discard'],
+  ]);
+  assert.equal(dialog.queryByRole('textbox', { name: '章节正文草案内容' }), null);
+});
 
 test('A1 scene review indexes one focused editor and offers a read-only overview with direct editing jumps', async () => {
   const { dialog, writes } = setupSceneAi();

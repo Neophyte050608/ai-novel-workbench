@@ -1,0 +1,9 @@
+/* A2 fields grow with their content; the tracing sheet owns scrolling. */
+.spirit-chapter-ai-review .spirit-scene-ai-prose-textarea,
+.spirit-chapter-ai-review .semi-input-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: none;
+  overflow-y: hidden;
+  resize: none;
+}

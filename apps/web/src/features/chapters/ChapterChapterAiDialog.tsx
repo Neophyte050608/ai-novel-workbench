@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import './chapterWorkspace.css';
+import './chapterChapterAiReview.css';
 import { Button, Checkbox, Input, InputNumber, Notification, Popconfirm, Space, TextArea, Typography } from '@douyinfe/semi-ui';
 import { AiWorkflowSheet } from '../../shared/ui/workbench/AiWorkflowSheet';
 import type { BookSpiritWritingInput } from '../../shared/book-spirit/bookSpiritBus';
@@ -197,7 +198,7 @@ function ChapterChapterAiDialogBody({
         returnLabel={activeDraft ? isVersion ? '返回待审正文草案' : '返回待审摘要草案' : '返回重新设定'}
         groups={(isVersion ? chapterVersionPreviewGroups : chapterSummaryPreviewGroups)(stream.progress?.text ?? '')} sources={sources}
         sourceDescription={isVersion ? '系统仅带入本章章纲、当前章节正文、场景上下文与前序已确认章节摘要。' : '系统仅带入本章当前激活正文与已确认场景摘要，结果先存为 draft 草稿。'} />
-        : inReview ? <div className="spirit-scene-ai-review paper-list paper-list--sections">
+        : inReview ? <div className="spirit-scene-ai-review spirit-chapter-ai-review paper-list paper-list--sections">
           {isVersion ? <>
             <div className="spirit-scene-ai-review-head paper-toolbar--center paper-meta-row paper-list--sections paper-header"><div><Title heading={6}>审阅章节正文草案</Title>
               <Text type="tertiary" size="small">当前草案约 {currentDraftWords} 字；可直接修改文字，满意后再采纳为新的章节正文版本。</Text>
@@ -207,21 +208,18 @@ function ChapterChapterAiDialogBody({
                 onChange={(value) => { setVersionForm({ ...versionForm, changeSummary: value }); setDirty(true); }}
                 placeholder="例如：AI 顺滑场景过渡并统一本章冷峻文风" />
             </div>
-            <div className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>章节正文内容</span><textarea aria-label="章节正文草案内容" className="spirit-scene-ai-prose-textarea paper-form-row--prose paper-card paper-card--flat paper-section-title" value={versionForm.content}
-              onChange={(event) => { setVersionForm({ ...versionForm, content: event.target.value }); setDirty(true); }} rows={18} /></div>
+            <div className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>章节正文内容</span><ChapterReviewTextArea prose label="章节正文草案内容" minRows={14} value={versionForm.content}
+              onChange={(value) => { setVersionForm({ ...versionForm, content: value }); setDirty(true); }} /></div>
           </> : <>
             <div className="spirit-scene-ai-canon-note paper-list--records paper-card--inset paper-toolbar--center"><SpiritSealTag tone="gold">草稿保护</SpiritSealTag><Text size="small" type="secondary">采纳后会写入为草稿态（draft）章节摘要，不会自动设为已确认正史，也不会自动写入长期记忆册。请在章节摘要列表核对后手动确认。</Text></div>
             <div className="spirit-scene-ai-field paper-form-row--ai-field paper-list paper-list--fields"><span>章节摘要正文</span>
-              <TextArea autosize={{ minRows: 4, maxRows: 10 }} value={summaryForm.summary}
+              <ChapterReviewTextArea label="章节摘要正文" minRows={4} value={summaryForm.summary}
                 onChange={(value) => { setSummaryForm({ ...summaryForm, summary: value }); setDirty(true); }} placeholder="浓缩概括本章推进与结果" />
             </div>
             <div className="spirit-scene-ai-grid paper-form-grid--ai-fields paper-list">{chapterSummaryListFieldMeta.map(({ key, label, placeholder }) => <div key={key} className={`spirit-scene-ai-field ${key === 'newFacts' ? 'is-full' : ''} paper-form-row--ai-field paper-list paper-list--fields`}><span>{label}（每行一条）</span>
-              <TextArea autosize={{ minRows: 3, maxRows: 8 }} value={listText[key]} onChange={(value) => { setListText({ ...listText, [key]: value }); setDirty(true); }} placeholder={placeholder} />
+              <ChapterReviewTextArea label={label} minRows={3} value={listText[key]} onChange={(value) => { setListText({ ...listText, [key]: value }); setDirty(true); }} placeholder={placeholder} />
             </div>)}</div>
           </>}
-          <section className="spirit-scene-ai-feedback-box paper-form-row--feedback"><AiInstructionInput label={isVersion ? '不满意？按反馈重写这份章节正文' : '不满意？按反馈重新提炼本章摘要'} value={feedback} onChange={setFeedback} rows={2}
-            placeholder={isVersion ? '例如：第一场到第二场的转场再自然一点；结尾留白不要太直白，压住人物情绪。' : '例如：补充主角和内线关系的转折，把未在正文写明的推测删掉。'} />
-            <Button onClick={handleRegenerateWithFeedback} disabled={Boolean(busyAction) || !feedback.trim()}>{isVersion ? '按反馈重写本章正文' : '按反馈重新提炼'}</Button></section>
         </div> : !isVersion && !canSummarize ? <section className="spirit-scene-ai-next-step paper-card--next-step paper-list--sections paper-toolbar--center"><BookSpiritAvatar size="sm" mood="idle" /><div><Title heading={6}>当前还缺少可提炼的章节素材</Title>
           <Text type="tertiary" size="small">AI 提炼章节摘要至少需要「已激活的章节正文」或「至少 1 份已确认的场景摘要」。请先装配/保存章节正文，或让书灵起草本章正文。</Text>
           <Space wrap><SpiritPrimaryButton onClick={() => onSwitchMode('chapter_version')}>先去 AI 起草章节正文</SpiritPrimaryButton><Button onClick={onClose}>返回章节面板</Button></Space>
@@ -236,13 +234,47 @@ function ChapterChapterAiDialogBody({
               if (Number.isFinite(numeric)) setTargetWordCount(Math.min(12000, Math.max(500, Math.round(numeric))));
             }} style={{ width: 140 }} />
           </div></>}
-          <div className="spirit-scene-ai-compose-actions paper-toolbar--center paper-meta-row paper-list--sections paper-header">{activeDraft ? <Button theme="borderless" onClick={() => setFreshMode(false)}>{isVersion ? '返回已有待审正文草案' : '返回已有待审摘要草案'}</Button> : <span />}
-            {isVersion ? <SpiritPrimaryButton onClick={handleStartFresh}>{effectiveWriteMode === 'transition' ? '开始 AI 衔接润色' : effectiveWriteMode === 'polish' ? '开始通篇润色' : effectiveWriteMode === 'rewrite' ? '开始按意见重写' : '开始起草章节正文'}</SpiritPrimaryButton>
-              : <Text type="tertiary">在上方递笺，摘要先存为待审灵稿。</Text>}
-          </div>
+          {activeDraft && <div className="spirit-scene-ai-compose-actions paper-toolbar--center paper-meta-row paper-list--sections paper-header"><Button theme="borderless" onClick={() => setFreshMode(false)}>{isVersion ? '返回已有待审正文草案' : '返回已有待审摘要草案'}</Button></div>}
         </div>}
     </div>
   </AiWorkflowSheet>;
+}
+
+function ChapterReviewTextArea({ value, onChange, minRows, label, placeholder, prose = false }: {
+  value: string; onChange: (value: string) => void; minRows: number; label: string; placeholder?: string; prose?: boolean;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    let active = true;
+    const measure = () => {
+      if (!active || !node.clientWidth) return;
+      const style = window.getComputedStyle(node);
+      const number = (property: string) => parseFloat(property) || 0;
+      const padding = number(style.paddingTop) + number(style.paddingBottom);
+      const border = number(style.borderTopWidth) + number(style.borderBottomWidth);
+      const rowHeight = number(style.lineHeight) || number(style.fontSize) * 1.5;
+      // Measure the actual editor after mount, including StrictMode's replay.
+      // Never change its value or selection, or synthesize an input event.
+      node.style.height = 'auto';
+      node.style.height = `${Math.max(node.scrollHeight, rowHeight * minRows + padding) + border}px`;
+    };
+    measure();
+    const frame = typeof window.requestAnimationFrame === 'function' ? window.requestAnimationFrame(measure) : undefined;
+    let width = node.clientWidth;
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+      if (node.clientWidth === width) return;
+      width = node.clientWidth;
+      measure();
+    });
+    observer?.observe(node);
+    void document.fonts?.ready.then(measure);
+    return () => { active = false; if (frame !== undefined) window.cancelAnimationFrame(frame); observer?.disconnect(); };
+  }, [value, minRows]);
+  return prose ? <textarea ref={ref} aria-label={label} className="spirit-scene-ai-prose-textarea paper-form-row--prose paper-card paper-card--flat paper-section-title"
+    value={value} rows={minRows} onChange={(event) => onChange(event.currentTarget.value)} />
+    : <TextArea ref={ref} aria-label={label} rows={minRows} autosize={{ minRows }} value={value} onChange={onChange} placeholder={placeholder} />;
 }
 
 function toChapterSummaryListText(payload: ChapterSummaryDraftPayload): Record<ChapterSummaryListFieldKey, string> {
