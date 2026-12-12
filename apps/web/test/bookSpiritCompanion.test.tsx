@@ -86,6 +86,161 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
+test('ordinary workspace budgets reserve real side space and retain mobile content width', () => {
+  for (const width of [1440, 1280, 1081, 1080, 1024, 981, 980, 390]) {
+    const size = model.resolveWorkspaceCompanionSize({ width, height: 900 }, false);
+    const expectedWidth = width >= 1280 ? 184 : width > 980 ? 104 : 84;
+    assert.equal(size.width, expectedWidth);
+    assert.equal(size.height, expectedWidth * 228 / 184);
+    assert.equal(size.mode, width > 980 ? 'gutter' : 'slot');
+    assert.equal(size.reserve, width > 980 ? expectedWidth + 12 : 0);
+    const minimized = model.resolveWorkspaceCompanionSize({ width, height: 900 }, true);
+    assert.equal(minimized.width, 48);
+    assert.equal(minimized.height, 48);
+    assert.equal(minimized.reserve, width > 980 ? 60 : 0);
+  }
+  const short = model.resolveWorkspaceCompanionSize({ width: 320, height: 100 }, false);
+  assert.ok(short.width <= 84 && short.height <= 70);
+  assert.equal(short.scale, short.width / 184);
+});
+
+test('workspace gutters keep safe custom coordinates and temporarily clamp dangerous left and right choices', () => {
+  const viewport = { width: 1440, height: 900 };
+  const size = { width: 184, height: 228 };
+  for (const gutter of [{ left: 1224, right: 1408 }, { left: 32, right: 216 }]) {
+    const preferred = { x: 688, y: 140 };
+    const position = model.resolveWorkspaceCompanionPosition(preferred, size, viewport, gutter);
+    assert.equal(position.x, gutter.left);
+    assert.equal(position.y, preferred.y);
+    assert.deepEqual(preferred, { x: 688, y: 140 });
+    assert.deepEqual(model.resolveWorkspaceCompanionPosition(position, size, viewport, gutter), position);
+  }
+  assert.deepEqual(model.resolveWorkspaceCompanionPosition({ x: 120, y: 500 },
+    { width: 48, height: 48 }, viewport, { left: 32, right: 216 }), { x: 120, y: 500 });
+});
+
+test('ordinary clearance preserves stored preferences through resize, slot and co-writing without remounting', async () => {
+  globalThis.fetch = (async () => Response.json([])) as typeof fetch;
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const stored = '{"minimized":false,"side":"left","position":{"x":688,"y":700}}';
+  window.localStorage.setItem('ai-novel-workbench.book-spirit-dock.v1', stored);
+  const host = document.createElement('div');
+  host.getBoundingClientRect = () => new window.DOMRect(32, 80, window.innerWidth - 64, 1400);
+  Object.assign(window, { innerWidth: 1440, innerHeight: 900 });
+  try {
+    const { container } = render(<BookSpiritDeskCompanion projectId="proj-1" activeSection="info" open={false}
+      clearanceHost={{ current: host }} onOpenChange={() => undefined} onNavigateAndDispatch={() => undefined} />);
+    const dock = container.querySelector('.spirit-desk-dock') as HTMLElement;
+    const stage = container.querySelector('.spirit-desk-stage-btn');
+    assert.equal(dock.style.left, '32px');
+    assert.equal(host.style.getPropertyValue('--spirit-companion-reserve'), '196px');
+    Object.assign(window, { innerWidth: 390, innerHeight: 844 });
+    fireEvent(window, new Event('resize'));
+    assert.equal(dock.style.position, 'relative');
+    assert.equal(dock.style.left, '');
+    assert.equal(dock.style.top, '');
+    assert.equal(dock.style.right, '');
+    assert.equal(dock.style.bottom, '');
+    assert.equal(dock.style.width, '84px');
+    act(() => bus.publishBookSpiritCoWritingState({ open: true, projectId: 'proj-1', sheetId: 'clearance-sheet',
+      sheetRect: { left: 16, top: 20, width: 358, height: 800 }, streaming: true, label: '伴写' }));
+    assert.equal(dock.style.position, 'fixed');
+    assert.equal(dock.getAttribute('data-book-spirit-cowriting'), 'true');
+    act(() => bus.publishBookSpiritCoWritingState({ open: false, projectId: 'proj-1', sheetId: 'clearance-sheet' }));
+    assert.equal(dock.style.position, 'relative');
+    Object.assign(window, { innerWidth: 1440, innerHeight: 900 });
+    fireEvent(window, new Event('resize'));
+    assert.equal(dock.style.left, '32px');
+    assert.equal(container.querySelector('.spirit-desk-stage-btn'), stage);
+    assert.equal(window.localStorage.getItem('ai-novel-workbench.book-spirit-dock.v1'), stored);
+    act(() => bus.notifyBookSpiritHappy('proj-1'));
+    await waitFor(() => assert.equal(dock.getAttribute('data-book-spirit-mood'), 'happy'));
+    assert.equal(container.querySelector('.spirit-desk-whisper'), null);
+    assert.equal(window.localStorage.getItem('ai-novel-workbench.book-spirit-dock.v1'), stored);
+  } finally { Object.assign(window, { innerWidth: viewport.width, innerHeight: viewport.height }); }
+});
+
+test('dock bus publishes the measured slot rectangle, coalesces scroll and cleans up its frame and listener', async () => {
+  globalThis.fetch = (async () => Response.json([])) as typeof fetch;
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  Object.assign(window, { innerWidth: 390, innerHeight: 844 });
+  const host = document.createElement('div');
+  host.getBoundingClientRect = () => new window.DOMRect(16, 80, 358, 1400);
+  const originalFrame = window.requestAnimationFrame, originalCancel = window.cancelAnimationFrame;
+  const frames = new Map<number, FrameRequestCallback>();
+  let sequence = 0, reads = 0;
+  window.requestAnimationFrame = callback => { frames.set(++sequence, callback); return sequence; };
+  window.cancelAnimationFrame = id => { frames.delete(id); };
+  const rects: unknown[] = [];
+  const unsubscribe = bus.subscribeBookSpiritDockRect(rect => rects.push(rect));
+  const flush = () => act(() => { const scheduled = [...frames.values()]; frames.clear(); scheduled.forEach(cb => cb(16)); });
+  try {
+    const { container, unmount } = render(<BookSpiritDeskCompanion projectId="proj-1" activeSection="info" open={false}
+      clearanceHost={{ current: host }} onOpenChange={() => undefined} onNavigateAndDispatch={() => undefined} />);
+    const dock = container.querySelector('.spirit-desk-dock') as HTMLElement;
+    let y = 460;
+    dock.getBoundingClientRect = () => { reads++; return new window.DOMRect(38, y, 84, 104); };
+    flush();
+    assert.deepEqual(rects.at(-1), { left: 38, top: 460, width: 84, height: 104 });
+    const initial = rects.length, measured = reads;
+    for (let i = 0; i < 20; i++) fireEvent(window, new Event('scroll'));
+    assert.equal(frames.size, 1);
+    flush();
+    assert.equal(reads - measured, 1);
+    assert.equal(rects.length, initial);
+    y = 120;
+    fireEvent(window, new Event('scroll'));
+    flush();
+    assert.deepEqual(rects.at(-1), { left: 38, top: 120, width: 84, height: 104 });
+    y = 80;
+    fireEvent(dock, new Event('transitionend'));
+    flush();
+    assert.deepEqual(rects.at(-1), { left: 38, top: 80, width: 84, height: 104 });
+    fireEvent(window, new Event('scroll'));
+    unmount();
+    assert.equal(frames.size, 0);
+    assert.equal(rects.at(-1), undefined);
+    fireEvent(window, new Event('scroll'));
+    assert.equal(frames.size, 0);
+  } finally {
+    unsubscribe();
+    window.requestAnimationFrame = originalFrame; window.cancelAnimationFrame = originalCancel;
+    Object.assign(window, { innerWidth: viewport.width, innerHeight: viewport.height });
+  }
+});
+
+test('clearance drag stores only the explicit release once and returns to its normal-flow slot', async () => {
+  globalThis.fetch = (async () => Response.json([])) as typeof fetch;
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  Object.assign(window, { innerWidth: 390, innerHeight: 844 });
+  const host = document.createElement('div');
+  host.getBoundingClientRect = () => new window.DOMRect(16, 80, 358, 1400);
+  const originalSet = window.Storage.prototype.setItem;
+  let writes = 0;
+  window.Storage.prototype.setItem = function (key, value) { writes++; originalSet.call(this, key, value); };
+  try {
+    const { container } = render(<React.StrictMode><BookSpiritDeskCompanion projectId="proj-1" activeSection="info" open={false}
+      clearanceHost={{ current: host }} onOpenChange={() => undefined} onNavigateAndDispatch={() => undefined} /></React.StrictMode>);
+    const dock = container.querySelector('.spirit-desk-dock') as HTMLElement;
+    dock.getBoundingClientRect = () => new window.DOMRect(38, 460, 84, 104);
+    fireEvent.pointerDown(screen.getByRole('button', { name: '唤醒书灵灵签' }), { button: 0, clientX: 70, clientY: 490 });
+    fireEvent.pointerMove(window, { clientX: 170, clientY: 590 });
+    await waitFor(() => assert.equal(dock.classList.contains('is-dragging'), true));
+    assert.equal(dock.style.position, 'fixed');
+    assert.equal(writes, 0);
+    fireEvent.pointerUp(window, { clientX: 170, clientY: 590 });
+    assert.equal(writes, 1);
+    assert.deepEqual(model.readBookSpiritPrefs().position, { x: 138, y: 560 });
+    assert.equal(dock.style.position, 'relative');
+    assert.equal(dock.style.left, '');
+    assert.equal(dock.style.top, '');
+    assert.equal(dock.style.transform, '');
+  } finally {
+    window.Storage.prototype.setItem = originalSet;
+    Object.assign(window, { innerWidth: viewport.width, innerHeight: viewport.height });
+  }
+});
+
 test('T06 mood and pending count updates never render the main workspace children', async () => {
   let renders = 0;
   let drafts: GeneratedDraft[] = [];

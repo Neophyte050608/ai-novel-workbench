@@ -1,11 +1,11 @@
 import type { BookSpiritCommand, BookSpiritContextSnapshot } from '../../../shared/book-spirit/bookSpiritBus';
 import type { WorkspaceSection } from '../../../shared/navigation/workspaceLocation';
 import type { GeneratedDraft } from '../../ai-drafts/types';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../../../shared/query/keys';
 import { listAiDrafts } from '../../ai-drafts/api';
-import { getActiveBookSpiritStreamCount, getBookSpiritContext, subscribeBookSpiritActivity, subscribeBookSpiritContext } from '../../../shared/book-spirit/bookSpiritBus';
+import { getActiveBookSpiritStreamCount, getBookSpiritContext, publishBookSpiritDockRect, subscribeBookSpiritActivity, subscribeBookSpiritContext } from '../../../shared/book-spirit/bookSpiritBus';
 import type { BookSpiritLive2DMood } from '../../../shared/ui/book-spirit/BookSpiritLive2DStage';
 
 export function isReviewablePendingDraft(draft: GeneratedDraft): boolean {
@@ -97,6 +97,65 @@ export function useBookSpiritOrbitSize(open: boolean, content: unknown) {
     return () => observer?.disconnect();
   }, [open, content]);
   return { ref, size };
+}
+
+export function useBookSpiritDockMeasurement(
+  ref: RefObject<HTMLDivElement>, dragging: RefObject<boolean>,
+  x: number, y: number, width: number, height: number, isDragging: boolean, slot: boolean,
+) {
+  const previousRect = useRef<{ left: number; top: number; width: number; height: number }>();
+  useLayoutEffect(() => {
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      if (dragging.current || !ref.current) return;
+      const { left, top, width: measuredWidth, height: measuredHeight } = ref.current.getBoundingClientRect();
+      const previous = previousRect.current;
+      if (previous && previous.left === left && previous.top === top && previous.width === measuredWidth && previous.height === measuredHeight) return;
+      previousRect.current = { left, top, width: measuredWidth, height: measuredHeight };
+      publishBookSpiritDockRect(previousRect.current);
+    };
+    const schedule = () => { if (!frame && !dragging.current) frame = window.requestAnimationFrame(measure); };
+    schedule();
+    window.addEventListener('scroll', schedule, true);
+    window.addEventListener('resize', schedule);
+    const element = ref.current;
+    element?.addEventListener('transitionend', schedule);
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
+    if (ref.current) observer?.observe(ref.current);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('resize', schedule);
+      element?.removeEventListener('transitionend', schedule);
+    };
+  }, [dragging, ref, x, y, width, height, isDragging, slot]);
+  useLayoutEffect(() => () => {
+    previousRect.current = undefined;
+    publishBookSpiritDockRect(undefined);
+  }, []);
+}
+
+export function useWorkspaceCompanionBounds(
+  hostRef: RefObject<HTMLDivElement> | undefined, reserve: number, side: BookSpiritDockSide, viewportWidth: number,
+) {
+  const [bounds, setBounds] = useState<{ left: number; right: number }>();
+  useLayoutEffect(() => {
+    const host = hostRef?.current;
+    if (!host) return;
+    host.style.setProperty('--spirit-companion-reserve', `${reserve}px`);
+    host.dataset.companionSide = side;
+    const measure = () => {
+      const { left, right } = host.getBoundingClientRect();
+      setBounds(current => current?.left === left && current.right === right ? current : { left, right });
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(host);
+    return () => observer?.disconnect();
+  }, [hostRef, reserve, side, viewportWidth]);
+  return bounds;
 }
 
 export type BookSpiritDockSide = 'right' | 'left';
@@ -213,6 +272,30 @@ const DOCK_PREFS_STORAGE_KEY = 'ai-novel-workbench.book-spirit-dock.v1';
 export function bookSpiritDockSize(viewport: { width: number; height: number }, minimized: boolean) {
   const scale = minimized ? 1 : Math.min(1, Math.max(0, viewport.width - 24) / 184, Math.max(0, viewport.height - 30) / 228);
   return { width: minimized ? 48 : 184 * scale, height: minimized ? 48 : 228 * scale, scale };
+}
+
+/** Ordinary workspaces own a side gutter, or use the existing rail slot on small screens. */
+export function resolveWorkspaceCompanionSize(viewport: { width: number; height: number }, minimized: boolean) {
+  const mode = viewport.width > 980 ? 'gutter' : 'slot';
+  const base = bookSpiritDockSize(viewport, minimized);
+  const cap = viewport.width >= 1280 ? 184 : mode === 'gutter' ? 104 : 84;
+  const width = minimized ? 48 : Math.min(base.width, cap);
+  const scale = minimized ? 1 : width / 184;
+  const height = minimized ? 48 : width * 228 / 184;
+  return { mode, width, height, scale, reserve: mode === 'gutter' ? width + 12 : 0 } as const;
+}
+
+/** Clamp only the presentation; the user's saved custom coordinates remain intact. */
+export function resolveWorkspaceCompanionPosition(
+  preferred: BookSpiritDockPosition,
+  size: { width: number; height: number },
+  viewport: { width: number; height: number },
+  safeGutter: { left: number; right: number },
+): BookSpiritDockPosition {
+  return {
+    x: Math.max(safeGutter.left, Math.min(safeGutter.right - size.width, preferred.x)),
+    y: clampBookSpiritPosition(preferred, size, viewport).y,
+  };
 }
 
 export function clampBookSpiritPosition(

@@ -64,6 +64,20 @@ test('co-writing coordinates dock outside the sheet on desktop and stay inside n
   assert.ok(laptopPos.x + laptopSize.width <= 1280 - 12);
 });
 
+test('ordinary workspace budgets do not change the active sheet size or position algorithm', async () => {
+  const { bookSpiritDockSize, resolveWorkspaceCompanionSize } = await import('../src/features/projects/workspace/bookSpiritCompanionModel');
+  const { resolveBookSpiritCoWritingSize, resolveBookSpiritCoWritingPosition } = await import('../src/shared/book-spirit/bookSpiritCoWritingModel');
+  const viewport = { width: 1280, height: 800 };
+  const sheet = { left: 150, top: 56, width: 980, height: 688 };
+  assert.equal(resolveWorkspaceCompanionSize(viewport, false).width, 184);
+  const active = resolveBookSpiritCoWritingSize(sheet, bookSpiritDockSize(viewport, false), viewport);
+  assert.equal(active.width, 126);
+  assert.deepEqual(resolveBookSpiritCoWritingPosition(sheet, active, viewport),
+    resolveBookSpiritCoWritingPosition(sheet, { width: 126, height: 228 * 126 / 184, scale: 126 / 184 }, viewport));
+  assert.equal(resolveWorkspaceCompanionSize({ width: 390, height: 844 }, false).mode, 'slot');
+  assert.equal(resolveWorkspaceCompanionSize({ width: 390, height: 844 }, true).width, 48);
+});
+
 test('co-writing bus keeps project scope and restores the previous sheet when the top sheet unmounts', () => {
   const a = { open: true as const, sheetId: 'a', projectId: 'p1', streaming: false, label: '卷纲',
     sheetRect: { left: 100, top: 80, width: 980, height: 700 } };

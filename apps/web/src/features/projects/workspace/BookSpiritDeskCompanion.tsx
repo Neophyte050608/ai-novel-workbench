@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button, Input } from '@douyinfe/semi-ui';
-import { dispatchBookSpiritCommand, getBookSpiritCoWritingState, publishBookSpiritDockRect, subscribeBookSpiritCoWritingState, type BookSpiritCommand } from '../../../shared/book-spirit/bookSpiritBus';
+import { dispatchBookSpiritCommand, getBookSpiritCoWritingState, subscribeBookSpiritCoWritingState, type BookSpiritCommand } from '../../../shared/book-spirit/bookSpiritBus';
 import { spiritDropTargetAtPoint, type SpiritDropTarget } from '../../../shared/book-spirit/bookSpiritDrop';
 import '../../../shared/ui/book-spirit/spiritDrop.css';
 import type { WorkspaceSection } from '../../../shared/navigation/workspaceLocation';
@@ -9,6 +9,7 @@ import {
   buildOrbitSlips, useBookSpiritActivity, useBookSpiritOrbitSize, bookSpiritDockSize, buildFullAiCatalog,
   clampBookSpiritPosition, describePendingDraft, readBookSpiritPrefs, resolveBookSpiritOrbitPlacement,
   resolveBookSpiritPrompt, resolveDockedBookSpiritPosition, sectionDisplayLabel, writeBookSpiritPrefs,
+  resolveWorkspaceCompanionSize, resolveWorkspaceCompanionPosition, useBookSpiritDockMeasurement, useWorkspaceCompanionBounds,
   type BookSpiritAction, type BookSpiritDockPosition, type BookSpiritDockPrefs, type BookSpiritJumpPatch, type PendingDraftSummary,
 } from './bookSpiritCompanionModel';
 import './bookSpiritCompanion.css';
@@ -19,15 +20,20 @@ export interface BookSpiritDeskCompanionProps {
   onNavigateAndDispatch: (section: WorkspaceSection, command: BookSpiritCommand, jumpPatch?: BookSpiritJumpPatch) => void;
   onPendingCountChange?: (count: number) => void; onMoodChange?: (mood: BookSpiritLive2DMood) => void;
   homeToken?: number; onDockPrefsChange?: (prefs: BookSpiritDockPrefs) => void;
+  clearanceHost?: RefObject<HTMLDivElement>;
 }
 
 export function BookSpiritDeskCompanion({
-  projectId, activeSection, open, onOpenChange, onNavigateAndDispatch, onPendingCountChange, onMoodChange, homeToken = 0, onDockPrefsChange,
+  projectId, activeSection, open, onOpenChange, onNavigateAndDispatch, onPendingCountChange, onMoodChange, homeToken = 0, onDockPrefsChange, clearanceHost,
 }: BookSpiritDeskCompanionProps) {
   const dockRef = useRef<HTMLDivElement>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const suppressClickRef = useRef(false);
   const [prefs, setPrefs] = useState<BookSpiritDockPrefs>(() => readBookSpiritPrefs());
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const dragOriginRef = useRef<BookSpiritDockPosition>();
+  const draggingRef = useRef(false);
   const [isDragging, setIsDragging] = useState(false);
   const [gliding, setGliding] = useState(false);
   const [dropSense, setDropSense] = useState<{ label: string; x: number; y: number }>();
@@ -85,16 +91,13 @@ export function BookSpiritDeskCompanion({
   }, [onOpenChange, open]);
 
   const updatePrefs = useCallback((patch: Partial<BookSpiritDockPrefs>) => {
-    setPrefs((current) => {
-      const next: BookSpiritDockPrefs = {
-        minimized: patch.minimized ?? current.minimized,
-        side: patch.side ?? current.side,
-      };
-      const nextPos = 'position' in patch ? patch.position : current.position;
-      if (nextPos) next.position = nextPos;
-      writeBookSpiritPrefs(next);
-      return next;
-    });
+    const current = prefsRef.current;
+    const next: BookSpiritDockPrefs = { minimized: patch.minimized ?? current.minimized, side: patch.side ?? current.side };
+    const nextPos = 'position' in patch ? patch.position : current.position;
+    if (nextPos) next.position = nextPos;
+    writeBookSpiritPrefs(next);
+    prefsRef.current = next;
+    setPrefs(next);
   }, []);
 
   useEffect(() => { onDockPrefsChange?.(prefs); }, [onDockPrefsChange, prefs]);
@@ -121,18 +124,20 @@ export function BookSpiritDeskCompanion({
   const hasCustomPosition = Boolean(prefs.position);
   const effectiveMinimized = prefs.minimized && !coWriting;
   const baseDockSize = bookSpiritDockSize(viewportSize, effectiveMinimized);
+  const workspaceSize = resolveWorkspaceCompanionSize(viewportSize, prefs.minimized);
+  const slot = Boolean(clearanceHost && !coWriting && workspaceSize.mode === 'slot');
   const dockSize = coWriting
     ? resolveBookSpiritCoWritingSize(coWriting.sheetRect, baseDockSize, viewportSize)
-    : baseDockSize;
+    : clearanceHost ? workspaceSize : baseDockSize;
+
+  const hostBounds = useWorkspaceCompanionBounds(clearanceHost, workspaceSize.reserve, prefs.side, viewportSize.width);
 
   useEffect(() => {
     const syncWithinViewport = () => {
       const nextViewport = { width: window.innerWidth, height: window.innerHeight };
-      setViewportSize((prev) => (
-        prev.width === nextViewport.width && prev.height === nextViewport.height ? prev : nextViewport
-      ));
+      setViewportSize(prev => prev.width === nextViewport.width && prev.height === nextViewport.height ? prev : nextViewport);
       setPrefs((current) => {
-        if (coWriting) return current;
+        if (coWriting || clearanceHost) return current;
         if (!current.position) return current;
         const rect = dockRef.current?.getBoundingClientRect();
         const boxSize = {
@@ -149,7 +154,7 @@ export function BookSpiritDeskCompanion({
     syncWithinViewport();
     window.addEventListener('resize', syncWithinViewport);
     return () => window.removeEventListener('resize', syncWithinViewport);
-  }, [coWriting, hasCustomPosition, prefs.minimized]);
+  }, [clearanceHost, coWriting, hasCustomPosition, prefs.minimized]);
 
   const handleDragPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
     if (coWriting) return;
@@ -188,6 +193,13 @@ export function BookSpiritDeskCompanion({
       if (!moved && Math.hypot(dx, dy) < 6) return;
       if (!moved) {
         moved = true;
+        draggingRef.current = true;
+        dragOriginRef.current = { x: originX, y: originY };
+        if (slot) {
+          dockEl.style.position = 'fixed';
+          dockEl.style.left = `${originX}px`;
+          dockEl.style.top = `${originY}px`;
+        }
         suppressClickRef.current = true;
         setIsDragging(true);
         onOpenChange(false);
@@ -256,6 +268,7 @@ export function BookSpiritDeskCompanion({
         dockEl.style.transform = '';
       }
       clearHit();
+      draggingRef.current = false;
       setIsDragging(false);
     };
 
@@ -268,9 +281,10 @@ export function BookSpiritDeskCompanion({
       window.removeEventListener('pointercancel', finishDrag);
       activeHit?.element.classList.remove('is-spirit-drop-active');
       if (frame) window.cancelAnimationFrame(frame);
+      draggingRef.current = false;
       dockEl.style.transform = '';
     };
-  }, [coWriting, onOpenChange, prefs.minimized, prefs.position, prefs.side, projectId, updatePrefs, viewportSize]);
+  }, [coWriting, onOpenChange, prefs.minimized, prefs.position, prefs.side, projectId, slot, updatePrefs, viewportSize]);
 
   useEffect(() => {
     if (!dropReturnPosition || coWriting) return;
@@ -288,7 +302,7 @@ export function BookSpiritDeskCompanion({
   }, [coWriting, onOpenChange, open]);
 
   const activePosition = dropReturnPosition ?? prefs.position ?? null;
-  const railRight = typeof document !== 'undefined' && viewportSize.width > 1080
+  const railRight = !clearanceHost && typeof document !== 'undefined' && viewportSize.width > 1080
     ? document.querySelector<HTMLElement>('.spirit-workbench-rail')?.getBoundingClientRect().right
     : undefined;
 
@@ -297,15 +311,30 @@ export function BookSpiritDeskCompanion({
     : resolveDockedBookSpiritPosition(prefs.side, dockSize, viewportSize, railRight);
   const anchorPosition = coWriting
     ? resolveBookSpiritCoWritingPosition(coWriting.sheetRect, dockSize, viewportSize)
-    : homePosition;
-  const dockStyle: CSSProperties = {
+    : clearanceHost && hostBounds && workspaceSize.mode === 'gutter'
+      ? resolveWorkspaceCompanionPosition(homePosition, dockSize, viewportSize, prefs.side === 'left'
+        ? { left: hostBounds.left, right: hostBounds.left + workspaceSize.width }
+        : { left: hostBounds.right - workspaceSize.width, right: hostBounds.right })
+      : homePosition;
+  const dockStyle: CSSProperties = slot && !isDragging ? {
+    position: 'relative', width: dockSize.width, height: dockSize.height,
+  } : {
+    position: 'fixed',
     left: anchorPosition.x, top: anchorPosition.y, width: dockSize.width, height: dockSize.height,
     right: 'auto', bottom: 'auto',
+    ...(slot && isDragging ? { left: dragOriginRef.current?.x, top: dragOriginRef.current?.y } : {}),
   };
   useLayoutEffect(() => {
-    publishBookSpiritDockRect({ left: anchorPosition.x, top: anchorPosition.y, width: dockSize.width, height: dockSize.height });
-  }, [anchorPosition.x, anchorPosition.y, dockSize.width, dockSize.height]);
-  useEffect(() => () => publishBookSpiritDockRect(undefined), []);
+    const dock = dockRef.current;
+    if (!clearanceHost || isDragging || !dock) return;
+    // Drag writes DOM styles directly; restore the safe presentation even when React's style values stayed equal.
+    dock.style.transform = '';
+    dock.style.left = slot ? '' : `${anchorPosition.x}px`;
+    dock.style.top = slot ? '' : `${anchorPosition.y}px`;
+    dock.style.right = slot ? '' : 'auto';
+    dock.style.bottom = slot ? '' : 'auto';
+  }, [anchorPosition.x, anchorPosition.y, clearanceHost, isDragging, slot]);
+  useBookSpiritDockMeasurement(dockRef, draggingRef, anchorPosition.x, anchorPosition.y, dockSize.width, dockSize.height, isDragging, slot);
 
   const orbitPlacement = resolveBookSpiritOrbitPlacement(
     { left: anchorPosition.x, top: anchorPosition.y, width: dockSize.width, height: dockSize.height },
@@ -350,7 +379,8 @@ export function BookSpiritDeskCompanion({
         prefs.side === 'left' ? 'is-left' : 'is-right',
         activePosition ? 'is-free' : '',
         isDragging ? 'is-dragging' : '',
-        !isDragging && (gliding || coWriting || dropReturnPosition) ? 'is-gliding' : '',
+        slot && !isDragging ? 'is-workspace-slot' : '',
+        !isDragging && !slot && (gliding || coWriting || dropReturnPosition) ? 'is-gliding' : '',
         coWriting ? 'is-cowriting' : '',
       ].filter(Boolean).join(' ')}
       style={dockStyle}
@@ -367,8 +397,7 @@ export function BookSpiritDeskCompanion({
             width: orbitPlacement.width, maxHeight: orbitPlacement.maxHeight,
           }}
           role="dialog"
-          aria-modal="false"
-          aria-label="书灵环身灵签"
+          aria-modal="false" aria-label="书灵环身灵签"
         >
           {contextualActions.map((action, index) => (
             <button
@@ -453,7 +482,7 @@ export function BookSpiritDeskCompanion({
         </section>
       ) : null}
 
-      {!open && !coWriting && !isDragging && whisper ? (
+      {!clearanceHost && !open && !coWriting && !isDragging && whisper ? (
         <div className="spirit-desk-whisper" style={{
           left: orbitPlacement.left,
           top: Math.max(12, Math.min(viewportSize.height - 52, anchorPosition.y + dockSize.height * .38)),
@@ -479,8 +508,7 @@ export function BookSpiritDeskCompanion({
           title="书灵灵签 (Ctrl+K)，按住拖动可自由摆放"
           onPointerDown={handleDragPointerDown}
           onClick={handleToggleOpen}
-        >
-          灵
+        >灵
           {pendingDrafts.length > 0 ? (
             <span className="spirit-desk-seal-btn__badge" aria-label={`${pendingDrafts.length} 份待审灵稿`}>
               {pendingDrafts.length}
@@ -515,7 +543,6 @@ export function BookSpiritDeskCompanion({
           </button>
         </div>
       )}
-    </div>
-    </>
+    </div></>
   );
 }

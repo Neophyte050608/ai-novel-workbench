@@ -1,4 +1,33 @@
 /* v7.2: the paper slips own their surfaces; the orbit has no panel backdrop. */
+.spirit-workbench-companion-clearance {
+  --spirit-companion-reserve: 196px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding-right: var(--spirit-companion-reserve);
+}
+.spirit-workbench-companion-clearance[data-companion-side="left"] {
+  padding-right: 0;
+  padding-left: var(--spirit-companion-reserve);
+}
+.spirit-workbench-companion-clearance[data-companion-minimized="true"] { --spirit-companion-reserve: 60px; }
+.spirit-workbench-companion-home { min-width: 0; }
+@media (min-width: 981px) and (max-width: 1279px) {
+  .spirit-workbench-companion-clearance { --spirit-companion-reserve: 116px; }
+}
+@media (max-width: 980px) {
+  .spirit-workbench-companion-clearance,
+  .spirit-workbench-companion-clearance[data-companion-side="left"] { padding-inline: 0; }
+  .spirit-workbench-companion-home {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .spirit-workbench-companion-home > .spirit-workbench-spirit-lite { flex: 1 1 150px; }
+  .spirit-workbench-companion-home > .spirit-desk-dock { flex: none; }
+}
 .spirit-desk-dock {
   position: fixed;
   right: 22px;
@@ -24,6 +53,7 @@
 .spirit-desk-dock.is-cowriting .spirit-desk-stage-btn { pointer-events: none; }
 
 .spirit-desk-dock.is-left { right: auto; left: 22px; }
+.spirit-desk-dock.is-workspace-slot { inset: auto; transform: none; }
 .spirit-desk-dock:has(.spirit-desk-seal-btn) { width: 48px; }
 .spirit-desk-dock.is-dragging,
 .spirit-desk-dock.is-dragging * { user-select: none; cursor: grabbing; }
