@@ -49,7 +49,7 @@ export function factionToRecord(faction: Entity.Faction, profile?: Entity.Factio
 }
 
 export function speciesToRecord(species: Entity.Species, profile?: Entity.SpeciesProfile): EntityRecord {
-  return recordView(species, 'canonStatus name speciesType narrativeRole summary rarity status description appearance lifespan reproduction socialStructure visibility importance',
+  return recordView(species, 'canonStatus name aliases speciesType narrativeRole summary rarity status description appearance lifespan reproduction socialStructure visibility importance',
     species.summary || species.description || species.narrativeRole, species.speciesType, statusLabel(species.status || species.rarity || species.canonStatus, ''), {
     traits: compactRelationList(profile?.traits),
     abilities: compactRelationList(profile?.abilities),
@@ -63,7 +63,7 @@ export function speciesToRecord(species: Entity.Species, profile?: Entity.Specie
 
 export function storyItemToRecord(storyItem: Entity.StoryItem, profile?: Entity.StoryItemProfile): EntityRecord {
   const latestState = profile?.latestState;
-  return recordView(storyItem, 'name canonStatus itemType narrativeRole summary description origin appearance function effect cost limitation importance',
+  return recordView(storyItem, 'name aliases canonStatus itemType narrativeRole summary description origin appearance function effect cost limitation importance',
     storyItem.summary || storyItem.description || storyItem.narrativeRole, storyItem.itemType, statusLabel(String(latestState?.lifecycleStatus ?? storyItem.lifecycleStatus ?? storyItem.canonStatus), ''), {
     owner: latestState?.owner ?? storyItem.owner,
     location: latestState?.location ?? storyItem.location,
@@ -75,7 +75,7 @@ export function storyItemToRecord(storyItem: Entity.StoryItem, profile?: Entity.
 }
 
 export function abilityToRecord(ability: Entity.Ability, profile?: Entity.AbilityProfile): EntityRecord {
-  return recordView(ability, 'name canonStatus abilityType narrativeRole summary description condition effect cost limitation source progression masteryNotes countermeasure visibility importance',
+  return recordView(ability, 'name aliases canonStatus abilityType narrativeRole summary description condition effect cost limitation source progression masteryNotes countermeasure visibility importance',
     ability.summary || ability.description || ability.effect, ability.abilityType, statusLabel(ability.visibility || ability.canonStatus, ''), {
     relatedRules: compactRelationList(profile?.rules),
     notes: undefined,

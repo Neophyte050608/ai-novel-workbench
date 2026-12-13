@@ -1,6 +1,6 @@
 import type { GeneratedDraft, GenerateStoryEntitiesInput } from '../ai-drafts/types';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { storyCharacterFields, storyLocationFields, storyFieldIssues } from '@ai-novel/shared-types';
+import { storyEntityRegistry, storyFieldIssues, type StoryEntityKind } from '@ai-novel/shared-types';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
 import {
   notifyBookSpiritDraftsChanged,
@@ -20,10 +20,8 @@ const defaultApi: CharacterCompletionApi = { list: drafts.listAiDrafts, generate
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
-export function useStoryEntityCompletion({ projectId, entity: character, kind = 'characters', api = defaultApi, onApplied }: { projectId: string; entity: EntityRecord; kind?: 'characters' | 'locations'; api?: CharacterCompletionApi; onApplied: () => Promise<void> }) {
-  const targetType = kind === 'characters' ? 'story_character' : 'story_location';
-  const label = kind === 'characters' ? '人物' : '地点';
-  const schemaFields = kind === 'characters' ? storyCharacterFields : storyLocationFields;
+export function useStoryEntityCompletion({ projectId, entity: character, kind = 'characters', api = defaultApi, onApplied }: { projectId: string; entity: EntityRecord; kind?: StoryEntityKind; api?: CharacterCompletionApi; onApplied: () => Promise<void> }) {
+  const { targetType, label, fields: schemaFields } = storyEntityRegistry[kind];
   const [draft, setDraft] = useState<GeneratedDraft>();
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState<'generate' | 'apply' | 'discard'>();
@@ -47,7 +45,8 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
     const revision = owner?.revision;
     api.list(projectId, { targetId: character.id, targetType, status: 'pending' }).then((items) => {
       if (session.current !== owner || owner?.busy || owner?.revision !== revision || owner?.revision !== 0) return;
-      const saved = items.find((item) => record(item.generationMetadata).mode === 'complete');
+      const saved = items.find((item) => item.projectId === projectId && item.targetId === character.id
+        && item.targetType === targetType && item.status === 'pending' && record(item.generationMetadata).mode === 'complete');
       if (saved) { setDraft(saved); setValues(record(saved.payload)); }
     }).catch(() => { /* The author can still request a new completion when history cannot load. */ });
   }, [api, projectId, character.id, targetType]);
@@ -59,7 +58,8 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
 
   const fieldKeys = Array.isArray(record(draft?.generationMetadata).fieldKeys)
     ? (record(draft?.generationMetadata).fieldKeys as unknown[]).filter((key): key is string => typeof key === 'string') : [];
-  const fields = schemaFields.filter((field) => fieldKeys.includes(field.key));
+  const fields = schemaFields.filter((field) => fieldKeys.includes(field.key)
+    && (kind === 'characters' || kind === 'locations' || field.key in values));
   const issues = draft ? storyFieldIssues(values, fields) : [];
   async function run(action: NonNullable<typeof busy>, work: (isCurrent: () => boolean) => Promise<void>) {
     const owner = session.current;
@@ -72,7 +72,8 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
     finally { if (isCurrent()) { owner.busy = false; setBusy(undefined); } }
   }
   async function generate() {
-    if (session.current?.busy || !guard.confirmDiscard('character-completion')) return;
+    if (!isPersistedEntityId(character.id) || character.fields.canonStatus === 'archived'
+      || session.current?.busy || !guard.confirmDiscard('character-completion')) return;
     setVisible(true);
     await run('generate', async (isCurrent) => {
       let sourceDraftIds: string[] | undefined;
@@ -87,7 +88,8 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
         ...(sourceDraftIds ? { feedback: instruction.trim(), sourceDraftIds } : {}),
       });
       if (!isCurrent()) return;
-      const next = items.find((item) => item.targetId === character.id && item.targetType === targetType);
+      const next = items.find((item) => item.projectId === projectId && item.status === 'pending'
+        && item.targetId === character.id && item.targetType === targetType && record(item.generationMetadata).mode === 'complete');
       if (!next) throw new Error(`本次未返回当前${label}的补全建议`);
       session.current!.adopted = false;
       setDraft(next); setValues(record(next.payload)); resetDirty('character-completion');
@@ -95,7 +97,7 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
     });
   }
   function edit(key: string, value: unknown) {
-    if (session.current?.busy || !fieldKeys.includes(key)) return;
+    if (session.current?.busy || !fields.some(field => field.key === key)) return;
     if (session.current) session.current.revision++;
     setValues((current) => {
       const fieldStatus = { ...record(current.fieldStatus) };
@@ -105,7 +107,8 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
     guard.markDirty('character-completion');
   }
   async function apply() {
-    if (!draft || issues.length || !fields.length || session.current?.adopted) return;
+    if (!draft || issues.length || !fields.length || session.current?.adopted
+      || !isPersistedEntityId(character.id) || character.fields.canonStatus === 'archived') return;
     const metadata = record(draft.generationMetadata);
     await run('apply', async (isCurrent) => {
       const unchanged = () => current.current.updatedAt === metadata.baselineUpdatedAt;

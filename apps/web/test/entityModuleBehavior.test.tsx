@@ -1,11 +1,51 @@
 import './setupDom.ts';
 import assert from 'node:assert/strict';
 import test, { afterEach, mock } from 'node:test';
-import { act, cleanup, renderHook, waitFor } from './queryTestUtils';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from './queryTestUtils';
+import React from 'react';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { storyEntityRegistry } from '@ai-novel/shared-types';
+import type { GeneratedDraft } from '../src/features/ai-drafts/types';
 import { useEntityModule, type EntityModuleDependencies } from '../src/features/entities/useEntityModule';
 import { submitGenericRelationship } from '../src/features/entities/submitGenericRelationship';
 import type { EntityRecord, ModuleKind } from '../src/features/entities/model';
 import { readEntityModuleState, writeEntityModuleState } from '../src/shared/navigation/workspaceLocation';
+
+// Apply the same stylesheet/CJS interop handling as the existing real-component tests.
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === '@douyinfe/semi-illustrations') return {
+      url: 'data:text/javascript,export const IllustrationNoContent=()=>null,IllustrationNoContentDark=()=>null;', shortCircuit: true,
+    };
+    return next(specifier, context);
+  },
+  load(url, context, next) {
+    if (url.endsWith('.css')) return { format: 'module', source: '', shortCircuit: true };
+    if (/\.(png|jpg|webp)$/.test(url)) return { format: 'module', source: 'export default "test-image"', shortCircuit: true };
+    if (url.startsWith('file:') && /\.(js|cjs)$/.test(url)) {
+      const source = readFileSync(new URL(url), 'utf8')
+        .replace(/import \{.*?\} from 'date-fns-tz';/, "import tz from 'date-fns-tz'; const { toDate, format: dateFnsFormat, utcToZonedTime: dateFnsUtcToZonedTime, zonedTimeToUtc: dateFnsZonedTimeToUtc } = tz;")
+        .replace("import AsyncValidator from 'async-validator';", "import AsyncValidatorModule from 'async-validator'; const AsyncValidator = AsyncValidatorModule.default ?? AsyncValidatorModule;");
+      return { format: /(^|\n)\s*(?:import\s|export\s)/.test(source) ? 'module' : 'commonjs', source, shortCircuit: true };
+    }
+    return next(url, context);
+  },
+});
+Object.assign(globalThis, { React, getComputedStyle: window.getComputedStyle.bind(window),
+  requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(() => fn(0), 0), cancelAnimationFrame: clearTimeout,
+  ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
+window.requestAnimationFrame = globalThis.requestAnimationFrame;
+window.cancelAnimationFrame = globalThis.cancelAnimationFrame;
+window.HTMLElement.prototype.scrollIntoView ??= () => undefined;
+const canvas = mock.method(window.HTMLCanvasElement.prototype, 'getContext', () => ({ fillRect() {}, clearRect() {}, measureText: () => ({ width: 0 }) }));
+const { EntityModule } = await import('../src/features/entities/EntityModule');
+const { AssetsModule } = await import('../src/features/entities/AssetsModule');
+const { ProjectWorkspace } = await import('../src/features/projects/workspace/ProjectWorkspace');
+const { moduleConfigs } = await import('../src/features/entities/config');
+const { StoryEntityCompletionPanel } = await import('../src/features/entities/StoryEntityCompletionPanel');
+const adapters = await import('../src/features/entities/adapters');
+canvas.mock.restore();
 
 afterEach(() => {
   cleanup();
@@ -378,4 +418,188 @@ test('generic relationship submission rejects dedicated character/faction relati
   assert.equal(create.mock.callCount(), 0);
   await submitGenericRelationship('novel-a', { ...input, targetType: 'character', targetId: 'character-2' }, create);
   assert.equal(create.mock.callCount(), 1);
+});
+
+const completionKinds = ['factions', 'species', 'world_rules', 'abilities', 'story_items'] as const;
+const moduleKind = { factions: 'factions', species: 'species', world_rules: 'rules', abilities: 'abilities', story_items: 'storyItems' } as const;
+const profileKey = { factions: 'faction', species: 'species', world_rules: 'worldRule', abilities: 'ability', story_items: 'storyItem' } as const;
+function completionFixture(kind: typeof completionKinds[number], missing = true) {
+  const spec = storyEntityRegistry[kind];
+  const row: Record<string, unknown> & { id: string; projectId: string; updatedAt: string; canonStatus: string } = { ...Object.fromEntries(spec.fields.map(field => [field.key, field.numeric ? 7 : field.list ? [] : `${field.label}原文`])),
+    id: `${kind}-record`, projectId: 'novel', createdAt: 'baseline', updatedAt: 'baseline', canonStatus: 'confirmed' };
+  if (missing) row.summary = null;
+  const draft: GeneratedDraft = { id: `${kind}-draft`, projectId: 'novel', targetId: row.id, targetType: spec.targetType,
+    status: 'pending', draftType: 'story_entities', payload: { summary: '补全概述', evidence: '草稿证据', fieldStatus: {} },
+    generationMetadata: { mode: 'complete', fieldKeys: ['summary'], baselineUpdatedAt: 'baseline' }, createdAt: '', updatedAt: '' };
+  return { spec, row, draft };
+}
+function mockCompletion(kind: typeof completionKinds[number], options: { missing?: boolean; pending?: boolean; fail?: boolean } = {}) {
+  const fixture = completionFixture(kind, options.missing ?? true);
+  const events: string[] = [];
+  const requests: { path: string; method?: string; body?: Record<string, unknown> }[] = [];
+  let row = fixture.row;
+  mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const path = String(input); const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    requests.push({ path, method: init?.method, body });
+    if (path.endsWith('/generation/story-entities')) { events.push('generate'); return jsonReply([fixture.draft]); }
+    if (path.endsWith('/apply')) {
+      events.push('apply');
+      if (options.fail) return jsonReply({ message: '采用失败' }, 500);
+      row = { ...row, summary: '作者概述', updatedAt: 'applied' };
+      return jsonReply({ ...fixture.draft, status: 'applied' });
+    }
+    if (init?.method === 'PATCH' && path.includes('/ai-drafts/')) { events.push('save'); return jsonReply({ ...fixture.draft, payload: body.payload }); }
+    if (path.includes('/ai-drafts?')) return jsonReply(options.pending ? [{ ...fixture.draft, projectId: path.split('/')[3] }] : []);
+    if (path.endsWith('/profile')) { events.push('profile'); return jsonReply({ [profileKey[kind]]: row }); }
+    if (path.endsWith(`/${kind === 'world_rules' ? 'world-rules' : kind === 'story_items' ? 'story-items' : kind}`)) {
+      events.push('list'); return jsonReply([row]);
+    }
+    return jsonReply([]);
+  });
+  return { ...fixture, events, requests };
+}
+function jsonReply(value: unknown, status = 200) {
+  return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+}
+for (const kind of completionKinds) {
+  test(`${kind} real dossier generates, saves reviewed draft then applies and reloads owner data`, async () => {
+    const { spec, row, requests, events } = mockCompletion(kind);
+    const changed = mock.fn(async () => {});
+    render(<EntityModule projectId="novel" config={moduleConfigs[moduleKind[kind]]} onRecordsChanged={changed} />);
+    const panel = await screen.findByRole('region', { name: `${spec.label}缺失字段补全` });
+    assert.equal(requests.some(request => request.path.endsWith('/generation/story-entities')), false);
+    fireEvent.click(within(panel).getByRole('button', { name: '请书灵补全缺失字段' }));
+    const input = await within(panel).findByRole('textbox', { name: '概述补全建议' });
+    assert.equal(requests.find(request => request.path.endsWith('/generation/story-entities'))?.body?.kind, kind);
+    assert.deepEqual(requests.find(request => request.path.endsWith('/generation/story-entities'))?.body?.targetIds, [row.id]);
+    assert.equal(events.includes('apply'), false);
+    fireEvent.change(input, { target: { value: '作者概述' } });
+    fireEvent.click(within(panel).getByRole('button', { name: '落墨采用补全' }));
+    await waitFor(() => assert.equal(changed.mock.callCount(), 1));
+    assert.deepEqual(events.filter(event => ['generate', 'save', 'apply'].includes(event)), ['generate', 'save', 'apply']);
+    await waitFor(() => assert.ok(events.lastIndexOf('profile') > events.indexOf('apply')));
+    await waitFor(() => assert.equal(screen.queryByRole('region', { name: `${spec.label}缺失字段补全` }), null));
+    assert.equal(row.canonStatus, 'confirmed');
+  });
+  test(`${kind} complete dossier hides panel, pending history stays reviewable`, async () => {
+    const { spec } = mockCompletion(kind, { missing: false });
+    const view = render(<EntityModule projectId="novel" config={moduleConfigs[moduleKind[kind]]} />);
+    await screen.findByRole('heading', { name: `${spec.nameField === 'title' ? '标题' : '名称'}原文` });
+    assert.equal(screen.queryByRole('region', { name: `${spec.label}缺失字段补全` }), null);
+    view.unmount();
+    mockCompletion(kind, { missing: false, pending: true });
+    render(<EntityModule projectId="pending-novel" config={moduleConfigs[moduleKind[kind]]} />);
+    const panel = await screen.findByRole('region', { name: `${spec.label}缺失字段补全` });
+    fireEvent.click(await within(panel).findByRole('button', { name: '查看待审补全' }));
+    assert.ok(within(panel).getByRole('textbox', { name: '概述补全建议' }));
+  });
+  test(`${kind} failed apply keeps editable pending content and no owner refresh`, async () => {
+    const { spec, events } = mockCompletion(kind, { fail: true });
+    render(<EntityModule projectId="novel" config={moduleConfigs[moduleKind[kind]]} />);
+    const panel = await screen.findByRole('region', { name: `${spec.label}缺失字段补全` });
+    fireEvent.click(within(panel).getByRole('button', { name: '请书灵补全缺失字段' }));
+    const input = await within(panel).findByRole('textbox', { name: '概述补全建议' });
+    fireEvent.change(input, { target: { value: '失败仍保留' } });
+    fireEvent.click(within(panel).getByRole('button', { name: '落墨采用补全' }));
+    await within(panel).findByRole('alert');
+    assert.equal((input as HTMLTextAreaElement).value, '失败仍保留');
+    assert.equal(events.slice(events.indexOf('apply') + 1).includes('profile'), false);
+  });
+}
+test('world rule title is a single-line suggestion and unknown aliases are not editable', async () => {
+  const { row, draft } = completionFixture('world_rules');
+  mock.method(globalThis, 'fetch', async () => jsonReply([{ ...draft, payload: { title: '新规则', aliases: ['不合法'], content: '长文'.repeat(200) },
+    generationMetadata: { ...draft.generationMetadata, fieldKeys: ['title', 'aliases', 'content'] } }]));
+  const entity = adapters.worldRuleToRecord(row as unknown as import('../src/features/entities/types').WorldRule);
+  render(<StoryEntityCompletionPanel projectId="novel" entity={entity} kind="world_rules" disabled={false} onApplied={async () => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: '查看待审补全' }));
+  assert.equal(screen.getByRole('textbox', { name: '标题补全建议' }).tagName, 'INPUT');
+  assert.equal(screen.queryByLabelText('别名补全建议'), null);
+  assert.equal(screen.getByRole('textbox', { name: '内容补全建议' }).tagName, 'TEXTAREA');
+});
+for (const [kind, convert] of [
+  ['species', adapters.speciesToRecord], ['abilities', adapters.abilityToRecord], ['story_items', adapters.storyItemToRecord],
+] as const) {
+  test(`${kind} actual adapter preserves aliases bytes, baseline and complete-panel visibility`, async () => {
+    const { row, spec } = completionFixture(kind, false);
+    const toRecord = convert as (row: never) => EntityRecord;
+    const aliases = ['  别称 原字节  ', '另一个名字'];
+    const entity = toRecord({ ...row, aliases } as never);
+    assert.deepEqual(entity.fields.aliases, aliases);
+    assert.equal(entity.updatedAt, 'baseline');
+    assert.equal(entity.fields.canonStatus, 'confirmed');
+    mock.method(globalThis, 'fetch', async () => jsonReply([]));
+    const view = render(<StoryEntityCompletionPanel projectId="novel" entity={toRecord({ ...row, aliases: [] } as never)} kind={kind} disabled={false} onApplied={async () => {}} />);
+    await act(async () => {});
+    assert.equal(screen.queryByRole('region', { name: `${spec.label}缺失字段补全` }), null);
+    view.rerender(<StoryEntityCompletionPanel projectId="novel" entity={{ ...entity, fields: { ...entity.fields, summary: null } }} kind={kind} disabled={false} onApplied={async () => {}} />);
+    assert.ok(screen.getByRole('region', { name: `${spec.label}缺失字段补全` }));
+  });
+}
+for (const kind of completionKinds) {
+  test(`${kind} real project shell top button carries preparation navigation patch`, async () => {
+    mockCompletion(kind);
+    const jump = mock.fn();
+    render(<ProjectWorkspace project={{ id: 'novel', title: '测试小说' } as React.ComponentProps<typeof ProjectWorkspace>['project']}
+      activeSection={kind === 'story_items' || kind === 'abilities' ? 'assets' : moduleKind[kind] as 'factions' | 'species' | 'rules'}
+      chapterHistoryKey={0} onSectionChange={jump} onBack={() => {}} onProjectUpdate={async () => {}}
+      onProjectApplied={async () => {}} onDelete={() => {}} />);
+    if (kind === 'abilities') fireEvent.click(await screen.findByRole('button', { name: '技能/能力' }));
+    fireEvent.click(await screen.findByRole('button', { name: '去书灵推演台 →' }));
+    assert.deepEqual(jump.mock.calls.at(-1)?.arguments, ['preparation', { preparationKind: kind }]);
+  });
+}
+test('Assets switching retains completion edits when navigation is declined', async () => {
+  mockCompletion('story_items');
+  const confirm = mock.method(window, 'confirm', () => false);
+  render(<AssetsModule projectId="novel" />);
+  fireEvent.click(await screen.findByRole('button', { name: '请书灵补全缺失字段' }));
+  const input = await screen.findByRole('textbox', { name: '概述补全建议' });
+  fireEvent.change(input, { target: { value: '道具未保存编辑' } });
+  fireEvent.click(screen.getByRole('button', { name: '技能/能力' }));
+  assert.equal(confirm.mock.callCount(), 1);
+  assert.equal((input as HTMLTextAreaElement).value, '道具未保存编辑');
+  assert.ok(screen.getByRole('region', { name: '道具缺失字段补全' }));
+});
+for (const kind of completionKinds) {
+  test(`${kind} manual editing retains pending draft and blocks generation and apply`, async () => {
+    const { spec, requests } = mockCompletion(kind, { pending: true });
+    const jump = mock.fn();
+    const confirm = mock.method(window, 'confirm', () => false);
+    render(<EntityModule projectId="novel" config={moduleConfigs[moduleKind[kind]]} onOpenPreparation={jump} />);
+    const panel = await screen.findByRole('region', { name: `${spec.label}缺失字段补全` });
+    fireEvent.click(await within(panel).findByRole('button', { name: '查看待审补全' }));
+    const input = within(panel).getByRole('textbox', { name: '概述补全建议' });
+    fireEvent.change(input, { target: { value: '未保存补全' } });
+    fireEvent.click(screen.getByRole('button', { name: '去书灵推演台 →' }));
+    assert.equal(jump.mock.callCount(), 0);
+    assert.equal(confirm.mock.callCount(), 1);
+    assert.equal((input as HTMLTextAreaElement).value, '未保存补全');
+    confirm.mock.mockImplementation(() => true);
+    fireEvent.click(screen.getByRole('button', { name: kind === 'factions' ? /整页执笔态/ : /编辑/ }));
+    assert.equal(screen.getByRole('region', { name: `${spec.label}缺失字段补全` }), panel);
+    assert.equal((input as HTMLTextAreaElement).value, '未保存补全');
+    assert.equal(within(panel).getByRole('button', { name: '落墨采用补全' }).getAttribute('aria-disabled'), 'true');
+    fireEvent.click(within(panel).getByRole('button', { name: '落墨采用补全' }));
+    assert.equal(requests.some(request => request.path.endsWith('/apply')), false);
+  });
+  test(`${kind} archived and temporary targets cannot generate or apply but retain valid pending`, async () => {
+    const { row, draft, spec } = completionFixture(kind);
+    mock.method(globalThis, 'fetch', async () => jsonReply([draft]));
+    const entity: EntityRecord = { id: row.id, name: '归档', updatedAt: 'baseline', fields: { ...row, canonStatus: 'archived' } };
+    const view = render(<StoryEntityCompletionPanel projectId="novel" entity={entity} kind={kind} disabled={false} onApplied={async () => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: '查看待审补全' }));
+    const panel = screen.getByRole('region', { name: `${spec.label}缺失字段补全` });
+    assert.equal(within(panel).getByRole('button', { name: '落墨采用补全' }).getAttribute('aria-disabled'), 'true');
+    view.rerender(<StoryEntityCompletionPanel projectId="novel" entity={{ ...entity, id: 'local-new' }} kind={kind} disabled={false} onApplied={async () => {}} />);
+    assert.equal(screen.getByRole('button', { name: '请书灵补全缺失字段' }).getAttribute('aria-disabled'), 'true');
+    assert.equal(screen.queryByRole('button', { name: '查看待审补全' }), null);
+  });
+}
+test('worldItems has no completion or new-kind preparation entry', async () => {
+  mock.method(globalThis, 'fetch', async () => jsonReply([{ id: 'setting', name: '旧世界观', updatedAt: 'baseline', importance: 7 }]));
+  render(<EntityModule projectId="novel" config={moduleConfigs.worldItems} onOpenPreparation={() => {}} />);
+  await screen.findByRole('heading', { name: '旧世界观' });
+  assert.equal(screen.queryByRole('button', { name: '去书灵推演台 →' }), null);
+  assert.equal(screen.queryByRole('button', { name: '请书灵补全缺失字段' }), null);
 });

@@ -1,7 +1,8 @@
 import './setupDom.ts';
 import assert from 'node:assert/strict';
 import test, { afterEach, mock } from 'node:test';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { storyEntityRegistry, type StoryEntityKind } from '@ai-novel/shared-types';
 import { useStoryEntityCompletion, type CharacterCompletionApi } from '../src/features/entities/useStoryEntityCompletion';
 import type { EntityRecord } from '../src/features/entities/model';
 import type { GeneratedDraft } from '../src/features/ai-drafts/types';
@@ -106,3 +107,127 @@ test('location completion uses location draft scope and preserves unrelated fiel
   assert.equal(location.fields.climate, '寒冷');
   assert.equal(apply.mock.callCount(), 1);
 });
+
+const newKinds = ['factions', 'species', 'world_rules', 'abilities', 'story_items'] as const;
+for (const kind of newKinds) {
+  const spec = storyEntityRegistry[kind];
+  const entity: EntityRecord = { id: `${kind}-1`, name: '原档案', updatedAt: 'baseline',
+    fields: { [spec.nameField]: '原档案', summary: null, canonStatus: 'confirmed', importance: 8 } };
+  const suggestion: GeneratedDraft = { ...draft, targetId: entity.id, targetType: spec.targetType,
+    payload: { summary: '补全概述', evidence: '草稿证据' },
+    generationMetadata: { mode: 'complete', fieldKeys: ['summary', 'description', 'aliases', 'canonStatus'], baselineUpdatedAt: 'baseline' } };
+  test(`${kind} completion uses real scope, partial fields, feedback and save-before-apply`, async () => {
+    const events: string[] = [];
+    const generate = mock.fn(async () => { events.push('generate'); return [suggestion]; });
+    const list = mock.fn(async () => []);
+    const update = mock.fn(async () => { events.push('save'); return suggestion; });
+    const apply = mock.fn(async () => { events.push('apply'); return suggestion; });
+    const refreshed = mock.fn(async () => { events.push('refresh'); });
+    const { result } = renderHook(() => useStoryEntityCompletion({ projectId: 'p', entity, kind,
+      api: api({ generate, list, update, apply }), onApplied: refreshed }));
+    await act(() => result.current.generate());
+    assert.deepEqual(list.mock.calls[0].arguments, ['p', { targetId: entity.id, targetType: spec.targetType, status: 'pending' }]);
+    assert.equal(generate.mock.calls[0].arguments[1].kind, kind);
+    assert.deepEqual(generate.mock.calls[0].arguments[1].targetIds, [entity.id]);
+    assert.deepEqual(result.current.fields.map(field => field.key), ['summary']);
+    assert.deepEqual(result.current.issues, []);
+    act(() => { result.current.edit('summary', '作者概述'); result.current.edit('canonStatus', 'confirmed'); });
+    assert.equal(result.current.values.canonStatus, undefined);
+    act(() => result.current.setInstruction('保留作者概述，收紧措辞'));
+    mock.method(window, 'confirm', () => true);
+    await act(() => result.current.generate());
+    assert.equal(generate.mock.calls[1].arguments[1].feedback, '保留作者概述，收紧措辞');
+    assert.deepEqual(generate.mock.calls[1].arguments[1].sourceDraftIds, [suggestion.id]);
+    assert.deepEqual(events, ['generate', 'save', 'generate']);
+    await act(() => result.current.apply());
+    await act(() => result.current.apply());
+    assert.deepEqual(events.slice(-3), ['save', 'apply', 'refresh']);
+    assert.equal(apply.mock.callCount(), 1);
+    assert.equal(entity.fields.canonStatus, 'confirmed');
+    assert.equal(entity.fields.importance, 8);
+  });
+  test(`${kind} baseline changes and failed regeneration retain edited pending draft`, async () => {
+    const generate = mock.fn(async () => [suggestion]);
+    const apply = mock.fn(async () => suggestion);
+    const dependency = api({ generate, apply });
+    const { result, rerender } = renderHook((props) => useStoryEntityCompletion(props), {
+      initialProps: { projectId: 'p', entity, kind, api: dependency, onApplied: async () => {} },
+    });
+    await act(() => result.current.generate());
+    act(() => result.current.edit('summary', '保留编辑'));
+    mock.method(window, 'confirm', () => false);
+    await act(() => result.current.generate());
+    assert.equal(generate.mock.callCount(), 1);
+    mock.method(window, 'confirm', () => true);
+    generate.mock.mockImplementation(async () => { throw new Error('生成失败'); });
+    await act(() => result.current.generate());
+    assert.equal(result.current.values.summary, '保留编辑');
+    assert.equal(result.current.draft?.id, suggestion.id);
+    rerender({ projectId: 'p', entity: { ...entity, updatedAt: 'changed' }, kind, api: dependency, onApplied: async () => {} });
+    await act(() => result.current.apply());
+    assert.equal(apply.mock.callCount(), 0);
+    assert.match(result.current.error ?? '', /已修改/);
+  });
+  test(`${kind} ignores wrong history scopes and late history, generation across project/entity changes`, async () => {
+    let resolveHistory!: (items: GeneratedDraft[]) => void;
+    let resolveGeneration!: (items: GeneratedDraft[]) => void;
+    const history = new Promise<GeneratedDraft[]>(resolve => { resolveHistory = resolve; });
+    const generation = new Promise<GeneratedDraft[]>(resolve => { resolveGeneration = resolve; });
+    const dependency = api({ list: async projectId => projectId === 'p' ? history : [
+      { ...suggestion, targetId: 'wrong' }, { ...suggestion, targetType: 'story_character' }, { ...suggestion, status: 'applied' },
+    ].map(item => ({ ...item, projectId })), generate: () => generation });
+    const { result, rerender } = renderHook((props: { projectId: string; entity: EntityRecord; kind: StoryEntityKind }) =>
+      useStoryEntityCompletion({ ...props, api: dependency, onApplied: async () => {} }), { initialProps: { projectId: 'p', entity, kind } });
+    act(() => { void result.current.generate(); });
+    rerender({ projectId: 'other', entity, kind });
+    await act(async () => { resolveHistory([suggestion]); resolveGeneration([suggestion]); });
+    assert.equal(result.current.draft, undefined);
+    assert.deepEqual(result.current.values, {});
+    rerender({ projectId: 'other', entity: { ...entity, id: 'different' }, kind });
+    await waitFor(() => assert.equal(result.current.busy, undefined));
+    assert.equal(result.current.draft, undefined);
+  });
+  test(`${kind} delayed entity response and history cannot replace another entity or edited draft`, async () => {
+    let resolve!: (items: GeneratedDraft[]) => void;
+    const late = new Promise<GeneratedDraft[]>(done => { resolve = done; });
+    const dependency = api({ list: () => late, generate: async () => [suggestion] });
+    const { result, rerender } = renderHook((props: { entity: EntityRecord }) =>
+      useStoryEntityCompletion({ projectId: 'p', kind, ...props, api: dependency, onApplied: async () => {} }), { initialProps: { entity } });
+    await act(() => result.current.generate());
+    act(() => result.current.edit('summary', '迟到历史之前编辑'));
+    await act(async () => resolve([{ ...suggestion, payload: { summary: '旧稿' } }]));
+    assert.equal(result.current.values.summary, '迟到历史之前编辑');
+    rerender({ entity: { ...entity, id: 'another-entity' } });
+    await act(async () => {});
+    assert.equal(result.current.draft, undefined);
+    assert.deepEqual(result.current.values, {});
+  });
+  test(`${kind} failed owner refresh after apply cannot apply again`, async () => {
+    const apply = mock.fn(async () => suggestion);
+    const { result } = renderHook(() => useStoryEntityCompletion({ projectId: 'p', entity, kind,
+      api: api({ generate: async () => [suggestion], apply }), onApplied: async () => { throw new Error('refresh'); } }));
+    await act(() => result.current.generate());
+    await act(() => result.current.apply());
+    assert.match(result.current.error ?? '', /已采用/);
+    await act(() => result.current.apply());
+    assert.equal(apply.mock.callCount(), 1);
+  });
+  test(`${kind} late generation for another entity cannot adopt or clear current history`, async () => {
+    let resolve!: (items: GeneratedDraft[]) => void;
+    const generation = new Promise<GeneratedDraft[]>(done => { resolve = done; });
+    const nextEntity = { ...entity, id: 'next-entity' };
+    const nextDraft = { ...suggestion, id: 'next-draft', targetId: nextEntity.id, payload: { summary: '当前待审' } };
+    const dependency = api({ list: async (_projectId, query) => query.targetId === nextEntity.id ? [nextDraft] : [],
+      generate: () => generation });
+    const { result, rerender } = renderHook((props: { entity: EntityRecord }) =>
+      useStoryEntityCompletion({ projectId: 'p', kind, ...props, api: dependency, onApplied: async () => {} }), { initialProps: { entity } });
+    act(() => { void result.current.generate(); });
+    rerender({ entity: nextEntity });
+    await waitFor(() => assert.equal(result.current.draft?.id, nextDraft.id));
+    act(() => result.current.edit('summary', '当前作者修改'));
+    await act(async () => resolve([suggestion]));
+    assert.equal(result.current.draft?.id, nextDraft.id);
+    assert.equal(result.current.values.summary, '当前作者修改');
+    assert.equal(result.current.busy, undefined);
+  });
+}

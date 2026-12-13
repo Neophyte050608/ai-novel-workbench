@@ -4,6 +4,7 @@ import { GroupedDetails } from './GroupedFields';
 import { FactionFieldEditor } from './FactionFieldEditor';
 import { displayFieldValue, type DetailGroup, type EntityRecord } from './model';
 import type { useEntityModule } from './useEntityModule';
+import { StoryEntityCompletionPanel } from './StoryEntityCompletionPanel';
 
 const fields = [
   ['summary', '简介'], ['description', '详细描述'], ['ideology', '核心理念'],
@@ -11,7 +12,8 @@ const fields = [
 ] as const;
 const { Title } = Typography;
 
-export function FactionDossier({ selected, groups, editor, onEdit }: {
+export function FactionDossier({ projectId, selected, groups, editor, onEdit, onApplied, completionTrigger, hideDetails = false }: {
+  projectId: string; onApplied: () => Promise<void>; completionTrigger?: number; hideDetails?: boolean;
   selected: EntityRecord; groups: DetailGroup[];
   editor?: ReturnType<typeof useEntityModule>['editor']; onEdit: (key: string) => void;
 }) {
@@ -20,7 +22,7 @@ export function FactionDossier({ selected, groups, editor, onEdit }: {
   })).filter(group => group.fields.length);
   const stage = selected.fields.latestState;
   return <div className="spirit-faction-dossier">
-    <GroupedDetails groups={metadata} values={selected.fields} />
+    {!hideDetails && <><GroupedDetails groups={metadata} values={selected.fields} />
     <section className="spirit-faction-writing-fields paper-list paper-list--sections" aria-label="势力基础设定">
       {fields.map(([key, label]) => <div key={key} className="spirit-character-inline-field">
         {editor?.fieldKey === key ? <FactionFieldEditor editor={editor} groups={groups} /> : <>
@@ -37,7 +39,8 @@ export function FactionDossier({ selected, groups, editor, onEdit }: {
         && value !== undefined && value !== null && value !== '').map(([key, value]) => <div key={key}>
         <dt>{stageLabels[key] ?? key}</dt><dd>{displayFieldValue({ key, label: key }, value)}</dd>
       </div>)}</dl>
-    </section> : null}
+    </section> : null}</>}
+    <StoryEntityCompletionPanel projectId={projectId} entity={selected} kind="factions" disabled={Boolean(editor?.editing)} onApplied={onApplied} completionTrigger={completionTrigger} />
   </div>;
 }
 const stageLabels: Record<string, string> = {
