@@ -635,3 +635,217 @@ test('Faction single argument and empty query keep the original API URL', async 
   await preparationApi.listFactions('p1', { page: 2, pageSize: 100 });
   assert.deepEqual(urls, ['/api/projects/p1/factions', '/api/projects/p1/factions', '/api/projects/p1/factions?page=2&pageSize=100']);
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+async function openConcurrentTools() {
+  const { api, project } = worldFixture('factions');
+  const directories: ReturnType<typeof deferred<any[]>>[] = [];
+  api.listFactions = async () => {
+    const read = deferred<any[]>(); directories.push(read); return read.promise;
+  };
+  const ui = render(<StoryPreparationWorkspace project={project} initialKind="factions" api={api} onOpenDossier={() => undefined} />);
+  await screen.findByRole('button', { name: '推演关键势力' });
+  fireEvent.click(screen.getByRole('button', { name: '整理与轮次 ▴' }));
+  const details = screen.getByText('整理已有资料与创作中新增资料').closest('details')!;
+  async function toggle(open: boolean) {
+    act(() => { details.open = open; });
+    // Native details toggle is queued; allow it to arrive without bypassing any disabled control.
+    await act(async () => { await new Promise(done => setTimeout(done, 5)); });
+  }
+  await toggle(true);
+  await waitFor(() => assert.equal(directories.length, 1));
+  await toggle(false); await toggle(true);
+  await waitFor(() => assert.equal(directories.length, 2));
+  await act(async () => directories[1].resolve([]));
+  return { ui, project, api, directories, toggle };
+}
+
+test('older directory completion cannot unlock a newer Workspace chapter read', async () => {
+  const chapters = deferred<any[]>();
+  let requests = 0;
+  mock.method(globalThis, 'fetch', async () => {
+    requests++; return new Response(JSON.stringify(await chapters.promise), { status: 200 });
+  });
+  const { directories } = await openConcurrentTools();
+  const button = screen.getByRole('button', { name: '选择规划或正文来源' }) as HTMLButtonElement;
+  assert.equal(button.disabled, false);
+  fireEvent.click(button);
+  await waitFor(() => assert.equal(requests, 1));
+  await act(async () => directories[0].resolve([]));
+  assert.equal(button.disabled, true, 'the older directory must not unlock the pending chapter request');
+  await act(async () => chapters.resolve([{ id: 'current', title: '当前章节' }]));
+  assert.equal(button.disabled, false);
+  fireEvent.click(screen.getByRole('combobox', { name: '资料来源章节' }));
+  assert.ok(await screen.findByText('当前章节'));
+});
+
+test('Workspace source options preserve the latest normal read after directory responses arrive out of order', async () => {
+  const reads: ReturnType<typeof deferred<any[]>>[] = [];
+  mock.method(globalThis, 'fetch', async () => {
+    const read = deferred<any[]>(); reads.push(read);
+    return new Response(JSON.stringify(await read.promise), { status: 200 });
+  });
+  const { directories } = await openConcurrentTools();
+  const button = screen.getByRole('button', { name: '选择规划或正文来源' }) as HTMLButtonElement;
+  fireEvent.click(button);
+  await waitFor(() => assert.equal(reads.length, 1));
+  await act(async () => directories[0].resolve([]));
+  assert.equal(button.disabled, true, 'a second normal source read must remain unavailable');
+  assert.equal(reads.length, 1);
+  await act(async () => reads[0].resolve([{ id: 'old', title: '旧来源' }]));
+  assert.equal(button.disabled, false);
+  fireEvent.click(button);
+  await waitFor(() => assert.equal(reads.length, 2));
+  await act(async () => reads[1].resolve([{ id: 'new', title: '最新来源' }]));
+  fireEvent.click(screen.getByRole('combobox', { name: '资料来源章节' }));
+  assert.ok(await screen.findByText('最新来源'));
+  assert.equal(screen.queryByText('旧来源'), null);
+});
+
+test('directory toggles during a chapter read keep its busy ownership and still publish the chapter result', async () => {
+  const chapters = deferred<any[]>();
+  mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(await chapters.promise), { status: 200 }));
+  const { directories, toggle } = await openConcurrentTools();
+  const button = screen.getByRole('button', { name: '选择规划或正文来源' }) as HTMLButtonElement;
+  fireEvent.click(button);
+  await toggle(false); await toggle(true);
+  await waitFor(() => assert.equal(directories.length, 3));
+  await act(async () => directories[2].resolve([]));
+  assert.equal(button.disabled, true, 'completing a different intent must not unlock chapters');
+  await act(async () => chapters.resolve([{ id: 'chapter', title: '有效章节' }]));
+  assert.equal(button.disabled, false);
+  fireEvent.click(screen.getByRole('combobox', { name: '资料来源章节' }));
+  assert.ok(await screen.findByText('有效章节'));
+  await act(async () => directories[0].resolve([]));
+});
+
+test('chapter completion does not clear a newer directory read or leave tools busy after both finish', async () => {
+  const chapters = deferred<any[]>();
+  mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(await chapters.promise), { status: 200 }));
+  const { directories, toggle } = await openConcurrentTools();
+  const button = screen.getByRole('button', { name: '选择规划或正文来源' }) as HTMLButtonElement;
+  fireEvent.click(button);
+  await toggle(false); await toggle(true);
+  await waitFor(() => assert.equal(directories.length, 3));
+  await act(async () => chapters.resolve([{ id: 'chapter', title: '已读章节' }]));
+  assert.equal(button.disabled, true);
+  await act(async () => directories[2].resolve([]));
+  assert.equal(button.disabled, false);
+  fireEvent.click(screen.getByRole('combobox', { name: '资料来源章节' }));
+  assert.ok(await screen.findByText('已读章节'));
+  await act(async () => directories[0].reject(new Error('旧目录迟到错误')));
+  assert.equal(screen.queryByRole('alert'), null);
+  assert.equal(button.disabled, false);
+});
+
+test('older directory response cannot unlock scene loading or replace the selected chapter scene options', async () => {
+  const scenes = deferred<any[]>();
+  const urls: string[] = [];
+  mock.method(globalThis, 'fetch', async (url: any) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify(String(url).endsWith('/scenes') ? await scenes.promise
+      : [{ id: 'chapter', title: '来源章节' }]), { status: 200 });
+  });
+  const { directories, toggle } = await openConcurrentTools();
+  fireEvent.click(screen.getByRole('button', { name: '选择规划或正文来源' }));
+  const chapters = await screen.findByRole('combobox', { name: '资料来源章节' });
+  fireEvent.click(chapters); fireEvent.click(await screen.findByText('来源章节'));
+  await waitFor(() => assert.equal(urls.length, 2));
+  await act(async () => directories[0].resolve([]));
+  assert.equal(chapters.getAttribute('aria-disabled'), 'true');
+  await toggle(false); await toggle(true);
+  await waitFor(() => assert.equal(directories.length, 3));
+  await act(async () => directories[2].resolve([]));
+  assert.equal(chapters.getAttribute('aria-disabled'), 'true');
+  await act(async () => scenes.resolve([{ id: 'scene', title: '当前场景' }]));
+  assert.equal(chapters.getAttribute('aria-disabled'), 'false');
+  fireEvent.click(screen.getByRole('combobox', { name: '资料来源场景' }));
+  assert.ok(await screen.findByText('当前场景'));
+  assert.match(urls[1], /\/chapters\/chapter\/scenes$/);
+});
+
+test('chapter and scene responses from a previous Workspace project cannot overwrite the new source options', async () => {
+  const { api, project } = worldFixture('factions');
+  const oldChapters = deferred<any[]>();
+  const oldScenes = deferred<any[]>();
+  let chapterCalls = 0;
+  mock.method(globalThis, 'fetch', async (url: any) => {
+    const path = String(url);
+    if (path.includes('/p2/')) return new Response(JSON.stringify(path.endsWith('/scenes')
+      ? [{ id: 'new-scene', title: '新项目场景' }] : [{ id: 'new-chapter', title: '新项目章节' }]), { status: 200 });
+    if (path.endsWith('/scenes')) return new Response(JSON.stringify(await oldScenes.promise), { status: 200 });
+    chapterCalls++;
+    return new Response(JSON.stringify(chapterCalls === 1 ? [{ id: 'old-chapter', title: '原项目章节' }]
+      : await oldChapters.promise), { status: 200 });
+  });
+  const ui = render(<StoryPreparationWorkspace project={project} initialKind="factions" api={api} onOpenDossier={() => undefined} />);
+  await screen.findByRole('button', { name: '推演关键势力' });
+  fireEvent.click(screen.getByRole('button', { name: '整理与轮次 ▴' }));
+  fireEvent.click(screen.getByRole('button', { name: '选择规划或正文来源' }));
+  fireEvent.click(await screen.findByRole('combobox', { name: '资料来源章节' }));
+  fireEvent.click(await screen.findByText('原项目章节'));
+  ui.rerender(<StoryPreparationWorkspace project={{ ...project, id: 'p2' }} initialKind="factions" api={api} onOpenDossier={() => undefined} />);
+  await screen.findByRole('button', { name: '推演关键势力' });
+  fireEvent.click(screen.getByRole('button', { name: '选择规划或正文来源' }));
+  fireEvent.click(await screen.findByRole('combobox', { name: '资料来源章节' }));
+  fireEvent.click(await screen.findByText('新项目章节'));
+  await waitFor(() => assert.equal(screen.getByRole('combobox', { name: '资料来源场景' }).getAttribute('aria-disabled'), 'false'));
+  await act(async () => oldScenes.resolve([{ id: 'old-scene', title: '旧项目迟到场景' }]));
+  fireEvent.click(screen.getByRole('combobox', { name: '资料来源场景' }));
+  assert.ok(await screen.findByText('新项目场景'));
+  assert.equal(screen.queryByText('旧项目迟到场景'), null);
+  ui.rerender(<StoryPreparationWorkspace project={project} initialKind="factions" api={api} onOpenDossier={() => undefined} />);
+  await screen.findByRole('button', { name: '推演关键势力' });
+  fireEvent.click(screen.getByRole('button', { name: '选择规划或正文来源' }));
+  await waitFor(() => assert.equal(chapterCalls, 2));
+  ui.rerender(<StoryPreparationWorkspace project={{ ...project, id: 'p2' }} initialKind="factions" api={api} onOpenDossier={() => undefined} />);
+  await screen.findByRole('button', { name: '推演关键势力' });
+  fireEvent.click(screen.getByRole('button', { name: '选择规划或正文来源' }));
+  await screen.findByRole('combobox', { name: '资料来源章节' });
+  await act(async () => oldChapters.resolve([{ id: 'late', title: '旧项目迟到章节' }]));
+  fireEvent.click(screen.getByRole('combobox', { name: '资料来源章节' }));
+  assert.ok(await screen.findByText('新项目章节'));
+  assert.equal(screen.queryByText('旧项目迟到章节'), null);
+});
+
+test('relationship reads keep busy across directory toggles and late category responses cannot repopulate tools', async () => {
+  const { api, project } = worldFixture('characters');
+  const reads: ReturnType<typeof deferred<any>>[] = [];
+  mock.method(globalThis, 'fetch', async () => {
+    const read = deferred<any>(); reads.push(read);
+    return new Response(JSON.stringify(await read.promise), { status: 200 });
+  });
+  render(<StoryPreparationWorkspace project={project} api={api} onOpenDossier={() => undefined} />);
+  await screen.findByRole('heading', { name: '为故事铺开群像与关系' });
+  fireEvent.click(screen.getByRole('button', { name: '整理与轮次 ▴' }));
+  const button = screen.getByRole('button', { name: '查看待分类人物关系' }) as HTMLButtonElement;
+  fireEvent.click(button);
+  await waitFor(() => assert.equal(reads.length, 1));
+  const details = screen.getByText('整理已有资料与创作中新增资料').closest('details')!;
+  act(() => { details.open = true; });
+  await act(async () => { await new Promise(done => setTimeout(done, 5)); });
+  assert.equal(button.disabled, true);
+  await act(async () => reads[0].resolve({ items: [{ id: 'relation', projectId: 'p1', relationType: '未分类', label: '当前关系', canonStatus: 'draft' }],
+    page: 1, pageSize: 100, total: 1 }));
+  assert.equal(button.disabled, false);
+  assert.ok(screen.getByText('当前关系'));
+  fireEvent.click(button);
+  await waitFor(() => assert.equal(reads.length, 2));
+  fireEvent.click(screen.getByRole('button', { name: '切换势力' }));
+  await act(async () => reads[1].resolve({ items: [{ id: 'old', projectId: 'p1', relationType: '未分类', label: '迟到关系' }],
+    page: 1, pageSize: 100, total: 1 }));
+  assert.equal(screen.queryByText('迟到关系'), null);
+  fireEvent.click(screen.getByRole('button', { name: '切换人物' }));
+  assert.equal(screen.queryByText('迟到关系'), null);
+  fireEvent.click(screen.getByRole('button', { name: '查看待分类人物关系' }));
+  await waitFor(() => assert.equal(reads.length, 3));
+  await act(async () => reads[2].reject(new Error('关系读取失败')));
+  assert.ok(screen.getByRole('alert'));
+  assert.equal((screen.getByRole('button', { name: '查看待分类人物关系' }) as HTMLButtonElement).disabled, false);
+});

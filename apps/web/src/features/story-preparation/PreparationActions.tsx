@@ -22,22 +22,31 @@ export function PreparationActions({ projectId, kind, entities, loadEntities, di
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const scope = useRef<object>();
+  const reads = useRef(new Map<'entities' | 'chapters' | 'scenes' | 'relationships', object>());
   useEffect(() => { const owner = {}; scope.current = owner; return () => { scope.current = undefined; }; }, [projectId, kind]);
   const fields = storyEntityRegistry[kind].fields;
   const incomplete = entities.filter((item) => item.canonStatus !== 'archived'
     && missingStoryFields(item as unknown as Record<string, unknown>, fields).length);
 
-  async function load(work: () => Promise<void>) {
+  async function load(intent: 'entities' | 'chapters' | 'scenes' | 'relationships', work: (current: () => boolean) => Promise<void>) {
     const owner = scope.current;
+    const request = {};
+    reads.current.set(intent, request);
+    const current = () => scope.current === owner && reads.current.get(intent) === request;
     setBusy(true);
     setError('');
-    try { await work(); }
-    catch (cause) { if (scope.current === owner) setError(cause instanceof Error ? cause.message : String(cause)); }
-    finally { if (scope.current === owner) setBusy(false); }
+    try { await work(current); }
+    catch (cause) { if (current()) setError(cause instanceof Error ? cause.message : String(cause)); }
+    finally {
+      if (current()) {
+        reads.current.delete(intent);
+        setBusy(reads.current.size > 0);
+      }
+    }
   }
 
   return <details className="story-preparation-sources" onToggle={event => {
-    if (event.currentTarget.open) void load(loadEntities);
+    if (event.currentTarget.open) void load('entities', loadEntities);
   }}>
     <summary>整理已有资料与创作中新增资料</summary>
     <label><span id={`preparation-complete-${kind}`}>选择待补全资料</span>
@@ -48,9 +57,9 @@ export function PreparationActions({ projectId, kind, entities, loadEntities, di
     <Button disabled={disabled || busy || !targetIds.length || targetIds.length > 10}
       onClick={() => void generate({ kind, mode: 'complete', targetIds })}>生成补全建议</Button>
     {kind === 'characters' && <>
-      <Button disabled={disabled || busy} onClick={() => void load(async () => {
-        const all = await loadAllRelationships(projectId, { sourceType: 'character', targetType: 'character' });
-        if (!all) return;
+      <Button disabled={disabled || busy} onClick={() => void load('relationships', async current => {
+        const all = await loadAllRelationships(projectId, { sourceType: 'character', targetType: 'character' }, () => !current());
+        if (!all || !current()) return;
         setRelationships(all.filter((item) => item.canonStatus !== 'archived' && !isCharacterRelationshipType(item.relationType)));
       })}>查看待分类人物关系</Button>
       {relationships.length > 0 && <Button disabled={disabled || busy}
@@ -59,8 +68,9 @@ export function PreparationActions({ projectId, kind, entities, loadEntities, di
       </Button>}
       {relationships.length > 0 && <ul>{relationships.map((item) => <li key={item.id}>{item.label || item.relationType}</li>)}</ul>}
     </>}
-    <Button disabled={disabled || busy} onClick={() => void load(async () => {
+    <Button disabled={disabled || busy} onClick={() => void load('chapters', async current => {
       const items = await listChapters(projectId);
+      if (!current()) return;
       setChapters(items.filter((item) => item.status !== 'archived').map((item) => ({ id: item.id, title: item.title || item.plannedTitle || '未命名章节' })));
     })}>选择规划或正文来源</Button>
     {chapters.length > 0 && <>
@@ -69,8 +79,12 @@ export function PreparationActions({ projectId, kind, entities, loadEntities, di
         disabled={disabled || busy} onChange={(value) => {
           const id = String(value);
           setChapterId(id); setSceneId(''); setScenes([]);
-          void load(async () => setScenes((await listScenes(projectId, id)).filter((item) => item.canonStatus !== 'archived')
-            .map((item) => ({ id: item.id, title: item.title || '未命名场景' }))));
+          void load('scenes', async current => {
+            const items = await listScenes(projectId, id);
+            if (!current()) return;
+            setScenes(items.filter((item) => item.canonStatus !== 'archived')
+              .map((item) => ({ id: item.id, title: item.title || '未命名场景' })));
+          });
         }} style={{ width: '100%' }} />
       <span id={`preparation-scene-${kind}`}>资料来源场景</span>
       <Select aria-labelledby={`preparation-scene-${kind}`} value={sceneId} optionList={[{ value: '', label: '整个章节' }, ...scenes.map((item) => ({ value: item.id, label: item.title }))]}
