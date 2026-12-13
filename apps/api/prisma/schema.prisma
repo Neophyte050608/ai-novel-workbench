@@ -43,6 +43,7 @@ enum GenerationTaskType {
   extractFacts
   generateProjectProfile
   generateStoryEntities
+  reviewWriting
 }
 
 enum GenerationTaskStatus {
@@ -67,14 +68,26 @@ enum AttemptStatus {
   canceled
 }
 
-enum FactType {
-  plot
-  character
-  world
-  relationship
-  item
-  location
-  custom
+enum MemoryEntryType {
+  fact
+  thread
+  secret
+}
+
+enum MemoryEntryStatus {
+  active
+  closed
+}
+
+enum MemoryTrustState {
+  auto
+  confirmed
+  pinned
+}
+
+enum MemoryEntityRole {
+  about
+  knows
 }
 
 enum LLMProviderType {
@@ -137,7 +150,8 @@ model Project {
   characterStates     CharacterState[]
   characterIdentities CharacterIdentity[]
   worldItems          WorldItem[]
-  facts               Fact[]
+  memoryEntries       MemoryEntry[]
+  memoryEntityLinks   MemoryEntityLink[]
   relationships       Relationship[]
   promptTemplates     PromptTemplate[]
   contextSnapshots    ContextSnapshot[]
@@ -1279,25 +1293,57 @@ model AbilityRule {
   @@index([projectId, relationType])
 }
 
-model Fact {
-  id          String      @id @default(cuid())
-  projectId   String
-  type        FactType    @default(custom)
-  content     String
-  entities    Json?
-  sourceType  String?
-  sourceId    String?
-  confidence  Float?
-  canonStatus CanonStatus @default(draft)
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
-  deletedAt   DateTime?
+model MemoryEntry {
+  id                     String             @id @default(cuid())
+  projectId              String
+  type                   MemoryEntryType
+  title                  String
+  content                String
+  status                 MemoryEntryStatus  @default(active)
+  trustState             MemoryTrustState   @default(confirmed)
+  readerKnows            Boolean?
+  importance             Int                @default(3)
+  originChapterId        String?
+  originSceneId          String?
+  originChapterOrder     Int?
+  lastChapterId          String?
+  payoffHintChapterOrder Int?
+  evidenceSummary        String?
+  supersededById         String?
+  sourceType             String?
+  sourceId               String?
+  metadata               Json?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  deletedAt              DateTime?
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project                Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  supersededBy           MemoryEntry?       @relation("MemorySupersede", fields: [supersededById], references: [id], onDelete: SetNull)
+  supersedes             MemoryEntry[]      @relation("MemorySupersede")
+  entityLinks            MemoryEntityLink[]
 
-  @@index([projectId, type])
-  @@index([projectId, canonStatus])
-  @@index([deletedAt])
+  @@index([projectId, status, type, deletedAt])
+  @@index([projectId, originChapterId, deletedAt])
+  @@index([projectId, originChapterOrder, deletedAt])
+  @@index([projectId, trustState, deletedAt])
+}
+
+model MemoryEntityLink {
+  id            String           @id @default(cuid())
+  projectId     String
+  memoryEntryId String
+  entityType    String
+  entityId      String
+  role          MemoryEntityRole @default(about)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  project       Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  memoryEntry   MemoryEntry      @relation(fields: [memoryEntryId], references: [id], onDelete: Cascade)
+
+  @@unique([memoryEntryId, entityType, entityId, role])
+  @@index([projectId, entityType, entityId])
+  @@index([memoryEntryId])
 }
 
 model Relationship {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import ts from 'typescript';
@@ -232,8 +232,76 @@ test('actual Prisma results assign to internal Date contracts without assertions
 test('historical database tasks stay separate from the 13 active tasks', () => {
   const schema = readFileSync(new URL('../../../apps/api/prisma/schema.prisma', import.meta.url), 'utf8');
   const values = schema.match(/enum GenerationTaskType \{([^}]+)\}/)[1].trim().split(/\s+/);
-  assert.equal(values.length, 15);
-  assert.deepEqual(values.filter((value) => !expected.includes(value)), ['continueChapter', 'extractFacts']);
+  assert.equal(values.length, 16);
+  assert.deepEqual(values.filter((value) => !expected.includes(value)), ['continueChapter', 'extractFacts', 'reviewWriting']);
+});
+
+test('novel memory schema has exactly the two ledger models and four enums without legacy Fact', () => {
+  const schema = readFileSync(new URL('../../../apps/api/prisma/schema.prisma', import.meta.url), 'utf8');
+  const blocks = (kind) => new Map([...schema.matchAll(new RegExp(`^${kind} (\\w+) \\{([\\s\\S]*?)\\n\\}`, 'gm'))]
+    .map((match) => [match[1], match[2]]));
+  const models = blocks('model');
+  const enums = blocks('enum');
+  // The baseline has 51 actual models (the old overview said 50); +2/-1 gives 52.
+  assert.equal(models.size, 52);
+  assert.equal(models.has('Fact'), false);
+  assert.equal(enums.has('FactType'), false);
+  assert.doesNotMatch(models.get('Project'), /\bfacts\s+Fact\[\]/);
+  assert.match(models.get('Project'), /\bmemoryEntries\s+MemoryEntry\[\]/);
+  assert.match(models.get('Project'), /\bmemoryEntityLinks\s+MemoryEntityLink\[\]/);
+  assert.ok(models.has('KnowledgeChunk'));
+  assert.deepEqual([...models.keys()].filter((name) => name.startsWith('Memory')), ['MemoryEntry', 'MemoryEntityLink']);
+  for (const [name, values] of [
+    ['MemoryEntryType', ['fact', 'thread', 'secret']],
+    ['MemoryEntryStatus', ['active', 'closed']],
+    ['MemoryTrustState', ['auto', 'confirmed', 'pinned']],
+    ['MemoryEntityRole', ['about', 'knows']],
+  ]) assert.deepEqual(enums.get(name)?.trim().split(/\s+/), values, name);
+  const lines = (name) => models.get(name)?.trim().split('\n').map((line) => line.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  assert.deepEqual(lines('MemoryEntry'), [
+    'id String @id @default(cuid())', 'projectId String', 'type MemoryEntryType',
+    'title String', 'content String', 'status MemoryEntryStatus @default(active)',
+    'trustState MemoryTrustState @default(confirmed)', 'readerKnows Boolean?',
+    'importance Int @default(3)', 'originChapterId String?', 'originSceneId String?',
+    'originChapterOrder Int?', 'lastChapterId String?', 'payoffHintChapterOrder Int?',
+    'evidenceSummary String?', 'supersededById String?', 'sourceType String?',
+    'sourceId String?', 'metadata Json?', 'createdAt DateTime @default(now())',
+    'updatedAt DateTime @updatedAt', 'deletedAt DateTime?',
+    'project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)',
+    'supersededBy MemoryEntry? @relation("MemorySupersede", fields: [supersededById], references: [id], onDelete: SetNull)',
+    'supersedes MemoryEntry[] @relation("MemorySupersede")', 'entityLinks MemoryEntityLink[]',
+    '@@index([projectId, status, type, deletedAt])',
+    '@@index([projectId, originChapterId, deletedAt])',
+    '@@index([projectId, originChapterOrder, deletedAt])',
+    '@@index([projectId, trustState, deletedAt])',
+  ]);
+  assert.deepEqual(lines('MemoryEntityLink'), [
+    'id String @id @default(cuid())', 'projectId String', 'memoryEntryId String',
+    'entityType String', 'entityId String', 'role MemoryEntityRole @default(about)',
+    'createdAt DateTime @default(now())', 'updatedAt DateTime @updatedAt',
+    'project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)',
+    'memoryEntry MemoryEntry @relation(fields: [memoryEntryId], references: [id], onDelete: Cascade)',
+    '@@unique([memoryEntryId, entityType, entityId, role])',
+    '@@index([projectId, entityType, entityId])', '@@index([memoryEntryId])',
+  ]);
+});
+
+test('one novel memory migration creates the ledger and removes only the legacy Fact structure', () => {
+  const root = new URL('../../../apps/api/prisma/migrations/', import.meta.url);
+  const migrations = readdirSync(root).filter((name) => /^\d+_add_novel_memory_and_remove_legacy_fact$/.test(name));
+  assert.equal(migrations.length, 1);
+  assert.deepEqual(readdirSync(new URL(`${migrations[0]}/`, root)), ['migration.sql']);
+  const sql = readFileSync(new URL(`${migrations[0]}/migration.sql`, root), 'utf8');
+  assert.deepEqual([...sql.matchAll(/CREATE TABLE "(\w+)"/g)].map((match) => match[1]), ['MemoryEntry', 'MemoryEntityLink']);
+  assert.deepEqual([...sql.matchAll(/CREATE TYPE "(\w+)"/g)].map((match) => match[1]),
+    ['MemoryEntryType', 'MemoryEntryStatus', 'MemoryTrustState', 'MemoryEntityRole']);
+  assert.deepEqual([...sql.matchAll(/DROP TABLE "(\w+)"/g)].map((match) => match[1]), ['Fact']);
+  assert.deepEqual([...sql.matchAll(/DROP TYPE "(\w+)"/g)].map((match) => match[1]), ['FactType']);
+  assert.match(sql, /ALTER TYPE "GenerationTaskType" ADD VALUE 'reviewWriting';/);
+  assert.equal([...sql.matchAll(/CREATE (?:UNIQUE )?INDEX /g)].length, 7);
+  assert.equal([...sql.matchAll(/ADD CONSTRAINT .* FOREIGN KEY /g)].length, 4);
+  assert.match(sql, /FOREIGN KEY \("supersededById"\) REFERENCES "MemoryEntry"\("id"\) ON DELETE SET NULL/);
+  assert.match(sql, /CREATE UNIQUE INDEX .* ON "MemoryEntityLink"\("memoryEntryId", "entityType", "entityId", "role"\);/);
 });
 
 function assertSharedCore(sources) {
