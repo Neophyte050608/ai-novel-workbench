@@ -52,6 +52,26 @@ test('parseProseWithOptionalSummary strips whole outer Markdown fences and prese
   assert.equal(parseProseWithOptionalSummary(innerFence, '默认说明').content, innerFence);
 });
 
+test('parseProseWithOptionalSummary strips a closing fence longer than the complete opening fence', () => {
+  const prose = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉';
+  for (const newline of ['\n', '\r\n']) {
+    const raw = ` \n\`\`\`text${newline}${prose}${newline}<<<CHANGE_SUMMARY>>>${newline}说明${newline}\`\`\`\`\n `;
+    assert.deepEqual(parseProseWithOptionalSummary(raw, '默认说明'), {
+      content: prose, changeSummary: '说明', wordCount: 20,
+    });
+  }
+});
+
+test('parseProseWithOptionalSummary preserves an unclosed fence when the closing fence is shorter', () => {
+  const prose = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉';
+  for (const newline of ['\n', '\r\n']) {
+    const raw = `\`\`\`\`text${newline}${prose}${newline}\`\`\``;
+    assert.deepEqual(parseProseWithOptionalSummary(` \n${raw}\n `, '默认说明'), {
+      content: raw, changeSummary: '默认说明', wordCount: raw.replace(/\s+/g, '').length,
+    });
+  }
+});
+
 test('parseProseWithOptionalSummary validates content alone using existing Chinese/English non-whitespace counting', () => {
   for (const prose of ['', ' \n\t ', '字'.repeat(19), `短文<<<CHANGE_SUMMARY>>>${sampleProse}`]) {
     assert.throws(() => parseProseWithOptionalSummary(prose, '默认说明'), BadRequestException);

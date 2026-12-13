@@ -179,8 +179,8 @@ export function parseProseWithOptionalSummary(
   minWords = 20,
 ): { content: string; changeSummary: string; wordCount: number } {
   let prose = text.trim();
-  const fenced = prose.match(/^(`{3,})[^\r\n]*\r?\n([\s\S]*?)\r?\n\1$/);
-  if (fenced) prose = fenced[2].trim();
+  const fenced = prose.match(/^(`{3,})[^`\r\n]*\r?\n([\s\S]*?)\r?\n(`{3,})$/);
+  if (fenced && fenced[3].length >= fenced[1].length) prose = fenced[2].trim();
 
   const marker = '<<<CHANGE_SUMMARY>>>';
   const markerIndex = prose.indexOf(marker);
