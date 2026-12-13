@@ -272,6 +272,23 @@ for (const kind of ['summary', 'handoff'] as const) {
     }
   });
 
+  test(`B3 repair scene ${kind} preserves an explicit null profile version over the old list id`, () => {
+    const props = flowProps(kind), ai = mock.fn(), edit = mock.fn();
+    const nullProfile: SceneProfile = { ...recapProfile, scene: { ...recapScene, currentVersionId: null },
+      currentVersion: null, summaryStale: false, handoffStale: false };
+    const view = render(<WritingFlowPanel {...props} selectedSceneProfile={nullProfile}
+      onAiGenerateSceneRecap={ai} onEditResource={edit} />);
+    const detail = within(screen.getByRole('region', { name: '当前场景详情' }));
+    assert.equal(detail.getAllByRole('button', { name: '编辑', exact: true }).length, 4);
+    assert.equal(detail.queryByText(`当前正文已更新，已确认${label}基于旧版本`), null);
+    assert.equal(detail.queryAllByText('基于旧版正文').length, 0);
+    assert.equal(ai.mock.callCount() + edit.mock.callCount(), 0);
+    view.rerender(<WritingFlowPanel {...props} selectedSceneProfile={undefined}
+      onAiGenerateSceneRecap={ai} onEditResource={edit} />);
+    assert.equal(detail.queryAllByText('基于旧版正文').length, 4, 'only an absent profile can fall back to the list version');
+    assert.equal(ai.mock.callCount() + edit.mock.callCount(), 0);
+  });
+
   test(`B3 real scene ${kind} pending draft keeps one review action and absent authority never edits an arbitrary record`, () => {
     const props = flowProps(kind), ai = mock.fn();
     render(<WritingFlowPanel {...props} onAiGenerateSceneRecap={ai}
@@ -399,6 +416,28 @@ test('B3 real reads recomputes selected chapter progress when only summaryStale 
     result.current.client.setQueryData<ChapterProfile>(queryKeys.chapterProfile(projectId, 'a'), current => ({ ...current!, summaryStale: false }));
   });
   await waitFor(() => assert.equal(result.current.reads.list.chapterProgress.a.softWarnings.some(item => item.key === 'chapter-summary-stale'), false));
+});
+
+test('B3 repair real workspace and reads preserve a null profile version despite the old scene list id', async () => {
+  const nullProfile: SceneProfile = { ...recapProfile, scene: { ...recapScene, currentVersionId: null },
+    currentVersion: null, summaryStale: false, handoffStale: false };
+  const calls = setup({ withDraft: true, sceneCurrentVersionId: recapScene.currentVersionId, aiDrafts: [],
+    sceneProfile: () => nullProfile, sceneSummaries: recapSummaries, sceneHandoffs: recapHandoffs });
+  await waitFor(() => assert.equal(body().value, 'Server A'));
+  tab('写作流');
+  await screen.findByRole('heading', { name: '#0 Scene A' });
+  const counts: Record<string, number> = {};
+  for (const label of ['摘要', '交接']) {
+    tab(label);
+    const detail = within(screen.getByRole('region', { name: '当前场景详情' }));
+    await waitFor(() => assert.equal(detail.getAllByRole('button', { name: '编辑', exact: true }).length, 4));
+    assert.equal(detail.queryByText(`当前正文已更新，已确认${label}基于旧版本`), null);
+    counts[label] = detail.queryAllByText('基于旧版正文').length;
+  }
+  assert.equal(calls.filter(call => call.method !== 'GET').length, 0);
+  assert.ok(calls.some(call => call.path === '/chapters/a/scenes'));
+  assert.ok(calls.some(call => call.path === '/scenes/scene-a/profile'));
+  assert.deepEqual(counts, { 摘要: 0, 交接: 0 });
 });
 
 const sceneCandidates = [
