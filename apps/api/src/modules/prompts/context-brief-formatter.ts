@@ -13,7 +13,7 @@ const labels: Record<string, string> = {
   goal: '目标', outline: '大纲', orderIndex: '顺序', status: '状态', canonStatus: '确认状态',
   volumeId: '卷ID', chapterId: '章ID', sceneId: '场ID', chapterPlanId: '章纲ID', currentPlanId: '当前计划ID',
   nextSceneId: '下一场ID', plannedTitle: '拟题', isTarget: '当前目标', storyTimeLabel: '故事时间',
-  povCharacterId: 'POV人物ID', primaryLocationId: '地点ID', conflict: '冲突', choice: '选择', consequence: '后果',
+  povCharacterId: 'POV人物ID', povCharacterName: 'POV人物名称', primaryLocationId: '地点ID', primaryLocationName: '地点名称', conflict: '冲突', choice: '选择', consequence: '后果',
   readerPromise: '读者承诺', readerPayoff: '读者回报', nextHook: '下一钩子',
   personality: '性格', voiceStyle: '说话风格', motivation: '动机', currentState: '当前状态', state: '状态详情',
   background: '背景', appearance: '外貌', arc: '成长弧线', lifeStatus: '生命状态', relationshipMap: '关系描述',
@@ -38,7 +38,7 @@ const labels: Record<string, string> = {
   stateAsOfChapter: '按章序人物状态', sceneVersionId: '场景版本ID', chapterVersionId: '章节版本ID', crossChapter: '跨章',
 };
 const projectFields = 'id title subtitle logline premise coreIdea mainPlot storySeed eraBackground summary worldview writingStyle tone pov targetLength estimatedChapters wordsPerChapter language protagonist';
-const positionFields = 'id volumeId chapterId sceneId chapterPlanId orderIndex title plannedTitle goal summary outline pov status canonStatus isTarget storyTimeLabel povCharacterId primaryLocationId currentPlanId conflict choice consequence readerPromise readerPayoff nextHook';
+const positionFields = 'id volumeId chapterId sceneId chapterPlanId orderIndex title plannedTitle goal summary outline pov status canonStatus isTarget storyTimeLabel povCharacterId povCharacterName primaryLocationId primaryLocationName currentPlanId conflict choice consequence readerPromise readerPayoff nextHook';
 const assetFields = 'id name title aliases type role roleType kind summary description content importance canonStatus personality motivation background appearance voiceStyle arc lifeStatus currentState state stateAsOfChapter relationshipMap environment atmosphere accessRule dangerLevel ideology goal structure resources lifespan reproduction socialStructure origin function effect cost limitation condition exception violationConsequence isHardRule isRevealed owner location progression masteryNotes countermeasure visibility';
 const recapFields = 'id chapterId sceneId nextSceneId title summary keyEvents characterChanges locationChanges factionChanges worldRuleChanges newFacts readerVisibleInfo readerKnows actualChanges openQuestions promisesOpened promisesClosed nextSceneMust riskNotes canonStatus evidence';
 const memoryFields = 'id title content evidence trustState reason originChapterOrder payoffHintChapterOrder readerKnows';

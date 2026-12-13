@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
 import { SceneWritingGenerationService } from '../generation/scene-writing-generation.service';
 import { PlanningGenerationService } from '../generation/planning-generation.service';
+import { parseChapterScenesOutput } from '../generation/scene-writing-output';
 import { PromptsService } from './prompts.service';
 import { formatPlanningContextBrief, formatWritingContextBrief } from './context-brief-formatter';
 import { ANTI_AI_CLICHE_RULES } from './writing-craft.rules';
@@ -153,7 +154,7 @@ test('Q1-2 null-heavy real-shaped input is materially smaller than pretty JSON w
 });
 
 // Domain owners are in-memory doubles; the real ContextBuilder pickers and generation pipelines run.
-function contractFixture() {
+function contractFixture(selectedDrafts?: Row[]) {
   const previous = { ...scene, id: 's-1', orderIndex: 0, title: '抵达遗迹' };
   const version = { id: 'v1', content: body, wordCount: 40, source: 'user' };
   const profiles = { scenes: [previous, scene], plans: new Map([['s-1', plan], ['s-2', plan]]),
@@ -179,7 +180,8 @@ function contractFixture() {
   const scenes = { getScene: async () => scene, findPlanForContext: async () => plan,
     findCurrentVersionForContext: async () => version, listChapterSceneProfilesForContext: async () => profiles,
     findNextSceneInChapter: async () => ({ ...scene, id: 's-3', title: '下一场的定位' }) };
-  const drafts = { listForContext: async () => richContext().selectedDrafts, getSourceDraftsBatch: async () => [] };
+  const drafts = { listForContext: async () => selectedDrafts ?? richContext().selectedDrafts,
+    getSourceDraftsBatch: async (_projectId: string, ids: string[]) => (selectedDrafts ?? []).filter((draft) => ids.includes(draft.id)) };
   const context = new ContextBuilderService({} as any,
     { getContextTaxonomy: async () => ({ genres: [{ name: '科幻' }], tags: [{ name: '废土' }] }) } as any,
     planning as any, chapters as any, scenes as any, drafts as any,
@@ -300,3 +302,54 @@ test('Q1-2 long body evidence exemplar feedback and quotation keep every charact
   assert.equal(brief.split(source).length - 1, 4);
   assert.equal(formatPlanningContextBrief({ previousHandoff: '   ', previousChapterSummaries: [null, {}] }), '');
 });
+
+for (const entry of [
+  { label: 'unregistered names with null IDs', registered: false, edited: false,
+    pov: '未建档视角人', place: '未建档新镇' },
+  { label: 'registered names with existing IDs', registered: true, edited: false,
+    pov: '林眠', place: '无光遗迹' },
+  { label: 'author-edited names with existing IDs', registered: true, edited: true,
+    pov: '作者改过的视角人 $&', place: '作者改过的地点𠮷' },
+]) {
+  test(`Q1-2 repair real parsed chapter-scenes candidates retain ${entry.label} during feedback and selection`, async () => {
+    const parsed = parseChapterScenesOutput(JSON.stringify({ scenes: [{
+      title: '候选拆场', goal: '进入新镇',
+      povCharacterId: entry.registered ? 'char-1' : null, povCharacterName: entry.registered ? '林眠' : entry.pov,
+      primaryLocationId: entry.registered ? 'loc-1' : null, primaryLocationName: entry.registered ? '无光遗迹' : entry.place,
+    }] }), entry.registered ? { characterDirectory: [character], locationDirectory: [location] } : {});
+    const editedPayload = structuredClone(parsed.payload) as Row;
+    if (entry.edited) Object.assign(editedPayload.scenes[0], { povCharacterName: entry.pov, primaryLocationName: entry.place });
+    assert.equal(editedPayload.scenes[0].povCharacterId, entry.registered ? 'char-1' : null);
+    assert.equal(editedPayload.scenes[0].primaryLocationId, entry.registered ? 'loc-1' : null);
+    const source = { id: 'edited-scenes', projectId: 'p', targetId: 'ch-1', targetType: 'chapter_scenes',
+      status: 'pending', deletedAt: null, updatedAt: new Date('2026-12-01'), payload: editedPayload };
+    const fixture = contractFixture([source]);
+    const keepFeedback = '保留候选里的视角人与地点，只修目标。\n$& 保留原文。';
+    await fixture.writing.generateChapterScenes('p', { chapterId: 'ch-1', sourceDraftId: source.id, feedback: keepFeedback });
+    await fixture.writing.generateChapterScenes('p', { chapterId: 'ch-1', selectedDraftIds: [source.id], instruction: '保留候选人物和地点' });
+    const adjusted = fixture.inputs[0], selected = fixture.inputs[1];
+    assert.deepEqual(adjusted.payload.adjustmentSource.payload, editedPayload);
+    assert.deepEqual(adjusted.context.payload.adjustmentSource.payload, editedPayload);
+    assert.deepEqual(selected.payload.selectedDrafts[0].payload, editedPayload);
+    assert.deepEqual(selected.context.payload.selectedDrafts[0].payload, editedPayload);
+    assert.ok(adjusted.messages[1].content.includes(keepFeedback));
+    for (const input of [adjusted, selected]) {
+      const candidates = input.messages[1].content.split('[候选草稿，非正史]').slice(1);
+      assert.equal(candidates.length, input === adjusted ? 2 : 1);
+      for (const candidateBrief of candidates) {
+        assert.ok(candidateBrief.includes(`POV人物名称：${entry.pov}`), `candidate dropped POV name: ${entry.pov}`);
+        assert.ok(candidateBrief.includes(`地点名称：${entry.place}`), `candidate dropped location name: ${entry.place}`);
+        if (entry.registered) {
+          assert.ok(candidateBrief.includes('POV人物ID：char-1'));
+          assert.ok(candidateBrief.includes('地点ID：loc-1'));
+        } else {
+          assert.ok(!candidateBrief.includes('POV人物ID：'));
+          assert.ok(!candidateBrief.includes('地点ID：'));
+        }
+      }
+    }
+    assert.equal(adjusted.messages[0].content, chapterScenesMessages({})[0].content);
+    assert.deepEqual(source.payload, editedPayload, 'candidate remains unchanged and unconfirmed');
+    assert.equal(source.status, 'pending');
+  });
+}
