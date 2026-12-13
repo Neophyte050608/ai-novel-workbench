@@ -131,9 +131,31 @@ export function scenePlanPreviewGroups(text: string): PreviewGroup[] {
   const raw = previewRecord(text), fields = previewFields(raw, scenePlanFieldMeta);
   return fields.length ? [{ title: textValue(raw.title).trim() || '场景计划草案', fields }] : [];
 }
+const changeSummaryMarker = '<<<CHANGE_SUMMARY>>>';
+function prosePreviewText(text: string): string {
+  const trimmed = text.trim();
+  const fenced = trimmed.match(/^(`{3,})[^`\r\n]*\r?\n([\s\S]*?)\r?\n(`{3,})$/);
+  if (fenced) return fenced[3].length >= fenced[1].length ? fenced[2].trim() : trimmed;
+
+  // An unfinished outer wrapper must not delay the prose preview until its closing fence.
+  const opening = trimmed.match(/^(`{3,})[^`\r\n]*\r?\n/);
+  if (!opening) return /^`{1,2}$|^`{3,}[^`\r\n]*\r?$/.test(trimmed) ? '' : trimmed;
+  const body = trimmed.slice(opening[0].length);
+  // A complete inner/ordinary block followed by prose is not an outer wrapper.
+  if (/(?:^|\r?\n)`{3,}(?:\r?\n|$)/.test(body)) return trimmed;
+  return body.replace(/\r?\n`{1,2}$/, '').trim();
+}
+function hidePartialSummaryMarker(text: string): string {
+  for (let length = changeSummaryMarker.length - 1; length > 0; length--) {
+    if (text.endsWith(changeSummaryMarker.slice(0, length))) return text.slice(0, -length).trim();
+  }
+  return text;
+}
 function versionPreview(text: string, chapter: boolean): PreviewGroup[] {
-  const raw = previewRecord(text), content = textValue(raw.content).trim();
-  const fields = previewFields(raw, [{ key: 'changeSummary', label: '版本说明' }, {
+  const prose = prosePreviewText(text), markerIndex = prose.indexOf(changeSummaryMarker);
+  const content = markerIndex < 0 ? hidePartialSummaryMarker(prose) : prose.slice(0, markerIndex).trim();
+  const changeSummary = markerIndex < 0 ? '' : prose.slice(markerIndex + changeSummaryMarker.length).trim();
+  const fields = previewFields({ content, changeSummary }, [{ key: 'changeSummary', label: '版本说明' }, {
     key: 'content', label: `${chapter ? '章节正文' : '正文'}草稿（已生成约 ${countProseWords(content)} 字）`,
   }]);
   return fields.length ? [{ title: chapter ? '章节正文草案' : '场景正文草案', fields }] : [];

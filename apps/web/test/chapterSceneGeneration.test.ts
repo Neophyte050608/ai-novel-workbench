@@ -112,8 +112,8 @@ test('writingModels includes chapter_scenes pending drafts and formats readable 
   assert.match(draftPayloadPreview(draft.payload), /1\. 码头潜伏 — 查货单/);
 });
 
-test('sceneVersionPreviewGroups and sceneRecapPreviewGroups parse partial streaming JSON into readable previews', () => {
-  const versionPartial = '{"changeSummary":"强化雨夜压迫感","content":"细雨沿着旧码头的缆绳滑落，林砚推开半掩的铁门';
+test('sceneVersionPreviewGroups parses prose and sceneRecapPreviewGroups parses partial streaming JSON into readable previews', () => {
+  const versionPartial = '细雨沿着旧码头的缆绳滑落，林砚推开半掩的铁门\n<<<CHANGE_SUMMARY>>>\n强化雨夜压迫感';
   const versionGroups = sceneVersionPreviewGroups(versionPartial);
   assert.equal(versionGroups.length, 1);
   assert.equal(versionGroups[0].title, '场景正文草案');
@@ -214,7 +214,7 @@ test('buildSceneGenerationSources and writingModels support Step 1.2 version, su
 });
 
 test('Step 1.3 chapter version and chapter summary streaming previews, normalization, and source extraction work cleanly', () => {
-  const verGroups = chapterVersionPreviewGroups('{"changeSummary":"顺滑场景过渡","content":"海雾从港口尽头漫上来，林砚转身步入旧灯塔');
+  const verGroups = chapterVersionPreviewGroups('海雾从港口尽头漫上来，林砚转身步入旧灯塔\n<<<CHANGE_SUMMARY>>>\n顺滑场景过渡');
   assert.equal(verGroups.length, 1);
   assert.equal(verGroups[0].title, '章节正文草案');
   assert.equal(verGroups[0].fields[0].value, '顺滑场景过渡');
