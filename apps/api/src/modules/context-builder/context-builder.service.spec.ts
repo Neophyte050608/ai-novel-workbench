@@ -85,6 +85,7 @@ function createPrismaStub() {
     { id: 'draft-applied', projectId: 'project-1', targetType: 'chapter_version', targetId: 'chapter-1', draftType: 'write', payload: { content: '已应用不应出现' }, textPreview: '已应用', status: 'applied', deletedAt: null },
   ];
   const contextSnapshots: AnyRecord[] = [];
+  const relationships: AnyRecord[] = [];
   const sceneVersions: AnyRecord[] = [];
   const chapterVersions: AnyRecord[] = [];
   const calls: Record<string, number> = {};
@@ -93,6 +94,8 @@ function createPrismaStub() {
   const matches = (row: AnyRecord, where: AnyRecord = {}): boolean => Object.entries(where).every(([key, value]) => {
     if (value === undefined) return true;
     if (key === 'OR') return value.some((condition: AnyRecord) => matches(row, condition));
+    if (key === 'AND') return value.every((condition: AnyRecord) => matches(row, condition));
+    if (key === 'NOT') return !matches(row, value);
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       if ('in' in value) return value.in.includes(row[key]);
       if ('not' in value) return row[key] !== value.not;
@@ -125,10 +128,11 @@ function createPrismaStub() {
       const row = orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null;
       return row && include?.generatedDrafts ? { ...row, generatedDrafts: orderRows(generatedDrafts.filter((draft) => matches(draft, include.generatedDrafts.where)), include.generatedDrafts.orderBy) } : row;
     },
-    findMany: async ({ where, orderBy, take, select }: AnyRecord = {}) => {
+    findMany: async ({ where, orderBy, take, select, cursor, skip = 0 }: AnyRecord = {}) => {
       calls[`${prefix}.findMany`] = (calls[`${prefix}.findMany`] ?? 0) + 1;
       const result = orderRows(rows.filter((row) => matches(row, where)), orderBy);
-      const bounded = typeof take === 'number' ? result.slice(0, take) : result;
+      const offset = (cursor ? result.findIndex((row) => row.id === cursor.id) : 0) + skip;
+      const bounded = result.slice(offset, typeof take === 'number' ? offset + take : undefined);
       return select && ['faction', 'species', 'world-rule', 'ability', 'story-item'].includes(prefix)
         ? bounded.map((row) => Object.fromEntries(Object.keys(select).map((key) => [key, row[key]]))) : bounded;
     },
@@ -206,12 +210,107 @@ function createPrismaStub() {
     projectTag: makeModel(projectTags, 'project-tag'),
     generatedDraft: makeModel(generatedDrafts, 'draft'),
     contextSnapshot: makeModel(contextSnapshots, 'snapshot'),
-    relationship: makeModel([], 'relationship'),
+    relationship: makeModel(relationships, 'relationship'),
   };
 
   return { data: { contextSnapshots, scenes, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, projects, chapters, chapterSummaries, chapterVersions, generatedDrafts, chapterPlans,
-    characters, locations, factions, species, worldRules, abilities, storyItems }, prisma, calls };
+    characters, locations, factions, species, worldRules, abilities, storyItems, relationships }, prisma, calls };
 }
+
+const writingRelationshipCases = [
+  { purpose: 'generate_chapter_plan', planId: 'chapter-plan-confirmed' },
+  { purpose: 'generate_chapter_scenes', chapterId: 'chapter-1' },
+  { purpose: 'generate_chapter', chapterId: 'chapter-1' },
+  { purpose: 'generate_scene_plan', sceneId: 'scene-2' },
+  { purpose: 'generate_scene', sceneId: 'scene-2' },
+] as const;
+
+for (const dto of writingRelationshipCases) {
+  test(`Q2-1 ${dto.purpose} uses known entity IDs, readable relationships and complete refs`, async () => {
+    const { prisma, data } = createPrismaStub();
+    data.relationships.push({
+      id: 'relationship-canon', projectId: 'project-1', sourceType: 'character', sourceId: 'character-1',
+      targetType: 'location', targetId: 'location-1', relationType: '守护', description: '以记忆为代价',
+      canonStatus: 'confirmed', isCurrent: true, deletedAt: null, importance: 4, updatedAt: new Date(),
+    }, {
+      id: 'relationship-candidate', projectId: 'project-1', sourceType: 'character', sourceId: 'character-draft',
+      targetType: 'location', targetId: 'location-1', relationType: '草稿关系',
+      canonStatus: 'confirmed', isCurrent: true, deletedAt: null, importance: 99, updatedAt: new Date(),
+    });
+    data.generatedDrafts.push({ id: 'explicit-candidate', projectId: 'project-1', targetType: 'story_character', targetId: 'character-draft', payload: { name: '候选' }, status: 'pending', deletedAt: null });
+    const builder = new ContextBuilderService(prisma as any);
+    const owner = (builder as any).relationships as RelationshipsService;
+    const query = owner.listConfirmedForContextByEntities.bind(owner);
+    const ids: string[][] = [];
+    owner.listConfirmedForContextByEntities = (projectId, entityIds, take) => { ids.push([...entityIds]); return query(projectId, entityIds, take); };
+    const result = await builder.preview('project-1', { ...dto, selectedDraftIds: ['explicit-candidate'] } as any);
+    assert.deepEqual(new Set(ids[0]), new Set(['character-1', 'location-1']));
+    assert.deepEqual(result.payload.relationships.map((row: AnyRecord) => row.id), ['relationship-canon']);
+    assert.equal(result.payload.relationships[0].sourceName, '林眠');
+    assert.equal(result.payload.relationships[0].targetName, '无光遗迹');
+    assert.ok(result.sourceRefs.some((ref) => ref.type === 'relationship' && ref.id === 'relationship-canon' && ref.label?.includes('林眠') && ref.label?.includes('无光遗迹')));
+    assert.equal(result.payload.selectedDrafts[0].id, 'explicit-candidate');
+    assert.ok(!result.sourceRefs.some((ref) => ref.id === 'relationship-candidate'));
+  });
+
+  test(`Q2-1 ${dto.purpose} relationship mutations keep hot/cold payload, refs and snapshot equal`, async () => {
+    const { prisma, data, calls } = createPrismaStub();
+    const builder = new ContextBuilderService(prisma as any);
+    const baseline = await builder.preview('project-1', dto);
+    assert.deepEqual(baseline.payload.relationships, []);
+    const relationship = {
+      id: 'relationship-same-id', projectId: 'project-1', sourceType: 'character', sourceId: 'character-1',
+      targetType: 'location', targetId: 'location-1', relationType: '守护', description: '最初',
+      canonStatus: 'confirmed', isCurrent: true, deletedAt: null, importance: 4, updatedAt: new Date(),
+    } as AnyRecord;
+    data.relationships.push(relationship);
+    const assertCurrent = async (expected: string[]) => {
+      const before = calls['relationship.findMany'] ?? 0;
+      const hot = await builder.preview('project-1', dto);
+      assert.equal((calls['relationship.findMany'] ?? 0) - before, 2, 'verification and rebuild share the two disjoint relationship buckets');
+      const cold = await new ContextBuilderService(prisma as any).preview('project-1', dto);
+      assert.deepEqual(hot, cold);
+      assert.deepEqual(hot.payload.relationships.map((row: AnyRecord) => row.id), expected);
+      const snapshot = await builder.createSnapshot('project-1', dto);
+      assert.deepEqual(snapshot.payload, cold.payload);
+      assert.deepEqual(snapshot.sourceRefs, cold.sourceRefs);
+      return hot;
+    };
+    await assertCurrent(['relationship-same-id']);
+    relationship.description = '同 ID 修改后的内容';
+    const updated = await assertCurrent(['relationship-same-id']);
+    assert.equal(updated.payload.relationships[0].description, '同 ID 修改后的内容');
+    updated.payload.relationships[0].description = '调用方污染';
+    const cached = await builder.preview('project-1', dto);
+    assert.equal(cached.payload.relationships[0].description, relationship.description);
+    cached.payload.relationships[0].description = '热缓存返回污染';
+    assert.equal((await builder.preview('project-1', dto)).payload.relationships[0].description, relationship.description);
+    for (const changes of [{ canonStatus: 'draft' }, { canonStatus: 'archived' }, { isCurrent: false }, { deletedAt: new Date() }]) {
+      Object.assign(relationship, { canonStatus: 'confirmed', isCurrent: true, deletedAt: null }, changes);
+      await assertCurrent([]);
+    }
+    Object.assign(relationship, { canonStatus: 'confirmed', isCurrent: true, deletedAt: null });
+    for (const changes of [{ canonStatus: 'draft' }, { canonStatus: 'archived' }, { deletedAt: new Date() }, { projectId: 'project-2' }]) {
+      Object.assign(data.locations[0], { canonStatus: 'confirmed', deletedAt: null, projectId: 'project-1' }, changes);
+      await assertCurrent([]);
+    }
+    Object.assign(data.locations[0], { canonStatus: 'confirmed', deletedAt: null, projectId: 'project-1', name: '更新后的地点名' });
+    assert.equal((await assertCurrent(['relationship-same-id'])).payload.relationships[0].targetName, '更新后的地点名');
+  });
+}
+
+test('Q2-1 chapter scene sets feed the owner and plans without linked scenes fall back to core relationships', async () => {
+  const { prisma, data } = createPrismaStub();
+  data.scenes[0].povCharacterId = 'character-other';
+  for (const dto of [...writingRelationshipCases.slice(0, 3), { purpose: 'generate_chapter_plan' }]) {
+    const builder = new ContextBuilderService(prisma as any);
+    let actual: readonly string[] = [];
+    (builder as any).relationships.listConfirmedForContextByEntities = async (_projectId: string, ids: readonly string[]) => { actual = ids; return []; };
+    await builder.preview('project-1', dto as any);
+    assert.deepEqual(new Set(actual), dto.purpose === 'generate_chapter_plan' && !('planId' in dto)
+      ? new Set() : new Set(['character-other', 'character-1', 'location-1']));
+  }
+});
 
 const worldCases = [
   { kind: 'factions', purpose: 'generate_factions', key: 'factions', source: 'faction', id: 'faction-1', nameField: 'name', title: '旧帝国残党' },
@@ -652,15 +751,15 @@ test('all planning, story and writing paths preserve complete ordered outputs', 
   const expected = [
     '43ae3d78b6a1b0e4506be0650f0358067c70af0a76dd5a0696c91bdd9b19b72e',
     'faf3c8a52081dbd21a1c9334744a49e399efca829ec98b47b11b9d4648f361b4',
-    'e5b287ed9d60f6a3c6aa825dd868190b69507efb4381e2da3bec4ecbe711fdad',
-    '46c67f5ccbdc6d33598dae43197b67d5f1c05d96a7542d9cd71175b07d863b7c',
-    '25bfc88b66ec5b279765f04e7b243280e3810ad52329971406cad435c9ca5899',
-    'f71771149066048cd0595ae51b5f39c4b0db7b5522177950559449a16e3388f8',
-    '6d862c49acd4cbff5d0e57e9517c845bc5fa828ac68591759d3a061e065d0bdf',
+    '8634a0212abca3291fdb82a569d365ffbbf144b76d5bf4c2fbdeee479c0a8bf6',
+    '81c3b5a62d7a9a30c921980d0f00dfda4131a83c26c40880fa736355ab253d16',
+    '369115473f14c57b1510e32b41949f0a5418aa3556a59b8aa434657a43acc163',
+    'b56cc3ee86d71fda1f873469ce5929e7ce87420a85d02c5c5f2568041f3a4244',
+    'be23ca326b39bd4a3adcfccea062089623c60888f8154d3ba9438964d0f204b1',
     'ca2b62d5bc52bd196664e1889e7892e2896b1b4f26960556f85fb1c0534e779c',
-    'b1543270f209d41fcc99d0d56f07e829cd6056a9a9bd616d8645ad63cf2c001d',
-    '6a48640730ff6eea3f0af6ac2369382a2e3218c14f5231bf9e125bc43c67a34e',
-    '6f287667804ea2b48351cb696c9b7cac0a3df0a48f5c51bae38ee64049d27f8f',
+    'de59aca0ddf7f963513c2ef5e0d9098c5ecef2aa62a1d8ec61fe2e35d8344ad1',
+    'c5b1eef1404e7e4df9e309cb0ebdefd140b3f7435c4b258d47b8d5944d458edf',
+    '6102f0cac12d6ef8a47d27615493c9a0ee91a84eddf86a30082de5e09a2a8c07',
     '6f3240cda710a14eb97d87ff22c554e2ca2a6821e52d45f1846bd1d1a9f42904',
     'e528708a3e39d633d4284ce88c78d3acfa04b512e748ca0cadd86c3281748108',
     '8d0479606682b5f43f575a6f7f6c6fbe14448d036b46c44bed0ff430b5d3964e',
@@ -711,7 +810,8 @@ test('ten scenes use only batch assembly and preserve ordered source references'
     assert.equal(calls['scenes.aggregate'], 1);
     for (const table of ['scene-plan', 'scene-version', 'scene-summary', 'scene-handoff']) assert.equal(calls[`${table}.findMany`] ?? 0, 0);
     assert.equal(calls['chapter.currentVersions'], 1, 'one additional owner batch for included previous chapter summaries');
-    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter_scenes' ? 17 : 13);
+    assert.equal(calls['relationship.findMany'] ?? 0, purpose === 'summarize_chapter' ? 0 : 1, 'unbound scenes fall back to one core relationship query');
+    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter_scenes' ? 18 : purpose === 'summarize_chapter' ? 13 : 14);
     console.log('T03 full Prisma reads', purpose, calls, 'total', Object.values(calls).reduce((sum, count) => sum + count, 0));
   }
 });
@@ -855,7 +955,8 @@ test('minimum chapter reads still include all eight domains and boundaries', asy
     data.scenes[0].currentVersionId = 'v1';
     data.sceneVersions.push({ id: 'v1', sceneId: 'scene-1', projectId: 'project-1', chapterId: 'chapter-1', deletedAt: null, content: '正文' });
     await new ContextBuilderService(prisma as any).preview('project-1', { purpose, chapterId: 'chapter-1', previousChapterCount: 0 });
-    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), 12);
+    assert.equal(calls['relationship.findMany'] ?? 0, purpose === 'generate_chapter' ? 2 : 0, 'explicit scene bindings use two disjoint buckets');
+    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter' ? 14 : 12);
     console.log('T03 minimum Prisma reads', purpose, calls);
   }
 });

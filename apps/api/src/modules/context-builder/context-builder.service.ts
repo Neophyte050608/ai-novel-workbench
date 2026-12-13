@@ -41,6 +41,9 @@ type BuiltContext = {
 const builderVersion = 'context-builder-p1';
 const knownPurposes = new Set<ContextPurpose>(contextPurposes);
 const topAssetLimit = 12;
+const relationshipPurposes = new Set<ContextPurpose>([
+  'generate_chapter_plan', 'generate_chapter_scenes', 'generate_scene_plan', 'generate_scene', 'generate_chapter',
+]);
 type WorldEntityKind = Exclude<StoryEntityKind, 'characters' | 'locations'>;
 const worldEntityKinds = storyEntityKinds.filter((kind): kind is WorldEntityKind => kind !== 'characters' && kind !== 'locations');
 const worldKindForPurpose = (purpose: ContextPurpose) => worldEntityKinds.find((kind) => storyEntityRegistry[kind].purpose === purpose);
@@ -221,6 +224,7 @@ function pickTag(projectTag: AnyRecord) {
 
 @Injectable()
 export class ContextBuilderService {
+  private readonly relationshipReads = new WeakMap<object, Map<string, Promise<AnyRecord[]>>>();
   private readonly previewDrafts = new WeakMap<object, GeneratedDraft[]>();
   private readonly chapterProfiles = new WeakMap<object, NonNullable<Awaited<ReturnType<ChaptersService['findChapterContextProfile']>>>>();
   private readonly previewCache = new Map<string, { built: BuiltContext; expiresAt: number }>();
@@ -277,12 +281,15 @@ export class ContextBuilderService {
       ? this.drafts.contextSelection(trimId(projectId) ?? projectId, normalized.selectedDraftIds, normalized.includeDrafts ? normalized.chapterId : undefined) : undefined;
     const project = await this.ensureProject(projectId, this.prisma, selection);
     this.recapReads.set(project, { summaries: new Map() });
+    this.relationshipReads.set(project, new Map());
     if ('generatedDrafts' in project) {
       this.previewDrafts.set(project, project.generatedDrafts as GeneratedDraft[]);
       delete project.generatedDrafts;
     }
     try {
-      if (cached && cached.expiresAt > Date.now() && await this.canReusePreview(project, normalized, cached.built)) return cached.built;
+      if (cached && cached.expiresAt > Date.now() && await this.canReusePreview(project, normalized, cached.built)) {
+        return structuredClone(cached.built);
+      }
       const built = await buildContext(project, normalized);
       for (const [entryKey, entry] of this.previewCache) if (entry.expiresAt <= Date.now()) this.previewCache.delete(entryKey);
       this.previewCache.set(key, { built: structuredClone(built), expiresAt: Date.now() + 10_000 });
@@ -293,6 +300,7 @@ export class ContextBuilderService {
       this.chapterProfiles.delete(project);
       this.recapReads.delete(project);
       this.worldPreviewBuilds.delete(project);
+      this.relationshipReads.delete(project);
     }
   }
 
@@ -402,6 +410,13 @@ export class ContextBuilderService {
       if ([...characters, ...locations].some((row) => row.canonStatus === 'archived')) throw new BadRequestException('archived story entities cannot be selected as preparation context');
       if (JSON.stringify(characters.map(pickStoryCharacter)) !== JSON.stringify((built.payload.selectedCharacters ?? []).map(pickStoryCharacter))
         || JSON.stringify(locations.map(pickStoryLocation)) !== JSON.stringify((built.payload.selectedLocations ?? []).map(pickStoryLocation))) return false;
+    }
+    if (relationshipPurposes.has(dto.purpose)) {
+      const relationships = await this.findWritingRelationships(project, built.payload);
+      if (JSON.stringify(relationships) !== JSON.stringify(built.payload.relationships)) return false;
+      const refs: SourceRef[] = [];
+      this.addRelationshipRefs(refs, relationships);
+      if (JSON.stringify(refs) !== JSON.stringify(built.sourceRefs.filter((ref) => ref.type === 'relationship'))) return false;
     }
     const drafts = await this.findSelectedDrafts(project, dto, built.targetId);
     return JSON.stringify(drafts.map(pickDraft)) === JSON.stringify((built.payload.selectedDrafts ?? []).map(pickDraft));
@@ -837,7 +852,7 @@ export class ContextBuilderService {
       .slice(0, 24)
       .map((plan) => compactRecord({ id: plan.id, volumeId: plan.volumeId, orderIndex: plan.orderIndex, title: plan.title, goal: plan.goal }));
 
-    const payload = compactRecord({
+    const payload: JsonRecord = compactRecord({
       project: pickProject(project),
       genres: genres.map(pickGenre),
       tags: tags.map(pickTag),
@@ -862,6 +877,8 @@ export class ContextBuilderService {
       selectedDrafts: selectedDrafts.map((draft) => ({ ...pickDraft(draft), candidate: true })),
     });
 
+    payload.relationships = await this.findWritingRelationships(project, payload);
+    this.addRelationshipRefs(refs, payload.relationships);
     return this.completeBuild(project.id, dto.purpose, targetPlan ? 'chapter_plan' : volume ? 'volume' : 'project', targetId, linkedChapter?.id, undefined, payload, refs, dto);
   }
 
@@ -948,7 +965,7 @@ export class ContextBuilderService {
     this.addAssetRefs(refs, assets);
     selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
 
-    const payload = compactRecord({
+    const payload: JsonRecord = compactRecord({
       project: pickProject(project),
       ...(taxonomy ? { genres: taxonomy.genres.map(pickGenre), tags: taxonomy.tags.map(pickTag) } : {}),
       volume: pickVolume(volume),
@@ -965,6 +982,10 @@ export class ContextBuilderService {
       selectedDrafts: selectedDrafts.map((draft) => summarizing || splitting ? { ...pickDraft(draft), candidate: true } : pickDraft(draft)),
     });
 
+    if (!summarizing) {
+      payload.relationships = await this.findWritingRelationships(project, payload);
+      this.addRelationshipRefs(refs, payload.relationships);
+    }
     return this.completeBuild(project.id, dto.purpose, 'chapter', chapter.id, chapter.id, undefined, payload, refs, dto);
   }
 
@@ -1014,7 +1035,7 @@ export class ContextBuilderService {
     if (assets) this.addAssetRefs(refs, assets);
     selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
 
-    const payload = compactRecord({
+    const payload: JsonRecord = compactRecord({
       project: pickProject(project),
       chapter: pickChapter(chapter),
       ...(!summarizing ? {
@@ -1038,7 +1059,41 @@ export class ContextBuilderService {
       selectedDrafts: selectedDrafts.map(pickDraft),
     });
 
+    if (!summarizing) {
+      payload.relationships = await this.findWritingRelationships(project, payload);
+      this.addRelationshipRefs(refs, payload.relationships);
+    }
     return this.completeBuild(project.id, dto.purpose, 'scene', scene.id, chapter.id, scene.id, payload, refs, dto);
+  }
+
+  private async findWritingRelationships(project: ContextProject, payload: JsonRecord) {
+    const scenes: AnyRecord[] = payload.scene ? [payload.scene]
+      : (payload.scenes ?? payload.existingScenes ?? []).map((context: AnyRecord) => context.scene);
+    if (payload.linkedChapter) scenes.push(...(await this.sceneProfilesForRecaps(project, payload.linkedChapter.id)).scenes);
+    const ids = [...new Set(scenes.flatMap((scene) => [scene.povCharacterId, scene.primaryLocationId])
+      .filter((id): id is string => typeof id === 'string' && id.length > 0))].sort();
+    return this.findRelationshipsForWritingEntities(project, ids);
+  }
+
+  // Q2-2 can pass its expanded explicit/mention ID set through this same owner query.
+  private findRelationshipsForWritingEntities(project: ContextProject, entityIds: readonly string[]) {
+    const reads = this.relationshipReads.get(project)!;
+    const key = JSON.stringify([...new Set(entityIds)].sort());
+    let rows = reads.get(key);
+    if (!rows) {
+      rows = this.relationships.listConfirmedForContextByEntities(project.id, entityIds, 16)
+        .then((relationships) => relationships.map((row) => pickFields(row, [
+          'id', 'sourceType', 'sourceId', 'sourceName', 'targetType', 'targetId', 'targetName',
+          'relationType', 'label', 'description', 'direction', 'strength', 'importance', 'startsAt', 'endsAt',
+        ])));
+      reads.set(key, rows);
+    }
+    return rows;
+  }
+
+  private addRelationshipRefs(refs: SourceRef[], relationships: AnyRecord[]) {
+    relationships.forEach((row) => addSourceRef(refs, 'relationship', row.id,
+      `${row.sourceName ?? `${row.sourceType}:${row.sourceId}`} — ${row.label ?? row.relationType} — ${row.targetName ?? `${row.targetType}:${row.targetId}`}`));
   }
 
   private priorSceneRecaps(profile: Awaited<ReturnType<ScenesService['listChapterSceneProfilesForContext']>>, scene: AnyRecord, summarizing: boolean) {

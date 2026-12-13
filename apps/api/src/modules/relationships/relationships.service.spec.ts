@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { RelationshipsService } from './relationships.service';
+import { test } from 'node:test';
 
 type AnyRecord = Record<string, any>;
 
@@ -20,7 +21,7 @@ function createPrismaStub() {
   const worldRules = [{ id: 'rule-1', projectId: 'project-1', deletedAt: null }];
   const worldItems = [{ id: 'world-item-1', projectId: 'project-1', deletedAt: null }];
   const chapters = [{ id: 'chapter-1', projectId: 'project-1', deletedAt: null }];
-  const chapterPlans = [{ id: 'chapter-plan-1', projectId: 'project-1', deletedAt: null }];
+  const chapterPlans: AnyRecord[] = [{ id: 'chapter-plan-1', projectId: 'project-1', deletedAt: null }];
   let idCounter = 1;
 
   const matchesValue = (actual: unknown, expected: unknown): boolean => {
@@ -33,6 +34,8 @@ function createPrismaStub() {
   };
   const matches = (row: AnyRecord, where: AnyRecord): boolean => Object.entries(where).every(([key, value]) => {
     if (key === 'OR' && Array.isArray(value)) return value.some((branch) => matches(row, branch));
+    if (key === 'AND' && Array.isArray(value)) return value.every((branch) => matches(row, branch));
+    if (key === 'NOT') return !matches(row, value as AnyRecord);
     return matchesValue(row[key], value);
   });
   const orderRows = (rows: AnyRecord[], orderBy?: AnyRecord | AnyRecord[]) => !orderBy ? rows : [...rows].sort((a, b) => {
@@ -46,7 +49,11 @@ function createPrismaStub() {
   });
   const makeModel = (rows: AnyRecord[], prefix: string) => ({
     findFirst: async ({ where, orderBy }: AnyRecord) => orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null,
-    findMany: async ({ where, orderBy, skip = 0, take }: AnyRecord) => orderRows(rows.filter((row) => matches(row, where)), orderBy).slice(skip, take === undefined ? undefined : skip + take),
+    findMany: async ({ where, orderBy, cursor, skip = 0, take }: AnyRecord) => {
+      const ordered = orderRows(rows.filter((row) => matches(row, where)), orderBy);
+      const offset = (cursor ? ordered.findIndex((row) => row.id === cursor.id) : 0) + skip;
+      return ordered.slice(offset, take === undefined ? undefined : offset + take);
+    },
     count: async ({ where }: AnyRecord) => rows.filter((row) => matches(row, where)).length,
     create: async ({ data }: AnyRecord) => { const row = { id: `${prefix}-${idCounter++}`, createdAt: now, updatedAt: now, deletedAt: null, ...data }; rows.push(row); return row; },
     update: async ({ where, data }: AnyRecord) => { const row = rows.find((item) => matches(item, where)); if (!row) throw new Error(`${prefix} not found`); Object.assign(row, data, { updatedAt: new Date() }); return row; },
@@ -68,8 +75,68 @@ function createPrismaStub() {
       $queryRaw: async () => [],
       $transaction: async (work: (tx: unknown) => unknown) => work(prisma),
   };
-  return { prisma, relationships };
+  return { prisma, relationships, entities: { characters, locations, factions, species, storyItems, abilities, worldRules, worldItems, chapters, chapterPlans } };
 }
+
+test('Q2-1 context relationships rank both endpoints before importance and limit after endpoint validation', async () => {
+  const { prisma, relationships, entities } = createPrismaStub();
+  for (const [kind, rows] of Object.entries(entities)) for (const row of rows) Object.assign(row, {
+    canonStatus: 'confirmed', status: 'planned', name: `${kind}:${row.id}`, title: `${kind}:${row.id}`,
+  });
+  const row = (id: string, changes: AnyRecord = {}) => ({
+    id, projectId: 'project-1', sourceType: 'character', sourceId: 'char-1', targetType: 'location', targetId: 'loc-1',
+    canonStatus: 'confirmed', isCurrent: true, deletedAt: null, importance: 1,
+    createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-01'), ...changes,
+  });
+  relationships.push(...Array.from({ length: 30 }, (_, i) => row(`single-${i}`, { targetType: 'faction', targetId: 'fac-1', importance: 100 })));
+  relationships.push(row('both-old'), row('both-new', { updatedAt: new Date('2026-02-01') }));
+  relationships.push(row('invalid-high', { sourceId: 'char-foreign', importance: 999 }));
+  const service = new RelationshipsService(prisma as any);
+  const result = await service.listConfirmedForContextByEntities('project-1', ['char-1', 'loc-1'], 2);
+  assert.deepEqual(result.map((item) => item.id), ['both-new', 'both-old']);
+  assert.equal(result[0].sourceName, 'characters:char-1');
+  assert.equal(result[0].targetName, 'locations:loc-1');
+  assert.equal((await service.listConfirmedForContextByEntities('project-1', [], 1))[0].importance, 100);
+  assert.deepEqual(await service.listConfirmedForContextByEntities('project-1', ['unknown']), []);
+  assert.deepEqual(await service.listConfirmedForContextByEntities('project-1', [], 0), []);
+  assert.equal((await service.listConfirmedForContextByEntities('project-1', [])).length, 16);
+  relationships.unshift(...Array.from({ length: 30 }, (_, i) => row(`invalid-both-${i}`, { sourceType: 'location', sourceId: 'char-1', importance: 999 })));
+  assert.deepEqual((await service.listConfirmedForContextByEntities('project-1', ['char-1', 'loc-1'], 2)).map((item) => item.id), ['both-new', 'both-old']);
+  relationships.push(row('both-important', { importance: 2 }));
+  assert.deepEqual((await service.listConfirmedForContextByEntities('project-1', ['char-1', 'loc-1'], 2)).map((item) => item.id), ['both-important', 'both-new']);
+});
+
+test('Q2-1 context filters relationship and typed endpoint lifecycle, scope and deleted records', async () => {
+  const { prisma, relationships, entities } = createPrismaStub();
+  for (const rows of Object.values(entities)) for (const row of rows) Object.assign(row, { canonStatus: 'confirmed', status: 'planned', name: row.id, title: row.id });
+  entities.locations.push({ id: 'char-1', projectId: 'project-1', deletedAt: null, canonStatus: 'confirmed', name: '同ID地点' } as any);
+  const types = ['character', 'location', 'faction', 'species', 'story_item', 'ability', 'world_rule', 'world_item', 'chapter', 'chapter_plan'];
+  const ids = ['char-1', 'loc-1', 'fac-1', 'spe-1', 'item-1', 'ability-1', 'rule-1', 'world-item-1', 'chapter-1', 'chapter-plan-1'];
+  const base = { projectId: 'project-1', sourceType: 'character', sourceId: 'char-1', canonStatus: 'confirmed', isCurrent: true, deletedAt: null, importance: 1, updatedAt: new Date(), createdAt: new Date() };
+  types.forEach((type, i) => relationships.push({ ...base, id: type, targetType: type, targetId: ids[i] }));
+  relationships.push({ ...base, id: 'same-id', targetType: 'location', targetId: 'char-1' });
+  for (const changes of [{ projectId: 'project-2' }, { canonStatus: 'draft' }, { canonStatus: 'archived' }, { isCurrent: false }, { deletedAt: new Date() }, { targetType: 'unknown' }, { targetId: 'missing' }, { targetType: 'character', targetId: 'char-foreign' }]) {
+    relationships.push({ ...base, id: `excluded-${relationships.length}`, targetType: 'location', targetId: 'loc-1', ...changes });
+  }
+  const service = new RelationshipsService(prisma as any);
+  const all = await service.listConfirmedForContextByEntities('project-1', [], 30);
+  assert.equal(all.length, 11);
+  assert.equal(all.find((row) => row.id === 'same-id')?.targetName, '同ID地点');
+  assert.equal(all.find((row) => row.id === 'same-id')?.sourceName, 'char-1');
+  entities.chapterPlans[0].status = 'archived';
+  assert.ok(!(await service.listConfirmedForContextByEntities('project-1', [], 30)).some((row) => row.id === 'chapter_plan'));
+  entities.chapterPlans[0].status = 'planned';
+  for (const rows of Object.values(entities)) {
+    const endpoint = rows[0] as AnyRecord;
+    const previous = { ...endpoint };
+    for (const change of [{ deletedAt: new Date() }, { canonStatus: 'draft', status: 'archived' }, { canonStatus: 'archived', status: 'archived' }, { projectId: 'project-2' }]) {
+      Object.assign(endpoint, change);
+      const current = await service.listConfirmedForContextByEntities('project-1', [], 30);
+      assert.ok(current.every((row) => !(row.sourceId === endpoint.id && row.sourceType === types[Object.values(entities).indexOf(rows)]) && !(row.targetId === endpoint.id && row.targetType === types[Object.values(entities).indexOf(rows)])));
+      Object.assign(endpoint, previous);
+    }
+  }
+});
 
 async function testCreateDefaults() {
   const { prisma } = createPrismaStub();

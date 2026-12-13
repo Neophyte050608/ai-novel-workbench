@@ -18,7 +18,7 @@ function fixture() {
     chapterSummary: [],
     character: [{ id: 'person', projectId: 'p', name: 'A', personality: 'brave', motivation: 'rescue', background: 'traveller', canonStatus: 'confirmed', deletedAt: null }],
     location: [{ id: 'a', projectId: 'p', parentId: null, name: 'A', deletedAt: null }, { id: 'b', projectId: 'p', parentId: 'a', name: 'B', deletedAt: null }],
-    chapterPlan: [], faction: [], species: [], worldRule: [], worldItem: [], storyItem: [], ability: [], generatedDraft: [],
+    chapterPlan: [], faction: [], species: [], worldRule: [], worldItem: [], storyItem: [], ability: [], generatedDraft: [], relationship: [],
   };
   let nextId = 1;
   const matches = (row: any, where: any) => Object.entries(where ?? {}).every(([key, val]: any) => {

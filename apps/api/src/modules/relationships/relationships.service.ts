@@ -87,42 +87,7 @@ export class RelationshipsService {
         take: pageSize,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
-      const idsByType = new Map<RelationshipEntityType, Set<string>>();
-      for (const row of page) {
-        if (row.sourceType in entityModelByType) {
-          const type = row.sourceType as RelationshipEntityType;
-          let set = idsByType.get(type);
-          if (!set) { set = new Set(); idsByType.set(type, set); }
-          set.add(row.sourceId);
-        }
-        if (row.targetType in entityModelByType) {
-          const type = row.targetType as RelationshipEntityType;
-          let set = idsByType.get(type);
-          if (!set) { set = new Set(); idsByType.set(type, set); }
-          set.add(row.targetId);
-        }
-      }
-      const validByType = new Map<string, Set<string>>();
-      await Promise.all([...idsByType.entries()].map(async ([type, idSet]) => {
-        const ids = [...idSet];
-        if (!ids.length) return;
-        if (type === 'character') {
-          const rows = await this.characters.listConfirmedIds(projectId, ids);
-          validByType.set(type, new Set(rows.map((row) => row.id)));
-          return;
-        }
-        const modelName = entityModelByType[type];
-        const delegate = (this.prisma as unknown as Record<string, { findMany(args: unknown): Promise<Array<{ id: string }>> }>)[modelName];
-        if (!delegate?.findMany) {
-          validByType.set(type, new Set());
-          return;
-        }
-        const where = type === 'chapter'
-          ? { projectId, id: { in: ids }, deletedAt: null, status: { not: 'archived' } }
-          : { projectId, id: { in: ids }, deletedAt: null, canonStatus: 'confirmed' };
-        const rows = await delegate.findMany({ where, select: { id: true } });
-        validByType.set(type, new Set(rows.map((row) => row.id)));
-      }));
+      const validByType = await this.validContextEndpoints(projectId, page);
       results.push(...page.filter((row) =>
         Boolean(validByType.get(row.sourceType)?.has(row.sourceId)) &&
         Boolean(validByType.get(row.targetType)?.has(row.targetId))));
@@ -130,6 +95,91 @@ export class RelationshipsService {
       cursor = page[page.length - 1].id;
     }
     return results.slice(0, take);
+  }
+
+  async listConfirmedForContextByEntities(projectId: string, entityIds: readonly string[], take = 16) {
+    if (take <= 0) return [];
+    const ids = [...new Set(entityIds)];
+    const sourceHit = { sourceId: { in: ids } };
+    const targetHit = { targetId: { in: ids } };
+    // Separate buckets guarantee a low-importance two-endpoint hit is never
+    // truncated behind high-importance single hits before endpoint validation.
+    const buckets: Prisma.RelationshipWhereInput[] = ids.length
+      ? [{ AND: [sourceHit, targetHit] }, { OR: [sourceHit, targetHit], NOT: { AND: [sourceHit, targetHit] } }]
+      : [{}];
+    const results: Array<Relationship & { sourceName?: string; targetName?: string }> = [];
+    const pageSize = Math.max(take, 25);
+    for (const bucket of buckets) {
+      let cursor: string | undefined;
+      while (results.length < take) {
+        const page: Relationship[] = await this.prisma.relationship.findMany({
+          where: { projectId, deletedAt: null, canonStatus: 'confirmed', isCurrent: true, ...bucket },
+          orderBy: [...relationshipOrderBy, { id: 'asc' }],
+          take: pageSize,
+          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        });
+        const validByType = await this.validContextEndpoints(projectId, page, true);
+        for (const row of page) {
+          const source = validByType.get(row.sourceType), target = validByType.get(row.targetType);
+          if (source?.has(row.sourceId) && target?.has(row.targetId)) {
+            results.push({ ...row, sourceName: source.get(row.sourceId), targetName: target.get(row.targetId) });
+            if (results.length === take) break;
+          }
+        }
+        if (page.length < pageSize) break;
+        cursor = page[page.length - 1].id;
+      }
+    }
+    if (results.some((row) => row.sourceType === 'character' || row.targetType === 'character')) {
+      const directory = await this.characters.listNameDirectoryForContext(projectId);
+      const names = new Map(directory.map((row) => [row.id, row.name]));
+      for (const row of results) {
+        if (row.sourceType === 'character') row.sourceName = names.get(row.sourceId);
+        if (row.targetType === 'character') row.targetName = names.get(row.targetId);
+      }
+    }
+    return structuredClone(results);
+  }
+
+  private async validContextEndpoints(projectId: string, page: Relationship[], includeNames = false) {
+    const idsByType = new Map<RelationshipEntityType, Set<string>>();
+    for (const row of page) {
+      if (row.sourceType in entityModelByType) {
+        const type = row.sourceType as RelationshipEntityType;
+        let set = idsByType.get(type);
+        if (!set) { set = new Set(); idsByType.set(type, set); }
+        set.add(row.sourceId);
+      }
+      if (row.targetType in entityModelByType) {
+        const type = row.targetType as RelationshipEntityType;
+        let set = idsByType.get(type);
+        if (!set) { set = new Set(); idsByType.set(type, set); }
+        set.add(row.targetId);
+      }
+    }
+    const validByType = new Map<string, Map<string, string | undefined>>();
+    await Promise.all([...idsByType.entries()].map(async ([type, idSet]) => {
+      const ids = [...idSet];
+      if (!ids.length) return;
+      if (type === 'character') {
+        const rows = await this.characters.listConfirmedIds(projectId, ids);
+        validByType.set(type, new Map(rows.map((row) => [row.id, undefined])));
+        return;
+      }
+      const modelName = entityModelByType[type];
+      const delegate = (this.prisma as unknown as Record<string, { findMany(args: unknown): Promise<Array<{ id: string; name?: string; title?: string }>> }>)[modelName];
+      if (!delegate?.findMany) {
+        validByType.set(type, new Map());
+        return;
+      }
+      const where = type === 'chapter'
+        ? { projectId, id: { in: ids }, deletedAt: null, status: { not: 'archived' } }
+        : { projectId, id: { in: ids }, deletedAt: null, canonStatus: 'confirmed', ...(type === 'chapter_plan' ? { status: { not: 'archived' } } : {}) };
+      const title = type === 'world_rule' || type === 'chapter' || type === 'chapter_plan';
+      const rows = await delegate.findMany({ where, select: { id: true, ...(includeNames ? { [title ? 'title' : 'name']: true } : {}) } });
+      validByType.set(type, new Map(rows.map((row) => [row.id, title ? row.title : row.name])));
+    }));
+    return validByType;
   }
 
   async listRelationships(projectId: string, query: ListRelationshipsQueryDto = {}) {
