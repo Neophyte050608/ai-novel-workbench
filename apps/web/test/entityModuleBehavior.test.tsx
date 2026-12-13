@@ -603,3 +603,151 @@ test('worldItems has no completion or new-kind preparation entry', async () => {
   assert.equal(screen.queryByRole('button', { name: '去书灵推演台 →' }), null);
   assert.equal(screen.queryByRole('button', { name: '请书灵补全缺失字段' }), null);
 });
+
+test('completion draft save finishing during actual manual editing does not apply the entity', async () => {
+  const { row, draft } = completionFixture('species');
+  const saved = deferred<Response>();
+  const events: string[] = [];
+  let savedPayload: unknown;
+  mock.method(globalThis, 'fetch', async (input, init) => {
+    const path = String(input);
+    if (path.includes('/ai-drafts?')) return jsonReply([draft]);
+    if (path.endsWith('/apply')) { events.push('apply'); return jsonReply({ ...draft, status: 'applied' }); }
+    if (path.includes('/ai-drafts/') && init?.method === 'PATCH') {
+      events.push('save'); savedPayload = JSON.parse(String(init.body)).payload;
+      return events.filter(event => event === 'save').length === 1 ? saved.promise : jsonReply({ ...draft, payload: savedPayload });
+    }
+    if (path.endsWith('/profile')) return jsonReply({ species: row });
+    return jsonReply(path.endsWith('/species') ? [row] : []);
+  });
+  render(<EntityModule projectId="novel" config={moduleConfigs.species} />);
+  fireEvent.click(await screen.findByRole('button', { name: '查看待审补全' }));
+  const panel = screen.getByRole('region', { name: '物种缺失字段补全' });
+  const input = within(panel).getByRole('textbox', { name: '概述补全建议' });
+  fireEvent.change(input, { target: { value: '保存中的作者概述' } });
+  fireEvent.click(within(panel).getByRole('button', { name: '落墨采用补全' }));
+  await waitFor(() => assert.deepEqual(events, ['save']));
+  mock.method(window, 'confirm', () => true);
+  fireEvent.click(screen.getByRole('button', { name: /编辑/ }));
+  assert.ok(screen.getByRole('button', { name: '保存' }));
+  assert.equal(screen.getByRole('region', { name: '物种缺失字段补全' }), panel);
+  await act(async () => saved.resolve(jsonReply({ ...draft, payload: savedPayload })));
+  assert.deepEqual(events, ['save']);
+  assert.equal((input as HTMLTextAreaElement).value, '保存中的作者概述');
+  assert.deepEqual(savedPayload, { summary: '保存中的作者概述', evidence: '草稿证据', fieldStatus: {} });
+  assert.match((await within(panel).findByRole('alert')).textContent ?? '', /执笔|编辑/);
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  fireEvent.click(within(panel).getByRole('button', { name: '收起建议' }));
+  fireEvent.click(within(panel).getByRole('button', { name: '查看待审补全' }));
+  assert.equal((within(panel).getByRole('textbox', { name: '概述补全建议' }) as HTMLTextAreaElement).value, '保存中的作者概述');
+  fireEvent.click(within(panel).getByRole('button', { name: '落墨采用补全' }));
+  await waitFor(() => assert.deepEqual(events, ['save', 'save', 'apply']));
+});
+
+for (const kind of completionKinds) {
+  test(`${kind} actual profile failure stays visible and retry only synchronizes adopted data`, async () => {
+    const { row, draft, spec } = completionFixture(kind);
+    const endpoint = kind === 'world_rules' ? 'world-rules' : kind === 'story_items' ? 'story-items' : kind;
+    const events: string[] = [];
+    let applied = false;
+    let fail = true;
+    const profileRefresh = deferred<Response>();
+    mock.method(globalThis, 'fetch', async (input, init) => {
+      const path = String(input);
+      if (path.includes('/ai-drafts?')) return jsonReply(applied ? [] : [draft]);
+      if (path.endsWith('/apply')) { applied = true; events.push('apply'); return jsonReply({ ...draft, status: 'applied' }); }
+      if (init?.method === 'PATCH' && path.includes('/ai-drafts/')) { events.push('save'); return jsonReply(draft); }
+      if (path.endsWith('/profile')) {
+        if (applied) {
+          events.push('profile-refresh');
+          return fail ? profileRefresh.promise : jsonReply({ [profileKey[kind]]: { ...row, summary: '采用后的概述', updatedAt: 'adopted' } });
+        }
+        return jsonReply({ [profileKey[kind]]: row });
+      }
+      if (path.endsWith(`/${endpoint}`)) { if (applied) events.push('records-refresh'); return jsonReply([row]); }
+      return jsonReply([]);
+    });
+    const counts = mock.fn(async () => { events.push('counts'); });
+    render(<EntityModule projectId="novel" config={moduleConfigs[moduleKind[kind]]} onRecordsChanged={counts} />);
+    fireEvent.click(await screen.findByRole('button', { name: '查看待审补全' }));
+    const panel = screen.getByRole('region', { name: `${spec.label}缺失字段补全` });
+    fireEvent.click(within(panel).getByRole('button', { name: '落墨采用补全' }));
+    await waitFor(() => assert.ok(events.includes('profile-refresh')));
+    assert.ok(within(panel).getByRole('button', { name: '收起建议' }));
+    assert.equal(counts.mock.callCount(), 0);
+    await act(async () => profileRefresh.resolve(jsonReply({ message: 'owner profile unavailable' }, 500)));
+    assert.match((await within(panel).findByRole('alert')).textContent ?? '', /补全已采用.*资料刷新失败/);
+    assert.equal(within(panel).queryByRole('button', { name: '落墨采用补全' }), null);
+    assert.equal(within(panel).queryByRole('button', { name: /重试补全|按要求调整/ }), null);
+    fail = false;
+    fireEvent.click(within(panel).getByRole('button', { name: '重试资料同步' }));
+    await waitFor(() => assert.ok(!screen.queryByRole('region', { name: `${spec.label}缺失字段补全` })));
+    assert.equal(events.filter(event => event === 'apply').length, 1);
+    assert.equal(events.filter(event => event === 'save').length, 1);
+    assert.equal(counts.mock.callCount(), 1);
+    assert.ok(events.lastIndexOf('profile-refresh') < events.indexOf('counts'));
+  });
+}
+
+test('StrictMode completion textareas remeasure real nodes after width and content changes and clean up', async () => {
+  const { row, draft } = completionFixture('world_rules');
+  mock.method(globalThis, 'fetch', async () => jsonReply([{ ...draft, payload: { content: '长文'.repeat(100) },
+    generationMetadata: { ...draft.generationMetadata, fieldKeys: ['content'] } }]));
+  let width = 800;
+  const widthDescriptor = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'clientWidth');
+  const heightDescriptor = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'scrollHeight');
+  const observers: { callback: ResizeObserverCallback; nodes: Set<Element>; disconnected: boolean }[] = [];
+  Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width });
+  Object.defineProperty(window.HTMLElement.prototype, 'scrollHeight', { configurable: true, get() {
+    return this instanceof window.HTMLTextAreaElement ? Math.max(60, Math.ceil(this.value.length / (width / 10)) * 30) : 0;
+  } });
+  const originalObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    entry: typeof observers[number];
+    constructor(callback: ResizeObserverCallback) { this.entry = { callback, nodes: new Set(), disconnected: false }; observers.push(this.entry); }
+    observe(node: Element) { this.entry.disconnected = false; this.entry.nodes.add(node); }
+    unobserve(node: Element) { this.entry.nodes.delete(node); }
+    disconnect() { this.entry.disconnected = true; this.entry.nodes.clear(); }
+  } as unknown as typeof ResizeObserver;
+  const resize = () => observers.filter(entry => !entry.disconnected && entry.callback.length === 0)
+    .forEach(entry => entry.callback([], {} as ResizeObserver));
+  try {
+    const view = render(<React.StrictMode><StoryEntityCompletionPanel projectId="novel" kind="world_rules"
+      entity={adapters.worldRuleToRecord(row as unknown as import('../src/features/entities/types').WorldRule)}
+      disabled={false} onApplied={async () => {}} /></React.StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: '查看待审补全' }));
+    const content = screen.getByRole('textbox', { name: '内容补全建议' }) as HTMLTextAreaElement;
+    const instruction = screen.getByRole('textbox', { name: '世界规则补全调整要求' }) as HTMLTextAreaElement;
+    await waitFor(() => assert.ok(parseFloat(content.style.height) >= content.scrollHeight));
+    const wideHeight = parseFloat(content.style.height);
+    width = 280;
+    act(resize);
+    assert.ok(parseFloat(content.style.height) > wideHeight);
+    assert.ok(parseFloat(content.style.height) >= content.scrollHeight);
+    fireEvent.change(instruction, { target: { value: '修改要求'.repeat(80) } });
+    assert.ok(parseFloat(instruction.style.height) >= instruction.scrollHeight);
+    const narrowHeight = parseFloat(content.style.height);
+    width = 800;
+    act(resize);
+    assert.ok(parseFloat(content.style.height) < narrowHeight);
+    fireEvent.change(content, { target: { value: '短文' } });
+    assert.ok(parseFloat(content.style.height) < wideHeight);
+    assert.equal(content.value, '短文');
+    const editorObservers = observers.filter(entry => entry.callback.length === 0
+      && [...entry.nodes].some(node => node instanceof window.HTMLTextAreaElement && node.hasAttribute('aria-label')));
+    assert.ok(editorObservers.length >= 2);
+    // Let Semi's own 10ms input throttle settle before removing its real node.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+    view.unmount();
+    assert.ok(editorObservers.every(entry => entry.disconnected));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  } finally {
+    cleanup();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    globalThis.ResizeObserver = originalObserver;
+    if (widthDescriptor) Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', widthDescriptor);
+    else delete (window.HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+    if (heightDescriptor) Object.defineProperty(window.HTMLElement.prototype, 'scrollHeight', heightDescriptor);
+    else delete (window.HTMLElement.prototype as unknown as Record<string, unknown>).scrollHeight;
+  }
+});

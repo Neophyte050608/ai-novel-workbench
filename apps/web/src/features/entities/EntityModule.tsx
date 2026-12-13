@@ -149,8 +149,7 @@ export function EntityModule({ projectId, config, onOpenRelationships, onRecords
   const selectedRelationSummaryGroups = selected ? relationSummaryGroups(config.groups, selected.fields) : [];
   const { overview: overviewSubResources, relations: relationSubResources } = splitSubResourceConfigs(subResourceConfigs[config.kind] ?? []);
   async function completionApplied() {
-    await retry();
-    state.actions.profileChanged();
+    await state.actions.syncCompletionProfile();
     await onRecordsChanged?.();
   }
   const listEmpty = <EntityEmptyState title={emptyTitle} description={emptyDescription} hasActiveSearch={hasActiveSearch} onClear={clearFilter} onCreate={handleAdd} addLabel={config.addLabel} />;

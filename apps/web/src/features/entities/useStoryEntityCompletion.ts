@@ -20,22 +20,25 @@ const defaultApi: CharacterCompletionApi = { list: drafts.listAiDrafts, generate
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
-export function useStoryEntityCompletion({ projectId, entity: character, kind = 'characters', api = defaultApi, onApplied }: { projectId: string; entity: EntityRecord; kind?: StoryEntityKind; api?: CharacterCompletionApi; onApplied: () => Promise<void> }) {
+export function useStoryEntityCompletion({ projectId, entity: character, kind = 'characters', api = defaultApi, onApplied, disabled = false }: { projectId: string; entity: EntityRecord; kind?: StoryEntityKind; api?: CharacterCompletionApi; onApplied: () => Promise<void>; disabled?: boolean }) {
   const { targetType, label, fields: schemaFields } = storyEntityRegistry[kind];
   const [draft, setDraft] = useState<GeneratedDraft>();
   const [values, setValues] = useState<Record<string, unknown>>({});
-  const [busy, setBusy] = useState<'generate' | 'apply' | 'discard'>();
+  const [busy, setBusy] = useState<'generate' | 'apply' | 'discard' | 'sync'>();
+  const [syncPending, setSyncPending] = useState(false);
   const [error, setError] = useState<string>();
   const [instruction, setInstruction] = useState('');
   const [visible, setVisible] = useState(false);
   const session = useRef<{ busy: boolean; adopted: boolean; revision: number }>();
   const current = useRef(character);
   current.current = character;
+  const currentDisabled = useRef(disabled);
+  currentDisabled.current = disabled;
   const guard = useUnsavedChangesGuard();
   const { resetDirty } = guard;
   useLayoutEffect(() => {
     session.current = { busy: false, adopted: false, revision: 0 };
-    setDraft(undefined); setValues({}); setBusy(undefined); setError(undefined); setInstruction(''); setVisible(false);
+    setDraft(undefined); setValues({}); setBusy(undefined); setSyncPending(false); setError(undefined); setInstruction(''); setVisible(false);
     resetDirty('character-completion');
     return () => { session.current = undefined; };
   }, [projectId, character.id, kind, resetDirty]);
@@ -71,15 +74,34 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
     catch (cause) { if (isCurrent()) setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { if (isCurrent()) { owner.busy = false; setBusy(undefined); } }
   }
+  function assertWritable() {
+    if (currentDisabled.current) throw new Error('当前档案正在执笔编辑，请退出执笔后再采用补全建议。');
+    if (!isPersistedEntityId(current.current.id) || current.current.fields.canonStatus === 'archived') {
+      throw new Error(`${label}档案当前不可采用补全建议。`);
+    }
+  }
+  async function synchronize(isCurrent: () => boolean) {
+    try { await onApplied(); }
+    catch {
+      if (isCurrent()) setError('补全已采用，但资料刷新失败，请重试资料同步。');
+      return;
+    }
+    if (isCurrent()) { setSyncPending(false); setDraft(undefined); setVisible(false); setValues({}); }
+  }
+  async function retrySync() {
+    if (!session.current?.adopted || !syncPending) return;
+    await run('sync', synchronize);
+  }
   async function generate() {
     if (!isPersistedEntityId(character.id) || character.fields.canonStatus === 'archived'
-      || session.current?.busy || !guard.confirmDiscard('character-completion')) return;
+      || currentDisabled.current || syncPending || session.current?.busy || !guard.confirmDiscard('character-completion')) return;
     setVisible(true);
     await run('generate', async (isCurrent) => {
       let sourceDraftIds: string[] | undefined;
       if (draft && instruction.trim()) {
         await api.update(projectId, draft.id, { payload: values });
         if (!isCurrent()) return;
+        assertWritable();
         sourceDraftIds = [draft.id];
       }
       const items = await api.generate(projectId, {
@@ -97,7 +119,7 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
     });
   }
   function edit(key: string, value: unknown) {
-    if (session.current?.busy || !fields.some(field => field.key === key)) return;
+    if (session.current?.busy || session.current?.adopted || currentDisabled.current || !fields.some(field => field.key === key)) return;
     if (session.current) session.current.revision++;
     setValues((current) => {
       const fieldStatus = { ...record(current.fieldStatus) };
@@ -108,26 +130,27 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
   }
   async function apply() {
     if (!draft || issues.length || !fields.length || session.current?.adopted
-      || !isPersistedEntityId(character.id) || character.fields.canonStatus === 'archived') return;
+      || currentDisabled.current || !isPersistedEntityId(character.id) || character.fields.canonStatus === 'archived') return;
     const metadata = record(draft.generationMetadata);
     await run('apply', async (isCurrent) => {
       const unchanged = () => current.current.updatedAt === metadata.baselineUpdatedAt;
       if (!unchanged()) throw new Error(`${label}资料已修改，请重新生成补全建议。`);
       await api.update(projectId, draft.id, { payload: values });
       if (!isCurrent()) return;
+      setDraft({ ...draft, payload: values });
+      resetDirty('character-completion');
+      assertWritable();
       if (!unchanged()) throw new Error(`${label}资料已修改，请重新生成补全建议。`);
       await api.apply(projectId, draft.id);
       if (!isCurrent()) return;
       session.current!.adopted = true;
-      resetDirty('character-completion'); setDraft(undefined);
+      resetDirty('character-completion'); setSyncPending(true);
       notifyBookSpiritHappy(projectId);
-      try { await onApplied(); }
-      catch { if (isCurrent()) setError(`补全已采用，但资料刷新失败，请重新打开${label}档案。`); return; }
-      if (isCurrent()) { setVisible(false); setValues({}); }
+      await synchronize(isCurrent);
     });
   }
   async function discard() {
-    if (!draft) return;
+    if (!draft || session.current?.adopted) return;
     await run('discard', async (isCurrent) => {
       await api.discard(projectId, draft.id);
       if (isCurrent()) { setDraft(undefined); setValues({}); setVisible(false); resetDirty('character-completion'); }
@@ -135,14 +158,15 @@ export function useStoryEntityCompletion({ projectId, entity: character, kind = 
     });
   }
   function close() {
+    if (syncPending) return;
     if (!session.current?.busy) guard.guard('character-completion', () => {
       setValues(record(draft?.payload)); setInstruction(''); setVisible(false);
     });
   }
   function open() { setVisible(true); }
-  return { draft, values, busy, error, instruction, visible, fields, issues, generate, apply, edit, discard, close, open,
+  return { draft, values, busy, error, instruction, visible, fields, issues, syncPending, retrySync, generate, apply, edit, discard, close, open,
     setInstruction: (text: string) => {
-      if (session.current?.busy) return;
+      if (session.current?.busy || session.current?.adopted || currentDisabled.current) return;
       if (session.current) session.current.revision++;
       setInstruction(text); guard.markDirty('character-completion');
     } };

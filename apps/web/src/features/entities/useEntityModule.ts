@@ -113,6 +113,18 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
     if (currentScope.current !== scope) return;
     await client.invalidateQueries({ queryKey: recordsKey, exact: true });
   }, [client, recordsKey, scope]);
+  // Completion adoption needs an observable result; child CRUD keeps its void invalidation.
+  const syncCompletionProfile = useCallback(async () => {
+    const ownerId = selectedId;
+    const assertOwner = () => {
+      if (currentScope.current !== scope || currentId.current !== ownerId) throw new Error('档案已切换');
+    };
+    assertOwner();
+    await client.invalidateQueries({ queryKey: recordsKey, exact: true }, { throwOnError: true });
+    assertOwner();
+    await client.invalidateQueries({ queryKey: profileKey, exact: true }, { throwOnError: true });
+    assertOwner();
+  }, [client, profileKey, recordsKey, scope, selectedId]);
   useEffect(() => {
     if (activeScope !== scope || !recordsQuery.data || localDraft) return;
     const current = currentId.current;
@@ -294,7 +306,7 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
     list: { records, visibleRecords: filterEntityRecords(records, query, filter, kind), loading, loadError, query, filter, selectedId },
     selection: { selected, detailTab },
     editor: { editing, creating, saving, formApi, fieldKey, confirming, initialValues, error: editorError, setFormApi, markDirty: () => { editorRevision.current++; markDirty(dirtyKey); } },
-    actions: { setQuery, setFilter, profileChanged: () => {
+    actions: { setQuery, setFilter, syncCompletionProfile, profileChanged: () => {
       if (currentScope.current === scope && currentId.current === selected?.id) void client.invalidateQueries({ queryKey: profileKey, exact: true });
     }, setDetailTab: (tab: DetailTab) => {
       if (tab === detailTab || !confirmUnsavedNavigation()) return;

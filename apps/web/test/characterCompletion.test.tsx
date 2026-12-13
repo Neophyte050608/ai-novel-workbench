@@ -231,3 +231,30 @@ for (const kind of newKinds) {
     assert.equal(result.current.busy, undefined);
   });
 }
+
+test('completion checks latest blocking state after save and keeps generated pending during manual editing', async () => {
+  const entity: EntityRecord = { ...character, id: 'species', fields: { name: '物种', summary: null } };
+  const suggestion = { ...draft, targetId: entity.id, targetType: 'story_species', payload: { summary: '新概述' },
+    generationMetadata: { mode: 'complete', fieldKeys: ['summary'], baselineUpdatedAt: 'baseline' } };
+  let resolveSave!: (value: GeneratedDraft) => void;
+  let resolveGenerate!: (value: GeneratedDraft[]) => void;
+  const dependency = api({ generate: () => new Promise(resolve => { resolveGenerate = resolve; }),
+    update: () => new Promise(resolve => { resolveSave = resolve; }), apply: mock.fn(async () => suggestion) });
+  const { result, rerender } = renderHook(({ disabled, entity }: { disabled: boolean; entity: EntityRecord }) =>
+    useStoryEntityCompletion({ projectId: 'p', kind: 'species', entity, disabled, api: dependency, onApplied: async () => {} }),
+  { initialProps: { disabled: false, entity } });
+  act(() => { void result.current.generate(); });
+  rerender({ disabled: true, entity });
+  await act(async () => resolveGenerate([suggestion]));
+  assert.equal(result.current.draft?.id, suggestion.id);
+  await act(() => result.current.apply());
+  assert.equal(result.current.values.summary, '新概述');
+  rerender({ disabled: false, entity });
+  act(() => { void result.current.apply(); });
+  rerender({ disabled: false, entity: { ...entity, updatedAt: 'changed' } });
+  await act(async () => resolveSave(suggestion));
+  assert.match(result.current.error ?? '', /已修改/);
+  assert.equal(result.current.draft?.id, suggestion.id);
+  assert.equal(result.current.values.summary, '新概述');
+  assert.equal((dependency.apply as ReturnType<typeof mock.fn>).mock.callCount(), 0);
+});
