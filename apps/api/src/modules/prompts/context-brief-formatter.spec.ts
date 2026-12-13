@@ -161,6 +161,7 @@ function contractFixture(selectedDrafts?: Row[]) {
     versions: new Map([['s-1', version], ['s-2', version]]), summaries: [summary], handoffs: [handoff] };
   const assets = richContext().assets;
   const owner = (key: string) => ({ listForContext: async () => assets[key],
+    listSelectedForContext: async (_projectId: string, ids: string[]) => assets[key].filter((row: Row) => ids.includes(row.id)),
     listNameDirectoryForContext: async () => assets[key], findConfirmedForContext: async () => assets[key][0] });
   const chapters = {
     verifyProjectForChapterContext: async () => structuredClone({ ...project, metadata: { writingCraft: richContext().writingCraft } }),
