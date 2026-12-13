@@ -124,7 +124,8 @@ test('only prose prompt versions change and their fixed systems keep all dynamic
     assert.match(system.content, /代码块/);
     assert.match(system.content, /作者旁白/);
     assert.doesNotMatch(system.content, /只输出一个 JSON 对象|"content"|"changeSummary"|独有/);
-    assert.deepEqual(JSON.parse(user.content), context);
+    assert.ok(user.content.includes(context.project.writingStyle));
+    assert.ok(user.content.includes(context.request.feedback));
   }
   for (const messages of [chapterScenesMessages, scenePlanMessages, sceneRecapMessages, chapterSummaryMessages]) {
     assert.match(messages({})[0].content, /只输出一个 JSON 对象/);

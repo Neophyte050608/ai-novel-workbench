@@ -1,3 +1,5 @@
+import { formatPlanningContextBrief } from './context-brief-formatter';
+
 export const planningPromptVersions = {
   volumes: 'novel.generateVolumes.v1.0.0',
   chapter_plans: 'novel.generateChapterPlans.v1.0.0',
@@ -29,7 +31,7 @@ export function volumesMessages(context: Record<string, unknown>) {
     },
     {
       role: 'user' as const,
-      content: planningUserTemplates.volumes.replace('{{volumesInput}}', () => JSON.stringify(context, null, 2)),
+      content: planningUserTemplates.volumes.replace('{{volumesInput}}', () => formatPlanningContextBrief(context)),
     },
   ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
 }
@@ -51,7 +53,7 @@ export function chapterPlansMessages(context: Record<string, unknown>) {
     },
     {
       role: 'user' as const,
-      content: planningUserTemplates.chapter_plans.replace('{{chapterPlansInput}}', () => JSON.stringify(context, null, 2)),
+      content: planningUserTemplates.chapter_plans.replace('{{chapterPlansInput}}', () => formatPlanningContextBrief(context)),
     },
   ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
 }
@@ -72,7 +74,7 @@ export function chapterPlanMessages(context: Record<string, unknown>) {
     },
     {
       role: 'user' as const,
-      content: planningUserTemplates.chapter_plan.replace('{{chapterPlanInput}}', () => JSON.stringify(context, null, 2)),
+      content: planningUserTemplates.chapter_plan.replace('{{chapterPlanInput}}', () => formatPlanningContextBrief(context)),
     },
   ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
 }

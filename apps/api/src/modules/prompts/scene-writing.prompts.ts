@@ -1,3 +1,5 @@
+import { formatWritingContextBrief } from './context-brief-formatter';
+
 export const sceneWritingPromptVersions = {
   chapter_scenes: 'novel.generateChapterScenes.v1.0.0',
   scene_plan: 'novel.generateScenePlan.v1.0.0',
@@ -36,7 +38,7 @@ export function chapterScenesMessages(context: Record<string, unknown>) {
     },
     {
       role: 'user' as const,
-      content: sceneWritingUserTemplates.chapter_scenes.replace('{{chapterScenesInput}}', () => JSON.stringify(context, null, 2)),
+      content: sceneWritingUserTemplates.chapter_scenes.replace('{{chapterScenesInput}}', () => formatWritingContextBrief(context)),
     },
   ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
 }
@@ -58,7 +60,7 @@ export function scenePlanMessages(context: Record<string, unknown>) {
     },
     {
       role: 'user' as const,
-      content: sceneWritingUserTemplates.scene_plan.replace('{{scenePlanInput}}', () => JSON.stringify(context, null, 2)),
+      content: sceneWritingUserTemplates.scene_plan.replace('{{scenePlanInput}}', () => formatWritingContextBrief(context)),
     },
   ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
 }
@@ -83,7 +85,7 @@ export function sceneVersionMessages(context: Record<string, unknown>) {
     },
     {
       role: 'user' as const,
-      content: sceneWritingUserTemplates.scene_version.replace('{{sceneVersionInput}}', () => JSON.stringify(context, null, 2)),
+      content: sceneWritingUserTemplates.scene_version.replace('{{sceneVersionInput}}', () => formatWritingContextBrief(context)),
     },
   ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
 }
@@ -108,7 +110,7 @@ export function sceneRecapMessages(context: Record<string, unknown>) {
     },
     {
       role: 'user' as const,
-      content: sceneWritingUserTemplates.scene_recap.replace('{{sceneRecapInput}}', () => JSON.stringify(context, null, 2)),
+      content: sceneWritingUserTemplates.scene_recap.replace('{{sceneRecapInput}}', () => formatWritingContextBrief(context)),
     },
   ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
 }
@@ -133,7 +135,7 @@ export function chapterVersionMessages(context: Record<string, unknown>) {
     },
     {
       role: 'user' as const,
-      content: sceneWritingUserTemplates.chapter_version.replace('{{chapterVersionInput}}', () => JSON.stringify(context, null, 2)),
+      content: sceneWritingUserTemplates.chapter_version.replace('{{chapterVersionInput}}', () => formatWritingContextBrief(context)),
     },
   ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
 }
@@ -154,7 +156,7 @@ export function chapterSummaryMessages(context: Record<string, unknown>) {
     },
     {
       role: 'user' as const,
-      content: sceneWritingUserTemplates.chapter_summary.replace('{{chapterSummaryInput}}', () => JSON.stringify(context, null, 2)),
+      content: sceneWritingUserTemplates.chapter_summary.replace('{{chapterSummaryInput}}', () => formatWritingContextBrief(context)),
     },
   ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
 }
