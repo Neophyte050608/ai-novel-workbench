@@ -1,6 +1,7 @@
 import { getActive, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, normalizeEntityData, createRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateWorldRuleDto, UpdateWorldRuleDto } from './world-rules.dto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import type { WorldRule } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
 
@@ -14,6 +15,31 @@ export class WorldRulesService {
 
   listForContext(projectId: string, take: number) {
     return listScoped(this.prisma.worldRule, confirmedAssets(projectId, take));
+  }
+
+  async listNameDirectoryForContext(projectId: string): Promise<{ id: string; name: string; aliases: string[] }[]> {
+    await this.ensureProject(projectId);
+    const rows = await this.prisma.worldRule.findMany({
+      where: { projectId, deletedAt: null },
+      orderBy: { id: 'asc' },
+      select: { id: true, title: true },
+    });
+    return rows.map((row) => ({ id: row.id, name: row.title, aliases: [] }));
+  }
+
+  async listSelectedForContext(projectId: string, ids: readonly string[]): Promise<WorldRule[]> {
+    const selectedIds = [...new Set(ids)];
+    if (!selectedIds.length) return [];
+    await this.ensureProject(projectId);
+    const rows = await this.prisma.worldRule.findMany({
+      where: { projectId, deletedAt: null, id: { in: selectedIds } },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return selectedIds.map((id) => {
+      const row = byId.get(id);
+      if (!row) throw new NotFoundException(`WorldRule ${id} not found in project ${projectId}`);
+      return row;
+    });
   }
 
   async listWorldRules(projectId: string) {

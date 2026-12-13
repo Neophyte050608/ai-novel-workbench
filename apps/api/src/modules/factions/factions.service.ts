@@ -1,6 +1,7 @@
 import { getActive, normalizeAliases, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent, createRecord, updateRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateFactionDto, UpdateFactionDto, ListFactionsQueryDto, CreateFactionStateDto, UpdateFactionStateDto, CreateFactionMembershipDto, UpdateFactionMembershipDto, CreateFactionRelationDto, UpdateFactionRelationDto, CreateFactionRuleDto, UpdateFactionRuleDto } from './factions.dto';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Faction } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
 import { lockHierarchy } from '../../infrastructure/prisma/row-lock';
@@ -33,6 +34,30 @@ export class FactionsService {
 
   listForContext(projectId: string, take: number) {
     return listScoped(this.prisma.faction, confirmedAssets(projectId, take));
+  }
+
+  async listNameDirectoryForContext(projectId: string): Promise<{ id: string; name: string; aliases: string[] }[]> {
+    await this.ensureProject(projectId);
+    return this.prisma.faction.findMany({
+      where: { projectId, deletedAt: null },
+      orderBy: { id: 'asc' },
+      select: { id: true, name: true, aliases: true },
+    });
+  }
+
+  async listSelectedForContext(projectId: string, ids: readonly string[]): Promise<Faction[]> {
+    const selectedIds = [...new Set(ids)];
+    if (!selectedIds.length) return [];
+    await this.ensureProject(projectId);
+    const rows = await this.prisma.faction.findMany({
+      where: { projectId, deletedAt: null, id: { in: selectedIds } },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return selectedIds.map((id) => {
+      const row = byId.get(id);
+      if (!row) throw new NotFoundException(`Faction ${id} not found in project ${projectId}`);
+      return row;
+    });
   }
 
   async listFactions(projectId: string, query: ListFactionsQueryDto = {}) {

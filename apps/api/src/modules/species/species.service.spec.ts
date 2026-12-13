@@ -5,6 +5,7 @@ import { SpeciesService } from './species.service';
 type AnyRecord = Record<string, any>;
 
 function createPrismaStub() {
+  const calls: AnyRecord[] = [];
   const projects = [{ id: 'project-1', deletedAt: null }];
   const species: AnyRecord[] = [];
   const traits: AnyRecord[] = [];
@@ -36,8 +37,17 @@ function createPrismaStub() {
   };
 
   const makeModel = (rows: AnyRecord[], prefix: string) => ({
-    findFirst: async ({ where, orderBy }: AnyRecord) => orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null,
-    findMany: async ({ where, orderBy }: AnyRecord) => orderRows(rows.filter((row) => matches(row, where)), orderBy),
+    findFirst: async (args: AnyRecord) => {
+      calls.push({ model: prefix, operation: 'findFirst', args });
+      return orderRows(rows.filter((row) => matches(row, args.where)), args.orderBy)[0] ?? null;
+    },
+    findMany: async (args: AnyRecord) => {
+      calls.push({ model: prefix, operation: 'findMany', args });
+      const { where, orderBy, skip, take, select } = args;
+      const result = orderRows(rows.filter((row) => matches(row, where)), orderBy)
+        .slice(skip ?? 0, take === undefined ? undefined : (skip ?? 0) + take);
+      return select ? result.map((row) => Object.fromEntries(Object.keys(select).filter((key) => select[key]).map((key) => [key, row[key]]))) : result;
+    },
     create: async ({ data }: AnyRecord) => {
       const now = new Date();
       const row = { id: `${prefix}-${idCounter++}`, createdAt: now, updatedAt: now, deletedAt: null, ...data };
@@ -58,6 +68,7 @@ function createPrismaStub() {
   });
 
   return {
+    calls,
     data: { projects, species, traits, abilities, rules, worldRules },
     prisma: {
       $queryRaw: async () => [],
@@ -177,4 +188,93 @@ test('Species shared CRUD preserves lifecycle, JSON and parent ownership', async
   assert.equal((await service.getRule('project-1', second.id, rule.id)).notes, 'changed');
   await service.deleteRule('project-1', second.id, rule.id);
   assert.deepEqual(await service.listRules('project-1', second.id), []);
+});
+
+function createContextFixture() {
+  const stub = createPrismaStub();
+  const rows = Array.from({ length: 60 }, (_, index) => ({
+    id: `asset-${String(index).padStart(3, '0')}`, projectId: 'project-1',
+    name: `物种 ${index}`, aliases: [`别名 ${index}`, `旧名 ${index}`],
+    parentId: null, speciesType: 'beast', narrativeRole: 'supporting',
+    summary: '摘要', description: '完整设定', appearance: '九尾',
+    lifespan: null, reproduction: null, socialStructure: null, rarity: 'rare',
+    status: 'active', visibility: 'public', importance: 60 - index, orderIndex: index,
+    canonStatus: ['draft', 'confirmed', 'archived'][index % 3],
+    sourceType: 'generated_draft', sourceId: `draft-${index}`,
+    createdAt: new Date('2026-12-01'), updatedAt: new Date('2026-12-02'), deletedAt: null,
+  }));
+  stub.data.species.push(...[...rows].reverse(),
+    { ...rows[0], id: 'foreign', projectId: 'project-2' },
+    { ...rows[0], id: 'deleted', deletedAt: new Date('2026-12-03') });
+  stub.data.projects.push({ id: 'project-2', deletedAt: null });
+  return { ...stub, rows, service: new SpeciesService(stub.prisma as unknown as PrismaService) };
+}
+
+test('Species context directory keeps all 60 names and aliases across canon states with one narrow query', async () => {
+  const { service, calls } = createContextFixture();
+  const directory = await service.listNameDirectoryForContext('project-1');
+  assert.equal(directory.length, 60);
+  assert.deepEqual(directory, Array.from({ length: 60 }, (_, index) => ({
+    id: `asset-${String(index).padStart(3, '0')}`, name: `物种 ${index}`,
+    aliases: [`别名 ${index}`, `旧名 ${index}`],
+  })));
+  assert.deepEqual(calls, [
+    { model: 'project', operation: 'findFirst', args: { where: { id: 'project-1', deletedAt: null }, select: { id: true } } },
+    { model: 'species', operation: 'findMany', args: {
+      where: { projectId: 'project-1', deletedAt: null }, orderBy: { id: 'asc' },
+      select: { id: true, name: true, aliases: true },
+    } },
+  ]);
+});
+
+test('Species context targets return full draft, confirmed and archived rows in first input order using one batch', async () => {
+  const { service, calls, rows } = createContextFixture();
+  const ids = ['asset-059', 'asset-001', 'asset-059', 'asset-000'] as const;
+  const selected = await service.listSelectedForContext('project-1', ids);
+  assert.deepEqual(selected, [rows[59], rows[1], rows[0]]);
+  assert.deepEqual(ids, ['asset-059', 'asset-001', 'asset-059', 'asset-000']);
+  assert.deepEqual(calls, [
+    { model: 'project', operation: 'findFirst', args: { where: { id: 'project-1', deletedAt: null }, select: { id: true } } },
+    { model: 'species', operation: 'findMany', args: {
+      where: { projectId: 'project-1', deletedAt: null, id: { in: ['asset-059', 'asset-001', 'asset-000'] } },
+    } },
+  ]);
+});
+
+test('Species empty context targets perform zero database queries even for a missing project', async () => {
+  const { service, calls } = createContextFixture();
+  assert.deepEqual(await service.listSelectedForContext('missing-project', []), []);
+  assert.deepEqual(calls, []);
+});
+
+for (const id of ['missing', 'foreign', 'deleted']) {
+  test(`Species context targets reject the entire batch for ${id}`, async () => {
+    const { service, calls } = createContextFixture();
+    await assert.rejects(() => service.listSelectedForContext('project-1', ['asset-001', id, 'asset-001']), NotFoundException);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1].args, { where: { projectId: 'project-1', deletedAt: null, id: { in: ['asset-001', id] } } });
+  });
+}
+
+test('Species context reads reject missing and deleted projects before querying entities', async () => {
+  const { service, calls, data } = createContextFixture();
+  data.projects[0].deletedAt = new Date() as any;
+  for (const projectId of ['missing-project', 'project-1']) {
+    for (const read of [
+      () => service.listNameDirectoryForContext(projectId),
+      () => service.listSelectedForContext(projectId, ['asset-001']),
+    ]) {
+      calls.length = 0;
+      await assert.rejects(read, NotFoundException);
+      assert.deepEqual(calls, [{ model: 'project', operation: 'findFirst', args: { where: { id: projectId, deletedAt: null }, select: { id: true } } }]);
+    }
+  }
+});
+
+test('Species existing context list still filters confirmed assets and honors take', async () => {
+  const { service } = createContextFixture();
+  const assets = await service.listForContext('project-1', 1);
+  assert.equal(assets.length, 1);
+  assert.equal(assets[0].id, 'asset-001');
+  assert.equal(assets[0].canonStatus, 'confirmed');
 });

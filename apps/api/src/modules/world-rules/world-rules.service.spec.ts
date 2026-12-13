@@ -5,6 +5,7 @@ import { WorldRulesService } from './world-rules.service';
 type AnyRecord = Record<string, any>;
 
 function createPrismaStub() {
+  const calls: AnyRecord[] = [];
   const projects = [{ id: 'project-1', deletedAt: null }];
   const worldRules: AnyRecord[] = [];
   let idCounter = 1;
@@ -32,8 +33,20 @@ function createPrismaStub() {
   };
 
   const makeModel = (rows: AnyRecord[], prefix: string) => ({
-    findFirst: async ({ where, orderBy }: AnyRecord) => orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null,
-    findMany: async ({ where, orderBy }: AnyRecord) => orderRows(rows.filter((row) => matches(row, where)), orderBy),
+    findFirst: async (args: AnyRecord) => {
+      calls.push({ model: prefix, operation: 'findFirst', args });
+      return orderRows(rows.filter((row) => matches(row, args.where)), args.orderBy)[0] ?? null;
+    },
+    findMany: async (args: AnyRecord) => {
+      calls.push({ model: prefix, operation: 'findMany', args });
+      const { where, orderBy, skip, take, select } = args;
+      if (prefix === 'world-rule' && select) {
+        assert.ok(!('name' in select) && !('aliases' in select), 'WorldRule has neither name nor aliases');
+      }
+      const result = orderRows(rows.filter((row) => matches(row, where)), orderBy)
+        .slice(skip ?? 0, take === undefined ? undefined : (skip ?? 0) + take);
+      return select ? result.map((row) => Object.fromEntries(Object.keys(select).filter((key) => select[key]).map((key) => [key, row[key]]))) : result;
+    },
     create: async ({ data }: AnyRecord) => {
       const now = new Date();
       const row = { id: `${prefix}-${idCounter++}`, createdAt: now, updatedAt: now, deletedAt: null, ...data };
@@ -49,6 +62,7 @@ function createPrismaStub() {
   });
 
   return {
+    calls,
     data: { projects, worldRules },
     prisma: {
       project: makeModel(projects, 'project'),
@@ -151,4 +165,92 @@ test('WorldRule shared CRUD preserves lifecycle, JSON and parent ownership', asy
   await service.deleteWorldRule('project-1', first.id);
   await assert.rejects(() => service.getWorldRule('project-1', first.id), NotFoundException);
   assert.equal((await service.getWorldRule('project-1', second.id)).id, second.id);
+});
+
+function createContextFixture() {
+  const stub = createPrismaStub();
+  const rows = Array.from({ length: 60 }, (_, index) => ({
+    id: `asset-${String(index).padStart(3, '0')}`, projectId: 'project-1',
+    title: `规则 ${index}`, summary: '摘要', content: '完整设定',
+    ruleType: 'magic', category: null, priority: 'medium', status: 'active',
+    condition: null, effect: '灵力守恒', cost: null, exception: null,
+    violationConsequence: null, isHardRule: true, isRevealed: false,
+    visibility: 'hidden', importance: 60 - index,
+    canonStatus: ['draft', 'confirmed', 'archived'][index % 3],
+    sourceType: 'generated_draft', sourceId: `draft-${index}`,
+    createdAt: new Date('2026-12-01'), updatedAt: new Date('2026-12-02'), deletedAt: null,
+  }));
+  stub.data.worldRules.push(...[...rows].reverse(),
+    { ...rows[0], id: 'foreign', projectId: 'project-2' },
+    { ...rows[0], id: 'deleted', deletedAt: new Date('2026-12-03') });
+  stub.data.projects.push({ id: 'project-2', deletedAt: null });
+  return { ...stub, rows, service: new WorldRulesService(stub.prisma as unknown as PrismaService) };
+}
+
+test('WorldRule context directory keeps all 60 titles across canon states without querying nonexistent aliases', async () => {
+  const { service, calls } = createContextFixture();
+  const directory = await service.listNameDirectoryForContext('project-1');
+  assert.equal(directory.length, 60);
+  assert.deepEqual(directory, Array.from({ length: 60 }, (_, index) => ({
+    id: `asset-${String(index).padStart(3, '0')}`, name: `规则 ${index}`, aliases: [],
+  })));
+  assert.deepEqual(calls, [
+    { model: 'project', operation: 'findFirst', args: { where: { id: 'project-1', deletedAt: null }, select: { id: true } } },
+    { model: 'world-rule', operation: 'findMany', args: {
+      where: { projectId: 'project-1', deletedAt: null }, orderBy: { id: 'asc' },
+      select: { id: true, title: true },
+    } },
+  ]);
+});
+
+test('WorldRule context targets return full draft, confirmed and archived rows in first input order using one batch', async () => {
+  const { service, calls, rows } = createContextFixture();
+  const ids = ['asset-059', 'asset-001', 'asset-059', 'asset-000'] as const;
+  const selected = await service.listSelectedForContext('project-1', ids);
+  assert.deepEqual(selected, [rows[59], rows[1], rows[0]]);
+  assert.deepEqual(ids, ['asset-059', 'asset-001', 'asset-059', 'asset-000']);
+  assert.deepEqual(calls, [
+    { model: 'project', operation: 'findFirst', args: { where: { id: 'project-1', deletedAt: null }, select: { id: true } } },
+    { model: 'world-rule', operation: 'findMany', args: {
+      where: { projectId: 'project-1', deletedAt: null, id: { in: ['asset-059', 'asset-001', 'asset-000'] } },
+    } },
+  ]);
+});
+
+test('WorldRule empty context targets perform zero database queries even for a missing project', async () => {
+  const { service, calls } = createContextFixture();
+  assert.deepEqual(await service.listSelectedForContext('missing-project', []), []);
+  assert.deepEqual(calls, []);
+});
+
+for (const id of ['missing', 'foreign', 'deleted']) {
+  test(`WorldRule context targets reject the entire batch for ${id}`, async () => {
+    const { service, calls } = createContextFixture();
+    await assert.rejects(() => service.listSelectedForContext('project-1', ['asset-001', id, 'asset-001']), NotFoundException);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1].args, { where: { projectId: 'project-1', deletedAt: null, id: { in: ['asset-001', id] } } });
+  });
+}
+
+test('WorldRule context reads reject missing and deleted projects before querying entities', async () => {
+  const { service, calls, data } = createContextFixture();
+  data.projects[0].deletedAt = new Date() as any;
+  for (const projectId of ['missing-project', 'project-1']) {
+    for (const read of [
+      () => service.listNameDirectoryForContext(projectId),
+      () => service.listSelectedForContext(projectId, ['asset-001']),
+    ]) {
+      calls.length = 0;
+      await assert.rejects(read, NotFoundException);
+      assert.deepEqual(calls, [{ model: 'project', operation: 'findFirst', args: { where: { id: projectId, deletedAt: null }, select: { id: true } } }]);
+    }
+  }
+});
+
+test('WorldRule existing context list still filters confirmed assets and honors take', async () => {
+  const { service } = createContextFixture();
+  const assets = await service.listForContext('project-1', 1);
+  assert.equal(assets.length, 1);
+  assert.equal(assets[0].id, 'asset-001');
+  assert.equal(assets[0].canonStatus, 'confirmed');
 });

@@ -1,6 +1,7 @@
 import { getActive, normalizeAliases, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, normalizeEntityData, createChild, updateChild, ensureParent, createRecord, updateRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateSpeciesDto, UpdateSpeciesDto, CreateSpeciesTraitDto, UpdateSpeciesTraitDto, CreateSpeciesAbilityDto, UpdateSpeciesAbilityDto, CreateSpeciesRuleDto, UpdateSpeciesRuleDto } from './species.dto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import type { Species } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
 import { lockHierarchy } from '../../infrastructure/prisma/row-lock';
@@ -17,6 +18,30 @@ export class SpeciesService {
 
   listForContext(projectId: string, take: number) {
     return listScoped(this.prisma.species, confirmedAssets(projectId, take));
+  }
+
+  async listNameDirectoryForContext(projectId: string): Promise<{ id: string; name: string; aliases: string[] }[]> {
+    await this.ensureProject(projectId);
+    return this.prisma.species.findMany({
+      where: { projectId, deletedAt: null },
+      orderBy: { id: 'asc' },
+      select: { id: true, name: true, aliases: true },
+    });
+  }
+
+  async listSelectedForContext(projectId: string, ids: readonly string[]): Promise<Species[]> {
+    const selectedIds = [...new Set(ids)];
+    if (!selectedIds.length) return [];
+    await this.ensureProject(projectId);
+    const rows = await this.prisma.species.findMany({
+      where: { projectId, deletedAt: null, id: { in: selectedIds } },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return selectedIds.map((id) => {
+      const row = byId.get(id);
+      if (!row) throw new NotFoundException(`Species ${id} not found in project ${projectId}`);
+      return row;
+    });
   }
 
   async listSpecies(projectId: string) {

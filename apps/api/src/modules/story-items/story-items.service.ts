@@ -1,6 +1,7 @@
 import { getActive, normalizeAliases, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, createChild, updateChild, ensureParent, createRecord, updateRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateStoryItemDto, UpdateStoryItemDto, CreateStoryItemStateDto, UpdateStoryItemStateDto, CreateStoryItemRuleDto, UpdateStoryItemRuleDto } from './story-items.dto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import type { StoryItem } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
 import { lockHierarchy } from '../../infrastructure/prisma/row-lock';
@@ -17,6 +18,30 @@ export class StoryItemsService {
 
   listForContext(projectId: string, take: number) {
     return listScoped(this.prisma.storyItem, confirmedAssets(projectId, take));
+  }
+
+  async listNameDirectoryForContext(projectId: string): Promise<{ id: string; name: string; aliases: string[] }[]> {
+    await this.ensureProject(projectId);
+    return this.prisma.storyItem.findMany({
+      where: { projectId, deletedAt: null },
+      orderBy: { id: 'asc' },
+      select: { id: true, name: true, aliases: true },
+    });
+  }
+
+  async listSelectedForContext(projectId: string, ids: readonly string[]): Promise<StoryItem[]> {
+    const selectedIds = [...new Set(ids)];
+    if (!selectedIds.length) return [];
+    await this.ensureProject(projectId);
+    const rows = await this.prisma.storyItem.findMany({
+      where: { projectId, deletedAt: null, id: { in: selectedIds } },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return selectedIds.map((id) => {
+      const row = byId.get(id);
+      if (!row) throw new NotFoundException(`StoryItem ${id} not found in project ${projectId}`);
+      return row;
+    });
   }
 
   async listStoryItems(projectId: string) {

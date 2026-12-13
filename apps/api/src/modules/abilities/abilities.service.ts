@@ -1,6 +1,7 @@
 import { getActive, normalizeAliases, ensureActiveProject, listScoped, writeScoped, validateEntityWrite, ensureRelation, createChild, updateChild, createRecord, updateRecord } from '../../common/entity-crud/entity-crud.helpers';
 import { CreateAbilityDto, UpdateAbilityDto, CreateAbilityRuleDto, UpdateAbilityRuleDto } from './abilities.dto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import type { Ability } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
 
@@ -13,6 +14,30 @@ export class AbilitiesService {
 
   listForContext(projectId: string, take: number) {
     return listScoped(this.prisma.ability, confirmedAssets(projectId, take));
+  }
+
+  async listNameDirectoryForContext(projectId: string): Promise<{ id: string; name: string; aliases: string[] }[]> {
+    await this.ensureProject(projectId);
+    return this.prisma.ability.findMany({
+      where: { projectId, deletedAt: null },
+      orderBy: { id: 'asc' },
+      select: { id: true, name: true, aliases: true },
+    });
+  }
+
+  async listSelectedForContext(projectId: string, ids: readonly string[]): Promise<Ability[]> {
+    const selectedIds = [...new Set(ids)];
+    if (!selectedIds.length) return [];
+    await this.ensureProject(projectId);
+    const rows = await this.prisma.ability.findMany({
+      where: { projectId, deletedAt: null, id: { in: selectedIds } },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return selectedIds.map((id) => {
+      const row = byId.get(id);
+      if (!row) throw new NotFoundException(`Ability ${id} not found in project ${projectId}`);
+      return row;
+    });
   }
 
   async listAbilities(projectId: string) {
