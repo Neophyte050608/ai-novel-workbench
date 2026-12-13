@@ -13,6 +13,7 @@ import { PlanningService } from '../planning/planning.service';
 import { ChaptersService } from '../chapters/chapters.service';
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import { ProjectsService } from '../projects/projects.service';
+import { storyEntityRegistry } from '@ai-novel/shared-types';
 
 type AnyRecord = Record<string, any>;
 
@@ -124,10 +125,12 @@ function createPrismaStub() {
       const row = orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null;
       return row && include?.generatedDrafts ? { ...row, generatedDrafts: orderRows(generatedDrafts.filter((draft) => matches(draft, include.generatedDrafts.where)), include.generatedDrafts.orderBy) } : row;
     },
-    findMany: async ({ where, orderBy, take }: AnyRecord = {}) => {
+    findMany: async ({ where, orderBy, take, select }: AnyRecord = {}) => {
       calls[`${prefix}.findMany`] = (calls[`${prefix}.findMany`] ?? 0) + 1;
       const result = orderRows(rows.filter((row) => matches(row, where)), orderBy);
-      return typeof take === 'number' ? result.slice(0, take) : result;
+      const bounded = typeof take === 'number' ? result.slice(0, take) : result;
+      return select && ['faction', 'species', 'world-rule', 'ability', 'story-item'].includes(prefix)
+        ? bounded.map((row) => Object.fromEntries(Object.keys(select).map((key) => [key, row[key]]))) : bounded;
     },
     create: async ({ data }: AnyRecord) => {
       const row = { id: `${prefix}-${idCounter++}`, createdAt: now, updatedAt: now, ...data };
@@ -206,8 +209,249 @@ function createPrismaStub() {
     relationship: makeModel([], 'relationship'),
   };
 
-  return { data: { contextSnapshots, scenes, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, projects, chapters, chapterSummaries, chapterVersions, generatedDrafts, chapterPlans }, prisma, calls };
+  return { data: { contextSnapshots, scenes, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, projects, chapters, chapterSummaries, chapterVersions, generatedDrafts, chapterPlans,
+    characters, locations, factions, species, worldRules, abilities, storyItems }, prisma, calls };
 }
+
+const worldCases = [
+  { kind: 'factions', purpose: 'generate_factions', key: 'factions', source: 'faction', id: 'faction-1', nameField: 'name', title: '旧帝国残党' },
+  { kind: 'species', purpose: 'generate_species', key: 'species', source: 'species', id: 'species-1', nameField: 'name', title: '潮汐民' },
+  { kind: 'world_rules', purpose: 'generate_world_rules', key: 'worldRules', source: 'world_rule', id: 'world-rule-1', nameField: 'title', title: '记忆守恒' },
+  { kind: 'abilities', purpose: 'generate_abilities', key: 'abilities', source: 'ability', id: 'ability-1', nameField: 'name', title: '潮汐视' },
+  { kind: 'story_items', purpose: 'generate_story_items', key: 'storyItems', source: 'story_item', id: 'story-item-1', nameField: 'name', title: '骨钥' },
+] as const;
+
+for (const entry of worldCases) {
+  test(`C2 ${entry.kind} preview includes confirmed core, twelve current assets and only explicit pending drafts`, async () => {
+    const { prisma, data, calls } = createPrismaStub();
+    const rows = data[entry.key];
+    for (let index = 0; index < 15; index++) rows.push({
+      id: `extra-${index}`, projectId: 'project-1', [entry.nameField]: `资料${index}`,
+      ...(entry.kind === 'world_rules' ? {} : { aliases: ['别名'] }), summary: '摘要', importance: index, canonStatus: 'confirmed', deletedAt: null,
+    });
+    rows.push({ id: 'draft-asset', projectId: 'project-1', [entry.nameField]: '尚未确认', importance: 100, canonStatus: 'draft', deletedAt: null },
+      { id: 'archived-asset', projectId: 'project-1', [entry.nameField]: '已归档', importance: 100, canonStatus: 'archived', deletedAt: null },
+      { id: 'deleted-asset', projectId: 'project-1', importance: 100, canonStatus: 'confirmed', deletedAt: new Date() },
+      { id: 'foreign-asset', projectId: 'project-2', importance: 100, canonStatus: 'confirmed', deletedAt: null });
+    const draft = { id: 'selected-world', projectId: 'project-1', targetType: storyEntityRegistry[entry.kind].targetType,
+      targetId: null, payload: { [entry.nameField]: '本轮候选' }, textPreview: '本轮候选', sourceTaskId: 'round-1',
+      status: 'pending', deletedAt: null, updatedAt: new Date() };
+    data.generatedDrafts.push(draft, { ...draft, id: 'unselected-world' });
+    const builder = new ContextBuilderService(prisma as any);
+    const defaultContext = await builder.preview('project-1', { purpose: entry.purpose, includeDrafts: true });
+    assert.deepEqual(defaultContext.payload.selectedDrafts, []);
+    assert.equal(defaultContext.payload.confirmed[entry.key].length, 12);
+    assert.deepEqual(defaultContext.payload.confirmed.characters.map((row: AnyRecord) => row.id), ['character-1']);
+    assert.deepEqual(defaultContext.payload.confirmed.locations.map((row: AnyRecord) => row.id), ['location-1']);
+    assert.equal(defaultContext.payload.confirmed.characters[0].summary, '失忆的领航员');
+    assert.equal(defaultContext.payload.confirmed.locations[0].summary, '吞噬记忆的星门遗迹');
+    assert.deepEqual(Object.keys(defaultContext.payload.confirmed), ['characters', 'locations', entry.key]);
+    assert.equal(defaultContext.payload.pendingCharacters, undefined);
+    assert.equal(defaultContext.payload.pendingEntities, undefined);
+    assert.equal(defaultContext.payload.selectedCharacters, undefined);
+    const selected = await builder.preview('project-1', { purpose: entry.purpose, selectedDraftIds: [draft.id, draft.id], count: 3, userGuidance: '补强冲突' });
+    assert.deepEqual(selected.payload.request, { kind: entry.kind, count: 3, instruction: '补强冲突' });
+    assert.equal(selected.payload.project.title, '星海遗民');
+    assert.equal(selected.targetType, 'project');
+    assert.deepEqual(selected.payload.selectedDrafts.map((row: AnyRecord) => [row.id, row.candidate, row.roundId]), [[draft.id, true, 'round-1']]);
+    assert.deepEqual(selected.sourceRefs.slice(0, 6), [
+      { type: 'project', id: 'project-1', label: '星海遗民' }, { type: 'genre', id: 'genre-1', label: '科幻' },
+      { type: 'tag', id: 'tag-1', label: '废土' }, { type: 'generated_draft', id: draft.id, label: '本轮候选' },
+      { type: 'character', id: 'character-1', label: '林眠' }, { type: 'location', id: 'location-1', label: '无光遗迹' },
+    ]);
+    assert.equal(selected.sourceRefs.filter((ref) => ref.type === entry.source).length, 12);
+    assert.ok(selected.sourceRefs.filter((ref) => ref.type === entry.source).every((ref) => Boolean(ref.label)));
+    assert.ok(!selected.payload.confirmed[entry.key].some((row: AnyRecord) => ['draft-asset', 'archived-asset', 'deleted-asset', 'foreign-asset'].includes(row.id)));
+    assert.equal(calls['relationship.findMany'] ?? 0, 0);
+    const current = selected.payload.confirmed[entry.key].find((row: AnyRecord) => row.id === entry.id);
+    assert.equal(current[entry.nameField], entry.title);
+    if (entry.kind === 'world_rules') assert.equal(current.name, undefined);
+  });
+
+  test(`C2 ${entry.kind} complete supplies full name directory, fields, ordered targets and baseline`, async () => {
+    const { prisma, data, calls } = createPrismaStub();
+    const rows = data[entry.key];
+    if (entry.kind !== 'world_rules') rows[0].aliases = ['旧称'];
+    rows[0].updatedAt = new Date('2026-12-12T12:00:00Z');
+    for (let index = 0; index < 61; index++) rows.push({
+      id: `directory-${index}`, projectId: 'project-1', [entry.nameField]: `未确认${index}`,
+      ...(entry.kind === 'world_rules' ? {} : { aliases: [`别称${index}`] }), canonStatus: index === 60 ? 'archived' : 'draft', deletedAt: null, updatedAt: rows[0].updatedAt,
+    });
+    rows.push({ ...rows[0], id: 'directory-deleted', deletedAt: new Date() }, { ...rows[0], id: 'directory-foreign', projectId: 'project-2' });
+    const builder = new ContextBuilderService(prisma as any);
+    const details = await builder.storyPreparationDetails('project-1', { kind: entry.kind, mode: 'complete', targetIds: ['directory-59', entry.id, 'directory-59'] });
+    const directory = details.existingNames[entry.key];
+    assert.equal(directory.length, 62);
+    assert.deepEqual(directory.find((row: AnyRecord) => row.id === 'directory-60'), {
+      id: 'directory-60', name: '未确认60', aliases: entry.kind === 'world_rules' ? [] : ['别称60'],
+    });
+    assert.deepEqual(directory.find((row: AnyRecord) => row.id === entry.id), {
+      id: entry.id, name: entry.title, aliases: entry.kind === 'world_rules' ? [] : ['旧称'],
+    });
+    assert.deepEqual(details.completionTargets.map((row: AnyRecord) => row.targetId), ['directory-59', entry.id]);
+    const target = details.completionTargets[1];
+    assert.equal(target.baselineUpdatedAt, '2026-12-12T12:00:00.000Z');
+    assert.equal(target.current.id, entry.id);
+    assert.ok(!target.missingFields.includes(entry.nameField));
+    assert.ok(target.missingFields.includes(entry.kind === 'world_rules' ? 'effect' : 'description'));
+    assert.ok(!target.missingFields.includes('fieldStatus'));
+    if (entry.kind === 'world_rules') assert.ok(!target.missingFields.includes('name') && !target.missingFields.includes('aliases'));
+    assert.equal(calls[`${entry.source.replace('_', '-')}.findMany`], 2, 'one full directory and one selected batch');
+    const preview = await builder.preview('project-1', { purpose: entry.purpose });
+    assert.deepEqual(preview.payload.existingNames, details.existingNames);
+  });
+
+  test(`C2 ${entry.kind} complete rejects missing, foreign, deleted, archived and complete targets`, async () => {
+    for (const invalid of ['missing', 'foreign', 'deleted', 'archived', 'complete'] as const) {
+      const { prisma, data } = createPrismaStub();
+      const row = data[entry.key][0];
+      row.updatedAt = new Date();
+      if (invalid === 'foreign') row.projectId = 'project-2';
+      if (invalid === 'deleted') row.deletedAt = new Date();
+      if (invalid === 'archived') row.canonStatus = 'archived';
+      if (invalid === 'complete') for (const field of storyEntityRegistry[entry.kind].fields) {
+        row[field.key] = field.numeric ? 0 : field.list ? [] : '已有资料';
+      }
+      await assert.rejects(() => new ContextBuilderService(prisma as any).storyPreparationDetails('project-1', {
+        kind: entry.kind, mode: 'complete', targetIds: [invalid === 'missing' ? 'absent' : entry.id],
+      }), ['missing', 'foreign', 'deleted'].includes(invalid) ? NotFoundException : BadRequestException);
+    }
+  });
+
+  test(`C2 ${entry.kind} feedback and preview refuse wrong type, nonpending, deleted and foreign sources`, async () => {
+    for (const invalid of ['valid', 'type', 'applied', 'discarded', 'deleted', 'foreign', 'missing'] as const) {
+      const { prisma, data } = createPrismaStub();
+      const source = { id: 'feedback-world', projectId: invalid === 'foreign' ? 'project-2' : 'project-1',
+        targetType: invalid === 'type' ? 'story_character' : storyEntityRegistry[entry.kind].targetType,
+        targetId: null, payload: { [entry.nameField]: '反馈候选' }, textPreview: '反馈候选',
+        status: ['applied', 'discarded'].includes(invalid) ? invalid : 'pending',
+        deletedAt: invalid === 'deleted' ? new Date() : null };
+      if (invalid !== 'missing') data.generatedDrafts.push(source);
+      const builder = new ContextBuilderService(prisma as any);
+      if (invalid === 'valid') {
+        assert.deepEqual(await builder.getStoryFeedbackSources('project-1', [source.id, source.id], entry.kind), [source]);
+      } else {
+        await assert.rejects(() => builder.getStoryFeedbackSources('project-1', [source.id], entry.kind), BadRequestException);
+        await assert.rejects(() => builder.preview('project-1', { purpose: entry.purpose, selectedDraftIds: [source.id] }), BadRequestException);
+      }
+    }
+  });
+
+  test(`C2 ${entry.kind} cache rechecks draft type, scope, status and completion target lifecycle`, async () => {
+    for (const change of ['type', 'status', 'delete', 'project', 'target-delete', 'target-project', 'target-archive'] as const) {
+      const { prisma, data } = createPrismaStub();
+      const draft = { id: 'cached-world', projectId: 'project-1', targetType: storyEntityRegistry[entry.kind].targetType,
+        targetId: entry.id, status: 'pending', deletedAt: null, payload: { [entry.nameField]: '候选' } };
+      data.generatedDrafts.push(draft);
+      const builder = new ContextBuilderService(prisma as any);
+      const dto = { purpose: entry.purpose, selectedDraftIds: [draft.id] };
+      await builder.preview('project-1', dto);
+      if (change === 'type') draft.targetType = 'story_character' as any;
+      if (change === 'status') draft.status = 'applied';
+      if (change === 'delete') draft.deletedAt = new Date() as any;
+      if (change === 'project') draft.projectId = 'project-2';
+      if (change === 'target-delete') data[entry.key][0].deletedAt = new Date();
+      if (change === 'target-project') data[entry.key][0].projectId = 'project-2';
+      if (change === 'target-archive') data[entry.key][0].canonStatus = 'archived';
+      await assert.rejects(() => builder.preview('project-1', dto),
+        change.startsWith('target-') && change !== 'target-archive' ? NotFoundException : BadRequestException);
+    }
+  });
+
+  test(`C2 ${entry.kind} cache refreshes confirmed assets and complete current/baseline`, async () => {
+    const { prisma, data } = createPrismaStub();
+    const row = data[entry.key][0];
+    row.updatedAt = new Date('2026-12-11T00:00:00Z');
+    const builder = new ContextBuilderService(prisma as any);
+    const dto = { purpose: entry.purpose };
+    const before = await builder.preview('project-1', dto);
+    row.summary = '更新后的概要';
+    row.updatedAt = new Date('2026-12-13T00:00:00Z');
+    const after = await builder.preview('project-1', dto);
+    assert.notEqual(before.payload.confirmed[entry.key][0].summary, after.payload.confirmed[entry.key][0].summary);
+    const details = await builder.storyPreparationDetails('project-1', { kind: entry.kind, mode: 'complete', targetIds: [entry.id] });
+    assert.equal(details.completionTargets[0].current.summary, '更新后的概要');
+    assert.equal(details.completionTargets[0].baselineUpdatedAt, '2026-12-13T00:00:00.000Z');
+  });
+
+  test(`C2 ${entry.kind} cache verifies directories and core with one request batch on hits and misses`, async () => {
+    const { prisma, data, calls } = createPrismaStub();
+    if (entry.kind !== 'world_rules') data[entry.key][0].aliases = ['旧称'];
+    data.generatedDrafts.push({ id: 'batch-world', projectId: 'project-1', targetType: storyEntityRegistry[entry.kind].targetType,
+      targetId: entry.id, status: 'pending', deletedAt: null, payload: { [entry.nameField]: '本轮候选' } });
+    const builder = new ContextBuilderService(prisma as any);
+    const dto = { purpose: entry.purpose, selectedDraftIds: ['batch-world'] };
+    let context = await builder.preview('project-1', dto);
+    for (const change of ['none', 'directory', 'core', 'payload'] as const) {
+      for (const key of Object.keys(calls)) delete calls[key];
+      if (change === 'directory') data[entry.key].push({ id: 'new-directory', projectId: 'project-1', [entry.nameField]: '新增待定',
+        ...(entry.kind === 'world_rules' ? {} : { aliases: ['新别名'] }), canonStatus: 'draft', deletedAt: null });
+      if (change === 'core') data.characters[0].canonStatus = 'archived';
+      if (change === 'payload') data.generatedDrafts.at(-1)!.payload[entry.nameField] = '修订后的候选';
+      const next = await builder.preview('project-1', dto);
+      if (change === 'none') assert.deepEqual(next, context);
+      if (change === 'directory') assert.ok(next.payload.existingNames[entry.key].some((row: AnyRecord) => row.id === 'new-directory'));
+      if (change === 'core') assert.deepEqual(next.payload.confirmed.characters, []);
+      if (change === 'payload') assert.equal(next.payload.selectedDrafts[0].payload[entry.nameField], '修订后的候选');
+      assert.equal(calls[`${entry.source.replace('_', '-')}.findMany`], 3, 'one top list, one directory, one selected target batch');
+      assert.equal(calls['character.findMany'], 1);
+      assert.equal(calls['location.findMany'], 1);
+      assert.equal(calls['draft.findMany'], 1);
+      assert.equal(calls['project.findFirst'], 3, 'preview scope plus owner directory and nonempty target scope');
+      assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), 9);
+      context = next;
+    }
+  });
+
+  test(`C2 ${entry.kind} extracts actual chapter and scene planning/manuscript material`, async () => {
+    const { prisma, data } = createPrismaStub();
+    const updatedAt = new Date('2026-12-12T00:00:00Z');
+    data.chapterPlans.forEach((row) => { row.updatedAt = updatedAt; });
+    data.scenePlans.forEach((row) => { row.updatedAt = updatedAt; });
+    data.chapterVersions.push({ id: 'chapter-body', chapterId: 'chapter-1', content: '章节里的记忆守恒', updatedAt, deletedAt: null });
+    data.chapters[1].currentVersionId = 'chapter-body';
+    data.sceneVersions.push({ id: 'scene-body', sceneId: 'scene-1', projectId: 'project-1', chapterId: 'chapter-1', content: '场景里的潮汐民', updatedAt, deletedAt: null });
+    data.scenes[0].currentVersionId = 'scene-body';
+    const builder = new ContextBuilderService(prisma as any);
+    for (const sourceType of ['planning', 'manuscript'] as const) {
+      const chapter = await builder.storyPreparationDetails('project-1', { kind: entry.kind, mode: 'extract', chapterId: 'chapter-1', sourceType });
+      assert.equal(chapter.sourceMaterial.type, sourceType === 'planning' ? 'chapter_plan' : 'chapter_version');
+      assert.equal(chapter.sourceMaterial.id, sourceType === 'planning' ? 'chapter-plan-confirmed' : 'chapter-body');
+      assert.equal(chapter.sourceMaterial.updatedAt, updatedAt.toISOString());
+      assert.equal(chapter.sourceMaterial.content[sourceType === 'planning' ? 'outline' : 'content'], sourceType === 'planning' ? '潜入、受阻、付出代价' : '章节里的记忆守恒');
+      const scene = await builder.storyPreparationDetails('project-1', { kind: entry.kind, mode: 'extract', sceneId: 'scene-1', chapterId: 'chapter-1', sourceType });
+      assert.equal(scene.sourceMaterial.type, sourceType === 'planning' ? 'scene_plan' : 'scene_version');
+      assert.equal(scene.sourceMaterial.id, sourceType === 'planning' ? 'scene-plan-1' : 'scene-body');
+      assert.equal(scene.sourceMaterial.content[sourceType === 'planning' ? 'outline' : 'content'], sourceType === 'planning' ? '主角找到入口' : '场景里的潮汐民');
+    }
+    await assert.rejects(() => builder.storyPreparationDetails('project-1', { kind: entry.kind, mode: 'extract', sourceType: 'manuscript' }), BadRequestException);
+    await assert.rejects(() => builder.storyPreparationDetails('project-1', { kind: entry.kind, mode: 'extract', sceneId: 'scene-1', chapterId: 'chapter-0', sourceType: 'planning' }), BadRequestException);
+  });
+
+  test(`C2 ${entry.kind} permits only add complete extract and verifies project read permission`, async () => {
+    const builder = new ContextBuilderService(createPrismaStub().prisma as any);
+    for (const mode of ['cast', 'prepare', 'classify', 'invalid']) await assert.rejects(
+      () => builder.storyPreparationDetails('project-1', { kind: entry.kind, mode }), BadRequestException);
+    await assert.rejects(() => builder.storyPreparationDetails('missing-project', { kind: entry.kind, mode: 'add' }), NotFoundException);
+    await assert.rejects(() => builder.getStoryFeedbackSources('missing-project', ['absent'], entry.kind), NotFoundException);
+  });
+}
+
+test('C2 original character relationship feedback keeps applied endpoint mapping and location feedback boundaries', async () => {
+  const { prisma, data } = createPrismaStub();
+  const base = { projectId: 'project-1', status: 'pending', deletedAt: null, sourceTaskId: 'cast-round' };
+  const relation = { ...base, id: 'relation-feedback', targetType: 'story_relationship', payload: { sourceKey: 'hero', targetKey: 'rival' } };
+  const location = { ...base, id: 'location-feedback', targetType: 'story_location', payload: { name: '候选地点' } };
+  data.generatedDrafts.push(relation, location, { ...base, id: 'applied-hero', status: 'applied', targetType: 'story_character', appliedTargetId: 'character-1', payload: { key: 'hero' } });
+  const builder = new ContextBuilderService(prisma as any);
+  const feedback = await builder.getStoryFeedbackSources('project-1', [relation.id], 'characters');
+  assert.deepEqual(feedback[0].payload, { sourceKey: 'character-1', targetKey: 'rival' });
+  assert.deepEqual(await builder.getStoryFeedbackSources('project-1', [location.id], 'locations'), [location]);
+  await assert.rejects(() => builder.getStoryFeedbackSources('project-1', [location.id], 'characters'), BadRequestException);
+  await assert.rejects(() => builder.getStoryFeedbackSources('project-1', [relation.id], 'locations'), BadRequestException);
+  location.status = 'applied';
+  await assert.rejects(() => builder.getStoryFeedbackSources('project-1', [location.id], 'locations'), BadRequestException);
+});
 
 test('B4 all assembled recaps compare real active versions and mark payload and refs together', async () => {
   for (const purpose of ['generate_volume', 'generate_chapter_plan', 'generate_chapter', 'summarize_chapter', 'generate_chapter_scenes', 'generate_scene_plan', 'generate_scene', 'summarize_scene'] as const) {
@@ -1105,8 +1349,8 @@ async function testUnimplementedPurposeReturnsP1BoundaryErrorWithoutFallback() {
   const service = new ContextBuilderService(prisma as any);
 
   await assert.rejects(
-    () => service.preview('project-1', { purpose: 'generate_factions' }),
-    (error) => error instanceof BadRequestException && error.message === 'Context purpose generate_factions is not implemented in P1',
+    () => service.preview('project-1', { purpose: 'extract_memory' }),
+    (error) => error instanceof BadRequestException && error.message === 'Context purpose extract_memory is not implemented in P1',
   );
 }
 

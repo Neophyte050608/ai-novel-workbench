@@ -17,7 +17,7 @@ import { WorldItemsService } from '../world-items/world-items.service';
 import { StoryItemsService } from '../story-items/story-items.service';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { RelationshipsService } from '../relationships/relationships.service';
-import { characterRelationshipOptions, characterRoleOptions, isDerivedRecordStale, missingStoryFields, storyCharacterFields, storyLocationFields } from '@ai-novel/shared-types';
+import { characterRelationshipOptions, characterRoleOptions, isDerivedRecordStale, missingStoryFields, storyCharacterFields, storyLocationFields, storyEntityKinds, storyEntityRegistry, storyEntityDisplayName, type StoryEntityKind } from '@ai-novel/shared-types';
 
 type SourceRef = { type: string; id: string; label?: string; stale?: boolean };
 type JsonRecord = Record<string, any>;
@@ -41,6 +41,9 @@ type BuiltContext = {
 const builderVersion = 'context-builder-p1';
 const knownPurposes = new Set<ContextPurpose>(contextPurposes);
 const topAssetLimit = 12;
+type WorldEntityKind = Exclude<StoryEntityKind, 'characters' | 'locations'>;
+const worldEntityKinds = storyEntityKinds.filter((kind): kind is WorldEntityKind => kind !== 'characters' && kind !== 'locations');
+const worldKindForPurpose = (purpose: ContextPurpose) => worldEntityKinds.find((kind) => storyEntityRegistry[kind].purpose === purpose);
 
 function jsonStringChars(value: string) {
   let chars = value.length + 2;
@@ -221,6 +224,7 @@ export class ContextBuilderService {
   private readonly previewDrafts = new WeakMap<object, GeneratedDraft[]>();
   private readonly chapterProfiles = new WeakMap<object, NonNullable<Awaited<ReturnType<ChaptersService['findChapterContextProfile']>>>>();
   private readonly previewCache = new Map<string, { built: BuiltContext; expiresAt: number }>();
+  private readonly worldPreviewBuilds = new WeakMap<object, BuiltContext>();
   // Permission reads return a fresh project object. These values only live for one preview,
   // so cache verification and a subsequent rebuild share reads without retaining old pointers.
   private readonly recapReads = new WeakMap<object, {
@@ -240,6 +244,8 @@ export class ContextBuilderService {
     summarize_scene: (project, dto) => this.buildSceneContext(project, dto, true),
     generate_characters: (project, dto) => this.buildGenerateStoryEntities(project, dto, 'characters'),
     generate_locations: (project, dto) => this.buildGenerateStoryEntities(project, dto, 'locations'),
+    ...Object.fromEntries(worldEntityKinds.map((kind) => [storyEntityRegistry[kind].purpose,
+      (project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>) => this.buildGenerateWorldEntities(project, dto, kind)])),
   };
 
   constructor(
@@ -286,6 +292,7 @@ export class ContextBuilderService {
       this.previewDrafts.delete(project);
       this.chapterProfiles.delete(project);
       this.recapReads.delete(project);
+      this.worldPreviewBuilds.delete(project);
     }
   }
 
@@ -317,6 +324,12 @@ export class ContextBuilderService {
   }
 
   private async canReusePreview(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>, built: BuiltContext) {
+    const worldKind = worldKindForPurpose(dto.purpose);
+    if (worldKind) {
+      const current = await this.buildGenerateWorldEntities(project, dto, worldKind);
+      return JSON.stringify(current.payload) === JSON.stringify(built.payload)
+        && JSON.stringify(current.sourceRefs) === JSON.stringify(built.sourceRefs);
+    }
     if (JSON.stringify(pickProject(project)) !== JSON.stringify(built.payload.project)) return false;
     let chapterForScene: AnyRecord | undefined;
     if (dto.purpose === 'generate_volume' || dto.purpose === 'generate_chapter_plan') {
@@ -384,11 +397,15 @@ export class ContextBuilderService {
     return JSON.stringify(drafts.map(pickDraft)) === JSON.stringify((built.payload.selectedDrafts ?? []).map(pickDraft));
   }
 
-  async getStoryFeedbackSources(projectId: string, ids: string[], kind: 'characters' | 'locations') {
+  async getStoryFeedbackSources(projectId: string, ids: string[], kind: StoryEntityKind) {
     if (!ids.length) return [];
+    const spec = storyEntityRegistry[kind];
+    if (!spec) throw new BadRequestException('invalid story entity kind');
+    if (worldEntityKinds.includes(kind as WorldEntityKind)) projectId = (await this.ensureProject(projectId)).id;
     const sources = await this.drafts.listForContext(projectId, ids);
-    const allowed = kind === 'characters' ? ['story_character', 'story_relationship'] : ['story_location'];
+    const allowed = kind === 'characters' ? [spec.targetType, 'story_relationship'] : [spec.targetType];
     if (sources.length !== new Set(ids).size || sources.some((source) => !allowed.includes(source.targetType))) throw new BadRequestException('feedback sources must be pending suggestions of the selected kind in this project');
+    if (kind !== 'characters') return sources;
     const applied = await this.drafts.listAppliedStoryCharacters(projectId, [...new Set(sources.map((source) => source.sourceTaskId).filter((id): id is string => Boolean(id)))]);
     return sources.map((source) => {
       if (source.targetType !== 'story_relationship') return source;
@@ -402,11 +419,17 @@ export class ContextBuilderService {
   }
 
   async storyPreparationDetails(projectId: string, input: {
-    mode?: string; kind: 'characters' | 'locations'; castDraftId?: string; selectedCastKeys?: string[];
+    mode?: string; kind: StoryEntityKind; castDraftId?: string; selectedCastKeys?: string[];
     targetIds?: string[]; chapterId?: string; sceneId?: string; sourceType?: 'planning' | 'manuscript';
   }) {
-    await this.ensureProject(projectId);
+    projectId = (await this.ensureProject(projectId)).id;
+    const spec = storyEntityRegistry[input.kind];
+    if (!spec) throw new BadRequestException('invalid story entity kind');
+    if (['cast', 'prepare', 'classify'].includes(input.mode ?? '') && input.kind !== 'characters') throw new BadRequestException('该动作仅适用于人物');
+    const worldKind = worldEntityKinds.includes(input.kind as WorldEntityKind) ? input.kind as WorldEntityKind : undefined;
+    if (worldKind && !['add', 'complete', 'extract'].includes(input.mode ?? 'add')) throw new BadRequestException('invalid story preparation mode');
     const details: JsonRecord = {};
+    if (worldKind) details.existingNames = { [spec.payloadKey]: await this.worldEntityOwner(worldKind).listNameDirectoryForContext(projectId) };
     if (input.mode === 'prepare') {
       if (!input.castDraftId) throw new BadRequestException('请先识别并审阅故事角色');
       const catalog = await this.drafts.getDraft(projectId, input.castDraftId);
@@ -432,8 +455,8 @@ export class ContextBuilderService {
       details.catalogSource = { id: catalog.id, updatedAt: catalog.updatedAt.toISOString() };
     }
     if (input.mode === 'complete') {
-      const fields = input.kind === 'characters' ? storyCharacterFields : storyLocationFields;
-      const targets = await (input.kind === 'characters'
+      const fields = worldKind ? spec.fields : input.kind === 'characters' ? storyCharacterFields : storyLocationFields;
+      const targets = await (worldKind ? this.worldEntityOwner(worldKind).listSelectedForContext(projectId, input.targetIds ?? []) : input.kind === 'characters'
         ? this.characters.listSelectedForContext(projectId, input.targetIds ?? [])
         : this.locations.listSelectedForContext(projectId, input.targetIds ?? []));
       if (targets.some((item) => item.canonStatus === 'archived')) throw new BadRequestException('已归档资料不能补全');
@@ -632,6 +655,56 @@ export class ContextBuilderService {
       && !draft.targetId && !dto.selectedDraftIds.includes(draft.id)).map(pendingIdentity);
 
     return this.completeBuild(project.id, dto.purpose, 'project', project.id, undefined, undefined, { ...payload, pendingCharacters, pendingEntities }, refs, dto);
+  }
+
+  private worldEntityOwner(kind: WorldEntityKind) {
+    return {
+      factions: this.factions, species: this.species, world_rules: this.worldRules,
+      abilities: this.abilities, story_items: this.storyItems,
+    }[kind];
+  }
+
+  private async buildGenerateWorldEntities(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>, kind: WorldEntityKind): Promise<BuiltContext> {
+    const alreadyBuilt = this.worldPreviewBuilds.get(project);
+    if (alreadyBuilt) return alreadyBuilt;
+    const spec = storyEntityRegistry[kind];
+    const owner = this.worldEntityOwner(kind);
+    const [{ genres, tags }, characters, locations, entities, directory, selectedDrafts] = await Promise.all([
+      this.projects.getContextTaxonomy(project.id),
+      this.characters.listForContext(project.id, topAssetLimit),
+      this.locations.listForContext(project.id, topAssetLimit),
+      owner.listForContext(project.id, topAssetLimit),
+      owner.listNameDirectoryForContext(project.id),
+      this.drafts.listForContext(project.id, dto.selectedDraftIds),
+    ]);
+    if (selectedDrafts.length !== dto.selectedDraftIds.length || selectedDrafts.some((draft) => draft.targetType !== spec.targetType)) {
+      throw new BadRequestException('selected drafts must be pending suggestions of the selected kind in this project');
+    }
+    const targets = await owner.listSelectedForContext(project.id, selectedDrafts.flatMap((draft) => draft.targetId ? [draft.targetId] : []));
+    if (targets.some((target) => target.canonStatus === 'archived')) throw new BadRequestException('archived story entities cannot be selected as preparation context');
+    const refs: SourceRef[] = [];
+    addSourceRef(refs, 'project', project.id, project.title);
+    this.addTaxonomyRefs(refs, { genres, tags });
+    selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id,
+      draft.textPreview || storyEntityDisplayName(draft.payload as JsonRecord, kind)));
+    characters.forEach((item) => addSourceRef(refs, 'character', item.id, item.name));
+    locations.forEach((item) => addSourceRef(refs, 'location', item.id, item.name));
+    const sourceType = kind === 'story_items' ? 'story_item' : spec.targetType.replace(/^story_/, '');
+    entities.forEach((item) => addSourceRef(refs, sourceType, item.id, storyEntityDisplayName(item, kind)));
+    const payload = {
+      project: pickProject(project), genres: genres.map(pickGenre), tags: tags.map(pickTag),
+      request: { kind, count: dto.count, instruction: dto.userGuidance ?? dto.userInput ?? null },
+      confirmed: {
+        characters: characters.map((item) => pickFields(item, ['id', 'name', 'role', 'summary', 'importance'])),
+        locations: locations.map((item) => pickFields(item, ['id', 'name', 'locationType', 'narrativeRole', 'summary', 'importance'])),
+        [spec.payloadKey]: entities.map((item) => pickFields(item, ['id', ...spec.fields.map((field) => field.key), 'canonStatus'])),
+      },
+      selectedDrafts: selectedDrafts.map((draft) => ({ ...pickDraft(draft), candidate: true, roundId: draft.sourceTaskId })),
+      existingNames: { [spec.payloadKey]: directory },
+    };
+    const built = this.completeBuild(project.id, dto.purpose, 'project', project.id, undefined, undefined, payload, refs, dto);
+    this.worldPreviewBuilds.set(project, built);
+    return built;
   }
 
   private async buildGenerateProjectProfile(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
