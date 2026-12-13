@@ -1,9 +1,9 @@
 import type { Prisma } from '@prisma/client';
 import type { DraftOutputRecordInput } from '../ai-drafts/ai-drafts.service';
-import type { GenerationTaskType } from '@ai-novel/shared-types';
+import { storyEntityKinds, storyEntityRegistry, type GenerationTaskType, type StoryEntityKind } from '@ai-novel/shared-types';
 
 export { GENERATION_TASK_TYPES } from '@ai-novel/shared-types';
-export type { GenerationTaskType, GenerationSseEvent } from '@ai-novel/shared-types';
+export type { GenerationTaskType, GenerationSseEvent, StoryEntityKind } from '@ai-novel/shared-types';
 
 /** Only fields shared by planning, scene writing and story preparation. */
 export class BaseGenerationInputDto {
@@ -22,7 +22,6 @@ export class SourceGenerationInputDto extends BaseGenerationInputDto {
   previousChapterCount?: number;
 }
 
-export type StoryEntityKind = 'characters' | 'locations';
 export class GenerateStoryEntitiesDto extends BaseGenerationInputDto {
   kind!: StoryEntityKind;
   mode?: 'cast' | 'prepare' | 'add' | 'complete' | 'classify' | 'extract';
@@ -72,7 +71,9 @@ export const GENERATION_OUTPUT_RULES: Record<GenerationTaskType, DraftOutputRule
   generateProjectProfile: { targetType: 'project_profile', targetId: projectTarget, draftType: (scope) => scope.projectId === null ? 'create' : 'update' },
   generateStoryEntities: {
     array: true, round: true, draftType: 'story_entities',
-    targetType: (output) => ({ characters: 'story_character', locations: 'story_location', cast: 'story_cast' })[String(output.metadata?.kind)] ?? 'story_relationship',
+    targetType: (output) => output.metadata?.kind === 'cast' ? 'story_cast'
+      : storyEntityKinds.includes(output.metadata?.kind as StoryEntityKind)
+        ? storyEntityRegistry[output.metadata!.kind as StoryEntityKind].targetType : 'story_relationship',
     targetId: (_scope, output) => typeof output.metadata?.targetId === 'string' ? output.metadata.targetId : null,
   },
   generateVolumes: { targetType: 'volumes', targetId: projectTarget, draftType: 'generateVolumes', previous: true },

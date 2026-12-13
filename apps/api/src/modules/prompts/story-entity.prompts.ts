@@ -1,10 +1,17 @@
-import { characterRelationshipOptions, characterRoleOptions, storyCharacterFields, storyLocationFields } from '@ai-novel/shared-types';
+import { characterRelationshipOptions, characterRoleOptions, storyCharacterFields, storyLocationFields, storyEntityKinds, storyEntityRegistry, type StoryEntityKind, type StoryEntitySpec } from '@ai-novel/shared-types';
 
-export const storyEntityPromptVersion = 'novel.generateStoryEntities.v2.2.0';
+export const storyEntityPromptVersion = 'novel.generateStoryEntities.v2.3.0';
 
 export const storyEntityUserTemplate = '{{storyEntityInput}}';
 
 export function storyEntityMessages(context: Record<string, unknown>) {
+  const kind = (context.request as Record<string, unknown> | undefined)?.kind;
+  if (storyEntityKinds.includes(kind as StoryEntityKind) && kind !== 'characters' && kind !== 'locations') {
+    return [
+      { role: 'system' as const, content: worldEntitySystem(storyEntityRegistry[kind as StoryEntityKind]) },
+      { role: 'user' as const, content: storyEntityUserTemplate.replace('{{storyEntityInput}}', () => JSON.stringify(context, null, 2)) },
+    ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
+  }
   return [
     { role: 'system' as const, content: [
       '你是小说策划助手，正在为作者构思故事准备资料。',
@@ -37,4 +44,36 @@ export function storyEntityMessages(context: Record<string, unknown>) {
     ].join('\n') },
     { role: 'user' as const, content: storyEntityUserTemplate.replace('{{storyEntityInput}}', () => JSON.stringify(context, null, 2)) },
   ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
+}
+
+function worldEntitySystem(spec: StoryEntitySpec) {
+  const example = Object.fromEntries(spec.fields.map((field) =>
+    [field.key, field.numeric ? 6 : field.list ? [] : field.required ? `${field.label}内容` : null]));
+  const fieldStatus = Object.fromEntries(spec.fields.filter((field) => !field.required && !field.numeric && !field.list)
+    .map((field) => [field.key, { state: 'undetermined', reason: '来源尚无依据，等待作者决定' }]));
+  const goals: Partial<Record<StoryEntityKind, string>> = {
+    factions: '说明势力的类型、目标、理念、结构与资源，以及它如何推动冲突和主线。',
+    species: '说明物种的类型、外貌、社会结构与稀有程度，以及它在故事中的作用。',
+    world_rules: '说明世界规则的条件、效果、代价、例外与违反后果，让故事的因果和限制清晰。',
+    abilities: '说明能力的效果、代价、限制与使用条件，以及它如何影响故事冲突。',
+    story_items: '说明道具的来源、功能、效果、代价与限制，以及它在情节中的作用。',
+  };
+  return [
+    `你是小说策划助手，正在为作者构思${spec.label}资料。${goals[spec.kind]}`,
+    `request.kind 指定${spec.label}，本次仅输出 ${spec.payloadKey} 数组。`,
+    'request.mode 仅支持 add、complete、extract。',
+    'add 围绕已确认资料构思完整新增资料，数量严格等于 request.count。不得重复 existingNames 中已有名称或别名，也不得重复本批身份。',
+    'complete 逐项读取 completionTargets，必须覆盖每个唯一 targetId，仅填写该目标 missingFields。已填写的身份和其他字段不能修改，不得新增目标或补全范围之外的内容。省略完整档案示例中已填写的字段。',
+    'extract 只从 sourceMaterial 提取明确出现且尚未建档的资料，允许 0 到 10 项。每项 evidence 必须逐字引用 sourceMaterial 原文，引用须包含本项名称或合法别名。不得为了数量虚构资料或证据；没有新增对象则明确返回空数组。',
+    `字段列表：${spec.fields.map((field) => `${field.key}(${field.label})`).join(',')}。`,
+    `必填文字字段：${spec.fields.filter((field) => field.required && !field.numeric).map((field) => field.key).join(',')}，必须有明确内容。`,
+    `数值字段：${spec.fields.filter((field) => field.numeric).map((field) => field.key).join(',')}，必须为 0 到 10 的整数。`,
+    spec.hasAliases ? 'aliases 为字符串数组，无别名返回 []；名称与别名须归并为一个身份。' : '身份字段为 title，不输出 name 或 aliases。',
+    '可选文字字段有依据则填写；无依据则明确返回 null，并在 fieldStatus 写 {"字段":{"state":"undetermined 或 not_applicable","reason":"具体理由"}}。已填写内容、必填、数值、数组字段不能携带待定状态。complete 的 fieldStatus 也仅限 missingFields。',
+    '有 adjustmentSources 时，以作者编辑后的建议为基础结合 request.feedback 调整。candidate 只能作为参考，不能改变已确认资料。',
+    '只输出一个 JSON 对象，不要 Markdown 或解释。禁止输出类别之外的字段、关系图、正史状态、项目 ID 或模型来源；来源由系统记录。',
+    `add 完整输出示例：${JSON.stringify({ [spec.payloadKey]: [{ ...example, fieldStatus }] })}`,
+    `complete 输出示例：${JSON.stringify({ [spec.payloadKey]: [{ targetId: '上下文目标ID', summary: '仅当 summary 在 missingFields 中时填写', fieldStatus: {} }] })}`,
+    'extract 使用完整新增字段并增加 evidence；add 不携带 targetId，complete 仅使用上下文 targetId。',
+  ].join('\n');
 }

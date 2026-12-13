@@ -1,6 +1,56 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { GenerationReferencesService } from './generation-references.service';
+import { storyEntityRegistry, type StoryEntityKind } from '@ai-novel/shared-types';
+
+for (const kind of ['factions', 'species', 'world_rules', 'abilities', 'story_items'] as StoryEntityKind[]) {
+  test(`${kind}: real source validation requires exact category, scoped snapshot, frozen task and attempt`, async () => {
+    const task: Record<string, any> = { id: 'task', projectId: 'p', type: 'generateStoryEntities', status: 'succeeded',
+      inputFrozenAt: new Date(), contextSnapshotId: 'snapshot', input: { request: { mode: 'complete', kind } } };
+    const attempt = { id: 'attempt', taskId: 'task', projectId: 'p', status: 'succeeded' };
+    const snapshot = { id: 'snapshot', projectId: 'p', payload: { completionTargets: [{ targetId: 'target' }] } };
+    const lookup = (row: Record<string, any>, where: Record<string, any>) =>
+      Object.entries(where).every(([key, value]) => row[key] === value) ? row : null;
+    const service = new GenerationReferencesService({
+      generationTask: { findFirst: async ({ where }: any) => lookup(task, where) },
+      generationTaskAttempt: { findFirst: async ({ where }: any) => lookup(attempt, where) },
+      contextSnapshot: { findFirst: async ({ where }: any) => lookup(snapshot, where) },
+    } as any);
+    const source = { sourceTaskId: 'task', sourceAttemptId: 'attempt', outputIndex: 0, targetType: storyEntityRegistry[kind].targetType, targetId: 'target' };
+    await service.validateDraftSource('p', source);
+    for (const patch of [{ targetType: 'story_location' }, { targetType: 'story_unknown' }, { targetId: 'other' }, { targetId: null },
+      { sourceAttemptId: 'wrong' }, { sourceAttemptId: null }, { outputIndex: -1 }, { outputIndex: 0.5 }, { sourceTaskId: 'wrong' }]) {
+      await assert.rejects(service.validateDraftSource('p', { ...source, ...patch }));
+    }
+    await assert.rejects(service.validateDraftSource('other', source), /project/);
+    for (const property of ['projectId', 'taskId', 'status'] as const) {
+      const before = attempt[property]; attempt[property] = 'wrong';
+      await assert.rejects(service.validateDraftSource('p', source), /attempt/); attempt[property] = before;
+    }
+    snapshot.projectId = 'other';
+    await assert.rejects(service.validateDraftSource('p', source), /target/); snapshot.projectId = 'p';
+    task.inputFrozenAt = null;
+    await assert.rejects(service.validateDraftSource('p', source), /task/); task.inputFrozenAt = new Date();
+    task.status = 'running';
+    await assert.rejects(service.validateDraftSource('p', source), /task/);
+    attempt.status = 'running';
+    await service.validateDraftSource('p', source, true);
+    task.status = attempt.status = 'succeeded';
+    for (const mode of ['cast', 'prepare', 'classify', 'unknown']) {
+      task.input.request.mode = mode;
+      await assert.rejects(service.validateDraftSource('p', { ...source, targetId: null }), /category|mode/);
+    }
+    task.input.request.mode = 'add';
+    await service.validateDraftSource('p', { ...source, targetId: null });
+    await assert.rejects(service.validateDraftSource('p', source), /target/);
+    task.input.request.mode = 'extract';
+    await service.validateDraftSource('p', { ...source, targetId: null });
+    for (const invalid of ['invalid', '__proto__', 'toString', '', null, undefined]) {
+      task.input.request.kind = invalid;
+      await assert.rejects(service.validateDraftSource('p', { ...source, targetId: null }), /category|kind/);
+    }
+  });
+}
 
 test('extract adoption rejects switched, edited and archived manuscript sources', async () => {
   const updatedAt = new Date('2026-12-05T00:00:00Z');

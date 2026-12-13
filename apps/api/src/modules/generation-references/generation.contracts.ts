@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { storyEntityKinds, storyEntityRegistry } from '@ai-novel/shared-types';
 
 export const sceneTaskTargets = { generateScenePlan: 'scene_plan', generateScene: 'scene_version' } as const;
 export type SceneTaskType = keyof typeof sceneTaskTargets;
@@ -22,7 +23,7 @@ export type PlanningTaskType = keyof typeof planningTaskTargets;
 export const sceneRecapTaskTargets = ['scene_summary', 'scene_handoff'] as const;
 export type SceneRecapTargetType = (typeof sceneRecapTaskTargets)[number];
 
-export const storyEntityTaskTargets = ['story_character', 'story_location', 'story_relationship', 'story_cast'] as const;
+export const storyEntityTaskTargets = [...storyEntityKinds.map((kind) => storyEntityRegistry[kind].targetType), 'story_relationship', 'story_cast'] as const;
 export type StoryEntityTargetType = (typeof storyEntityTaskTargets)[number];
 
 export type CreateSceneTaskInput = {

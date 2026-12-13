@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { storyEntityKinds, storyEntityRegistry, type StoryEntityKind } from '@ai-novel/shared-types';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { lockChapter, lockChapterPlan, lockProject, lockScene } from '../../infrastructure/prisma/row-lock';
 import { ScenesService } from '../scenes/scenes.service';
@@ -164,8 +165,16 @@ export class GenerationReferencesService {
       }
       const input = task.input as Record<string, any>;
       const request = input?.request ?? {};
+      if (request.kind !== undefined && !storyEntityKinds.includes(request.kind)) throw new BadRequestException('invalid story entity kind');
+      if (request.kind === undefined && !['story_character', 'story_location', 'story_relationship', 'story_cast'].includes(draft.targetType)) {
+        throw new BadRequestException('story draft category requires a source kind');
+      }
+      if (request.kind && ['cast', 'prepare', 'classify'].includes(request.mode) && request.kind !== 'characters') {
+        throw new BadRequestException('story draft category does not match source mode');
+      }
+      if (request.mode && !['cast', 'prepare', 'add', 'complete', 'classify', 'extract'].includes(request.mode)) throw new BadRequestException('invalid story entity mode');
       const expected = request.mode === 'cast' ? ['story_cast'] : request.mode === 'classify' ? ['story_relationship']
-        : request.kind === 'locations' ? ['story_location'] : ['story_character', 'story_relationship'];
+        : request.kind && request.kind !== 'characters' ? [storyEntityRegistry[request.kind as StoryEntityKind].targetType] : ['story_character', 'story_relationship'];
       if (request.kind && !expected.includes(draft.targetType)) throw new BadRequestException('story draft category does not match source request');
       if (draft.targetId != null) {
         const snapshot = await this.prisma.contextSnapshot.findFirst({ where: { id: task.contextSnapshotId!, projectId } });

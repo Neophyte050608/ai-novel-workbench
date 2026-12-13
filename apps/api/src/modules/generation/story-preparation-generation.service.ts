@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { storyEntityKinds, storyEntityRegistry } from '@ai-novel/shared-types';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
 import { storyEntityMessages } from '../prompts/story-entity.prompts';
 import { TracedGenerationExecutionService, type TracedExecution } from './traced-generation-execution.service';
@@ -41,7 +42,8 @@ export class StoryPreparationGenerationService {
 
   private async prepareInput(projectId: string, dto: GenerateStoryEntitiesDto) {
     const kind = dto.kind;
-    if (kind !== 'characters' && kind !== 'locations') throw new BadRequestException('kind must be characters or locations');
+    if (!storyEntityKinds.includes(kind)) throw new BadRequestException('invalid story entity kind');
+    const spec = storyEntityRegistry[kind];
     const mode = dto.mode ?? 'add';
     if (!['cast', 'prepare', 'add', 'complete', 'classify', 'extract'].includes(mode)) throw new BadRequestException('invalid story preparation mode');
     if (['cast', 'prepare', 'classify'].includes(mode) && kind !== 'characters') throw new BadRequestException('该动作仅适用于人物');
@@ -57,7 +59,7 @@ export class StoryPreparationGenerationService {
     if (!Number.isInteger(count) || count < (relationshipFeedback ? 0 : 1) || count > 10) throw new BadRequestException('count must be an integer between 1 and 10');
     if (dto.temperature !== undefined && (dto.temperature < 0 || dto.temperature > 2)) throw new BadRequestException('temperature must be between 0 and 2');
     const context = await this.contextBuilder.preview(projectId, {
-      purpose: kind === 'characters' ? 'generate_characters' : 'generate_locations',
+      purpose: spec.purpose,
       userGuidance: trim(dto.instruction),
       count,
       selectedDraftIds: [...new Set([...(dto.selectedDraftIds ?? []), ...(dto.sourceDraftIds ?? [])])],
@@ -65,9 +67,11 @@ export class StoryPreparationGenerationService {
       selectedLocationIds: dto.selectedLocationIds,
     });
     if (sources.some((source) => Boolean(source.targetId) !== ['complete', 'classify'].includes(mode)
+      || (!source.targetId && source.targetType !== spec.targetType && !(kind === 'characters' && source.targetType === 'story_relationship'))
+      || (kind !== 'characters' && (source.generationMetadata as Record<string, unknown> | null)?.mode !== mode)
       || (source.targetId && (!dto.targetIds?.includes(source.targetId)
         || (source.generationMetadata as Record<string, unknown> | null)?.mode !== mode
-        || source.targetType !== (mode === 'classify' ? 'story_relationship' : kind === 'characters' ? 'story_character' : 'story_location'))))) {
+        || source.targetType !== (mode === 'classify' ? 'story_relationship' : spec.targetType))))) {
       throw new BadRequestException('调整建议与本轮修订目标不一致');
     }
     const identityRequirements = sources.filter((source) => source.targetType === 'story_character').flatMap((source) => {
@@ -82,7 +86,7 @@ export class StoryPreparationGenerationService {
       ...context.sourceRefs,
       ...(details.catalogSource ? [{ type: 'generated_draft', id: details.catalogSource.id }] : []),
       ...(details.sourceMaterial ? [{ type: details.sourceMaterial.type, id: details.sourceMaterial.id }] : []),
-      ...(details.completionTargets ?? []).map((target: { targetId: string }) => ({ type: kind === 'characters' ? 'character' : 'location', id: target.targetId })),
+      ...(details.completionTargets ?? []).map((target: { targetId: string }) => ({ type: spec.kind === 'story_items' ? 'story_item' : spec.targetType.slice('story_'.length), id: target.targetId })),
       ...(details.relationshipTargets ?? []).map((target: { targetId: string }) => ({ type: 'relationship', id: target.targetId })),
     ];
     const payload = {

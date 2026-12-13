@@ -3,7 +3,8 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { lockPromptTemplate } from '../../infrastructure/prisma/row-lock';
 import { projectProfilePromptVersions, type ProjectProfileIntent } from './project-profile.prompts';
-import { storyEntityPromptVersion } from './story-entity.prompts';
+import { storyEntityMessages, storyEntityPromptVersion } from './story-entity.prompts';
+import { storyEntityKinds } from '@ai-novel/shared-types';
 import { sceneWritingPromptVersions, type SceneWritingPromptIntent } from './scene-writing.prompts';
 import { planningPromptVersions, type PlanningPromptIntent } from './planning.prompts';
 
@@ -32,6 +33,7 @@ export class PromptsService {
     userPrompt: string,
     label: string,
     client: Prisma.TransactionClient,
+    versionId = `builtin:${version}`,
   ) {
     await lockPromptTemplate(client, templateId);
     await client.promptTemplate.upsert({
@@ -40,8 +42,8 @@ export class PromptsService {
       update: {},
     });
     const saved = await client.promptVersion.upsert({
-      where: { id: `builtin:${version}` },
-      create: { id: `builtin:${version}`, promptTemplateId: templateId, version, systemPrompt, userPrompt },
+      where: { id: versionId },
+      create: { id: versionId, promptTemplateId: templateId, version, systemPrompt, userPrompt },
       update: {},
     });
     if (saved.promptTemplateId !== templateId || saved.systemPrompt !== systemPrompt || saved.userPrompt !== userPrompt) {
@@ -64,15 +66,21 @@ export class PromptsService {
   }
 
   getStoryEntityVersion(systemPrompt: string, userPrompt: string, client: Prisma.TransactionClient) {
+    const kind = storyEntityKinds.find((candidate) => candidate !== 'characters' && candidate !== 'locations'
+      && storyEntityMessages({ request: { kind: candidate } })[0].content === systemPrompt);
+    if (!kind && systemPrompt !== storyEntityMessages({ request: { kind: 'characters' } })[0].content) {
+      return Promise.reject(new Error(`Story entity prompt changed without a version update: ${storyEntityPromptVersion}`));
+    }
     return this.getBuiltinVersion(
-      'builtin:story-entity:generate',
-      'story-entity-generate',
+      kind ? `builtin:story-entity:generate:${kind}` : 'builtin:story-entity:generate',
+      kind ? `story-entity-generate-${kind}` : 'story-entity-generate',
       'generateStoryEntities',
       storyEntityPromptVersion,
       systemPrompt,
       userPrompt,
       'Story entity',
       client,
+      kind ? `builtin:${storyEntityPromptVersion}:${kind}` : undefined,
     );
   }
 

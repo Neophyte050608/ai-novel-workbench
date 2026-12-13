@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { characterRoleOptions, isCharacterRelationshipType, storyCharacterFields, storyFieldIssues, storyLocationFields } from '@ai-novel/shared-types';
+import { characterRoleOptions, isCharacterRelationshipType, storyCharacterFields, storyFieldIssues, storyLocationFields, storyEntityKinds, storyEntityRegistry, type StoryEntityKind, type StoryEntitySpec } from '@ai-novel/shared-types';
 
 type RecordValue = Record<string, any>;
 type Output = { payload: Prisma.InputJsonObject; textPreview: string; metadata: Prisma.InputJsonObject };
@@ -36,6 +36,9 @@ export function parseStoryPreparationOutput(text: string, context: RecordValue):
   }
   const request = record(context.request);
   const { mode, kind, count } = request;
+  if (storyEntityKinds.includes(kind as StoryEntityKind) && kind !== 'characters' && kind !== 'locations') {
+    return parseWorldEntityItems(parsed, context, storyEntityRegistry[kind as StoryEntityKind]);
+  }
   const directory = context.existingNames ?? { characters: [], locations: [] };
   const metadata = { mode, schemaVersion: 2, count, instruction: request.instruction ?? '' };
   if (mode === 'cast') {
@@ -207,4 +210,89 @@ export function parseStoryPreparationOutput(text: string, context: RecordValue):
   }
   if (!outputs.length && mode !== 'extract') throw new BadRequestException('LLM output did not include any usable story entity');
   return outputs;
+}
+
+function parseWorldEntityItems(parsed: RecordValue, context: RecordValue, spec: StoryEntitySpec): Output[] {
+  const { mode, count } = context.request;
+  if (!['add', 'complete', 'extract'].includes(mode)) throw new BadRequestException('invalid story preparation mode');
+  const items = parsed[spec.payloadKey];
+  if (!Array.isArray(items)) throw new BadRequestException(`${spec.payloadKey} 结果必须是数组`);
+  if (Object.keys(parsed).some((key) => key !== spec.payloadKey)) throw new BadRequestException('结果包含其他类别或未知字段');
+  const targets = mode === 'complete' ? context.completionTargets : [];
+  if (mode === 'complete' && (!Array.isArray(targets) || !targets.length)) throw new BadRequestException('补全目标不可用');
+  const expected = mode === 'complete' ? targets.length : count;
+  if (mode !== 'extract' && (!Number.isInteger(expected) || expected < 1 || expected > 10 || items.length !== expected)) {
+    throw new BadRequestException(`生成数量须为 ${expected}，实际 ${items.length}`);
+  }
+  if (mode === 'extract' && items.length > 10) throw new BadRequestException('一次最多提取 10 项资料');
+  const fields = spec.fields.map((field) => field.key);
+  const targetIds = new Set<string>();
+  const identities = new Set<string>();
+  return items.map((value: unknown) => {
+    const item = record(value);
+    const target = mode === 'complete' ? targets.find((entry: RecordValue) => entry.targetId === item.targetId) : undefined;
+    if (mode === 'complete' && (!target || typeof item.targetId !== 'string' || !item.targetId.trim() || targetIds.has(item.targetId))) {
+      throw new BadRequestException('补全目标无效或重复');
+    }
+    const allowed: string[] = target ? target.missingFields : fields;
+    if (target) {
+      if (!Array.isArray(allowed) || !allowed.length || new Set(allowed).size !== allowed.length || allowed.some((key) => !fields.includes(key))) {
+        throw new BadRequestException('补全字段范围无效');
+      }
+      if (typeof target.baselineUpdatedAt !== 'string' || !Number.isFinite(Date.parse(target.baselineUpdatedAt))
+        || new Date(target.baselineUpdatedAt).toISOString() !== target.baselineUpdatedAt) throw new BadRequestException('补全基线无效');
+      targetIds.add(item.targetId);
+      if (!allowed.includes(spec.nameField) && item[spec.nameField] !== undefined && item[spec.nameField] !== target.current[spec.nameField]) {
+        throw new BadRequestException('补全不能修改已有身份');
+      }
+    }
+    const accepted = [...allowed, 'fieldStatus', ...(target ? ['targetId', spec.nameField] : mode === 'extract' ? ['evidence'] : [])];
+    const unexpected = Object.keys(item).filter((key) => !accepted.includes(key));
+    if (unexpected.length) throw new BadRequestException(`生成项包含范围之外或未知字段 ${unexpected.join(', ')}`);
+    const payload: RecordValue = Object.fromEntries(allowed.filter((key) => Object.prototype.hasOwnProperty.call(item, key)).map((key) => {
+      const value = item[key];
+      return [key, typeof value === 'string' ? value.trim()
+        : spec.fields.find((field) => field.key === key)?.list && Array.isArray(value)
+          ? [...new Set(value.map((alias: unknown) => typeof alias === 'string' ? alias.trim() : alias).filter((alias: unknown) => alias !== ''))]
+          : value];
+    }));
+    payload.fieldStatus = item.fieldStatus === undefined ? {} : item.fieldStatus;
+    if (!payload.fieldStatus || typeof payload.fieldStatus !== 'object' || Array.isArray(payload.fieldStatus)) throw new BadRequestException('字段状态必须是对象');
+    if (Object.keys(payload.fieldStatus).some((key) => !allowed.includes(key) || !Object.prototype.hasOwnProperty.call(payload, key))) {
+      throw new BadRequestException('待定状态超出字段范围或缺少对应 null 字段');
+    }
+    const issues = storyFieldIssues(payload, spec.fields, mode !== 'complete');
+    if (issues.length) throw new BadRequestException(issues.join('；'));
+    if (target && !allowed.some((key) => Object.prototype.hasOwnProperty.call(payload, key))) throw new BadRequestException('补全必须提供可写字段');
+    let evidence: string | undefined;
+    if (!target) {
+      const names = [required(payload[spec.nameField], spec.nameField), ...(spec.hasAliases ? payload.aliases : [])];
+      if (names.some((name) => identities.has(name))) throw new BadRequestException('生成结果存在重名或别名身份冲突');
+      names.forEach((name) => identities.add(name));
+      const existing = (context.existingNames?.[spec.payloadKey] ?? []).find((entry: RecordValue) =>
+        [entry.name, ...(entry.aliases ?? [])].some((name) => typeof name === 'string' && names.includes(name.trim())));
+      if (existing) throw new BadRequestException(`已有资料 ${existing.name}，请使用字段补全`);
+      if ((context.pendingEntities ?? []).some((draft: RecordValue) => {
+        const candidate = draft.payload ?? {};
+        return [candidate[spec.nameField], ...(spec.hasAliases ? candidate.aliases ?? [] : [])].some((name) => names.includes(name));
+      })) throw new BadRequestException('该资料已有待审建议，请审阅原建议');
+      if (mode === 'extract') {
+        evidence = required(item.evidence, '原文证据');
+        if (!sourceText(context.sourceMaterial?.content).includes(evidence) || !names.some((name) => evidence!.includes(name))) {
+          throw new BadRequestException('原文证据无法对应来源和名称');
+        }
+        payload.evidence = evidence;
+      }
+    }
+    return {
+      payload: payload as Prisma.InputJsonObject,
+      textPreview: target ? `${target.current[spec.nameField]} · 补全` : payload[spec.nameField],
+      metadata: {
+        mode, kind: spec.kind, schemaVersion: 2, count, actualCount: items.length, instruction: context.request.instruction ?? '',
+        ...(target ? { targetId: item.targetId, baselineUpdatedAt: target.baselineUpdatedAt, fieldKeys: allowed } : {}),
+        ...(mode === 'extract' ? { evidence: evidence!,
+          sourceMaterial: Object.fromEntries(Object.entries(context.sourceMaterial).filter(([key]) => key !== 'content')) as Prisma.InputJsonObject } : {}),
+      },
+    };
+  });
 }
