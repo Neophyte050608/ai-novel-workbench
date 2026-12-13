@@ -1,8 +1,53 @@
 import { strict as assert } from 'node:assert';
 import { ProjectsService } from './projects.service';
 import { test } from 'node:test';
+import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 type AnyRecord = Record<string, any>;
+
+test('Q3-1 create, update and domain profile writes validate craft before persistence and preserve metadata', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new ProjectsService(prisma as any);
+  const raw = { other: { keep: ['值'] }, writingCraft: { forbiddenPhrases: ['  禁词  '], stylePreset: 'restrained_cold' } };
+  const expected = { other: { keep: ['值'] }, writingCraft: {
+    styleExemplars: [], forbiddenPhrases: ['禁词'], antiAiClicheEnabled: true, stylePreset: 'restrained_cold',
+  } };
+  assert.deepEqual((await service.create({ title: '新作', metadata: raw })).metadata, expected);
+  assert.deepEqual((await service.update('project-1', { metadata: raw })).metadata, expected);
+  assert.deepEqual((await service.updateProfile('project-1', { metadata: raw }, prisma as any)).metadata, expected);
+  assert.deepEqual(raw.writingCraft.forbiddenPhrases, ['  禁词  ']);
+  const invalid = [{ stylePreset: 'cold' }, { antiAiClicheEnabled: 'false' },
+    { styleExemplars: Array(4).fill({ id: 's', title: '样章', excerpt: '雨' }) },
+    { styleExemplars: [{ id: 's', title: '样章', excerpt: '雨'.repeat(3001) }] },
+    { forbiddenPhrases: Array(41).fill('禁词') }, { forbiddenPhrases: ['禁'.repeat(51)] },
+    { narrativeDirectives: '令'.repeat(501) }, { forbiddenPhrases: null }, 'bad'];
+  for (const writingCraft of invalid) {
+    const is400 = (error: unknown) => error instanceof BadRequestException && error.getStatus() === 400;
+    await assert.rejects(service.create({ title: '坏配置', metadata: { writingCraft } }), is400);
+    await assert.rejects(service.update('project-1', { metadata: { writingCraft } }), is400);
+    await assert.rejects(async () => service.updateProfile('project-1', { metadata: { writingCraft } }, prisma as any), is400);
+  }
+  assert.deepEqual((await service.get('project-1')).metadata, expected);
+  const first = await service.create({ title: '默认一', metadata: { writingCraft: null } });
+  const second = await service.create({ title: '默认二', metadata: { writingCraft: {} } });
+  (first.metadata as AnyRecord).writingCraft.forbiddenPhrases.push('污染');
+  assert.deepEqual((second.metadata as AnyRecord).writingCraft.forbiddenPhrases, []);
+});
+
+test('Q3-1 metadata null, omission and unrelated JSON retain their existing write contracts', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new ProjectsService(prisma as any);
+  assert.equal((await service.create({ title: '无配置' })).metadata, undefined);
+  assert.equal((await service.create({ title: '清空', metadata: null } as any)).metadata, Prisma.DbNull);
+  await service.update('project-1', { metadata: { keep: '值' } });
+  assert.deepEqual((await service.update('project-1', { title: '改名' })).metadata, { keep: '值' });
+  assert.equal((await service.update('project-1', { metadata: null } as any)).metadata, Prisma.DbNull);
+  for (const metadata of ['legacy', [], 1, { keep: true }]) {
+    assert.deepEqual((await service.create({ title: '旧路径', metadata })).metadata, metadata);
+    assert.deepEqual((await service.updateProfile('project-1', { metadata }, prisma as any)).metadata, metadata);
+  }
+});
 
 test('getActiveProjectForContext uses bound client with active project and selected drafts', async () => {
   const calls: unknown[] = [];

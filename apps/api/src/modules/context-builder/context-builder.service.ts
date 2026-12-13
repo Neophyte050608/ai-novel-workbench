@@ -17,6 +17,7 @@ import { WorldItemsService } from '../world-items/world-items.service';
 import { StoryItemsService } from '../story-items/story-items.service';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { RelationshipsService } from '../relationships/relationships.service';
+import { normalizeWritingCraftConfig } from '@ai-novel/shared-types';
 import { characterRelationshipOptions, characterRoleOptions, isDerivedRecordStale, missingStoryFields, storyCharacterFields, storyLocationFields, storyEntityKinds, storyEntityRegistry, storyEntityDisplayName, type StoryEntityKind } from '@ai-novel/shared-types';
 
 type SourceRef = { type: string; id: string; label?: string; stale?: boolean };
@@ -116,6 +117,12 @@ function pickProject(project: AnyRecord) {
     'eraBackground', 'summary', 'worldview', 'writingStyle', 'tone', 'pov',
     'targetLength', 'estimatedChapters', 'wordsPerChapter', 'language', 'protagonist',
   ]);
+}
+
+function pickWritingCraft(project: AnyRecord) {
+  const config = normalizeWritingCraftConfig(project.metadata?.writingCraft);
+  return config.antiAiClicheEnabled || config.styleExemplars.length || config.forbiddenPhrases.length
+    || config.narrativeDirectives || config.stylePreset !== 'none' ? config : undefined;
 }
 
 function pickChapter(chapter: AnyRecord) {
@@ -291,6 +298,11 @@ export class ContextBuilderService {
         return structuredClone(cached.built);
       }
       const built = await buildContext(project, normalized);
+      if (relationshipPurposes.has(normalized.purpose)) {
+        const writingCraft = pickWritingCraft(project);
+        if (writingCraft) built.payload.writingCraft = writingCraft;
+        built.tokenEstimate = Math.ceil(estimateJsonChars(built.payload) / 4);
+      }
       for (const [entryKey, entry] of this.previewCache) if (entry.expiresAt <= Date.now()) this.previewCache.delete(entryKey);
       this.previewCache.set(key, { built: structuredClone(built), expiresAt: Date.now() + 10_000 });
       if (this.previewCache.size > 50) this.previewCache.delete(this.previewCache.keys().next().value!);
@@ -339,6 +351,8 @@ export class ContextBuilderService {
         && JSON.stringify(current.sourceRefs) === JSON.stringify(built.sourceRefs);
     }
     if (JSON.stringify(pickProject(project)) !== JSON.stringify(built.payload.project)) return false;
+    if (relationshipPurposes.has(dto.purpose)
+      && JSON.stringify(pickWritingCraft(project)) !== JSON.stringify(built.payload.writingCraft)) return false;
     let chapterForScene: AnyRecord | undefined;
     if (dto.purpose === 'generate_volume' || dto.purpose === 'generate_chapter_plan') {
       const plan = dto.planId ? await this.planning.findActiveChapterPlan(project.id, dto.planId) : null;

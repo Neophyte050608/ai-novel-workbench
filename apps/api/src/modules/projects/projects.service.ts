@@ -5,6 +5,7 @@ import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { normalizeNullableJsonFields, validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { lockProject } from '../../infrastructure/prisma/row-lock';
+import { normalizeWritingCraftConfig, validateWritingCraftConfig } from '@ai-novel/shared-types';
 
 const activeResourceCount = { where: { deletedAt: null } } as const;
 const pendingStoryDraftWhere = { deletedAt: null, status: 'pending', targetType: { in: ['story_character', 'story_location', 'story_relationship'] as string[] } } as const;
@@ -89,7 +90,11 @@ export class ProjectsService {
   }
 
   updateProfile(projectId: string, data: Prisma.ProjectUpdateInput, client: Prisma.TransactionClient) {
-    return client.project.update({ where: { id: projectId, deletedAt: null }, data });
+    const metadata = this.normalizeWritingCraftMetadata(data.metadata);
+    return client.project.update({
+      where: { id: projectId, deletedAt: null },
+      data: metadata === data.metadata ? data : { ...data, metadata },
+    });
   }
 
   async list() {
@@ -124,6 +129,7 @@ export class ProjectsService {
   async create(dto: CreateProjectDto, client: Prisma.TransactionClient = this.prisma) {
     this.validateCreate(dto);
     const { data, genreIds, tagIds, primaryGenreId } = splitRelations(dto);
+    const normalizedData = this.normalizeProjectData(data);
     const normalizedGenreIds = uniqueIds(genreIds, 'genreIds');
     const normalizedTagIds = uniqueIds(tagIds, 'tagIds');
     const normalizedPrimaryGenreId = normalizePrimaryGenreId(primaryGenreId);
@@ -131,7 +137,7 @@ export class ProjectsService {
 
     return client.project.create({
       data: {
-        ...this.normalizeProjectData(data),
+        ...normalizedData,
         title: dto.title.trim(),
         genres: normalizedGenreIds?.length
           ? { create: normalizedGenreIds.map((genreId) => ({ genreId, isPrimary: genreId === normalizedPrimaryGenreId || (!normalizedPrimaryGenreId && genreId === normalizedGenreIds[0]) })) }
@@ -145,6 +151,7 @@ export class ProjectsService {
   async update(id: string, dto: UpdateProjectDto) {
     this.validateUpdate(dto);
     const { data, genreIds, tagIds, primaryGenreId } = splitRelations(dto);
+    const normalizedData = this.normalizeProjectData(data);
     const normalizedGenreIds = uniqueIds(genreIds, 'genreIds');
     const normalizedTagIds = uniqueIds(tagIds, 'tagIds');
     const normalizedPrimaryGenreId = normalizePrimaryGenreId(primaryGenreId);
@@ -172,7 +179,7 @@ export class ProjectsService {
           await tx.projectTag.createMany({ data: normalizedTagIds.map((tagId) => ({ projectId: id, tagId })) });
         }
       }
-      return tx.project.update({ where: { id }, data: this.normalizeProjectData(data), include: projectInclude });
+      return tx.project.update({ where: { id }, data: normalizedData, include: projectInclude });
     });
     this.invalidateTaxonomyCache(id);
     return project;
@@ -216,8 +223,19 @@ export class ProjectsService {
   private normalizeProjectData<T extends Omit<CreateProjectDto | UpdateProjectDto, 'genreIds' | 'tagIds' | 'primaryGenreId'>>(data: T) {
     return normalizeNullableJsonFields({
       ...data,
+      ...(Object.hasOwn(data, 'metadata') ? { metadata: this.normalizeWritingCraftMetadata(data.metadata) } : {}),
       title: typeof data.title === 'string' ? data.title.trim() : data.title,
     }, 'project') as Omit<T, 'metadata'> & { metadata?: Prisma.InputJsonValue | typeof Prisma.DbNull };
+  }
+
+  private normalizeWritingCraftMetadata<T>(metadata: T): T {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || !Object.hasOwn(metadata, 'writingCraft')) {
+      return metadata;
+    }
+    const raw = (metadata as Record<string, unknown>).writingCraft;
+    const issues = validateWritingCraftConfig(raw);
+    if (issues.length) throw new BadRequestException(issues);
+    return { ...metadata, writingCraft: normalizeWritingCraftConfig(raw) };
   }
 
   private async validateRelations(genreIds?: string[], tagIds?: string[], primaryGenreId?: string, client: Prisma.TransactionClient = this.prisma) {

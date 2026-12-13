@@ -34,6 +34,90 @@ const expected = [
   'polishChapter', 'rewriteChapter', 'summarizeChapter',
 ];
 
+const craftKeys = ['none', 'restrained_cold', 'delicate_sketch', 'fast_webnovel', 'dialogue_driven'];
+const craftDefault = { antiAiClicheEnabled: true, styleExemplars: [], forbiddenPhrases: [], stylePreset: 'none' };
+const exemplar = (excerpt = '雨落在门槛上。') => ({ id: 'sample', title: '雨夜', excerpt });
+
+test('writing craft CJS and native ESM named exports expose the fixed presets and pure helpers', async () => {
+  const shared = require('../dist/index.js');
+  const esm = await import('../dist/index.js');
+  for (const name of ['WRITING_STYLE_PRESET_KEYS', 'WRITING_STYLE_PRESETS', 'DEFAULT_WRITING_CRAFT_CONFIG',
+    'normalizeWritingCraftConfig', 'validateWritingCraftConfig']) assert.notEqual(shared[name], undefined, name);
+  assert.deepEqual(shared.WRITING_STYLE_PRESET_KEYS, craftKeys);
+  assert.deepEqual(shared.WRITING_STYLE_PRESETS.map((preset) => preset.key), craftKeys);
+  for (const preset of shared.WRITING_STYLE_PRESETS) {
+    assert.deepEqual(Object.keys(preset), ['key', 'label', 'summary', 'promptDirective']);
+    assert.ok(preset.label && preset.summary);
+    assert.equal(Boolean(preset.promptDirective), preset.key !== 'none');
+  }
+  assert.equal(esm.normalizeWritingCraftConfig, shared.normalizeWritingCraftConfig);
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e',
+    "import { WRITING_STYLE_PRESET_KEYS, WRITING_STYLE_PRESETS, DEFAULT_WRITING_CRAFT_CONFIG, normalizeWritingCraftConfig, validateWritingCraftConfig } from '@ai-novel/shared-types'; if (WRITING_STYLE_PRESET_KEYS.length !== 5 || WRITING_STYLE_PRESETS.length !== 5 || !DEFAULT_WRITING_CRAFT_CONFIG.antiAiClicheEnabled || normalizeWritingCraftConfig({}).stylePreset !== 'none' || validateWritingCraftConfig({}).length) process.exit(1);",
+  ], { cwd: new URL('../../../apps/web/', import.meta.url), encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('writing craft defaults and normalization never share mutable project arrays or exemplar objects', () => {
+  const { normalizeWritingCraftConfig: normalize, DEFAULT_WRITING_CRAFT_CONFIG: defaults } = require('../dist/index.js');
+  assert.deepEqual(defaults, craftDefault);
+  for (const raw of [undefined, null, {}]) assert.deepEqual(normalize(raw), craftDefault);
+  const first = normalize({});
+  first.forbiddenPhrases.push('污染');
+  first.styleExemplars.push(exemplar());
+  assert.deepEqual(normalize({}), craftDefault);
+  assert.deepEqual(defaults, craftDefault);
+  const raw = { styleExemplars: [{ ...exemplar('  雨\n落。  '), note: '  只取节奏  ' }], forbiddenPhrases: ['  突然  '],
+    narrativeDirectives: '  多用对白  ', stylePreset: 'dialogue_driven', antiAiClicheEnabled: false };
+  const result = normalize(raw);
+  assert.equal(result.styleExemplars[0].excerpt, '雨\n落。');
+  assert.equal(result.styleExemplars[0].note, '只取节奏');
+  assert.deepEqual(result.forbiddenPhrases, ['突然']);
+  assert.equal(result.narrativeDirectives, '多用对白');
+  result.styleExemplars[0].title = '修改';
+  assert.equal(raw.styleExemplars[0].title, '雨夜');
+});
+
+test('writing craft validator returns string issues, rejects types before defaults and fixes all content boundaries', () => {
+  const { validateWritingCraftConfig: validate, normalizeWritingCraftConfig: normalize } = require('../dist/index.js');
+  for (const raw of [undefined, null, {}, { narrativeDirectives: null }, { narrativeDirectives: ' \n ' }]) {
+    assert.deepEqual(validate(raw), []);
+    assert.equal(normalize(raw).narrativeDirectives, undefined);
+  }
+  for (const raw of [false, '', [], { antiAiClicheEnabled: 'false' }, { antiAiClicheEnabled: null },
+    { styleExemplars: {} }, { styleExemplars: null }, { forbiddenPhrases: '禁词' }, { forbiddenPhrases: [5] },
+    { narrativeDirectives: 4 }, { stylePreset: 'unknown' }, { stylePreset: null }, { stylePreset: '' },
+    { styleExemplars: [null] }, { styleExemplars: [exemplar(' \n ')] },
+    { styleExemplars: [{ ...exemplar(), title: '' }] }, { styleExemplars: [{ ...exemplar(), id: 1 }] },
+    { styleExemplars: [{ ...exemplar(), note: false }] }, { forbiddenPhrases: [' \t '] }]) {
+    const issues = validate(raw);
+    assert.ok(issues.length, JSON.stringify(raw));
+    assert.ok(issues.every((issue) => typeof issue === 'string'));
+    assert.throws(() => normalize(raw), TypeError, 'normalization must not hide invalid field types');
+  }
+  const valid = { styleExemplars: Array.from({ length: 3 }, () => exemplar('字 '.repeat(1000))),
+    forbiddenPhrases: Array.from({ length: 40 }, () => '禁'.repeat(50)), narrativeDirectives: '令'.repeat(500) };
+  assert.deepEqual(validate(valid), []);
+  for (const raw of [{ styleExemplars: Array.from({ length: 4 }, () => exemplar()) },
+    { styleExemplars: [exemplar('字 '.repeat(3001))] }, { forbiddenPhrases: Array(41).fill('禁') },
+    { forbiddenPhrases: ['禁'.repeat(51)] }, { narrativeDirectives: '令'.repeat(501) }]) assert.ok(validate(raw).length);
+  assert.deepEqual(validate({ styleExemplars: [exemplar('😀 '.repeat(3000))] }), []);
+  assert.ok(validate({ styleExemplars: [exemplar('😀'.repeat(3001))] }).length);
+});
+
+test('writing craft public types constrain preset keys and exemplar fields', () => {
+  compileFixture(new URL('writing-craft-types.ts', import.meta.url).pathname, `
+    import type { WritingCraftConfig, WritingStyleExemplar, WritingStylePresetKey } from '../src';
+    const sample: WritingStyleExemplar = {id: 's', title: '雨', excerpt: '落雨'};
+    const config: WritingCraftConfig = {styleExemplars: [sample], forbiddenPhrases: [], antiAiClicheEnabled: true};
+    const keys: WritingStylePresetKey[] = ['none', 'restrained_cold', 'delicate_sketch', 'fast_webnovel', 'dialogue_driven'];
+    // @ts-expect-error Invalid preset.
+    const wrong: WritingStylePresetKey = 'cold';
+    // @ts-expect-error Excerpts must be strings.
+    const bad: WritingStyleExemplar = {id: 's', title: '雨', excerpt: 1};
+    void [config, keys, wrong, bad];
+  `);
+});
+
 test('CJS and native Node ESM expose the active registry and existing named exports', async () => {
   const cjs = require('../dist/index.js');
   assert.deepEqual(cjs.GENERATION_TASK_TYPES, expected);
@@ -152,22 +236,46 @@ test('historical database tasks stay separate from the 13 active tasks', () => {
   assert.deepEqual(values.filter((value) => !expected.includes(value)), ['continueChapter', 'extractFacts']);
 });
 
-test('shared core stays pure and within the specified source budgets', () => {
-  // Fixed C1 allowance for seven asset contracts; the five original budgets stay unchanged.
+function assertSharedCore(sources) {
+  // Q3-1 adds its own allowance and five index lines; legacy module budgets stay fixed.
   const limits = {
     common: 50, generation: 80, drafts: 160, writing: 160, entities: 180,
-    'story-preparation': 250, index: 80,
+    'story-preparation': 250, 'writing-craft': 180, index: 85,
   };
   let total = 0;
   for (const name of Object.keys(limits)) {
-    const text = readFileSync(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
+    const text = sources[name];
     const lines = text.split(/\r?\n/).length;
     total += lines;
     if (name in limits) assert.ok(lines <= limits[name], `${name}: ${lines} > ${limits[name]}`);
     assert.doesNotMatch(text, /from ['"](?:@prisma\/client|@nestjs\/[^'"]+|react)['"]/);
     assert.doesNotMatch(text, /export\s+\*|as unknown as|@ts-ignore/);
   }
-  assert.ok(total <= 880, `shared core total: ${total}`);
+  assert.ok(total <= 1070, `shared core total: ${total}`);
+}
+
+function readSharedCore() {
+  return Object.fromEntries(['common', 'generation', 'drafts', 'writing', 'entities',
+    'story-preparation', 'writing-craft', 'index'].map((name) => [
+    name, readFileSync(new URL(`../src/${name}.ts`, import.meta.url), 'utf8'),
+  ]));
+}
+
+test('shared core stays pure and within the specified source budgets', () => {
+  assertSharedCore(readSharedCore());
+});
+
+test('fixed shared budgets reject frozen 181-line, 86-line and 1071-total fixtures', () => {
+  const frozenLines = (count) => '// frozen budget fixture\n'.repeat(count - 1);
+  const sources = readSharedCore();
+  assert.throws(() => assertSharedCore({ ...sources, 'writing-craft': frozenLines(181) }), /writing-craft: 181 > 180/);
+  assert.throws(() => assertSharedCore({ ...sources, index: frozenLines(86) }), /index: 86 > 85/);
+  // Every file is within its fixed capacity; only the fixed aggregate limit is exceeded.
+  const totalFixture = Object.fromEntries(Object.entries({
+    common: 50, generation: 80, drafts: 160, writing: 160, entities: 156,
+    'story-preparation': 200, 'writing-craft': 180, index: 85,
+  }).map(([name, count]) => [name, frozenLines(count)]));
+  assert.throws(() => assertSharedCore(totalFixture), /shared core total: 1071/);
 });
 
 // Literal expectations from the approved asset contract, independent of the registry.

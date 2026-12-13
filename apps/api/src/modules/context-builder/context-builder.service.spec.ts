@@ -14,8 +14,17 @@ import { ChaptersService } from '../chapters/chapters.service';
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import { ProjectsService } from '../projects/projects.service';
 import { storyEntityRegistry } from '@ai-novel/shared-types';
+import { ANTI_AI_CLICHE_RULES } from '../prompts/writing-craft.rules';
 
 type AnyRecord = Record<string, any>;
+
+test('Q3-1 anti-AI rules are a frozen static list of concrete phrase and writing prohibitions', () => {
+  assert.equal(ANTI_AI_CLICHE_RULES.length, 9);
+  assert.equal(Object.isFrozen(ANTI_AI_CLICHE_RULES), true);
+  const rules = ANTI_AI_CLICHE_RULES.join('\n');
+  for (const phrase of ['眼中闪过一丝不易察觉的', '空气仿佛凝固', '深吸一口气', '嘴角勾起一抹弧度',
+    '心中涌起一股莫名的', '鸡汤总结', '旁白替动作', '形容词', '信息边界']) assert.ok(rules.includes(phrase));
+});
 
 function createPrismaStub() {
   const now = new Date('2026-11-27T00:00:00.000Z');
@@ -224,6 +233,66 @@ const writingRelationshipCases = [
   { purpose: 'generate_scene_plan', sceneId: 'scene-2' },
   { purpose: 'generate_scene', sceneId: 'scene-2' },
 ] as const;
+
+for (const dto of writingRelationshipCases) {
+  test(`Q3-1 ${dto.purpose} defaults, disabling and same-ID craft edits match cold context and snapshots`, async () => {
+    const { prisma, data } = createPrismaStub();
+    const builder = new ContextBuilderService(prisma as any);
+    const defaults = { styleExemplars: [], forbiddenPhrases: [], antiAiClicheEnabled: true, stylePreset: 'none' };
+    const initial = await builder.preview('project-1', dto);
+    assert.deepEqual(initial.payload.writingCraft, defaults);
+    (initial.payload.writingCraft.forbiddenPhrases as string[]).push('调用方污染');
+    assert.deepEqual((await builder.preview('project-1', dto)).payload.writingCraft, defaults);
+    const raw: AnyRecord = { antiAiClicheEnabled: false };
+    data.projects[0].metadata = { unrelated: '不应进入上下文', writingCraft: raw };
+    const current = async (expected: AnyRecord | undefined) => {
+      const hot = await builder.preview('project-1', dto);
+      const cold = await new ContextBuilderService(prisma as any).preview('project-1', dto);
+      assert.deepEqual(hot, cold);
+      assert.deepEqual(hot.payload.writingCraft, expected);
+      assert.equal(Object.hasOwn(hot.payload, 'writingCraft'), expected !== undefined);
+      assert.equal(hot.sourceRefs.some((ref) => ref.type === 'writing_craft'), false);
+      const snapshot = await builder.createSnapshot('project-1', dto);
+      assert.deepEqual(snapshot.payload, cold.payload);
+      assert.deepEqual(snapshot.sourceRefs, cold.sourceRefs);
+    };
+    await current(undefined);
+    Object.assign(raw, { styleExemplars: [{ id: 'same-id', title: '雨', excerpt: '旧雨' }] });
+    await current({ ...defaults, antiAiClicheEnabled: false, styleExemplars: raw.styleExemplars });
+    raw.styleExemplars[0].excerpt = '新雨';
+    await current({ ...defaults, antiAiClicheEnabled: false, styleExemplars: raw.styleExemplars });
+    raw.forbiddenPhrases = ['禁词'];
+    await current({ ...defaults, ...raw });
+    raw.stylePreset = 'dialogue_driven';
+    await current({ ...defaults, ...raw });
+    raw.narrativeDirectives = '多用对白';
+    await current({ ...defaults, ...raw });
+    Object.assign(raw, { styleExemplars: [], forbiddenPhrases: [], stylePreset: 'none', narrativeDirectives: ' \n ' });
+    await current(undefined);
+    delete data.projects[0].metadata;
+    await current(defaults);
+  });
+}
+
+test('Q3-1 non-writing purposes never inject craft or react to project craft edits', async () => {
+  const cases = [
+    { purpose: 'generate_project_profile' }, { purpose: 'generate_volume' },
+    { purpose: 'generate_characters' }, { purpose: 'generate_locations' },
+    { purpose: 'summarize_scene', sceneId: 'scene-2' }, { purpose: 'summarize_chapter', chapterId: 'chapter-1' },
+    ...['generate_factions', 'generate_species', 'generate_world_rules', 'generate_abilities', 'generate_story_items'].map((purpose) => ({ purpose })),
+  ];
+  for (const dto of cases) {
+    const { prisma, data } = createPrismaStub();
+    data.sceneVersions.push({ id: 'v2', projectId: 'project-1', chapterId: 'chapter-1', sceneId: 'scene-2', content: '已激活正文', deletedAt: null });
+    data.scenes[1].currentVersionId = 'v2';
+    const builder = new ContextBuilderService(prisma as any);
+    const before = await builder.preview('project-1', dto as any);
+    data.projects[0].metadata = { writingCraft: { stylePreset: 'fast_webnovel', forbiddenPhrases: ['禁'] } };
+    const after = await builder.preview('project-1', dto as any);
+    assert.equal(Object.hasOwn(after.payload, 'writingCraft'), false);
+    assert.deepEqual(after, before, dto.purpose);
+  }
+});
 
 for (const dto of writingRelationshipCases) {
   test(`Q2-1 ${dto.purpose} uses known entity IDs, readable relationships and complete refs`, async () => {
@@ -773,6 +842,12 @@ test('all planning, story and writing paths preserve complete ordered outputs', 
     data.scenes[1].currentVersionId = 'v2';
     const builder = new ContextBuilderService(prisma as any);
     const result = await builder.preview('project-1', { ...dto, selectedDraftIds: ['draft-1'], userGuidance: '指导' } as any);
+    // Compare the entire legacy context unchanged after removing the approved additive contract.
+    if (writingRelationshipCases.some((writing) => writing.purpose === dto.purpose)) {
+      assert.deepEqual(result.payload.writingCraft, { styleExemplars: [], forbiddenPhrases: [], antiAiClicheEnabled: true, stylePreset: 'none' });
+      delete result.payload.writingCraft;
+      result.tokenEstimate = Math.ceil(JSON.stringify(result.payload).length / 4);
+    }
     fingerprints.push(createHash('sha256').update(JSON.stringify(result)).digest('hex'));
   }
   assert.deepEqual(fingerprints, expected);
