@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test, { afterEach, mock } from 'node:test';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from './queryTestUtils';
 import React from 'react';
+import { onlineManager } from '@tanstack/react-query';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { storyEntityRegistry } from '@ai-novel/shared-types';
@@ -688,6 +689,122 @@ for (const kind of completionKinds) {
     assert.ok(events.lastIndexOf('profile-refresh') < events.indexOf('counts'));
   });
 }
+
+for (const pauseAt of ['apply', 'records'] as const) {
+  test(`offline at ${pauseAt} response retains adopted review until actual records and profile synchronization`, async () => {
+    const { row, draft } = completionFixture('species');
+    const wasOnline = onlineManager.isOnline();
+    const events: string[] = [];
+    let applied = false;
+    let paused = false;
+    let failProfile = false;
+    const counts = mock.fn(async () => { events.push('counts'); });
+    const offline = () => {
+      paused = true;
+      window.dispatchEvent(new window.Event('offline'));
+    };
+    try {
+      window.dispatchEvent(new window.Event('online'));
+      mock.method(globalThis, 'fetch', async (input, init) => {
+        const path = String(input);
+        if (path.includes('/ai-drafts?')) return jsonReply(applied ? [] : [draft]);
+        if (path.endsWith('/apply')) {
+          applied = true; events.push('apply');
+          if (pauseAt === 'apply') offline();
+          return jsonReply({ ...draft, status: 'applied' });
+        }
+        if (init?.method === 'PATCH' && path.includes('/ai-drafts/')) {
+          events.push('save'); return jsonReply(draft);
+        }
+        if (path.endsWith('/species')) {
+          if (applied) {
+            events.push('records');
+            if (pauseAt === 'records' && !paused) offline();
+          }
+          return jsonReply([row]);
+        }
+        if (path.endsWith('/profile')) {
+          if (applied) {
+            events.push('profile');
+            if (failProfile) return jsonReply({ message: 'profile unavailable' }, 500);
+          }
+          return jsonReply({ species: applied ? { ...row, summary: '同步后的资料', updatedAt: 'synchronized' } : row });
+        }
+        return jsonReply([]);
+      });
+      render(<EntityModule projectId="novel" config={moduleConfigs.species} onRecordsChanged={counts} />);
+      fireEvent.click(await screen.findByRole('button', { name: '查看待审补全' }));
+      const panel = screen.getByRole('region', { name: '物种缺失字段补全' });
+      fireEvent.click(within(panel).getByRole('button', { name: '落墨采用补全' }));
+      await waitFor(() => assert.ok(paused));
+      assert.equal(onlineManager.isOnline(), false);
+      await within(panel).findByRole('alert');
+      assert.equal(counts.mock.callCount(), 0);
+      assert.equal(events.filter(event => event === 'profile').length, 0);
+      assert.ok(within(panel).getByRole('button', { name: '重试资料同步' }));
+      assert.equal(within(panel).queryByRole('button', { name: '落墨采用补全' }), null);
+      fireEvent.click(within(panel).getByRole('button', { name: '重试资料同步' }));
+      await waitFor(() => assert.equal(within(panel).getByRole('button', { name: '重试资料同步' }).getAttribute('aria-disabled'), 'false'));
+      assert.equal(counts.mock.callCount(), 0);
+      assert.equal(events.filter(event => event === 'profile').length, 0);
+      // A failed real profile read after reconnect is also a synchronization failure.
+      failProfile = true;
+      window.dispatchEvent(new window.Event('online'));
+      fireEvent.click(within(panel).getByRole('button', { name: '重试资料同步' }));
+      await waitFor(() => assert.ok(events.includes('profile')));
+      await waitFor(() => assert.equal(within(panel).getByRole('button', { name: '重试资料同步' }).getAttribute('aria-disabled'), 'false'));
+      assert.equal(counts.mock.callCount(), 0);
+      failProfile = false;
+      fireEvent.click(within(panel).getByRole('button', { name: '重试资料同步' }));
+      await waitFor(() => assert.ok(!screen.queryByRole('region', { name: '物种缺失字段补全' })));
+      assert.equal(events.filter(event => event === 'save').length, 1);
+      assert.equal(events.filter(event => event === 'apply').length, 1);
+      assert.equal(counts.mock.callCount(), 1);
+      assert.ok(events.lastIndexOf('records') < events.lastIndexOf('profile'));
+      assert.ok(events.lastIndexOf('profile') < events.indexOf('counts'));
+    } finally {
+      cleanup();
+      window.dispatchEvent(new window.Event('online'));
+      onlineManager.setOnline(wasOnline);
+    }
+  });
+}
+
+test('completion synchronization finishing after owner switch cannot refresh the old profile or close the new draft', async () => {
+  const { row, draft } = completionFixture('species');
+  const records = deferred<Response>();
+  const events: string[] = [];
+  let applied = false;
+  const counts = mock.fn();
+  mock.method(globalThis, 'fetch', async (input, init) => {
+    const path = String(input);
+    const nextOwner = path.includes('/next-novel/');
+    if (path.includes('/ai-drafts?')) return jsonReply([{ ...draft, projectId: nextOwner ? 'next-novel' : 'novel' }]);
+    if (path.endsWith('/apply')) { applied = true; return jsonReply({ ...draft, status: 'applied' }); }
+    if (init?.method === 'PATCH') return jsonReply(draft);
+    if (path.endsWith('/profile')) {
+      if (applied && !nextOwner) events.push('old-profile');
+      return jsonReply({ species: row });
+    }
+    if (path.endsWith('/species')) {
+      if (applied && !nextOwner) { events.push('old-records'); return records.promise; }
+      return jsonReply([row]);
+    }
+    return jsonReply([]);
+  });
+  const view = render(<EntityModule projectId="novel" config={moduleConfigs.species} onRecordsChanged={counts} />);
+  fireEvent.click(await screen.findByRole('button', { name: '查看待审补全' }));
+  fireEvent.click(screen.getByRole('button', { name: '落墨采用补全' }));
+  await waitFor(() => assert.ok(events.includes('old-records')));
+  view.rerender(<EntityModule projectId="next-novel" config={moduleConfigs.species} onRecordsChanged={counts} />);
+  fireEvent.click(await screen.findByRole('button', { name: '查看待审补全' }));
+  const input = screen.getByRole('textbox', { name: '概述补全建议' }) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '新项目作者内容' } });
+  await act(async () => records.resolve(jsonReply([row])));
+  assert.equal(events.includes('old-profile'), false);
+  assert.equal(counts.mock.callCount(), 0);
+  assert.equal(input.value, '新项目作者内容');
+});
 
 test('StrictMode completion textareas remeasure real nodes after width and content changes and clean up', async () => {
   const { row, draft } = completionFixture('world_rules');

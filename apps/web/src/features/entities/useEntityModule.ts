@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { queryKeys } from '../../shared/query/keys';
 import { confirmUnsavedNavigation } from '../../shared/hooks/unsavedChangesRegistry';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard';
@@ -119,11 +119,21 @@ export function useEntityModule({ projectId, kind, loadRecords, loadProfile, sav
     const assertOwner = () => {
       if (currentScope.current !== scope || currentId.current !== ownerId) throw new Error('档案已切换');
     };
+    const read = async (queryKey: QueryKey) => {
+      const before = client.getQueryState(queryKey)?.dataUpdateCount ?? 0;
+      await client.invalidateQueries({ queryKey, exact: true }, { throwOnError: true });
+      assertOwner();
+      const result = client.getQueryState(queryKey);
+      // A paused refetch resolves invalidation without executing its query.
+      // Success must come from this read, even when its data is unchanged.
+      if (!result || result.fetchStatus !== 'idle' || result.status !== 'success'
+        || result.isInvalidated || result.dataUpdateCount <= before) {
+        throw new Error('资料同步尚未完成，请联网后重试。');
+      }
+    };
     assertOwner();
-    await client.invalidateQueries({ queryKey: recordsKey, exact: true }, { throwOnError: true });
-    assertOwner();
-    await client.invalidateQueries({ queryKey: profileKey, exact: true }, { throwOnError: true });
-    assertOwner();
+    await read(recordsKey);
+    await read(profileKey);
   }, [client, profileKey, recordsKey, scope, selectedId]);
   useEffect(() => {
     if (activeScope !== scope || !recordsQuery.data || localDraft) return;
