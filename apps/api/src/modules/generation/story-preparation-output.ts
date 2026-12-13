@@ -17,9 +17,10 @@ function identityNames(item: RecordValue): string[] {
   if (!Array.isArray(item.aliases) || item.aliases.some((alias: unknown) => typeof alias !== 'string')) throw new BadRequestException('aliases must be a string array');
   return [...new Set([required(item.name, 'name'), ...item.aliases.map((alias: string) => alias.trim()).filter(Boolean)])];
 }
-function assertEvidence(item: RecordValue, source: string) {
-  const evidence = required(item.evidence, '原文证据');
-  if (!source.includes(evidence) || ![item.name, ...(item.aliases ?? [])].some((name: string) => evidence.includes(name))) throw new BadRequestException('原文证据无法对应来源和姓名');
+function assertEvidence(rawEvidence: unknown, identities: string[], source: string): string {
+  const evidence = required(rawEvidence, '原文证据');
+  if (!source.includes(evidence) || !identities.some((name) => name.length > 0 && evidence.includes(name))) throw new BadRequestException('原文证据无法对应来源和姓名');
+  return evidence;
 }
 function sourceText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -54,11 +55,11 @@ export function parseStoryPreparationOutput(text: string, context: RecordValue):
       keys.add(key);
       identities.forEach((name) => names.add(name));
       if (!characterRoleOptions.some((option) => option.value === item.roleType)) throw new BadRequestException('故事定位无效');
-      assertEvidence(item, source);
+      const evidence = assertEvidence(item.evidence, identities, source);
       const existing = (directory.characters ?? []).filter((entity: RecordValue) => [entity.name, ...(entity.aliases ?? [])].some((name: string) => identities.includes(name)));
       if (existing.length > 1) throw new BadRequestException('角色姓名与多个已有档案冲突');
       const pending = (context.pendingCharacters ?? []).find((draft: RecordValue) => [draft.payload.name, ...(draft.payload.aliases ?? [])].some((name: string) => identities.includes(name)));
-      return { key, name: identities[0], aliases: identities.slice(1), roleType: item.roleType, evidence: item.evidence,
+      return { key, name: identities[0], aliases: identities.slice(1), roleType: item.roleType, evidence,
         ...(existing[0] ? { existingCharacterId: existing[0].id } : {}),
         ...(pending ? { pendingDraftId: pending.id } : {}) };
     });
@@ -128,6 +129,7 @@ export function parseStoryPreparationOutput(text: string, context: RecordValue):
     const issues = storyFieldIssues(payload, completionTarget ? fields.filter((field) => allowed.includes(field.key)) : fields);
     if (issues.length) throw new BadRequestException(issues.join('；'));
     let key: string | undefined;
+    let extractEvidence: string | undefined;
     if (!completionTarget) {
       const names = identityNames(payload);
       if (names.some((name) => identities.has(name))) throw new BadRequestException('生成结果存在重名或别名身份冲突');
@@ -144,7 +146,7 @@ export function parseStoryPreparationOutput(text: string, context: RecordValue):
         payload.key = key;
         if (item.castKey) payload.castKey = item.castKey;
       }
-      if (mode === 'extract') assertEvidence(item, sourceText(context.sourceMaterial.content));
+      if (mode === 'extract') extractEvidence = assertEvidence(item.evidence, names, sourceText(context.sourceMaterial.content));
     }
     const feedbackIdentity = (context.identityRequirements ?? []).find((identity: RecordValue) => identity.key === key);
     if (feedbackIdentity) {
@@ -159,7 +161,7 @@ export function parseStoryPreparationOutput(text: string, context: RecordValue):
         ...(mode === 'prepare' && item.castKey ? { requiredIdentity: { name: payload.name, aliases: payload.aliases, roleType: payload.roleType, castKey: item.castKey } } : {}),
         ...(feedbackIdentity ? { requiredIdentity: { name: feedbackIdentity.name, aliases: feedbackIdentity.aliases, roleType: feedbackIdentity.roleType, castKey: feedbackIdentity.castKey } } : {}),
         ...(completionTarget ? { targetId: item.targetId, baselineUpdatedAt: completionTarget.baselineUpdatedAt, fieldKeys: allowed } : {}),
-        ...(mode === 'extract' ? { evidence: item.evidence, sourceMaterial: Object.fromEntries(Object.entries(context.sourceMaterial).filter(([key]) => key !== 'content')) as Prisma.InputJsonObject } : {}) },
+        ...(mode === 'extract' ? { evidence: extractEvidence, sourceMaterial: Object.fromEntries(Object.entries(context.sourceMaterial).filter(([key]) => key !== 'content')) as Prisma.InputJsonObject } : {}) },
     };
   });
   if ((context.identityRequirements ?? []).some((identity: RecordValue) => !keys.has(identity.key))) throw new BadRequestException('调整遗漏故事已有角色身份');
@@ -188,23 +190,24 @@ export function parseStoryPreparationOutput(text: string, context: RecordValue):
         label: required(item.label, '具体关系'), description: required(item.description, '关系说明'), direction,
         ...(item.importance !== undefined ? { importance: item.importance } : {}) };
       if (item.importance !== undefined && (!Number.isInteger(item.importance) || item.importance < 0 || item.importance > 10)) throw new BadRequestException('importance must be an integer between 0 and 10');
+      let relationshipEvidence: string | undefined;
       if (mode === 'extract') {
-        const evidence = required(item.evidence, '关系原文证据');
+        relationshipEvidence = required(item.evidence, '关系原文证据');
         const directoryCharacters = directory.characters ?? [];
         const endpointNames = (endpoint: string) => {
           const entity = outputs.find((entry) => entry.payload.key === endpoint)?.payload
             ?? directoryCharacters.find((entry: RecordValue) => entry.id === endpoint);
           return entity ? [entity.name, ...(entity.aliases ?? [])] : [];
         };
-        if (!sourceText(context.sourceMaterial.content).includes(evidence)
-          || ![item.sourceKey, item.targetKey].every((endpoint) => endpointNames(endpoint).some((name: string) => evidence.includes(name)))) {
+        if (!sourceText(context.sourceMaterial.content).includes(relationshipEvidence)
+          || ![item.sourceKey, item.targetKey].every((endpoint) => endpointNames(endpoint).some((name: string) => relationshipEvidence!.includes(name)))) {
           throw new BadRequestException('关系原文证据无法对应来源与两端人物');
         }
       }
       outputs.push({ payload, textPreview: payload.label, metadata: { ...metadata, kind: 'relationships',
         ...(mode === 'extract' ? {
           sourceMaterial: Object.fromEntries(Object.entries(context.sourceMaterial).filter(([key]) => key !== 'content')) as Prisma.InputJsonObject,
-          evidence: item.evidence,
+          evidence: relationshipEvidence,
         } : {}) } });
     }
   }

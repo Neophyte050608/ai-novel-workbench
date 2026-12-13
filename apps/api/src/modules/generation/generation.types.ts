@@ -52,6 +52,7 @@ export type GenerationOutputScope = {
   chapterId?: string;
   sceneId?: string;
   sourceDraftId?: string;
+  sourceDrafts?: { id: string; targetType?: string }[];
 };
 
 type DraftOutputRule = {
@@ -96,13 +97,20 @@ export const GENERATION_OUTPUT_RULES: Record<GenerationTaskType, DraftOutputRule
 export function generationDraftRecords(type: GenerationTaskType, scope: GenerationOutputScope, output: GenerationDraftOutput | GenerationDraftOutput[]) {
   const rule = GENERATION_OUTPUT_RULES[type];
   const outputs = rule.array ? output as GenerationDraftOutput[] : [output as GenerationDraftOutput];
-  return outputs.map((entry): DraftOutputRecordInput => ({
-    targetType: typeof rule.targetType === 'function' ? rule.targetType(entry) : rule.targetType,
-    targetId: rule.targetId(scope, entry),
-    draftType: typeof rule.draftType === 'function' ? rule.draftType(scope) : rule.draftType,
-    payload: entry.payload,
-    textPreview: entry.textPreview,
-    ...(rule.previous ? { previousDraftId: scope.sourceDraftId ?? null } : {}),
-    metadata: rule.round ? { ...entry.metadata, roundId: scope.taskId } : entry.metadata,
-  }));
+  const hasTypedSources = Boolean(scope.sourceDrafts?.some((source) => typeof source.targetType === 'string'));
+  return outputs.map((entry): DraftOutputRecordInput => {
+    const targetType = typeof rule.targetType === 'function' ? rule.targetType(entry) : rule.targetType;
+    const previousDraftId = hasTypedSources
+      ? (scope.sourceDrafts?.find((source) => source.targetType === targetType)?.id ?? null)
+      : (scope.sourceDraftId ?? null);
+    return {
+      targetType,
+      targetId: rule.targetId(scope, entry),
+      draftType: typeof rule.draftType === 'function' ? rule.draftType(scope) : rule.draftType,
+      payload: entry.payload,
+      textPreview: entry.textPreview,
+      ...(rule.previous ? { previousDraftId } : {}),
+      metadata: rule.round ? { ...entry.metadata, roundId: scope.taskId } : entry.metadata,
+    };
+  });
 }

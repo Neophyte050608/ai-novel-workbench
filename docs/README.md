@@ -7,8 +7,10 @@
 | 你想了解什么 | 直达文档 |
 | --- | --- |
 | 当前阶段与活跃计划总览 | [开发任务与里程碑总览](development/task-breakdown.md) |
-| 正在进行的创作闭环收口（Track A/B/C） | [创作闭环收口计划（2026-12-13）](development/closure-tasks-plan-2026-12-13.md) |
+| 已完成的创作闭环收口（Track A/B/C） | [创作闭环收口计划（2026-12-13）](development/closure-tasks-plan-2026-12-13.md) |
+| 主流程写作质量与共创升级（M2.5 · Track Q1～Q4） | [主流程写作质量与共创升级计划（2026-12-13）](development/writing-quality-plan-2026-12-13.md) |
 | 下一阶段 M3 长期记忆与连贯性 | [M3 记忆开发计划（2026-12-13）](development/novel-memory-plan-2026-12-13.md) · [Novel Memory 规格](modules/novel-memory.md) |
+| M4 独立 AI 审稿官与连续性审查 | [M4 连续性审查与 AI 审稿官计划（2026-12-13）](development/continuity-critic-plan-2026-12-13.md) |
 | 系统分层与核心创作/生成链路 | [架构总览](architecture/overview.md) · [创作主流程](architecture/novel-writing-flow.md) · [生成链路](architecture/generation-flow.md) · [Context Builder](architecture/context-builder.md) |
 | 数据库模型与迁移规范 | [Schema 总览](database/schema-overview.md) · [迁移记录](database/migrations/README.md) |
 | 交互原则、UI 与实体 API 规范 | [交互原则](development/interaction-principles.md) · [UI 规范](development/ui-guidelines.md) · [实体 API 原则](development/entity-api-principles.md) |

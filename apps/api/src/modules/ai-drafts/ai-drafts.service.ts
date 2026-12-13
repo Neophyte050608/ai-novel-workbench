@@ -11,7 +11,7 @@ import { buildProjectProfileProjectUpdatePayload, sanitizeProjectProfilePayload 
 import { fields, validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { lockChapter, lockChapterPlan, lockDraft, lockProject, lockScene } from '../../infrastructure/prisma/row-lock';
 import { GenerationReferencesService } from '../generation-references/generation-references.service';
-import { sceneTaskTargets, type GenerationOutput, type SceneTaskType } from '../generation-references/generation.contracts';
+import { sceneTaskTargets, standardGenerationTaskTypes, type GenerationOutput, type SceneTaskType } from '../generation-references/generation.contracts';
 import { ProjectsService } from '../projects/projects.service';
 import { CreateProjectDto } from '../projects/dto/create-project.dto';
 import { characterRoleOptions, storyEntitySpecByTargetType, storyFieldIssues } from '@ai-novel/shared-types';
@@ -174,7 +174,7 @@ export class AiDraftsService {
     if (sourceTaskId) {
       const task = await this.generationReferences.findTask(projectId, sourceTaskId);
       if (!task) throw new BadRequestException(`sourceTaskId ${sourceTaskId} does not belong to project ${projectId}`);
-      if (task.sceneId || task.inputFrozenAt || task.type === 'generateProjectProfile') throw new BadRequestException('standard generated drafts must be created by generation completion');
+      if (task.sceneId || task.inputFrozenAt || (standardGenerationTaskTypes as readonly string[]).includes(task.type)) throw new BadRequestException('standard generated drafts must be created by generation completion');
     }
 
     return this.prisma.generatedDraft.create({
@@ -904,7 +904,9 @@ export class AiDraftsService {
   private async ensureChapterBoundary(client: TxClient, projectId: string, chapterId: string | null, label: string) {
     const id = requiredTrimmed(chapterId, label);
     try {
-      return await this.chaptersService.withClient(client).getChapter(projectId, id);
+      const chapter = await this.chaptersService.withClient(client).getChapter(projectId, id);
+      if (chapter.status === 'archived') throw new BadRequestException('target_unavailable');
+      return chapter;
     } catch (error) {
       if (error instanceof NotFoundException) throw new BadRequestException(`${label} ${id} does not belong to project ${projectId}`);
       throw error;
@@ -915,6 +917,7 @@ export class AiDraftsService {
     const id = requiredTrimmed(sceneId, label);
     const scene = await this.scenesService.withClient(client).getHistoricalScene(projectId, id);
     if (!scene || scene.deletedAt) throw new BadRequestException(`${label} ${id} does not belong to project ${projectId}`);
+    if (scene.canonStatus === 'archived') throw new BadRequestException('target_unavailable');
     await this.ensureChapterBoundary(client, projectId, scene.chapterId, `${label} chapterId`);
     return scene;
   }

@@ -74,7 +74,7 @@ export class PlanningGenerationService {
   private runPlanningTask(task: PlanningTask, projectId: string, dto: PlanningInput, streaming: boolean | 'preview') {
     const spec = planningTasks[task];
     validateCommonGenerationInput(dto, {
-      sourceDraftId: 'string', previousChapterCount: 'integer', requestKey: 'string',
+      sourceDraftId: 'string', previousChapterCount: 'integer',
       ...(task === 'chapterPlan' ? { planId: 'string' } : { count: 'integer' }),
       ...(task === 'chapterPlans' ? { volumeId: 'string' } : {}),
     }, { strict: false, feedbackSource: true });

@@ -38,6 +38,25 @@ function createPrismaStub() {
       if (key === 'OR' && Array.isArray(value)) {
         return value.some((item) => matches(row, item));
       }
+      if (key === 'character' && value && typeof value === 'object') {
+        const target = characters.find((item) => item.id === row.characterId);
+        return Boolean(target && matches(target, value));
+      }
+      if (key === 'worldRule' && value && typeof value === 'object') {
+        const target = worldRules.find((item) => item.id === row.worldRuleId);
+        return Boolean(target && matches(target, value));
+      }
+      if (key === 'sourceFaction' && value && typeof value === 'object') {
+        const target = factions.find((item) => item.id === row.sourceFactionId);
+        return Boolean(target && matches(target, value));
+      }
+      if (key === 'targetFaction' && value && typeof value === 'object') {
+        const target = factions.find((item) => item.id === row.targetFactionId);
+        return Boolean(target && matches(target, value));
+      }
+      if (key === 'location' && value && typeof value === 'object') {
+        return true;
+      }
       return matchesValue(row[key], value);
     });
 
@@ -79,6 +98,16 @@ function createPrismaStub() {
       if (!row) throw new Error(`${prefix} not found`);
       Object.assign(row, data, { updatedAt: new Date() });
       return row;
+    },
+    updateMany: async ({ where, data }: AnyRecord) => {
+      let count = 0;
+      for (const row of rows) {
+        if (matches(row, where)) {
+          Object.assign(row, data, { updatedAt: new Date() });
+          count++;
+        }
+      }
+      return { count };
     },
     delete: async ({ where }: AnyRecord) => {
       const index = rows.findIndex((item) => matches(item, where));

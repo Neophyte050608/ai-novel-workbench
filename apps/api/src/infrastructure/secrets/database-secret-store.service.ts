@@ -7,6 +7,7 @@ import { SecretStore } from './secret-store.interface';
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_BYTES = 12;
+const AUTH_TAG_BYTES = 16;
 
 type SecretCredentialClient = Pick<PrismaService | Prisma.TransactionClient, 'secretCredential'>;
 
@@ -96,8 +97,16 @@ export class DatabaseSecretStore implements SecretStore {
   }
 
   private decrypt(value: { encryptedValue: string; iv: string; authTag: string }) {
-    const decipher = createDecipheriv(ALGORITHM, this.masterKey.getKey(), Buffer.from(value.iv, 'base64'));
-    decipher.setAuthTag(Buffer.from(value.authTag, 'base64'));
+    const iv = Buffer.from(value.iv, 'base64');
+    const authTag = Buffer.from(value.authTag, 'base64');
+    if (iv.length !== IV_BYTES) {
+      throw new Error('Secret credential has invalid IV length');
+    }
+    if (authTag.length !== AUTH_TAG_BYTES) {
+      throw new Error('Secret credential has invalid auth tag length');
+    }
+    const decipher = createDecipheriv(ALGORITHM, this.masterKey.getKey(), iv, { authTagLength: AUTH_TAG_BYTES });
+    decipher.setAuthTag(authTag);
 
     return Buffer.concat([
       decipher.update(Buffer.from(value.encryptedValue, 'base64')),

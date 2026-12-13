@@ -255,6 +255,6 @@ export class SceneWritingGenerationService {
       taskType: task === 'chapterVersion' ? chapterModes[mode] : spec.taskType,
       intent: spec.intent, chapterId, sceneId, maxTokens, messages: spec.messages(payload),
       parse: (text) => task === 'sceneRecap' ? parseSceneRecapOutput(text, payload, scope) : spec.parse(text, payload),
-    }, temperature, sources.map((source) => ({ id: source.id, updatedAt: source.updatedAt, supersede: true })));
+    }, temperature, sources.map((source) => ({ id: source.id, updatedAt: source.updatedAt, targetType: source.targetType, supersede: true })));
   }
 }

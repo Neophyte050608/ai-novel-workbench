@@ -94,7 +94,7 @@ test('child writes validate before sequential ownership checks and keep State/Ru
     events.push('write');
     return data;
   } }, { chapterId: ' chapter ', stage: ' earlier ', orderIndex: 0 }, { projectId: 'p', characterId: 'c' }, 'characterState', checks);
-  assert.deepEqual(state, { chapterId: ' chapter ', stage: 'earlier', orderIndex: 0, projectId: 'p', characterId: 'c' });
+  assert.deepEqual(state, { chapterId: 'chapter', stage: 'earlier', orderIndex: 0, projectId: 'p', characterId: 'c' });
   assert.deepEqual(events, ['parent', 'relation', 'write']);
   const rule = await updateChild({ async update(args) {
     events.push('update');

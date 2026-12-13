@@ -10,8 +10,13 @@ function createPrismaStub() {
   const rules: AnyRecord[] = [];
   const worldRules: AnyRecord[] = [{ id: 'rule-1', projectId: 'project-1', deletedAt: null }];
   let idCounter = 1;
-  const matches = (row: AnyRecord, where: AnyRecord) => Object.entries(where).every(([key, value]) =>
-    value && typeof value === 'object' && 'in' in value ? value.in.includes(row[key]) : row[key] === value);
+  const matches = (row: AnyRecord, where: AnyRecord): boolean => Object.entries(where).every(([key, value]) => {
+    if (key === 'worldRule' && value && typeof value === 'object') {
+      const target = worldRules.find((item) => item.id === row.worldRuleId);
+      return Boolean(target && matches(target, value));
+    }
+    return value && typeof value === 'object' && 'in' in value ? value.in.includes(row[key]) : row[key] === value;
+  });
   const orderRows = (rows: AnyRecord[], orderBy?: AnyRecord | AnyRecord[]) => !orderBy ? rows : [...rows].sort((a, b) => { for (const order of (Array.isArray(orderBy) ? orderBy : [orderBy])) { const [field, direction] = Object.entries(order)[0] as [string, 'asc' | 'desc']; const av = a[field] instanceof Date ? a[field].getTime() : a[field]; const bv = b[field] instanceof Date ? b[field].getTime() : b[field]; if (av !== bv) return (av > bv ? 1 : -1) * (direction === 'desc' ? -1 : 1); } return 0; });
   const makeModel = (rows: AnyRecord[], prefix: string) => ({
     findFirst: async (args: AnyRecord) => {

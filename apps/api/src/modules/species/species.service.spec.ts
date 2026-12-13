@@ -16,6 +16,10 @@ function createPrismaStub() {
 
   const matches = (row: AnyRecord, where: AnyRecord): boolean =>
     Object.entries(where).every(([key, value]) => {
+      if (key === 'worldRule' && value && typeof value === 'object') {
+        const target = worldRules.find((item) => item.id === row.worldRuleId);
+        return Boolean(target && matches(target, value));
+      }
       if (value && typeof value === 'object' && 'in' in value) {
         return value.in.includes(row[key]);
       }
@@ -59,6 +63,16 @@ function createPrismaStub() {
       if (!row) throw new Error(`${prefix} not found`);
       Object.assign(row, data, { updatedAt: new Date() });
       return row;
+    },
+    updateMany: async ({ where, data }: AnyRecord) => {
+      let count = 0;
+      for (const row of rows) {
+        if (matches(row, where)) {
+          Object.assign(row, data, { updatedAt: new Date() });
+          count++;
+        }
+      }
+      return { count };
     },
     delete: async ({ where }: AnyRecord) => {
       const index = rows.findIndex((item) => matches(item, where));

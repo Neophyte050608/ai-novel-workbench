@@ -6,7 +6,7 @@ import { ScenesService } from '../scenes/scenes.service';
 import { ChaptersService } from '../chapters/chapters.service';
 import { LlmProviderReferenceService } from '../llm-provider/llm-provider-reference.service';
 import { PlanningService } from '../planning/planning.service';
-import { chapterTaskTargets, planningTaskTargets, sceneRecapTaskTargets, sceneTaskTargets, storyEntityTaskTargets, type ChapterTaskType, type PlanningTaskType, type SceneTaskType } from './generation.contracts';
+import { chapterTaskTargets, planningTaskTargets, sceneRecapTaskTargets, sceneTaskTargets, standardGenerationTaskTypes, storyEntityTaskTargets, type ChapterTaskType, type PlanningTaskType, type SceneTaskType } from './generation.contracts';
 
 @Injectable()
 export class GenerationReferencesService {
@@ -101,19 +101,7 @@ export class GenerationReferencesService {
       return;
     }
     const task = await this.task(projectId, draft.sourceTaskId);
-    if (!task.inputFrozenAt && !draft.sourceAttemptId && ![
-      'generateProjectProfile',
-      'generateStoryEntities',
-      'generateVolumes',
-      'generateChapterPlans',
-      'generateChapterPlan',
-      'generateChapterScenes',
-      'generateChapter',
-      'polishChapter',
-      'rewriteChapter',
-      'summarizeChapter',
-      'summarizeScene',
-    ].includes(task.type)) return;
+    if (!task.inputFrozenAt && !draft.sourceAttemptId && !(standardGenerationTaskTypes as readonly string[]).includes(task.type)) return;
     if (!draft.sourceAttemptId || !Number.isInteger(draft.outputIndex) || draft.outputIndex! < 0) throw new BadRequestException('standard generation source requires attempt and output index');
     const attempt = await this.prisma.generationTaskAttempt.findFirst({ where: { id: draft.sourceAttemptId, taskId: task.id, projectId } });
     if (!attempt || attempt.status !== (completing ? 'running' : 'succeeded')) throw new BadRequestException('source attempt is invalid');
@@ -185,7 +173,11 @@ export class GenerationReferencesService {
       return;
     }
     const type = task.type as SceneTaskType;
-    if (!(type in sceneTaskTargets) || draft.targetType !== sceneTaskTargets[type] || draft.targetId !== task.sceneId) throw new BadRequestException('draft target does not match generation task');
+    if (!(type in sceneTaskTargets) || !task.inputFrozenAt || task.status !== (completing ? 'running' : 'succeeded')
+      || !task.chapterId || !task.sceneId
+      || draft.targetType !== sceneTaskTargets[type] || draft.targetId !== task.sceneId) {
+      throw new BadRequestException('draft target does not match generation task');
+    }
   }
 
   async validateStoryMaterial(projectId: string, material: Record<string, any>) {

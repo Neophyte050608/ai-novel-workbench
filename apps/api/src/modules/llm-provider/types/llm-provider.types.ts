@@ -54,6 +54,7 @@ export type LlmProviderErrorCode =
   | 'MODEL_NOT_FOUND'
   | 'RATE_LIMITED'
   | 'TIMEOUT'
+  | 'ABORTED'
   | 'NETWORK_ERROR'
   | 'PROVIDER_ERROR'
   | 'UNKNOWN';

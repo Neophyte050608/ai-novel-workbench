@@ -61,6 +61,7 @@ function createPrismaStub() {
   const now = new Date();
   const projects: AnyRecord[] = [{ id: 'project-1', deletedAt: null }, { id: 'project-2', deletedAt: null }];
   const volumes: AnyRecord[] = [];
+  const chapterPlans: AnyRecord[] = [];
   const chapters: AnyRecord[] = [
     { id: 'chapter-1', projectId: 'project-1', title: '第一章', orderIndex: 0, status: 'draft', currentVersionId: null, deletedAt: null, createdAt: now, updatedAt: now },
     { id: 'chapter-2', projectId: 'project-2', title: '他项章节', orderIndex: 0, status: 'draft', currentVersionId: null, deletedAt: null, createdAt: now, updatedAt: now },
@@ -153,6 +154,7 @@ function createPrismaStub() {
   const prisma = {
     project: makeModel(projects, 'project'),
     volume: makeModel(volumes, 'volume'),
+    chapterPlan: makeModel(chapterPlans, 'chapter-plan'),
     chapter: makeModel(chapters, 'chapter'),
     chapterVersion: makeModel(chapterVersions, 'chapter-version'),
     chapterSummary: makeModel(chapterSummaries, 'chapter-summary'),

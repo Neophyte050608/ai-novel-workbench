@@ -73,6 +73,23 @@ test('active registry exhausts thirteen task targets, metadata and return shapes
     assert.equal(generationDraftRecords('generateStoryEntities', scope, [{ ...output, metadata: { kind, targetId: 'entity' } }])[0].targetType, target);
   }
   assert.equal(generationDraftRecords('summarizeScene', scope, [{ ...output, metadata: { kind: 'scene_handoff' } }])[0].targetType, 'scene_handoff');
+  const recapRecords = generationDraftRecords(
+    'summarizeScene',
+    {
+      ...scope,
+      sourceDraftId: 'summary-old',
+      sourceDrafts: [
+        { id: 'summary-old', targetType: 'scene_summary' },
+        { id: 'handoff-old', targetType: 'scene_handoff' },
+      ],
+    },
+    [
+      { ...output, metadata: { kind: 'scene_summary' } },
+      { ...output, metadata: { kind: 'scene_handoff' } },
+    ],
+  );
+  assert.equal(recapRecords[0].previousDraftId, 'summary-old');
+  assert.equal(recapRecords[1].previousDraftId, 'handoff-old');
 });
 
 if (process.env.T07_TEST_DATABASE_URL) {

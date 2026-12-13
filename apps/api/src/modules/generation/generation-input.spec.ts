@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { generationRequestHash } from './generation-input';
+import { generationRequestHash, stableJson } from './generation-input';
 
 test('generation input hash is stable across object order and changes with actual model input', () => {
   const base = { messages: [{ role: 'user', content: '原文' }], config: { model: 'm', temperature: 0.5 } };
@@ -16,4 +16,10 @@ test('hashes of dated context snapshots survive a JSON database round trip', () 
   const base = { context: { sourceMaterial: { content: { updatedAt: new Date('2026-12-05T00:00:00Z') } } } };
   assert.equal(generationRequestHash(base), generationRequestHash(JSON.parse(JSON.stringify(base))));
   assert.notEqual(generationRequestHash(base), generationRequestHash({ context: { sourceMaterial: { content: { updatedAt: new Date('2026-12-06T00:00:00Z') } } } }));
+});
+
+test('stableJson omits undefined object properties while rejecting undefined array elements and non-finite numbers', () => {
+  assert.equal(stableJson({ a: 1, b: undefined }), stableJson({ a: 1 }));
+  assert.throws(() => stableJson([1, undefined]), /finite JSON/);
+  assert.throws(() => stableJson({ n: Number.NaN }), /finite JSON/);
 });

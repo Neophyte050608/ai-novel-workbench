@@ -44,8 +44,8 @@ function assertNonEmptyBody(dto: object | undefined) {
   if (!dto || Object.keys(dto).length === 0) throw new BadRequestException('request body cannot be empty');
 }
 
-function assertNonNegativeInteger(value: number | undefined, field: string) {
-  if (value !== undefined && (!Number.isInteger(value) || value < 0)) throw new BadRequestException(`${field} must be a non-negative integer`);
+function assertNonNegativeInteger(value: number | null | undefined, field: string) {
+  if (value !== undefined && value !== null && (!Number.isInteger(value) || value < 0)) throw new BadRequestException(`${field} must be a non-negative integer`);
 }
 
 function normalizeOptionalStrings<T extends Record<string, unknown>>(data: T, fields: string[]) {
@@ -87,14 +87,45 @@ export class RelationshipsService {
         take: pageSize,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
-      const ids = [...new Set(page.flatMap((row) => [
-        ...(row.sourceType === 'character' ? [row.sourceId] : []),
-        ...(row.targetType === 'character' ? [row.targetId] : []),
-      ]))];
-      const confirmed = new Set(ids.length ? (await this.characters.listConfirmedIds(projectId, ids)).map((row) => row.id) : []);
+      const idsByType = new Map<RelationshipEntityType, Set<string>>();
+      for (const row of page) {
+        if (row.sourceType in entityModelByType) {
+          const type = row.sourceType as RelationshipEntityType;
+          let set = idsByType.get(type);
+          if (!set) { set = new Set(); idsByType.set(type, set); }
+          set.add(row.sourceId);
+        }
+        if (row.targetType in entityModelByType) {
+          const type = row.targetType as RelationshipEntityType;
+          let set = idsByType.get(type);
+          if (!set) { set = new Set(); idsByType.set(type, set); }
+          set.add(row.targetId);
+        }
+      }
+      const validByType = new Map<string, Set<string>>();
+      await Promise.all([...idsByType.entries()].map(async ([type, idSet]) => {
+        const ids = [...idSet];
+        if (!ids.length) return;
+        if (type === 'character') {
+          const rows = await this.characters.listConfirmedIds(projectId, ids);
+          validByType.set(type, new Set(rows.map((row) => row.id)));
+          return;
+        }
+        const modelName = entityModelByType[type];
+        const delegate = (this.prisma as unknown as Record<string, { findMany(args: unknown): Promise<Array<{ id: string }>> }>)[modelName];
+        if (!delegate?.findMany) {
+          validByType.set(type, new Set());
+          return;
+        }
+        const where = type === 'chapter'
+          ? { projectId, id: { in: ids }, deletedAt: null, status: { not: 'archived' } }
+          : { projectId, id: { in: ids }, deletedAt: null, canonStatus: 'confirmed' };
+        const rows = await delegate.findMany({ where, select: { id: true } });
+        validByType.set(type, new Set(rows.map((row) => row.id)));
+      }));
       results.push(...page.filter((row) =>
-        (row.sourceType !== 'character' || confirmed.has(row.sourceId)) &&
-        (row.targetType !== 'character' || confirmed.has(row.targetId))));
+        Boolean(validByType.get(row.sourceType)?.has(row.sourceId)) &&
+        Boolean(validByType.get(row.targetType)?.has(row.targetId))));
       if (page.length < pageSize) break;
       cursor = page[page.length - 1].id;
     }
@@ -195,7 +226,7 @@ export class RelationshipsService {
         targetType: endpoints.targetType,
         targetId: endpoints.targetId,
         relationType: dto.relationType === undefined ? undefined : dto.relationType.trim(),
-        direction: dto.direction === undefined ? undefined : dto.direction.trim(),
+        direction: dto.direction === undefined ? undefined : direction,
         canonStatus: dto.canonStatus === undefined ? undefined : this.parseCanonStatus(dto.canonStatus),
       },
     });
@@ -258,8 +289,14 @@ export class RelationshipsService {
   }
 
   async confirmRelationship(projectId: string, relationshipId: string) {
-    await this.getRelationship(projectId, relationshipId);
-    return this.prisma.relationship.update({ where: { id: relationshipId }, data: { canonStatus: 'confirmed' } });
+    return this.prisma.$transaction(async (tx) => {
+      await lockProject(tx, projectId, true);
+      const scoped = new RelationshipsService(tx as unknown as PrismaService, this.characters);
+      const relationship = await scoped.getRelationship(projectId, relationshipId);
+      await scoped.ensureEndpointBoundary(projectId, scoped.parseEntityType(relationship.sourceType, 'sourceType'), relationship.sourceId);
+      await scoped.ensureEndpointBoundary(projectId, scoped.parseEntityType(relationship.targetType, 'targetType'), relationship.targetId);
+      return tx.relationship.update({ where: { id: relationshipId }, data: { canonStatus: 'confirmed' } });
+    });
   }
 
   async archiveRelationship(projectId: string, relationshipId: string) {

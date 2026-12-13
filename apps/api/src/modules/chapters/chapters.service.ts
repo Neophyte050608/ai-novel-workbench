@@ -12,7 +12,7 @@ import { ReorderChaptersDto } from './dto/reorder-chapters.dto';
 import { UpdateChapterDto } from './dto/update-chapter.dto';
 import { UpdateChapterSummaryDto } from './dto/update-chapter-summary.dto';
 import { UpdateChapterVersionDto } from './dto/update-chapter-version.dto';
-import { fields, validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { fields, normalizeNullableJsonFields, validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { lockChapter, lockChapterOrder, lockProject } from '../../infrastructure/prisma/row-lock';
 import { ProjectsService } from '../projects/projects.service';
 import { PlanningService } from '../planning/planning.service';
@@ -340,9 +340,7 @@ export class ChaptersService {
 
   async updateChapter(projectId: string, chapterId: string, dto: UpdateChapterDto) {
     this.validateUpdateChapter(dto);
-    await this.getChapter(projectId, chapterId);
-    await this.ensureVolumeBoundary(projectId, dto.volumeId ?? undefined);
-
+    const hasVolumeId = Object.prototype.hasOwnProperty.call(dto, 'volumeId');
     const data: Record<string, unknown> = {
       ...this.normalizeChapterData(dto),
       status: dto.status === undefined ? undefined : this.normalizeStatus(dto.status),
@@ -350,17 +348,23 @@ export class ChaptersService {
     if (Object.values(data).every((value) => value === undefined)) {
       throw new BadRequestException('request body must include at least one writable field');
     }
-    if (dto.status !== undefined || dto.orderIndex !== undefined) {
+    if (dto.status !== undefined || dto.orderIndex !== undefined || hasVolumeId) {
       return this.prisma.$transaction(async (tx) => {
         if (dto.orderIndex !== undefined) await lockChapterOrder(tx, projectId);
         await lockProject(tx, projectId);
         await lockChapter(tx, projectId, chapterId, true);
         const scoped = this.withClient(tx);
         const existing = await scoped.getChapter(projectId, chapterId);
+        if (hasVolumeId) await scoped.ensureVolumeBoundary(projectId, dto.volumeId ?? undefined);
         if (dto.orderIndex != null && dto.orderIndex !== existing.orderIndex) await scoped.ensureChapterOrderAvailable(projectId, dto.orderIndex, chapterId);
-        return tx.chapter.update({ where: { id: chapterId }, data });
+        const updated = await tx.chapter.update({ where: { id: chapterId }, data });
+        if (hasVolumeId && updated.volumeId !== existing.volumeId) {
+          await this.planning.syncLinkedChapterVolume(projectId, chapterId, updated.volumeId ?? null, tx);
+        }
+        return updated;
       });
     }
+    await this.getChapter(projectId, chapterId);
     return this.prisma.chapter.update({ where: { id: chapterId }, data });
   }
 
@@ -370,6 +374,8 @@ export class ChaptersService {
       await lockProject(tx, projectId);
       await lockChapter(tx, projectId, chapterId, true);
       await this.withClient(tx).getChapter(projectId, chapterId);
+      await this.planning.unlinkDeletedChapter(projectId, chapterId, tx);
+      await this.scenes.clearNextSceneReferencesForChapter(projectId, chapterId, tx);
       return tx.chapter.update({ where: { id: chapterId }, data: { deletedAt: new Date(), status: ChapterStatus.archived } });
     });
   }
@@ -427,13 +433,17 @@ export class ChaptersService {
 
   async updateVersion(projectId: string, versionId: string, dto: UpdateChapterVersionDto) {
     this.validateVersionBody(dto, true);
-    const original = await this.getVersion(projectId, versionId);
     const data: Record<string, unknown> = {
       ...this.normalizeVersionData(dto),
       source: dto.source === undefined ? undefined : this.normalizeVersionSource(dto.source),
     };
     assertWritableData(Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)));
     return this.prisma.$transaction(async (tx) => {
+      const scoped = this.withClient(tx);
+      const initial = await scoped.getVersion(projectId, versionId);
+      await lockProject(tx, projectId);
+      await lockChapter(tx, projectId, initial.chapterId, true);
+      const original = await scoped.getVersion(projectId, versionId);
       const revision = await tx.chapterVersion.create({
         data: {
           chapterId: original.chapterId,
@@ -464,7 +474,7 @@ export class ChaptersService {
       await lockChapter(tx, projectId, chapterId, true);
       const scoped = this.withClient(tx);
       const chapter = await scoped.getChapter(projectId, chapterId);
-      const scenes = await scoped.scenes.listChapterScenes(projectId, chapter.id);
+      const scenes = (await scoped.scenes.listChapterScenes(projectId, chapter.id)).filter((scene) => scene.canonStatus !== 'archived');
       if (scenes.length === 0) throw new BadRequestException('cannot assemble chapter without scenes');
 
       const versionIds = scenes.flatMap(scene => scene.currentVersionId ? [scene.currentVersionId] : []);
@@ -583,43 +593,48 @@ export class ChaptersService {
   }
 
   async rollupSummaryFromScenes(projectId: string, chapterId: string) {
-    const chapter = await this.getChapter(projectId, chapterId);
-    const scenes = await this.scenes.listChapterScenes(projectId, chapter.id);
-    if (scenes.length === 0) throw new BadRequestException('cannot roll up chapter summary without scenes');
+    return this.prisma.$transaction(async (tx) => {
+      await lockProject(tx, projectId);
+      await lockChapter(tx, projectId, chapterId, true);
+      const scoped = this.withClient(tx);
+      const chapter = await scoped.getChapter(projectId, chapterId);
+      const scenes = (await scoped.scenes.listChapterScenes(projectId, chapter.id)).filter((scene) => scene.canonStatus !== 'archived');
+      if (scenes.length === 0) throw new BadRequestException('cannot roll up chapter summary without scenes');
 
-    const parts: string[] = [];
-    const keyEvents: Prisma.InputJsonValue[] = [];
-    const characterChanges: Prisma.InputJsonValue[] = [];
-    const newFacts: Prisma.InputJsonValue[] = [];
-    const sourceSummaryIds: string[] = [];
-    const summaries = await this.scenes.listConfirmedSummariesForScenes(projectId, chapter.id, scenes.map(scene => scene.id));
-    const latest = new Map<string, typeof summaries[number]>();
-    for (const summary of summaries) if (!latest.has(summary.sceneId)) latest.set(summary.sceneId, summary);
+      const parts: string[] = [];
+      const keyEvents: Prisma.InputJsonValue[] = [];
+      const characterChanges: Prisma.InputJsonValue[] = [];
+      const newFacts: Prisma.InputJsonValue[] = [];
+      const sourceSummaryIds: string[] = [];
+      const summaries = await scoped.scenes.listConfirmedSummariesForScenes(projectId, chapter.id, scenes.map(scene => scene.id));
+      const latest = new Map<string, typeof summaries[number]>();
+      for (const summary of summaries) if (!latest.has(summary.sceneId)) latest.set(summary.sceneId, summary);
 
-    for (const scene of scenes) {
-      const summary = latest.get(scene.id);
-      if (!summary) throw new BadRequestException(`Scene ${this.sceneLabel(scene)} has no confirmed SceneSummary; confirm a scene summary before rolling up`);
-      sourceSummaryIds.push(summary.id);
-      parts.push(`## ${scene.title?.trim() || `场景 ${scene.orderIndex}`}\n${summary.summary.trim()}`);
-      this.appendJsonItems(keyEvents, summary.keyEvents, scene);
-      this.appendJsonItems(characterChanges, summary.characterChanges, scene);
-      this.appendJsonItems(newFacts, summary.newFacts, scene);
-    }
+      for (const scene of scenes) {
+        const summary = latest.get(scene.id);
+        if (!summary) throw new BadRequestException(`Scene ${this.sceneLabel(scene)} has no confirmed SceneSummary; confirm a scene summary before rolling up`);
+        sourceSummaryIds.push(summary.id);
+        parts.push(`## ${scene.title?.trim() || `场景 ${scene.orderIndex}`}\n${summary.summary.trim()}`);
+        this.appendJsonItems(keyEvents, summary.keyEvents, scene);
+        this.appendJsonItems(characterChanges, summary.characterChanges, scene);
+        this.appendJsonItems(newFacts, summary.newFacts, scene);
+      }
 
-    return this.prisma.chapterSummary.create({
-      data: {
-        projectId,
-        chapterId: chapter.id,
-        chapterVersionId: chapter.currentVersionId,
-        summary: parts.join('\n\n'),
-        keyEvents,
-        characterChanges,
-        newFacts,
-        canonStatus: 'draft',
-        createdBy: 'system',
-        sourceType: 'sceneSummaryRollup',
-        sourceId: sourceSummaryIds.join(','),
-      },
+      return tx.chapterSummary.create({
+        data: {
+          projectId,
+          chapterId: chapter.id,
+          chapterVersionId: chapter.currentVersionId,
+          summary: parts.join('\n\n'),
+          keyEvents,
+          characterChanges,
+          newFacts,
+          canonStatus: 'draft',
+          createdBy: 'system',
+          sourceType: 'sceneSummaryRollup',
+          sourceId: sourceSummaryIds.join(','),
+        },
+      });
     });
   }
 
@@ -631,6 +646,10 @@ export class ChaptersService {
       this.scenes.listChapterScenes(projectId, chapter.id),
       this.prisma.chapterSummary.findMany({ where: { projectId, chapterId: chapter.id, deletedAt: null }, orderBy: latestSummaryOrderBy }),
     ]);
+    const activeScenes = scenes.filter((scene) => scene.canonStatus !== 'archived');
+    const versionIds = activeScenes.flatMap((scene) => scene.currentVersionId ? [scene.currentVersionId] : []);
+    const activeVersions = versionIds.length ? await this.scenes.listActiveVersionPointers(projectId, versionIds) : [];
+    const validVersionKeys = new Set(activeVersions.map((version) => `${version.chapterId}:${version.sceneId}:${version.id}`));
     const latestSummary = summaries.find(summary => summary.canonStatus === 'confirmed') ?? null;
     const currentSummary = chapter.currentVersionId
       ? summaries.find(summary => summary.canonStatus === 'confirmed' && summary.chapterVersionId === chapter.currentVersionId) ?? null
@@ -656,7 +675,8 @@ export class ChaptersService {
       },
       readiness: {
         hasCurrentVersion: Boolean(currentVersion),
-        canAssembleFromScenes: scenes.length > 0 && scenes.every((scene) => Boolean(scene.currentVersionId)),
+        canAssembleFromScenes: activeScenes.length > 0 && activeScenes.every((scene) =>
+          Boolean(scene.currentVersionId && validVersionKeys.has(`${chapter.id}:${scene.id}:${scene.currentVersionId}`))),
       },
     };
   }
@@ -701,6 +721,7 @@ export class ChaptersService {
   private validateUpdateChapter(dto: UpdateChapterDto) {
     validateWrite(dto, writeSchemas.chapter, false);
     assertNonEmptyBody(dto);
+    if (dto?.title === null) throw new BadRequestException('title cannot be null');
     assertStringField(dto.title, 'title');
     this.validateOptionalFields(dto);
   }
@@ -766,10 +787,13 @@ export class ChaptersService {
   }
 
   private normalizeSummaryData(data: ChapterSummaryData) {
-    return pickAllowedFields(
-      data as Record<string, unknown>,
-      ['chapterVersionId', 'summary', 'keyEvents', 'characterChanges', 'newFacts', 'createdBy', 'sourceType', 'sourceId'],
-      ['chapterVersionId', 'summary', 'createdBy', 'sourceType', 'sourceId'],
+    return normalizeNullableJsonFields(
+      pickAllowedFields(
+        data as Record<string, unknown>,
+        ['chapterVersionId', 'summary', 'keyEvents', 'characterChanges', 'newFacts', 'createdBy', 'sourceType', 'sourceId'],
+        ['chapterVersionId', 'summary', 'createdBy', 'sourceType', 'sourceId'],
+      ),
+      'chapterSummary',
     );
   }
 

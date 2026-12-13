@@ -53,9 +53,9 @@ export class WorldRulesService {
   async getProfile(projectId: string, worldRuleId: string) {
     const worldRule = await this.getWorldRule(projectId, worldRuleId);
     const [locations, factions, species] = await Promise.all([
-      this.prisma.locationRule.findMany({ where: { projectId, worldRuleId }, orderBy: relationOrderBy }),
-      this.prisma.factionRule.findMany({ where: { projectId, worldRuleId }, orderBy: relationOrderBy }),
-      this.prisma.speciesRule.findMany({ where: { projectId, worldRuleId }, orderBy: relationOrderBy }),
+      this.prisma.locationRule.findMany({ where: { projectId, worldRuleId, location: { deletedAt: null } }, orderBy: relationOrderBy }),
+      this.prisma.factionRule.findMany({ where: { projectId, worldRuleId, faction: { deletedAt: null } }, orderBy: relationOrderBy }),
+      this.prisma.speciesRule.findMany({ where: { projectId, worldRuleId, species: { deletedAt: null } }, orderBy: relationOrderBy }),
     ]);
     return { worldRule, rule: worldRule, locations, factions, species };
   }

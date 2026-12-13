@@ -53,6 +53,16 @@ export class SpeciesService {
   }
 
   async createSpecies(projectId: string, dto: CreateSpeciesDto) {
+    if (dto?.parentId !== undefined && dto.parentId !== null) {
+      return this.prisma.$transaction(async (tx) => {
+        await lockHierarchy(tx, projectId, 'species');
+        return new SpeciesService(tx as unknown as PrismaService).createSpeciesRecord(projectId, dto);
+      });
+    }
+    return this.createSpeciesRecord(projectId, dto);
+  }
+
+  private async createSpeciesRecord(projectId: string, dto: CreateSpeciesDto) {
     validateEntityWrite(dto, 'species', false, 'name', ['importance', 'orderIndex']);
     return createRecord(this.prisma.species, dto, { projectId }, 'species', [
       () => this.ensureProject(projectId),
@@ -83,7 +93,12 @@ export class SpeciesService {
   }
 
   async deleteSpecies(projectId: string, speciesId: string) {
-    return writeScoped(() => this.getSpecies(projectId, speciesId), () => this.prisma.species.update({ where: { id: speciesId }, data: { deletedAt: new Date() } }));
+    return this.prisma.$transaction(async (tx) => {
+      await lockHierarchy(tx, projectId, 'species');
+      await new SpeciesService(tx as unknown as PrismaService).getSpecies(projectId, speciesId);
+      await tx.species.updateMany({ where: { projectId, parentId: speciesId, deletedAt: null }, data: { parentId: null } });
+      return tx.species.update({ where: { id: speciesId }, data: { deletedAt: new Date() } });
+    });
   }
 
   async confirmSpecies(projectId: string, speciesId: string) {
@@ -99,7 +114,7 @@ export class SpeciesService {
     const [traits, abilities, rules] = await Promise.all([
       this.prisma.speciesTrait.findMany({ where: { projectId, speciesId, deletedAt: null }, orderBy: traitOrderBy }),
       this.prisma.speciesAbility.findMany({ where: { projectId, speciesId, deletedAt: null }, orderBy: abilityOrderBy }),
-      this.prisma.speciesRule.findMany({ where: { projectId, speciesId }, orderBy: ruleOrderBy }),
+      this.prisma.speciesRule.findMany({ where: { projectId, speciesId, worldRule: { deletedAt: null } }, orderBy: ruleOrderBy }),
     ]);
     return { species, traits, abilities, rules };
   }
@@ -159,7 +174,7 @@ export class SpeciesService {
   }
 
   async listRules(projectId: string, speciesId: string) {
-    return listScoped(this.prisma.speciesRule, { where: { projectId, speciesId }, orderBy: ruleOrderBy }, () => this.getSpecies(projectId, speciesId));
+    return listScoped(this.prisma.speciesRule, { where: { projectId, speciesId, worldRule: { deletedAt: null } }, orderBy: ruleOrderBy }, () => this.getSpecies(projectId, speciesId));
   }
 
   async getRule(projectId: string, speciesId: string, speciesRuleId: string) {

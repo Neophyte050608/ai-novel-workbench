@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
-type Kind = 'string' | 'nonNullString' | 'strings' | 'integer' | 'nullableInteger' | 'number' | 'boolean' | 'json' | 'object';
+type Kind = 'string' | 'nonNullString' | 'strings' | 'integer' | 'nullableInteger' | 'number' | 'boolean' | 'json' | 'object' | 'nullableObject';
 type Schema = Record<string, Kind>;
 
 export function fields(strings: string, extras: Schema = {}): Schema {
@@ -19,9 +20,9 @@ export function validateWrite(value: unknown, schema: Schema, rejectUnknown = tr
     const kind = schema[key];
     // Nullable optional text and JSON fields support explicit clearing. Required fields
     // and non-nullable fields are checked by the domain's create/update rules.
-    if (item === null && (kind === 'string' || kind === 'json' || kind === 'nullableInteger')) continue;
+    if (item === null && (kind === 'string' || kind === 'json' || kind === 'nullableObject' || kind === 'nullableInteger')) continue;
     const valid = kind === 'json' ? isJson(item)
-      : kind === 'object' ? Boolean(item) && typeof item === 'object' && !Array.isArray(item)
+      : kind === 'object' || kind === 'nullableObject' ? Boolean(item) && typeof item === 'object' && !Array.isArray(item) && isJson(item)
       : kind === 'strings' ? Array.isArray(item) && item.every((entry) => typeof entry === 'string')
       : kind === 'integer' || kind === 'nullableInteger' ? typeof item === 'number' && Number.isSafeInteger(item) && item >= -2147483648 && item <= 2147483647
       : kind === 'number' ? typeof item === 'number' && Number.isFinite(item)
@@ -29,6 +30,21 @@ export function validateWrite(value: unknown, schema: Schema, rejectUnknown = tr
       : typeof item === kind;
     if (!valid) throw new BadRequestException(`${key} must be ${kind}`);
   }
+}
+
+export function toPrismaNullableJson(value: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull | undefined {
+  if (value === undefined) return undefined;
+  return value === null ? Prisma.DbNull : value as Prisma.InputJsonValue;
+}
+
+export function normalizeNullableJsonFields<T extends Record<string, unknown>>(data: T, schema: keyof typeof writeSchemas): T {
+  const result: Record<string, unknown> = { ...data };
+  for (const [key, kind] of Object.entries(writeSchemas[schema])) {
+    if ((kind === 'json' || kind === 'nullableObject') && result[key] === null) {
+      result[key] = Prisma.DbNull;
+    }
+  }
+  return result as T;
 }
 
 function isJson(value: unknown): boolean {
@@ -43,10 +59,10 @@ const ordered = { ...provenance, orderIndex: 'integer' } as const;
 const rule = fields('worldRuleId relationType enforcementLevel notes', { isPrimary: 'boolean', orderIndex: 'integer' });
 export const writeSchemas = {
   project: fields('title subtitle primaryGenreId logline summary premise coreIdea mainPlot intro storySeed worldview eraBackground targetLength writingStyle tone pov protagonist coverAssetId', { status: 'nonNullString', language: 'nonNullString', genreIds: 'strings', tagIds: 'strings', estimatedChapters: 'nullableInteger', wordsPerChapter: 'nullableInteger', metadata: 'json' }),
-  character: fields('name kind role roleType lifeStatus personality motivation background appearance voiceStyle arc', { ...provenance, aliases: 'strings', fieldStatus: 'json', relationshipMap: 'json', currentState: 'json' }),
+  character: fields('name kind role roleType lifeStatus personality motivation background appearance voiceStyle arc', { ...provenance, aliases: 'strings', fieldStatus: 'nullableObject', relationshipMap: 'json', currentState: 'json' }),
   characterState: fields('chapterId stage location physicalState emotionalState goal statusNote sourceType sourceId', { orderIndex: 'integer', knownSecrets: 'json', relationshipChanges: 'json' }),
   characterIdentity: fields('title description type startsAt endsAt', { ...provenance, isPublic: 'boolean' }),
-  location: fields('parentId name locationType narrativeRole summary description environment atmosphere terrain climate accessRule dangerLevel lifecycleStatus visibility', { ...ordered, aliases: 'strings', fieldStatus: 'json' }),
+  location: fields('parentId name locationType narrativeRole summary description environment atmosphere terrain climate accessRule dangerLevel lifecycleStatus visibility', { ...ordered, aliases: 'strings', fieldStatus: 'nullableObject' }),
   locationState: fields('chapterId stage lifecycleStatus dangerLevel accessRule visibility environmentChanges controlSummary eventSummary stateNote sourceType sourceId', { orderIndex: 'integer' }),
   locationFaction: fields('factionId relationType influenceLevel startsAt endsAt notes sourceType sourceId', { isCurrent: 'boolean' }),
   faction: fields('parentId name factionType narrativeRole summary description ideology goal structure resources status visibility', { ...ordered, aliases: 'strings' }),

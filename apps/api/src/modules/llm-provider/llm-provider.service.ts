@@ -58,6 +58,9 @@ export class LlmProviderService {
     const name = this.normalizeName(dto.name);
     const isDefault = this.optionalBoolean(dto.isDefault, 'isDefault') ?? false;
     const isEnabled = this.optionalBoolean(dto.isEnabled, 'isEnabled') ?? true;
+    if (isDefault && !isEnabled) {
+      throw new BadRequestException('A disabled LLM provider cannot be set as default');
+    }
     const gatewayKey = this.normalizeGatewayKey(dto.gatewayKey);
 
     const provider = await this.prisma.$transaction(async (tx) => {
@@ -108,24 +111,45 @@ export class LlmProviderService {
     const data: Prisma.LLMProviderUpdateInput = {};
     const gatewayKey = this.normalizeGatewayKey(dto.gatewayKey);
     const clearGatewayKey = this.optionalBoolean(dto.clearGatewayKey, 'clearGatewayKey') ?? false;
+    if (clearGatewayKey && gatewayKey) {
+      throw new BadRequestException('clearGatewayKey and gatewayKey cannot be used together');
+    }
 
-    if (dto.name !== undefined) data.name = this.normalizeName(dto.name);
-    if (dto.baseUrl !== undefined) data.baseUrl = this.normalizeBaseUrl(dto.baseUrl);
+    if (dto.name !== undefined) data.name = this.normalizeName(dto.name, false);
+    if (dto.baseUrl !== undefined) data.baseUrl = this.normalizeBaseUrl(dto.baseUrl, false);
     if (dto.model !== undefined) data.model = this.normalizeModel(dto.model);
     if (dto.config !== undefined) data.config = this.normalizeConfig(dto.config) as Prisma.InputJsonValue;
-    if (dto.isEnabled !== undefined) data.isEnabled = this.requiredBoolean(dto.isEnabled, 'isEnabled');
+    const requestedIsEnabled = dto.isEnabled !== undefined ? this.requiredBoolean(dto.isEnabled, 'isEnabled') : undefined;
+    const requestedIsDefault = dto.isDefault !== undefined ? this.requiredBoolean(dto.isDefault, 'isDefault') : undefined;
+    if (requestedIsEnabled !== undefined) data.isEnabled = requestedIsEnabled;
 
     const provider = await this.prisma.$transaction(async (tx) => {
-      if (dto.isDefault !== undefined) {
-        const isDefault = this.requiredBoolean(dto.isDefault, 'isDefault');
-        data.isDefault = isDefault;
+      let current = existing;
+      if (requestedIsDefault !== undefined || requestedIsEnabled !== undefined) {
         await lockProviderDefaults(tx, existing.projectId);
-        if (isDefault) {
+        const latest = await tx.lLMProvider.findFirst({ where: { id, deletedAt: null } });
+        if (!latest) {
+          throw new NotFoundException(`LLMProvider ${id} not found`);
+        }
+        current = latest;
+        const nextIsEnabled = requestedIsEnabled ?? current.isEnabled;
+        const nextIsDefault = requestedIsDefault ?? (requestedIsEnabled === false ? false : current.isDefault);
+        if (nextIsDefault && !nextIsEnabled) {
+          throw new BadRequestException('A disabled LLM provider cannot be set as default');
+        }
+        if (requestedIsDefault !== undefined || (requestedIsEnabled === false && current.isDefault)) {
+          data.isDefault = nextIsDefault;
+        }
+        if (nextIsDefault) {
           await tx.lLMProvider.updateMany({
-            where: { projectId: existing.projectId, deletedAt: null, isDefault: true, id: { not: id } },
+            where: { projectId: current.projectId, deletedAt: null, isDefault: true, id: { not: id } },
             data: { isDefault: false },
           });
         }
+      }
+
+      if (gatewayKey && !current.secretRef) {
+        data.secretRef = this.buildSecretRef(id);
       }
 
       const updated = await tx.lLMProvider.update({ where: { id, deletedAt: null }, data });
@@ -200,7 +224,7 @@ export class LlmProviderService {
       config: {
         providerType: provider.type,
         model: provider.model,
-        baseUrl: base ? `${base.origin}${base.pathname}` : null,
+        baseUrl: base ? `${base.origin}${base.pathname.replace(/\/+$/, '')}` : null,
         ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
         ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
         ...(typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? { timeoutMs } : {}),
@@ -269,19 +293,23 @@ export class LlmProviderService {
   async listMagpieModels(dto: MagpieModelsDto) {
     validateWrite(dto, writeSchemas.providerModels);
     const { baseUrl, gatewayKey } = await this.resolvePreviewConnection(dto);
-    const models = await this.magpieAdapter.listModels(baseUrl, gatewayKey);
+    try {
+      const models = await this.magpieAdapter.listModels(baseUrl, gatewayKey);
 
-    return {
-      baseUrl,
-      models,
-      count: models.length,
-    };
+      return {
+        baseUrl,
+        models,
+        count: models.length,
+      };
+    } catch (error) {
+      throw this.toHttpProviderException(error);
+    }
   }
 
   async testMagpieConnection(dto: TestMagpieConnectionDto) {
     validateWrite(dto, writeSchemas.providerTest);
-    const { baseUrl, gatewayKey } = await this.resolvePreviewConnection(dto);
-    const model = this.normalizeModel(dto.model);
+    const { baseUrl, gatewayKey, saved } = await this.resolvePreviewConnection(dto);
+    const model = this.normalizeModel(dto.model ?? saved?.model);
     const provider: ResolvedLlmProvider = {
       id: 'magpie-preview',
       name: 'Magpie',
@@ -296,9 +324,14 @@ export class LlmProviderService {
 
   private async resolvePreviewConnection(dto: MagpieModelsDto) {
     const saved = dto.providerId ? await this.resolveProvider(dto.providerId, true) : undefined;
+    const requestedBaseUrl = dto.baseUrl?.trim();
+    const baseUrl = this.normalizeBaseUrl(requestedBaseUrl || saved?.baseUrl);
+    const savedBaseUrl = saved?.baseUrl ? this.normalizeBaseUrl(saved.baseUrl) : undefined;
+    const sameEndpoint = Boolean(saved && (!requestedBaseUrl || baseUrl === savedBaseUrl));
     return {
-      baseUrl: this.normalizeBaseUrl(dto.baseUrl ?? saved?.baseUrl),
-      gatewayKey: this.normalizeGatewayKey(dto.gatewayKey) || saved?.gatewayKey || DEFAULT_MAGPIE_GATEWAY_KEY,
+      baseUrl,
+      gatewayKey: this.normalizeGatewayKey(dto.gatewayKey) || (sameEndpoint ? saved?.gatewayKey : undefined) || DEFAULT_MAGPIE_GATEWAY_KEY,
+      saved,
     };
   }
 
@@ -396,7 +429,7 @@ export class LlmProviderService {
         details: { retryable: true },
       });
     }
-    if (providerError.code === 'AUTH_FAILED' || providerError.code === 'MODEL_NOT_FOUND' || providerError.code === 'INVALID_BASE_URL' || providerError.code === 'MISSING_GATEWAY_KEY') {
+    if (providerError.code === 'AUTH_FAILED' || providerError.code === 'MODEL_NOT_FOUND' || providerError.code === 'INVALID_BASE_URL' || providerError.code === 'MISSING_GATEWAY_KEY' || providerError.code === 'ABORTED') {
       return new BadRequestException(message);
     }
     return new BadGatewayException(message);
@@ -428,8 +461,11 @@ export class LlmProviderService {
     }
   }
 
-  private normalizeName(name?: string): string {
-    const value = name?.trim() || 'Magpie';
+  private normalizeName(name?: string | null, allowDefault = true): string {
+    if (name === undefined && allowDefault) {
+      return 'Magpie';
+    }
+    const value = typeof name === 'string' ? name.trim() : '';
     if (value.length === 0) {
       throw new BadRequestException('name cannot be empty');
     }
@@ -441,17 +477,25 @@ export class LlmProviderService {
     return value && value.length > 0 ? value : undefined;
   }
 
-  private normalizeBaseUrl(baseUrl?: string | null): string {
-    const value = baseUrl?.trim() || `http://127.0.0.1:${DEFAULT_MAGPIE_PORT}/v1`;
+  private normalizeBaseUrl(baseUrl?: string | null, allowDefault = true): string {
+    const trimmed = typeof baseUrl === 'string' ? baseUrl.trim() : '';
+    const value = trimmed || (allowDefault ? `http://127.0.0.1:${DEFAULT_MAGPIE_PORT}/v1` : '');
+    if (!value) {
+      throw new BadRequestException('baseUrl must be a local Magpie http(s) URL, e.g. http://127.0.0.1:3425/v1');
+    }
     try {
       const url = new URL(value);
       if (url.protocol !== 'http:' && url.protocol !== 'https:') {
         throw new Error('invalid protocol');
       }
+      if (url.username || url.password || url.search || url.hash) {
+        throw new Error('unexpected url parts');
+      }
       if (!this.isAllowedLocalMagpieHost(url.hostname)) {
         throw new Error('non-local host');
       }
-      return value.replace(/\/+$/, '');
+      const normalizedPath = url.pathname.replace(/\/+$/, '');
+      return `${url.origin}${normalizedPath}`;
     } catch {
       throw new BadRequestException('baseUrl must be a local Magpie http(s) URL, e.g. http://127.0.0.1:3425/v1');
     }
@@ -491,11 +535,15 @@ export class LlmProviderService {
     return normalized as Prisma.InputJsonObject;
   }
 
+  private isSensitiveConfigKey(key: string): boolean {
+    return !ALLOWED_CONFIG_KEYS.has(key) && SENSITIVE_KEY_PATTERN.test(key);
+  }
+
   private assertNoSensitiveConfig(value: unknown, path = 'config'): void {
     if (!value || typeof value !== 'object') return;
     for (const [key, nestedValue] of Object.entries(value)) {
       const nextPath = `${path}.${key}`;
-      if (SENSITIVE_KEY_PATTERN.test(key)) {
+      if (this.isSensitiveConfigKey(key)) {
         throw new BadRequestException(`${nextPath} must be stored in SecretStore, not config`);
       }
       this.assertNoSensitiveConfig(nestedValue, nextPath);
@@ -508,7 +556,7 @@ export class LlmProviderService {
 
     const result: Record<string, Prisma.JsonValue> = {};
     for (const [key, value] of Object.entries(config)) {
-      result[key] = SENSITIVE_KEY_PATTERN.test(key) ? '[REDACTED]' : this.redactConfig(value as Prisma.JsonValue);
+      result[key] = this.isSensitiveConfigKey(key) ? '[REDACTED]' : this.redactConfig(value as Prisma.JsonValue);
     }
     return result;
   }

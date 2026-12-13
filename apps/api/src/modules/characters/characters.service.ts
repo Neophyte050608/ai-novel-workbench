@@ -4,7 +4,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
-import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { normalizeNullableJsonFields, toPrismaNullableJson, validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { characterRoleOptions, storyCharacterFields } from '@ai-novel/shared-types';
 import { assertAvailableStoryIdentity, storyCompletionData, storyDossierData } from '../../common/validation/story-dossier';
 
@@ -112,7 +112,10 @@ export class CharactersService {
       const fieldStatus = editedFieldStatus(existing.fieldStatus, dto);
       return tx.character.update({
         where: { id: characterId },
-        data: { ...this.normalizeCharacterData(dto), fieldStatus: dto.fieldStatus ?? fieldStatus as Prisma.InputJsonObject },
+        data: {
+          ...this.normalizeCharacterData(dto),
+          fieldStatus: dto.fieldStatus === undefined ? (fieldStatus as Prisma.InputJsonObject) : toPrismaNullableJson(dto.fieldStatus),
+        },
       });
     });
   }
@@ -225,12 +228,17 @@ export class CharactersService {
   }
 
   private normalizeCharacterData(data: CharacterData) {
-    const normalized = normalizeStrings(data, ['name', 'kind', 'role', 'roleType', 'lifeStatus', 'personality', 'motivation', 'background', 'appearance', 'voiceStyle', 'arc', 'sourceType', 'sourceId']);
+    const normalized = normalizeNullableJsonFields(
+      normalizeStrings(data, ['name', 'kind', 'role', 'roleType', 'lifeStatus', 'personality', 'motivation', 'background', 'appearance', 'voiceStyle', 'arc', 'sourceType', 'sourceId']),
+      'character',
+    );
     return { ...normalized, ...(data.aliases ? { aliases: [...new Set(data.aliases.map((alias) => alias.trim()).filter(Boolean))] } : {}) };
   }
 
-  private validateRole(role?: string) {
-    if (role !== undefined && !characterRoleOptions.some((option) => option.value === role)) throw new BadRequestException('roleType must be a supported character role');
+  private validateRole(role?: string | null) {
+    if (role === undefined || role === null) return;
+    const trimmed = role.trim();
+    if (!characterRoleOptions.some((option) => option.value === trimmed)) throw new BadRequestException('roleType must be a supported character role');
   }
 
 

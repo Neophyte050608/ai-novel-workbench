@@ -1,13 +1,19 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 type HttpRequest = { url: string };
-type HttpResponse = { status: (statusCode: number) => { json: (body: unknown) => void } };
+type HttpResponse = { headersSent?: boolean; status: (statusCode: number) => { json: (body: unknown) => void } };
 type HttpExceptionLike = {
   name?: string;
   message?: string;
   getStatus: () => number;
   getResponse: () => unknown;
+};
+type HttpErrorLike = {
+  status?: number;
+  statusCode?: number;
+  name?: string;
+  message?: string;
 };
 
 type ErrorBody = {
@@ -28,13 +34,22 @@ function isHttpExceptionLike(exception: unknown): exception is HttpExceptionLike
   );
 }
 
+function getClientHttpError(exception: unknown): { status: number; code: string; message: string } | null {
+  if (!exception || typeof exception !== 'object') return null;
+  const err = exception as HttpErrorLike;
+  const status = typeof err.statusCode === 'number' ? err.statusCode : typeof err.status === 'number' ? err.status : null;
+  if (status === null || status < 400 || status >= 500) return null;
+  return {
+    status,
+    code: typeof err.name === 'string' && err.name ? err.name : 'BadRequestError',
+    message: typeof err.message === 'string' && err.message ? err.message : 'Request failed',
+  };
+}
+
 function normalizeHttpResponse(exception: HttpExceptionLike): { code: string; message: string; details?: unknown } {
   const response = exception.getResponse();
   const exceptionName = exception.name ?? 'HttpException';
   const exceptionMessage = exception.message ?? 'Request failed';
-  if (exception.getStatus() === HttpStatus.INTERNAL_SERVER_ERROR && exception.message && exception.message !== 'Internal server error') {
-    return { code: exceptionName, message: exception.message };
-  }
   if (typeof response === 'string') {
     return { code: exceptionName, message: response };
   }
@@ -54,10 +69,13 @@ function normalizeHttpResponse(exception: HttpExceptionLike): { code: string; me
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(HttpExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<HttpResponse>();
     const request = ctx.getRequest<HttpRequest>();
+    if (response.headersSent) return;
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let body: ErrorBody = {
@@ -93,6 +111,17 @@ export class HttpExceptionFilter implements ExceptionFilter {
           success: false,
           error: { code: 'InvalidRelation', message: 'Referenced resource does not exist' },
         };
+      }
+    } else {
+      const clientError = getClientHttpError(exception);
+      if (clientError) {
+        status = clientError.status;
+        body = {
+          success: false,
+          error: { code: clientError.code, message: clientError.message },
+        };
+      } else {
+        this.logger.error(`Unhandled exception on ${request.url}`, exception instanceof Error ? exception.stack : String(exception));
       }
     }
 

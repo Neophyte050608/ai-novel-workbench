@@ -4,6 +4,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { confirmedAssets } from '../../common/queries/confirmed-assets';
+import { toPrismaNullableJson } from '../../common/validation/write-input';
 import { lockHierarchy } from '../../infrastructure/prisma/row-lock';
 import { storyLocationFields } from '@ai-novel/shared-types';
 import { assertAvailableStoryIdentity, storyCompletionData, storyDossierData } from '../../common/validation/story-dossier';
@@ -81,6 +82,16 @@ export class LocationsService {
   }
 
   async createLocation(projectId: string, dto: CreateLocationDto) {
+    if (dto?.parentId !== undefined && dto.parentId !== null) {
+      return this.prisma.$transaction(async (tx) => {
+        await lockHierarchy(tx, projectId, 'location');
+        return new LocationsService(tx as unknown as PrismaService).createLocationRecord(projectId, dto);
+      });
+    }
+    return this.createLocationRecord(projectId, dto);
+  }
+
+  private async createLocationRecord(projectId: string, dto: CreateLocationDto) {
     validateEntityWrite(dto, 'location', false, 'name', ['importance', 'orderIndex']);
     return createRecord(this.prisma.location, dto, { projectId }, 'location', [
       () => this.ensureProject(projectId),
@@ -108,14 +119,19 @@ export class LocationsService {
       where: { id: locationId },
       data: {
         ...normalizeEntityData(dto, 'location'),
-        fieldStatus: dto.fieldStatus ?? fieldStatus as Prisma.InputJsonObject,
+        fieldStatus: dto.fieldStatus === undefined ? (fieldStatus as Prisma.InputJsonObject) : toPrismaNullableJson(dto.fieldStatus),
         aliases: dto.aliases === undefined ? undefined : normalizeAliases(dto.aliases),
       },
     });
   }
 
   async deleteLocation(projectId: string, locationId: string) {
-    return writeScoped(() => this.getLocation(projectId, locationId), () => this.prisma.location.update({ where: { id: locationId }, data: { deletedAt: new Date() } }));
+    return this.prisma.$transaction(async (tx) => {
+      await lockHierarchy(tx, projectId, 'location');
+      await new LocationsService(tx as unknown as PrismaService).getLocation(projectId, locationId);
+      await tx.location.updateMany({ where: { projectId, parentId: locationId, deletedAt: null }, data: { parentId: null } });
+      return tx.location.update({ where: { id: locationId }, data: { deletedAt: new Date() } });
+    });
   }
 
   async confirmLocation(projectId: string, locationId: string) {
@@ -130,8 +146,8 @@ export class LocationsService {
     const location = await this.getLocation(projectId, locationId);
     const [latestState, rules, factions] = await Promise.all([
       this.prisma.locationState.findFirst({ where: { projectId, locationId }, orderBy: latestStateOrderBy }),
-      this.prisma.locationRule.findMany({ where: { projectId, locationId }, orderBy: ruleOrderBy }),
-      this.prisma.locationFaction.findMany({ where: { projectId, locationId, deletedAt: null, isCurrent: true }, orderBy: factionOrderBy }),
+      this.prisma.locationRule.findMany({ where: { projectId, locationId, worldRule: { deletedAt: null } }, orderBy: ruleOrderBy }),
+      this.prisma.locationFaction.findMany({ where: { projectId, locationId, deletedAt: null, isCurrent: true, faction: { deletedAt: null } }, orderBy: factionOrderBy }),
     ]);
     return { location, latestState, rules, factions };
   }
@@ -163,7 +179,7 @@ export class LocationsService {
   }
 
   async listRules(projectId: string, locationId: string) {
-    return listScoped(this.prisma.locationRule, { where: { projectId, locationId }, orderBy: ruleOrderBy }, () => this.getLocation(projectId, locationId));
+    return listScoped(this.prisma.locationRule, { where: { projectId, locationId, worldRule: { deletedAt: null } }, orderBy: ruleOrderBy }, () => this.getLocation(projectId, locationId));
   }
 
   async getRule(projectId: string, locationId: string, locationRuleId: string) {
@@ -190,7 +206,7 @@ export class LocationsService {
 
   async listFactions(projectId: string, locationId: string) {
     await this.getLocation(projectId, locationId);
-    return this.prisma.locationFaction.findMany({ where: { projectId, locationId, deletedAt: null }, orderBy: factionOrderBy });
+    return this.prisma.locationFaction.findMany({ where: { projectId, locationId, deletedAt: null, faction: { deletedAt: null } }, orderBy: factionOrderBy });
   }
 
   async getFaction(projectId: string, locationId: string, locationFactionId: string) {

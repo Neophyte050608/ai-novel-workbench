@@ -94,25 +94,28 @@
 ## 5. 半自动提炼与人机分工规则
 
 1. **触发机制**：
-   - 当章节定稿（或确认章节/场景摘要）时，后端可半自动创建 `GenerationTask(type: extractFacts)` 执行记忆提炼，结果统一落为 `GeneratedDraft(targetType: 'memory_proposal')`；也支持作者随时手动触发“重新提炼本章”。
+   - 当章节定稿（或确认章节/场景摘要）时，后端可半自动创建 `GenerationTask(type: extractFacts)` 执行记忆提炼，结果统一落为 `GeneratedDraft(targetType: 'memory_proposal')`；也支持作者随时通过 `POST /api/projects/:projectId/ai-drafts/generation/memory-extraction(/stream)` 手动触发“重新提炼本章”。
 2. **提案动作类型**：
    - 单次提炼返回结构化变更包，每项操作明确为：`create`（新增条目）、`update`（补充描述或新增知情人）、`close`（收束伏笔或标明失效）、`supersede`（以新事实取代旧条目）、`conflict`（仅告警，发现与已有正史或 `pinned` 铁律矛盾）。
+   - M3 首版收工单聚焦 `MemoryEntry` / `MemoryEntityLink` 单域写入，不混入 `CharacterState` / `Relationship` 跨三域自动反哺（留待后续按需扩展）。
 3. **审核与写入规则**：
-   - **整章一次批处理**：前端以「本章收工单」集中展示本章所有待审变更，常规新增项默认勾选，作者只需取消不需要的项，点一次确认即在单事务内幂等写入 `MemoryEntry` / `MemoryEntityLink`（`trustState = confirmed`）。
+   - **整章一次批处理**：前端以「本章收工单」集中展示本章所有待审变更，常规新增项默认勾选，作者只需取消不需要的项，通过 `POST /api/projects/:projectId/ai-drafts/:draftId/apply`（传入 `selectedIndexes` 与可选 `allowPinnedOverride`）即可在单事务内幂等写入 `MemoryEntry` / `MemoryEntityLink`（`trustState = confirmed`）。
    - **高风险强提示**：`conflict`、`supersede`、`close` 以及任何试图修改 `pinned` 条目的提案默认展开标红，绝不静默应用。
    - **未确认不阻塞写作**：`trustState = confirmed | pinned` 默认进入后续写作上下文；若作者选择暂不处理收工单，可在写作侧栏显式勾选参考某条待审/自动摘录项（严格保留 `candidate` 标记，不会自动转正）。
-   - **旧章回改提示**：当作者修改并激活了已有章节的新正文版本时，若该章下存在派生 `MemoryEntry`，界面温和提示“本章正文已变更，可重新提炼记忆”，由作者决定是否触发重抽。
+   - **旧章回改提示**：当作者修改并激活了已有章节的新正文版本时，若该章下存在派生 `MemoryEntry`，后端自动标记 `metadata.needsReview = true`，界面温和提示“本章正文已变更，可重新提炼记忆”，由作者决定是否触发重抽。
 
 ---
 
-## 6. 写前简报与轻量总览边界（前端交互规则）
+## 6. 写前简报与轻量总览边界（前端交互规则，归入 v8 原型统一落地）
 
-- **主入口（章节执笔侧栏 · 本场记忆简报）**：
+> 2026-12-13 决策：M3 先行交付完整后端 API 与上下文注入（`M3-1`～`M3-4`），以下前端界面待 `book-spirit-v8-desk` 正式定稿后统一落地，避免旧页面二次返工。
+
+- **主入口（执笔长卷右栏 · 本场记忆简报）**：
   - 展示本次生成即将注入的 L1/L2/L3 摘要，每条 L3 记忆附带极短**入选原因**（如 `本场POV`、`别名命中`、`临期伏笔`、`秘密边界`、`作者铁律`）。
   - 支持对单条记忆做**单次生成的显式排除**（传入 `excludedMemoryIds`），不修改底层正史数据。
 - **辅入口（独立「记忆册」轻量总览）**：
   - 仅聚焦 3 个高频查询抽屉：**悬着伏笔**（按临期排序）、**秘密账本**（一眼看清真相/读者/知情人矩阵）、**按人物/实体查经历**，避免千条流水账式大表格。
-- **交互确认前置**：按 `AGENT.md §13.9`，正式开发前端前需先给出侧栏简报、收工单与「记忆册」导航位置的交互图，待作者确认后再落代码。
+- **交互确认前置**：按 `AGENT.md §13.9`，正式开发前端前需确认 v8 原型中的侧栏简报、收工单与「记忆册」导航落位。
 
 ---
 

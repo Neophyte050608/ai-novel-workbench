@@ -30,3 +30,55 @@ test('draft lifecycle checks pending after entering the transaction', async () =
   await assert.rejects(new AiDraftsService(prisma).applyDraft('p', 'd'), /pending/);
   assert.equal(writes, 0);
 });
+
+test('createDraft rejects manual sourceTaskId binding for standard generation task types', async () => {
+  const prisma: any = {
+    project: { findFirst: async () => ({ id: 'p', deletedAt: null }) },
+    generationTask: {
+      findFirst: async () => ({ id: 't', projectId: 'p', type: 'generateScenePlan', status: 'pending', inputFrozenAt: null }),
+    },
+    generatedDraft: { create: async () => { throw new Error('should not create'); } },
+    $queryRaw: async () => [{ id: 'p' }],
+    $transaction: async (fn: any) => fn(prisma),
+  };
+  await assert.rejects(
+    new AiDraftsService(prisma).createDraft('p', {
+      targetType: 'scene_plan',
+      draftType: 'generateScenePlan',
+      payload: { goal: 'test' },
+      sourceTaskId: 't',
+    }),
+    /standard generated drafts must be created by generation completion/,
+  );
+});
+
+test('applyDraft rejects archived chapter and scene targets even without sourceAttemptId', async () => {
+  const chapterPrisma: any = {
+    project: { findFirst: async () => ({ id: 'p', deletedAt: null }) },
+    chapter: { findFirst: async () => ({ id: 'ch', projectId: 'p', status: 'archived', deletedAt: null }) },
+    generatedDraft: {
+      findFirst: async () => ({
+        id: 'd', projectId: 'p', targetType: 'chapter_summary', targetId: 'ch',
+        payload: { summary: 'test' }, status: 'pending', sourceAttemptId: null, deletedAt: null,
+      }),
+    },
+    $queryRaw: async () => [{ id: 'd' }],
+    $transaction: async (fn: any) => fn(chapterPrisma),
+  };
+  await assert.rejects(new AiDraftsService(chapterPrisma).applyDraft('p', 'd'), /target_unavailable/);
+
+  const scenePrisma: any = {
+    project: { findFirst: async () => ({ id: 'p', deletedAt: null }) },
+    scene: { findFirst: async () => ({ id: 's', projectId: 'p', chapterId: 'ch', canonStatus: 'archived', deletedAt: null }) },
+    chapter: { findFirst: async () => ({ id: 'ch', projectId: 'p', status: 'draft', deletedAt: null }) },
+    generatedDraft: {
+      findFirst: async () => ({
+        id: 'd2', projectId: 'p', targetType: 'scene_summary', targetId: 's',
+        payload: { summary: 'test' }, status: 'pending', sourceAttemptId: null, deletedAt: null,
+      }),
+    },
+    $queryRaw: async () => [{ id: 'd2' }],
+    $transaction: async (fn: any) => fn(scenePrisma),
+  };
+  await assert.rejects(new AiDraftsService(scenePrisma).applyDraft('p', 'd2'), /target_unavailable/);
+});

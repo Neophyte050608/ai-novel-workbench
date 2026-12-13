@@ -6,6 +6,7 @@ type TaskChannel<State> = {
   state: State;
   subject: Subject<State>;
   cleanupTimer?: ReturnType<typeof setTimeout>;
+  createdBySubscribe?: boolean;
 };
 
 @Injectable()
@@ -16,13 +17,21 @@ export class GenerationProgressBus<State extends { taskId: string; sequence: num
 
   publish(state: State): void {
     let channel = this.channels.get(state.taskId);
-    if (channel && (TERMINAL_STATUSES.has(channel.state.status) || channel.state.sequence > state.sequence)) return;
+    if (channel && TERMINAL_STATUSES.has(channel.state.status)) return;
+    if (channel && !TERMINAL_STATUSES.has(state.status) && channel.state.sequence > state.sequence) return;
     if (channel?.state.status === 'saving' && state.status === 'running') return;
+    if (channel && TERMINAL_STATUSES.has(state.status) && channel.state.sequence >= state.sequence) {
+      state = { ...state, sequence: channel.state.sequence + 1 };
+    }
     if (!channel) {
       channel = { state, subject: new Subject<State>() };
       this.channels.set(state.taskId, channel);
-    } else channel.state = state;
+    } else {
+      channel.state = state;
+      channel.createdBySubscribe = false;
+    }
     if (TERMINAL_STATUSES.has(state.status)) {
+      if (channel.cleanupTimer) clearTimeout(channel.cleanupTimer);
       channel.cleanupTimer = setTimeout(() => this.channels.delete(state.taskId), FINISHED_TTL_MS);
       channel.cleanupTimer.unref?.();
     }
@@ -33,7 +42,12 @@ export class GenerationProgressBus<State extends { taskId: string; sequence: num
   subscribe(taskId: string, initial: State): Observable<State> {
     return new Observable((subscriber) => {
       const cached = this.get(taskId);
-      const current = cached && cached.sequence > initial.sequence ? cached : initial;
+      const useCached = Boolean(cached && (
+        (TERMINAL_STATUSES.has(cached.status) && !TERMINAL_STATUSES.has(initial.status))
+        || cached.sequence > initial.sequence
+        || (cached.sequence === initial.sequence && cached.status !== initial.status && TERMINAL_STATUSES.has(cached.status))
+      ));
+      const current = useCached ? cached! : initial;
       if (TERMINAL_STATUSES.has(current.status)) {
         subscriber.next(current);
         subscriber.complete();
@@ -41,12 +55,18 @@ export class GenerationProgressBus<State extends { taskId: string; sequence: num
       }
       let channel = this.channels.get(taskId);
       if (!channel) {
-        channel = { state: current, subject: new Subject<State>() };
+        channel = { state: current, subject: new Subject<State>(), createdBySubscribe: true };
         this.channels.set(taskId, channel);
       }
       const subscription = channel.subject.subscribe(subscriber);
       subscriber.next(current);
-      return subscription;
+      return () => {
+        subscription.unsubscribe();
+        const active = this.channels.get(taskId);
+        if (active && active === channel && active.createdBySubscribe && !active.subject.observed && !TERMINAL_STATUSES.has(active.state.status)) {
+          this.channels.delete(taskId);
+        }
+      };
     });
   }
 

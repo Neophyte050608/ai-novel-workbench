@@ -2,9 +2,11 @@ type LocalRequest = { headers: { host?: string; origin?: string } };
 type LocalResponse = { status(code: number): { json(value: unknown): void } };
 
 export function isLocalHost(host: string | undefined): boolean {
-  if (!host) return false;
+  if (!host || /[@/\\?#\s]/.test(host)) return false;
   try {
-    const name = new URL(`http://${host}`).hostname.toLowerCase();
+    const url = new URL(`http://${host}`);
+    if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return false;
+    const name = url.hostname.toLowerCase();
     return ['localhost', '127.0.0.1', '[::1]'].includes(name);
   } catch {
     return false;

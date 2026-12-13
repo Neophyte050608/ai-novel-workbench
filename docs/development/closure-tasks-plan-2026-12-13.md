@@ -1,5 +1,6 @@
 # 创作闭环收口开发计划与任务单（2026-12-13）
 
+> 状态：**已完成并合入 `main`（2026-12-13）**。本文件留作本轮收口的验收索引；后续写作质量与记忆演进见 [task-breakdown.md](task-breakdown.md)。
 > 定位：面向现阶段「先把已有主流程彻底闭环」的可执行任务清单。覆盖 3 条收口主线、共 **14 个独立小粒度 Task**，适合逐个派发给轻量/弱模型或协作 Agent 实施并按命令验收。
 > 暂不包含：导入/导出（TXT/MD/DOCX/EPUB）、M3 长期记忆册（`MemoryRecord`）、M4 连续性审查、BullMQ 队列化、多 Provider 适配器扩展。
 
@@ -21,24 +22,24 @@
 
 ```text
 Track A（UI 排版 6 条规范 v2，纯前端，4 个任务完全独立，可任意并行）
-  [ ] A1  ChapterSceneAiDialog（拆场景 & 场景计划）
-  [ ] A2  ChapterChapterAiDialog（章节正文 & 章节摘要）
-  [ ] A3  ChapterSceneBodyRecapDialog（场景正文 & 摘要/交接）
-  [ ] A4  ProjectDossier & DossierFieldEditor（小说卷宗）
+  [x] A1  ChapterSceneAiDialog（拆场景 & 场景计划）
+  [x] A2  ChapterChapterAiDialog（章节正文 & 章节摘要）
+  [x] A3  ChapterSceneBodyRecapDialog（场景正文 & 摘要/交接）
+  [x] A4  ProjectDossier & DossierFieldEditor（小说卷宗）
 
 Track B（版本与前情 Stale 过期联动，零迁移）
-  [ ] B1  shared-types 纯函数 + 后端 Scene/Chapter Profile & Progress 派生字段
-       ├── [ ] B2  前端 writingModels 进度告警与场景卡灯笼联动
-       ├── [ ] B3  场景/章节摘要与交接面板过期提示条 + 一键刷新
-       └── [ ] B4  ContextBuilder 标记过期前情 + GenerationSources 轻提示
+  [x] B1  shared-types 纯函数 + 后端 Scene/Chapter Profile & Progress 派生字段
+       ├── [x] B2  前端 writingModels 进度告警与场景卡灯笼联动
+       ├── [x] B3  场景/章节摘要与交接面板过期提示条 + 一键刷新
+       └── [x] B4  ContextBuilder 标记过期前情 + GenerationSources 轻提示
 
 Track C（世界资产 AI 筹备扩展：势力/物种/规则/能力/道具，零迁移）
-  [ ] C1  shared-types 建立 7 类资产字段与元数据统一注册表
-       ├── [ ] C2  ContextBuilder 扩展 5 类资产预览与补全目标加载 ──┐
-       └── [ ] C4  AiDraftsService 扩展 5 类资产审阅与事务应用 ────┼──▶ [ ] C3 Generation Service / Prompt / Parser
+  [x] C1  shared-types 建立 7 类资产字段与元数据统一注册表
+       ├── [x] C2  ContextBuilder 扩展 5 类资产预览与补全目标加载 ──┐
+       └── [x] C4  AiDraftsService 扩展 5 类资产审阅与事务应用 ────┼──▶ [x] C3 Generation Service / Prompt / Parser
                                                                    │
-                                                                   ├──▶ [ ] C5 前端书灵推演台接入 5 类资产
-                                                                   └──▶ [ ] C6 5 个实体档案页接入补全与跳转入口
+                                                                   ├──▶ [x] C5 前端书灵推演台接入 5 类资产
+                                                                   └──▶ [x] C6 5 个实体档案页接入补全与跳转入口
 ```
 
 **推荐执行顺序**：`Track A`（可并行）→ `Track B`（B1 → B2/B3/B4 并行）→ `Track C`（C1 → C2/C4 并行 → C3 → C5 → C6）。

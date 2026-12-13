@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { MagpieAdapter } from './adapters/magpie.adapter';
+import { MockAdapter } from './adapters/mock.adapter';
 import { LlmProviderService } from './llm-provider.service';
 
 test('provider body consumption times out after headers arrive', async () => {
@@ -153,4 +154,113 @@ test('a stream closing without a completion signal reports failure', async () =>
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('provider config allows and preserves defaultMaxTokens while still rejecting secret keys', async () => {
+  const created: any[] = [];
+  const prisma: any = {
+    $queryRaw: async () => [],
+    $transaction: async (fn: any) => fn(prisma),
+    lLMProvider: {
+      updateMany: async () => ({ count: 0 }),
+      create: async ({ data }: any) => {
+        const row = { id: 'p1', createdAt: new Date(), updatedAt: new Date(), deletedAt: null, secretRef: null, ...data };
+        created.push(row);
+        return row;
+      },
+      update: async ({ where, data }: any) => {
+        const row = created.find((item) => item.id === where.id);
+        return Object.assign(row, data);
+      },
+    },
+  };
+  const service = new LlmProviderService(prisma, {} as any, { hasSecret: async () => false } as any);
+  const result = await service.create({
+    name: 'Magpie',
+    type: 'magpie',
+    model: 'test-model',
+    baseUrl: 'http://127.0.0.1:3425/v1',
+    config: { defaultMaxTokens: 4096, timeoutMs: 30000 },
+  });
+  assert.equal((result.config as any).defaultMaxTokens, 4096);
+  await assert.rejects(
+    () => service.create({
+      name: 'Bad',
+      type: 'magpie',
+      model: 'test-model',
+      config: { accessToken: 'leak' },
+    }),
+    /SecretStore/,
+  );
+  await assert.rejects(
+    () => service.create({
+      name: 'DisabledDefault',
+      type: 'magpie',
+      model: 'test-model',
+      isEnabled: false,
+      isDefault: true,
+    }),
+    /disabled LLM provider cannot be set as default/i,
+  );
+});
+
+test('preview connection does not forward saved gatewayKey to a different baseUrl', async () => {
+  const calls: any[] = [];
+  const prisma: any = {
+    lLMProvider: {
+      findFirst: async () => ({
+        id: 'saved', type: 'magpie', baseUrl: 'http://127.0.0.1:3425/v1', model: 'saved-model',
+        name: 'Magpie', secretRef: 'saved-key',
+      }),
+    },
+  };
+  const adapter: any = {
+    listModels: async (baseUrl: string, key?: string) => {
+      calls.push({ baseUrl, key });
+      return [];
+    },
+    testConnection: async ({ provider }: any) => {
+      calls.push({ baseUrl: provider.baseUrl, model: provider.model, key: provider.gatewayKey });
+      return { ok: true };
+    },
+  };
+  const service = new LlmProviderService(prisma, adapter, { getSecret: async () => 'stored-key' } as any);
+  await service.listMagpieModels({ providerId: 'saved', baseUrl: 'http://127.0.0.1:9999/v1' });
+  assert.equal(calls[0].baseUrl, 'http://127.0.0.1:9999/v1');
+  assert.notEqual(calls[0].key, 'stored-key');
+  await service.testMagpieConnection({ providerId: 'saved', baseUrl: '   ' });
+  assert.deepEqual(calls[1], { baseUrl: 'http://127.0.0.1:3425/v1', model: 'saved-model', key: 'stored-key' });
+});
+
+test('MagpieAdapter surfaces mid-stream SSE error payloads and distinguishes caller abort from timeout', async () => {
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.end(`data: ${JSON.stringify({ error: { message: 'upstream rate limit' } })}\n\n`);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const port = (server.address() as any).port;
+    const events = [];
+    for await (const event of new MagpieAdapter().streamText({
+      provider: { id: 'test', name: 'test', type: 'magpie', model: 'fixture', baseUrl: `http://127.0.0.1:${port}/v1` },
+      messages: [],
+    })) events.push(event);
+    assert.equal(events.at(-1)?.type, 'error');
+    assert.match((events.at(-1) as any).error.message, /upstream rate limit/);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(
+    new MockAdapter().generateText({
+      provider: { id: 'mock', name: 'mock', type: 'mock', model: 'mock-v1', config: { latencyMs: 200 } },
+      messages: [{ role: 'user', content: 'hi' }],
+      abortSignal: ac.signal,
+    }),
+    (error: any) => error.code === 'ABORTED' && error.retryable === false,
+  );
 });

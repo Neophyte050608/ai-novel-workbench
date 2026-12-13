@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>纸上有灵 · 案头长卷 v8.2</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!-- 极简原型控制条 -->
+<header class="proto-bar" aria-label="原型评审工具条">
+  <div class="proto-bar__left">
+    <span class="proto-pill">v8.2 案头长卷 · 原味纸墨与大规模精修</span>
+    <span class="proto-bar__desc">忠实恢复 v7.2 设定集/记忆册双叶摊开/独立泳道伏笔图 · 108 人物 / 42 地点树 / 96 章全量零截断 · 沙盘锚点与真实卡间金线</span>
+  </div>
+  <div class="proto-bar__right">
+    <button type="button" class="chip-btn" id="cmdTriggerBtn" title="全局直搜 (Ctrl/⌘ + K)">⌘K 全书直搜</button>
+    <button type="button" class="chip-btn" id="specToggleBtn">视觉与架构规范</button>
+    <button type="button" class="chip-btn" id="themeBtn">夜读</button>
+    <button type="button" class="chip-btn" id="motionBtn">动效：开</button>
+  </div>
+</header>
+
+<!-- 主工作台外壳：极简左侧 4 空间书脊栏 + 主内容画布 -->
+<div class="app-shell" id="appShell">
+  <aside class="realm-rail" id="realmRail" aria-label="创作空间主导航">
+    <button type="button" class="rail-book" id="bookSwitchBtn" title="返回书架 / 切换作品">
+      <span class="rail-book__spine">雾</span>
+      <span class="rail-book__meta">
+        <strong class="serif">雾港失名录</strong>
+        <small>96 章 · 28.4 万字</small>
+      </span>
+    </button>
+
+    <nav class="rail-nav" id="realmNav">
+      <button type="button" class="rail-item is-active" data-realm="manuscript">
+        <span class="rail-item__glyph serif">卷</span>
+        <span class="rail-item__text">
+          <b class="serif">执笔长卷</b>
+          <small>整章流写 · 简报收工</small>
+        </span>
+        <span class="rail-badge" id="navManuscriptBadge" title="本章待收工">1</span>
+      </button>
+
+      <button type="button" class="rail-item" data-realm="blueprint">
+        <span class="rail-item__glyph serif">纲</span>
+        <span class="rail-item__text">
+          <b class="serif">推演蓝图</b>
+          <small>卷宗 · 沙盘 · 卷章纲</small>
+        </span>
+        <span class="rail-badge is-light" id="navBlueprintBadge" title="待审灵光提案">4</span>
+      </button>
+
+      <button type="button" class="rail-item" data-realm="bible">
+        <span class="rail-item__glyph serif">典</span>
+        <span class="rail-item__text">
+          <b class="serif">设定集</b>
+          <small>名帖 · 舆图 · 印信 · 律令</small>
+        </span>
+        <span class="rail-count">248</span>
+      </button>
+
+      <button type="button" class="rail-item" data-realm="memory">
+        <span class="rail-item__glyph serif">忆</span>
+        <span class="rail-item__text">
+          <b class="serif">记忆册</b>
+          <small>伏笔弧 · 秘密 · 实体经历</small>
+        </span>
+        <span class="rail-count" id="navMemoryCount">32</span>
+      </button>
+    </nav>
+
+    <div class="rail-foot">
+      <button type="button" class="rail-spirit-pill" id="railSpiritBtn" title="展开宽幅书灵指挥长案 (Alt+S)">
+        <span class="spirit-ava" id="railSpiritAva" data-mood="draft" data-count="5">
+          <img id="railSpiritImg" src="avatar.png" alt="书灵">
+        </span>
+        <span class="rail-spirit-pill__text">
+          <b class="serif">书灵长案</b>
+          <small id="railSpiritHint">第 3 章待收工 · 4 灵稿</small>
+        </span>
+      </button>
+      <div class="rail-foot__links">
+        <button type="button" class="rail-mini-btn" id="toggleRailFoldBtn" title="收起/展开左侧主栏">⇤ 收起栏</button>
+        <button type="button" class="rail-mini-btn" data-realm="spec">规范</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="realm-stage" id="realmStage"></main>
+</div>
+
+<!-- 案头书灵停靠位 + 宽幅悬浮指挥长案（告别 286px 小窄框，舒展不黑屏！） -->
+<div class="sp-dock" id="spiritDock"></div>
+<div class="sp-stage-wrap" id="spiritStageWrap" hidden></div>
+<div class="sp-drag-tip" id="spiritDragTip" hidden><i></i><span id="spiritDragTipText">拖到正文或卡片上松手…</span></div>
+
+<!-- 选区轻浮条（仅在正文选中文字时出现） -->
+<div class="sel-toolbar" id="selToolbar" hidden>
+  <button type="button" data-sel-act="polish">✦ 灵光润色</button>
+  <button type="button" data-sel-act="expand">✦ 扩写细节</button>
+  <button type="button" data-sel-act="tighten">✦ 收紧节奏</button>
+  <span class="sel-toolbar__sep"></span>
+  <button type="button" data-sel-act="entity">＋ 建新人物/设定</button>
+</div>
+
+<!-- 全局 ⌘K 跨类直搜与快捷指令 -->
+<div class="cmd-backdrop" id="cmdBackdrop" hidden>
+  <div class="cmd-palette paper" role="dialog" aria-label="全书跨类直搜与快捷指令">
+    <div class="cmd-head">
+      <span class="cmd-head__icon serif">灵</span>
+      <input type="text" id="cmdInput" placeholder="搜全书 96 章 / 108 人物（含别名）/ 32 记忆，或点下方书灵快捷指令…" autocomplete="off">
+      <kbd>ESC</kbd>
+    </div>
+    <div class="cmd-body" id="cmdResults"></div>
+  </div>
+</div>
+
+<!-- 轻量锚定浮卡 -->
+<div class="anchor-pop paper" id="anchorPop" hidden></div>
+
+<!-- 静默墨迹提示 -->
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+<script src="data.js"></script>
+<script src="core.js"></script>
+<script src="spirit-stage.js"></script>
+<script src="v-manuscript.js"></script>
+<script src="v-blueprint.js"></script>
+<script src="v-bible.js"></script>
+<script src="v-memory.js"></script>
+<script src="v-spec.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

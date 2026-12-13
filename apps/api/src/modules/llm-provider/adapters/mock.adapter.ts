@@ -4,6 +4,7 @@ import { LlmProviderAdapter } from './llm-provider-adapter.interface';
 import {
   GenerateTextInput,
   GenerateTextResult,
+  LlmProviderError,
   LlmStreamEvent,
   StreamTextInput,
   TestConnectionInput,
@@ -25,20 +26,25 @@ export class MockAdapter implements LlmProviderAdapter {
   readonly type = LLMProviderType.mock;
 
   async generateText(input: GenerateTextInput): Promise<GenerateTextResult> {
-    const config = this.parseConfig(input.provider.config);
-    if (config.shouldFail) {
-      throw new Error('Mock provider configured to fail');
+    try {
+      this.throwIfAborted(input.abortSignal);
+      const config = this.parseConfig(input.provider.config);
+      if (config.shouldFail) {
+        throw new Error('Mock provider configured to fail');
+      }
+
+      await this.delay(config.latencyMs ?? 0, input.abortSignal);
+      const text = config.text || DEFAULT_MOCK_TEXT;
+
+      return {
+        text,
+        finishReason: 'stop',
+        tokenUsage: this.estimateUsage(input.messages.map((message) => message.content).join('\n'), text),
+        raw: { provider: 'mock' },
+      };
+    } catch (error) {
+      throw this.toAbortOrProviderError(error, input.abortSignal);
     }
-
-    await this.delay(config.latencyMs ?? 0);
-    const text = config.text || DEFAULT_MOCK_TEXT;
-
-    return {
-      text,
-      finishReason: 'stop',
-      tokenUsage: this.estimateUsage(input.messages.map((message) => message.content).join('\n'), text),
-      raw: { provider: 'mock' },
-    };
   }
 
   async *streamText(input: StreamTextInput): AsyncIterable<LlmStreamEvent> {
@@ -59,9 +65,15 @@ export class MockAdapter implements LlmProviderAdapter {
 
     const text = config.text || DEFAULT_MOCK_TEXT;
     const chunkSize = Math.max(1, config.chunkSize ?? 8);
-    for (let index = 0; index < text.length; index += chunkSize) {
-      await this.delay(config.latencyMs ?? 0);
-      yield { type: 'delta', text: text.slice(index, index + chunkSize) };
+    try {
+      this.throwIfAborted(input.abortSignal);
+      for (let index = 0; index < text.length; index += chunkSize) {
+        await this.delay(config.latencyMs ?? 0, input.abortSignal);
+        yield { type: 'delta', text: text.slice(index, index + chunkSize) };
+      }
+    } catch (error) {
+      yield { type: 'error', error: this.toAbortOrProviderError(error, input.abortSignal) };
+      return;
     }
 
     yield { type: 'usage', tokenUsage: this.estimateUsage(input.messages.map((message) => message.content).join('\n'), text) };
@@ -70,12 +82,14 @@ export class MockAdapter implements LlmProviderAdapter {
 
   async testConnection(input: TestConnectionInput): Promise<TestConnectionResult> {
     const startedAt = Date.now();
+    const abortSignal = input.timeoutMs ? AbortSignal.timeout(input.timeoutMs) : undefined;
     try {
       const result = await this.generateText({
         provider: input.provider,
         messages: [{ role: 'user', content: 'Reply with exactly: OK' }],
         temperature: 0,
         maxTokens: 8,
+        abortSignal,
       });
 
       return {
@@ -93,11 +107,7 @@ export class MockAdapter implements LlmProviderAdapter {
         model: input.provider.model,
         latencyMs: Date.now() - startedAt,
         message: 'Mock provider connection failed',
-        error: {
-          code: 'PROVIDER_ERROR',
-          message: error instanceof Error ? error.message : 'Unknown mock provider error',
-          retryable: true,
-        },
+        error: this.toAbortOrProviderError(error, abortSignal),
       };
     }
   }
@@ -126,10 +136,56 @@ export class MockAdapter implements LlmProviderAdapter {
     };
   }
 
-  private delay(ms: number): Promise<void> {
+  private throwIfAborted(signal?: AbortSignal): void {
+    if (!signal?.aborted) return;
+    if (signal.reason instanceof Error) throw signal.reason;
+    const error = new Error('Mock request was aborted');
+    error.name = 'AbortError';
+    throw error;
+  }
+
+  private toAbortOrProviderError(error: unknown, signal?: AbortSignal): LlmProviderError {
+    if (error && typeof error === 'object' && 'code' in error && 'message' in error && 'retryable' in error) {
+      return error as LlmProviderError;
+    }
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      return { code: 'TIMEOUT', message: 'Mock provider request timed out', retryable: true };
+    }
+    if (signal?.aborted) {
+      if (signal.reason instanceof Error && signal.reason.name === 'TimeoutError') {
+        return { code: 'TIMEOUT', message: 'Mock provider request timed out', retryable: true };
+      }
+      return { code: 'ABORTED', message: 'Mock provider request was aborted', retryable: false };
+    }
+    if (error instanceof Error && error.name === 'AbortError') {
+      return { code: 'ABORTED', message: 'Mock provider request was aborted', retryable: false };
+    }
+    return {
+      code: 'PROVIDER_ERROR',
+      message: error instanceof Error ? error.message : 'Unknown mock provider error',
+      retryable: true,
+    };
+  }
+
+  private delay(ms: number, signal?: AbortSignal): Promise<void> {
+    this.throwIfAborted(signal);
     if (ms <= 0) {
       return Promise.resolve();
     }
-    return new Promise((resolve) => setTimeout(resolve, ms));
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        try {
+          this.throwIfAborted(signal);
+        } catch (error) {
+          reject(error);
+        }
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
   }
 }

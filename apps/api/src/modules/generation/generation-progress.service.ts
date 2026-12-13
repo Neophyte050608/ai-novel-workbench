@@ -119,7 +119,7 @@ export class GenerationProgressService implements OnModuleInit {
         if (!await this.projects.getActiveProject(projectId, tx)) throw new NotFoundException('Project unavailable');
       }
       if (requestKey) {
-        await lockGenerationRequest(tx, projectId ?? 'global', requestKey);
+        await lockGenerationRequest(tx, projectId, requestKey);
         const existing = await tx.generationTask.findFirst({ where: { projectId, requestKey } });
         if (existing) {
           const stored = existing.input as Prisma.JsonObject | null;
@@ -229,7 +229,8 @@ export class GenerationProgressService implements OnModuleInit {
       state = { ...state, drafts: await this.drafts.listTaskDrafts(scope, state.taskId, { activeOnly: true }) };
     }
     const current = this.bus.get(state.taskId);
-    if (current && current.sequence >= state.sequence && current.status !== state.status && !['succeeded', 'failed', 'canceled'].includes(state.status)) {
+    if (current && current.sequence >= state.sequence && !['succeeded', 'failed', 'canceled'].includes(current.status)
+      && (current.status !== state.status || ['succeeded', 'failed', 'canceled'].includes(state.status))) {
       state = { ...state, sequence: current.sequence + 1 };
     }
     this.bus.publish(state);

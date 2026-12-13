@@ -46,7 +46,7 @@ export class MagpieAdapter implements LlmProviderAdapter {
     try {
       yield* this.readStream(input);
     } catch (error) {
-      yield { type: 'error', error: this.toProviderError(this.normalizeRequestError(error)) };
+      yield { type: 'error', error: this.toProviderError(this.normalizeRequestError(error, input.abortSignal)) };
     }
   }
 
@@ -89,6 +89,28 @@ export class MagpieAdapter implements LlmProviderAdapter {
 
           try {
             const json = JSON.parse(event);
+            if (json?.error) {
+              const message = typeof json.error === 'string'
+                ? json.error
+                : typeof json.error?.message === 'string' && json.error.message.trim().length > 0
+                  ? json.error.message.trim()
+                  : 'Magpie stream returned an error';
+              const statusCode = typeof json.error?.status === 'number'
+                ? json.error.status
+                : typeof json.error?.statusCode === 'number'
+                  ? json.error.statusCode
+                  : undefined;
+              yield {
+                type: 'error',
+                error: {
+                  code: statusCode ? this.codeFromStatus(statusCode) : 'PROVIDER_ERROR',
+                  message,
+                  retryable: statusCode ? statusCode === 429 || statusCode >= 500 : true,
+                  ...(statusCode ? { statusCode } : {}),
+                },
+              };
+              return;
+            }
             const delta = json?.choices?.[0]?.delta?.content;
             if (typeof delta === 'string' && delta.length > 0) {
               yield { type: 'delta', text: delta };
@@ -168,7 +190,7 @@ export class MagpieAdapter implements LlmProviderAdapter {
       signal: options.signal,
     }, options.timeoutMs);
 
-    return response.json().catch((error) => { throw this.normalizeRequestError(error); });
+    return response.json().catch((error) => { throw this.normalizeRequestError(error, options.signal); });
   }
 
   private async requestStream(baseUrl: string | null | undefined, path: string, gatewayKey: string | null | undefined, body: unknown, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Response> {
@@ -206,12 +228,21 @@ export class MagpieAdapter implements LlmProviderAdapter {
 
       return response;
     } catch (error) {
-      throw this.normalizeRequestError(error);
+      throw this.normalizeRequestError(error, init.signal ?? undefined);
     }
   }
 
-  private normalizeRequestError(error: unknown): unknown {
-    if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
+  private normalizeRequestError(error: unknown, externalSignal?: AbortSignal): unknown {
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      return { code: 'TIMEOUT', message: 'Magpie request timed out', retryable: true } satisfies LlmProviderError;
+    }
+    if (externalSignal?.aborted) {
+      if (externalSignal.reason instanceof Error && externalSignal.reason.name === 'TimeoutError') {
+        return { code: 'TIMEOUT', message: 'Magpie request timed out', retryable: true } satisfies LlmProviderError;
+      }
+      return { code: 'ABORTED', message: 'Magpie request was aborted', retryable: false } satisfies LlmProviderError;
+    }
+    if (error instanceof Error && error.name === 'AbortError') {
       return { code: 'TIMEOUT', message: 'Magpie request timed out', retryable: true } satisfies LlmProviderError;
     }
     return error;
@@ -223,9 +254,13 @@ export class MagpieAdapter implements LlmProviderAdapter {
     }
 
     try {
-      const normalizedBaseUrl = baseUrl.replace(/\/+$/, '');
+      const parsed = new URL(baseUrl.trim());
+      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password || parsed.search || parsed.hash) {
+        throw new Error('invalid baseUrl');
+      }
+      const normalizedBasePath = parsed.pathname.replace(/\/+$/, '');
       const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-      return new URL(`${normalizedBaseUrl}${normalizedPath}`).toString();
+      return new URL(`${parsed.origin}${normalizedBasePath}${normalizedPath}`).toString();
     } catch {
       throw { code: 'INVALID_BASE_URL', message: 'Magpie baseUrl is invalid', retryable: false } satisfies LlmProviderError;
     }

@@ -182,7 +182,7 @@ function normalizeStringList(value: unknown): string[] {
   if (typeof value === 'string') {
     return value
       .split(/\r?\n/)
-      .map((line) => line.replace(/^[-*•\d.\s]+/, '').trim())
+      .map((line) => line.replace(/^\s*(?:[-*•]\s*|\d+[.)、]\s*)+/, '').trim())
       .filter((line) => line.length > 0);
   }
   return [];

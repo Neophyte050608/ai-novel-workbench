@@ -140,7 +140,7 @@ export class ProjectProfileDraftGenerationService {
   }
 
   private reviewText(value: unknown, field: string) {
-    if (value === undefined) return '';
+    if (value === undefined || value === null) return '';
     if (typeof value !== 'string') throw new BadRequestException(`${field} must be a string`);
     return value.trim();
   }
@@ -172,7 +172,7 @@ export class ProjectProfileDraftGenerationService {
   }
 
   private validateInput(dto: CreateProjectProfileDraftDto) {
-    validateWrite(dto, fields('idea userGuidance providerId model requestKey', { selectedDraftIds: 'strings', includeDrafts: 'boolean', temperature: 'number' }));
+    validateWrite(dto, fields('idea userGuidance providerId model', { selectedDraftIds: 'strings', includeDrafts: 'boolean', temperature: 'number', requestKey: 'nonNullString' }));
     if (dto.temperature !== undefined && (dto.temperature < 0 || dto.temperature > 2)) {
       throw new BadRequestException('temperature must be between 0 and 2');
     }

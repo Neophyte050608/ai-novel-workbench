@@ -6,8 +6,8 @@ import { CreateVolumeDto } from './dto/create-volume.dto';
 import { ReorderVolumesDto } from './dto/reorder-volumes.dto';
 import { UpdateChapterPlanDto } from './dto/update-chapter-plan.dto';
 import { UpdateVolumeDto } from './dto/update-volume.dto';
-import { validateWrite, writeSchemas } from '../../common/validation/write-input';
-import { lockChapterOrder, lockChapterPlan, lockProject } from '../../infrastructure/prisma/row-lock';
+import { normalizeNullableJsonFields, validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { lockChapterOrder, lockChapterPlan, lockProject, lockVolumeOrder } from '../../infrastructure/prisma/row-lock';
 
 const orderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }];
 const planStatuses = new Set(['planned', 'confirmed', 'archived']);
@@ -81,6 +81,14 @@ export class PlanningService {
 
   findActiveChapterPlan(projectId: string, planId: string, client: Prisma.TransactionClient = this.prisma) {
     return client.chapterPlan.findFirst({ where: { id: planId, projectId, deletedAt: null } });
+  }
+
+  unlinkDeletedChapter(projectId: string, chapterId: string, client: Prisma.TransactionClient = this.prisma) {
+    return client.chapterPlan.updateMany({ where: { projectId, chapterId, deletedAt: null }, data: { chapterId: null } });
+  }
+
+  syncLinkedChapterVolume(projectId: string, chapterId: string, volumeId: string | null, client: Prisma.TransactionClient = this.prisma) {
+    return client.chapterPlan.updateMany({ where: { projectId, chapterId, deletedAt: null }, data: { volumeId } });
   }
 
   async findChapterPlanningProfile(projectId: string, chapterId: string, volumeId: string | null) {
@@ -210,10 +218,13 @@ export class PlanningService {
     if (plan.status === 'archived' || plan.canonStatus === CanonStatus.archived) {
       throw new BadRequestException('archived chapter plan cannot be updated by AI draft');
     }
-    const allowed = pickAllowedFields(
-      dto as Record<string, unknown>,
-      ['title', 'goal', 'outline', 'pov', 'constraints'],
-      ['title', 'goal', 'outline', 'pov'],
+    const allowed = normalizeNullableJsonFields(
+      pickAllowedFields(
+        dto as Record<string, unknown>,
+        ['title', 'goal', 'outline', 'pov', 'constraints'],
+        ['title', 'goal', 'outline', 'pov'],
+      ),
+      'chapterPlan',
     );
     assertWritableData(allowed);
     return this.prisma.chapterPlan.update({
@@ -241,8 +252,14 @@ export class PlanningService {
 
   async createVolume(projectId: string, dto: CreateVolumeDto) {
     this.validateVolumeBody(dto, false);
-    await this.ensureProject(projectId);
-    return this.prisma.volume.create({ data: { ...this.normalizeVolumeData(dto), projectId, title: dto.title!.trim() } });
+    return this.prisma.$transaction(async (tx) => {
+      await lockVolumeOrder(tx, projectId);
+      await lockProject(tx, projectId);
+      const scoped = this.withClient(tx);
+      await scoped.ensureProject(projectId);
+      const orderIndex = dto.orderIndex ?? (await scoped.getNextVolumeOrderIndex(projectId));
+      return tx.volume.create({ data: { ...this.normalizeVolumeData(dto), projectId, title: dto.title!.trim(), orderIndex } });
+    });
   }
 
   async getVolume(projectId: string, volumeId: string) {
@@ -262,19 +279,30 @@ export class PlanningService {
   }
 
   async deleteVolume(projectId: string, volumeId: string) {
-    await this.getVolume(projectId, volumeId);
-    return this.prisma.volume.update({ where: { id: volumeId }, data: { deletedAt: new Date(), status: 'archived' } });
+    return this.prisma.$transaction(async (tx) => {
+      await lockVolumeOrder(tx, projectId);
+      await lockProject(tx, projectId);
+      await this.withClient(tx).getVolume(projectId, volumeId);
+      await tx.chapter.updateMany({ where: { projectId, volumeId, deletedAt: null }, data: { volumeId: null } });
+      await tx.chapterPlan.updateMany({ where: { projectId, volumeId, deletedAt: null }, data: { volumeId: null } });
+      return tx.volume.update({ where: { id: volumeId }, data: { deletedAt: new Date(), status: 'archived' } });
+    });
   }
 
   async reorderVolumes(projectId: string, dto: ReorderVolumesDto) {
     const volumeIds = this.normalizeIds(dto?.volumeIds, 'volumeIds');
-    await this.ensureProject(projectId);
-    const volumes = await this.prisma.volume.findMany({ where: { projectId, deletedAt: null }, select: { id: true } });
-    if (volumes.length !== volumeIds.length) throw new BadRequestException('volumeIds must include every non-deleted volume in the project');
-    const projectVolumeIds = new Set(volumes.map((volume) => volume.id));
-    if (volumeIds.some((id) => !projectVolumeIds.has(id))) throw new BadRequestException('all volumeIds must belong to the project and not be deleted');
-    await this.prisma.$transaction(volumeIds.map((id, index) => this.prisma.volume.update({ where: { id }, data: { orderIndex: index } })));
-    return this.listVolumes(projectId);
+    return this.prisma.$transaction(async (tx) => {
+      await lockVolumeOrder(tx, projectId);
+      await lockProject(tx, projectId);
+      const scoped = this.withClient(tx);
+      await scoped.ensureProject(projectId);
+      const volumes = await tx.volume.findMany({ where: { projectId, deletedAt: null }, select: { id: true } });
+      if (volumes.length !== volumeIds.length) throw new BadRequestException('volumeIds must include every non-deleted volume in the project');
+      const projectVolumeIds = new Set(volumes.map((volume) => volume.id));
+      if (volumeIds.some((id) => !projectVolumeIds.has(id))) throw new BadRequestException('all volumeIds must belong to the project and not be deleted');
+      await Promise.all(volumeIds.map((id, index) => tx.volume.update({ where: { id }, data: { orderIndex: index } })));
+      return scoped.listVolumes(projectId);
+    });
   }
 
   async listChapterPlans(projectId: string, query: { volumeId?: string; status?: string; includeArchived?: string; unassigned?: string } = {}) {
@@ -300,17 +328,20 @@ export class PlanningService {
 
   async createChapterPlan(projectId: string, dto: CreateChapterPlanDto) {
     this.validatePlanBody(dto, false);
+    const status = dto.status?.trim() ?? 'planned';
+    if (status === 'confirmed') throw new BadRequestException('chapter plan must be confirmed via confirm endpoint');
     await this.ensureProject(projectId);
     const volumeId = this.normalizeNullableId(dto.volumeId);
     const chapterId = this.normalizeNullableId(dto.chapterId);
     await this.ensurePlanningBoundary(projectId, volumeId, chapterId);
-    const status = dto.status?.trim() ?? 'planned';
+    const orderIndex = dto.orderIndex ?? (await this.getNextChapterPlanOrderIndex(projectId, volumeId));
     return this.prisma.chapterPlan.create({
       data: {
         ...this.normalizePlanData(dto),
         projectId,
         volumeId,
         chapterId,
+        orderIndex,
         status,
         canonStatus: status === 'archived' ? CanonStatus.archived : CanonStatus.draft,
       },
@@ -327,20 +358,25 @@ export class PlanningService {
   async updateChapterPlan(projectId: string, planId: string, dto: UpdateChapterPlanDto) {
     assertNoControlledFields(dto as Record<string, unknown>, ['id', 'projectId', 'chapterId', 'canonStatus', 'createdAt', 'updatedAt', 'deletedAt', 'project', 'volume', 'chapter', 'scenePlans']);
     this.validatePlanBody(dto, true);
+    if (dto.status?.trim() === 'confirmed') throw new BadRequestException('chapter plan must be confirmed via confirm endpoint');
     const plan = await this.getPlanBoundary(projectId, planId, false);
     const nextVolumeId = Object.prototype.hasOwnProperty.call(dto, 'volumeId') ? this.normalizeNullableId(dto.volumeId) : plan.volumeId;
     await this.ensurePlanningBoundary(projectId, nextVolumeId, plan.chapterId);
     const data = this.normalizePlanData(dto);
     if (dto.status?.trim() === 'archived') data.canonStatus = CanonStatus.archived;
-    else if (dto.status !== undefined && plan.canonStatus === CanonStatus.archived) data.canonStatus = CanonStatus.draft;
+    else if (dto.status !== undefined) data.canonStatus = CanonStatus.draft;
     if (Object.prototype.hasOwnProperty.call(dto, 'volumeId')) data.volumeId = nextVolumeId;
     assertWritableData(data);
     return this.prisma.chapterPlan.update({ where: { id: planId }, data });
   }
 
   async deleteChapterPlan(projectId: string, planId: string) {
-    await this.getChapterPlan(projectId, planId);
-    return this.prisma.chapterPlan.update({ where: { id: planId }, data: { deletedAt: new Date(), status: 'archived', canonStatus: CanonStatus.archived } });
+    return this.prisma.$transaction(async (tx) => {
+      await lockChapterPlan(tx, projectId, planId);
+      await this.withClient(tx).getChapterPlan(projectId, planId);
+      await tx.scenePlan.updateMany({ where: { projectId, chapterPlanId: planId, deletedAt: null }, data: { chapterPlanId: null } });
+      return tx.chapterPlan.update({ where: { id: planId }, data: { deletedAt: new Date(), status: 'archived', canonStatus: CanonStatus.archived } });
+    });
   }
 
   async confirmChapterPlan(projectId: string, planId: string) {
@@ -354,8 +390,11 @@ export class PlanningService {
   }
 
   async restoreChapterPlan(projectId: string, planId: string) {
-    const plan = await this.getPlanBoundary(projectId, planId, true);
+    await this.ensureProject(projectId);
+    const plan = await this.prisma.chapterPlan.findFirst({ where: { id: planId, projectId } });
+    if (!plan) throw new NotFoundException(`ChapterPlan ${planId} not found in project ${projectId}`);
     await this.ensurePlanningBoundary(projectId, plan.volumeId, plan.chapterId);
+    if (!plan.deletedAt && plan.status !== 'archived' && plan.canonStatus !== CanonStatus.archived) return plan;
     return this.prisma.chapterPlan.update({ where: { id: planId }, data: { deletedAt: null, status: 'planned', canonStatus: CanonStatus.draft } });
   }
 
@@ -446,6 +485,7 @@ export class PlanningService {
   private validateVolumeBody(dto: VolumeData, requireBody: boolean) {
     validateWrite(dto, writeSchemas.volume);
     if (requireBody) assertNonEmptyBody(dto);
+    if (dto?.title === null) throw new BadRequestException('title cannot be null');
     assertStringField(dto?.title, 'title', !requireBody);
     assertStringField(dto?.summary, 'summary');
     assertStringField(dto?.goal, 'goal');
@@ -481,7 +521,7 @@ export class PlanningService {
       ['title', 'goal', 'outline', 'pov', 'constraints', 'orderIndex', 'status', 'sourceType', 'sourceId'],
       ['title', 'goal', 'outline', 'pov', 'status', 'sourceType', 'sourceId'],
     );
-    return output;
+    return normalizeNullableJsonFields(output, 'chapterPlan');
   }
 
   private normalizeNullableId(value: string | null | undefined) {

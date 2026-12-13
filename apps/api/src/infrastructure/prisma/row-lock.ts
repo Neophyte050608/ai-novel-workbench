@@ -20,6 +20,10 @@ export async function lockHierarchy(client: LockClient, projectId: string, kind:
   await client.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`hierarchy:${kind}:${projectId}`}, 0))::text`);
 }
 
+export async function lockVolumeOrder(client: LockClient, projectId: string) {
+  await client.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`volume-order:${projectId}`}, 0))::text`);
+}
+
 export async function lockChapterOrder(client: LockClient, projectId: string) {
   await client.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`chapter-order:${projectId}`}, 0))::text`);
 }
@@ -38,8 +42,9 @@ export async function lockGenerationTask(client: LockClient, projectId: string, 
   await client.$queryRaw(Prisma.sql`SELECT id FROM "GenerationTask" WHERE id = ${taskId} AND "projectId" = ${projectId} FOR UPDATE`);
 }
 
-export async function lockGenerationRequest(client: LockClient, projectId: string, requestKey: string) {
-  await client.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`generation:${projectId}:${requestKey}`}, 0))::text`);
+export async function lockGenerationRequest(client: LockClient, projectId: string | null, requestKey: string) {
+  const scope = projectId === null ? `generation:global:${requestKey}` : `generation:project:${projectId}:${requestKey}`;
+  await client.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${scope}, 0))::text`);
 }
 
 export async function lockProviderDefaults(client: LockClient, projectId: string | null) {

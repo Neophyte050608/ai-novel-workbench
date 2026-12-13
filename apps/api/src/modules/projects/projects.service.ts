@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
-import { validateWrite, writeSchemas } from '../../common/validation/write-input';
+import { normalizeNullableJsonFields, validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { lockProject } from '../../infrastructure/prisma/row-lock';
 
 const activeResourceCount = { where: { deletedAt: null } } as const;
@@ -28,17 +28,39 @@ function splitRelations<T extends CreateProjectDto | UpdateProjectDto>(dto: T) {
   return { data, genreIds, tagIds, primaryGenreId };
 }
 
-function uniqueIds(ids?: string[]) {
+function uniqueIds(ids: string[] | undefined, field: string) {
   if (!ids) {
     return undefined;
   }
-  return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  const normalized: string[] = [];
+  for (const id of ids) {
+    const trimmed = id.trim();
+    if (!trimmed) {
+      throw new BadRequestException(`${field} cannot contain empty values`);
+    }
+    normalized.push(trimmed);
+  }
+  return [...new Set(normalized)];
+}
+
+function normalizePrimaryGenreId(value: string | null | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || !value.trim()) {
+    throw new BadRequestException('primaryGenreId cannot be empty');
+  }
+  return value.trim();
 }
 
 @Injectable()
 export class ProjectsService {
   private readonly taxonomyCache = new Map<string, { value: Awaited<ReturnType<ProjectsService['getContextTaxonomy']>>; expiresAt: number }>();
+  private readonly taxonomyVersion = new Map<string, number>();
   constructor(private readonly prisma: PrismaService) {}
+
+  private invalidateTaxonomyCache(projectId: string) {
+    this.taxonomyVersion.set(projectId, (this.taxonomyVersion.get(projectId) ?? 0) + 1);
+    this.taxonomyCache.delete(projectId);
+  }
 
   getActiveProject(projectId: string, client: Prisma.TransactionClient = this.prisma) {
     return client.project.findFirst({ where: { id: projectId, deletedAt: null } });
@@ -53,13 +75,16 @@ export class ProjectsService {
   async getContextTaxonomy(projectId: string): Promise<{ genres: Prisma.ProjectGenreGetPayload<{ include: { genre: true } }>[]; tags: Prisma.ProjectTagGetPayload<{ include: { tag: true } }>[] }> {
     const cached = this.taxonomyCache.get(projectId);
     if (cached && cached.expiresAt > Date.now()) return structuredClone(cached.value);
+    const version = this.taxonomyVersion.get(projectId) ?? 0;
     const [genres, tags] = await Promise.all([
       this.prisma.projectGenre.findMany({ where: { projectId }, include: { genre: true }, orderBy: { createdAt: 'asc' } }),
       this.prisma.projectTag.findMany({ where: { projectId }, include: { tag: true }, orderBy: { createdAt: 'asc' } }),
     ]);
     const value = { genres, tags };
-    for (const [key, entry] of this.taxonomyCache) if (entry.expiresAt <= Date.now()) this.taxonomyCache.delete(key);
-    this.taxonomyCache.set(projectId, { value: structuredClone(value), expiresAt: Date.now() + 15_000 });
+    if ((this.taxonomyVersion.get(projectId) ?? 0) === version) {
+      for (const [key, entry] of this.taxonomyCache) if (entry.expiresAt <= Date.now()) this.taxonomyCache.delete(key);
+      this.taxonomyCache.set(projectId, { value: structuredClone(value), expiresAt: Date.now() + 15_000 });
+    }
     return value;
   }
 
@@ -99,16 +124,17 @@ export class ProjectsService {
   async create(dto: CreateProjectDto, client: Prisma.TransactionClient = this.prisma) {
     this.validateCreate(dto);
     const { data, genreIds, tagIds, primaryGenreId } = splitRelations(dto);
-    const normalizedGenreIds = uniqueIds(genreIds);
-    const normalizedTagIds = uniqueIds(tagIds);
-    await this.validateRelations(normalizedGenreIds, normalizedTagIds, primaryGenreId, client);
+    const normalizedGenreIds = uniqueIds(genreIds, 'genreIds');
+    const normalizedTagIds = uniqueIds(tagIds, 'tagIds');
+    const normalizedPrimaryGenreId = normalizePrimaryGenreId(primaryGenreId);
+    await this.validateRelations(normalizedGenreIds, normalizedTagIds, normalizedPrimaryGenreId, client);
 
     return client.project.create({
       data: {
-        ...data,
+        ...this.normalizeProjectData(data),
         title: dto.title.trim(),
         genres: normalizedGenreIds?.length
-          ? { create: normalizedGenreIds.map((genreId) => ({ genreId, isPrimary: genreId === primaryGenreId || (!primaryGenreId && genreId === normalizedGenreIds[0]) })) }
+          ? { create: normalizedGenreIds.map((genreId) => ({ genreId, isPrimary: genreId === normalizedPrimaryGenreId || (!normalizedPrimaryGenreId && genreId === normalizedGenreIds[0]) })) }
           : undefined,
         tags: normalizedTagIds?.length ? { create: normalizedTagIds.map((tagId) => ({ tagId })) } : undefined,
       },
@@ -119,21 +145,24 @@ export class ProjectsService {
   async update(id: string, dto: UpdateProjectDto) {
     this.validateUpdate(dto);
     const { data, genreIds, tagIds, primaryGenreId } = splitRelations(dto);
-    const normalizedGenreIds = uniqueIds(genreIds);
-    const normalizedTagIds = uniqueIds(tagIds);
-    await this.validateRelations(normalizedGenreIds, normalizedTagIds, primaryGenreId);
+    const normalizedGenreIds = uniqueIds(genreIds, 'genreIds');
+    const normalizedTagIds = uniqueIds(tagIds, 'tagIds');
+    const normalizedPrimaryGenreId = normalizePrimaryGenreId(primaryGenreId);
 
     const project = await this.prisma.$transaction(async (tx) => {
+      await lockProject(tx, id, true);
       const existing = await tx.project.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
       if (!existing) {
         throw new NotFoundException(`Project ${id} not found`);
       }
 
+      await this.validateRelations(normalizedGenreIds, normalizedTagIds, normalizedPrimaryGenreId, tx);
+
       if (normalizedGenreIds) {
         await tx.projectGenre.deleteMany({ where: { projectId: id } });
         if (normalizedGenreIds.length) {
           await tx.projectGenre.createMany({
-            data: normalizedGenreIds.map((genreId) => ({ projectId: id, genreId, isPrimary: genreId === primaryGenreId || (!primaryGenreId && genreId === normalizedGenreIds[0]) })),
+            data: normalizedGenreIds.map((genreId) => ({ projectId: id, genreId, isPrimary: genreId === normalizedPrimaryGenreId || (!normalizedPrimaryGenreId && genreId === normalizedGenreIds[0]) })),
           });
         }
       }
@@ -145,7 +174,7 @@ export class ProjectsService {
       }
       return tx.project.update({ where: { id }, data: this.normalizeProjectData(data), include: projectInclude });
     });
-    this.taxonomyCache.delete(id);
+    this.invalidateTaxonomyCache(id);
     return project;
   }
 
@@ -163,7 +192,7 @@ export class ProjectsService {
         include: projectInclude,
       });
     });
-    this.taxonomyCache.delete(id);
+    this.invalidateTaxonomyCache(id);
     return project;
   }
 
@@ -184,11 +213,11 @@ export class ProjectsService {
     }
   }
 
-  private normalizeProjectData(data: Omit<CreateProjectDto | UpdateProjectDto, 'genreIds' | 'tagIds' | 'primaryGenreId'>) {
-    return {
+  private normalizeProjectData<T extends Omit<CreateProjectDto | UpdateProjectDto, 'genreIds' | 'tagIds' | 'primaryGenreId'>>(data: T) {
+    return normalizeNullableJsonFields({
       ...data,
       title: typeof data.title === 'string' ? data.title.trim() : data.title,
-    };
+    }, 'project') as Omit<T, 'metadata'> & { metadata?: Prisma.InputJsonValue | typeof Prisma.DbNull };
   }
 
   private async validateRelations(genreIds?: string[], tagIds?: string[], primaryGenreId?: string, client: Prisma.TransactionClient = this.prisma) {

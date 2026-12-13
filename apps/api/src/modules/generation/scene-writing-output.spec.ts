@@ -218,3 +218,19 @@ test('parseChapterSummaryOutput normalizes string arrays and binds chapterVersio
     BadRequestException,
   );
 });
+
+test('normalizeStringList preserves meaningful leading digits while stripping list prefixes', () => {
+  const parsed = parseChapterSummaryOutput(
+    JSON.stringify({
+      summary: '本章梳理了关键时间线与倒计时约束，确保后续章节时间轴一致。',
+      keyEvents: '1. 3天内必须凑齐赎金\n2) 2026年秋抵达港口\n3、100枚金币遗失\n- 50人失踪',
+    }),
+    {},
+  );
+  assert.deepEqual((parsed.payload as Record<string, unknown>).keyEvents, [
+    '3天内必须凑齐赎金',
+    '2026年秋抵达港口',
+    '100枚金币遗失',
+    '50人失踪',
+  ]);
+});

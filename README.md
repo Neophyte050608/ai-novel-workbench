@@ -25,17 +25,17 @@ Project（新书构思 / 卷宗）
 ## 当前进度（2026-12-13）
 
 **已成型能力：**
-- 书架层、AI 构思新书与已有卷宗原地编辑/修订
-- 故事准备（书灵推演台）：角色名册识别、人物/地点/关系流式生成、缺失字段补全与材料提取
+- 书架层、AI 构思新书与已有卷宗原地编辑/修订（全量卷宗与写作夹页按 6 条纸墨排版规范收敛）
+- 故事准备（书灵推演台）：角色名册识别、7 类世界资产（人物、地点、势力、物种、世界规则、能力、道具）与关系流式生成、缺失字段补全与材料提取
 - 卷章规划：分卷与章纲人工维护 + AI 流式排卷/拆章/单章细纲
-- 章节与场景执笔工作台：拆场景、场景计划、正文版本、摘要/交接、场景装配章节正文与摘要汇总，均已接入流式生成与 `SpiritTracingSheet` / `AiWorkflowSheet` 审阅
+- 章节与场景执笔工作台：拆场景、场景计划、正文版本、摘要/交接、场景装配章节正文与摘要汇总，含零迁移 Stale 过期前情检测联动与 `SpiritTracingSheet` / `AiWorkflowSheet` 审阅
 - 8 类世界观资产（人物、地点、势力、物种、道具、能力、世界规则、通用条目）与统一关系网络/人物关系图谱
 - 零轮询 `GenerationProgressBus` SSE 推送、批处理 `ContextBuilder` 快照复用、`packages/shared-types` 共享契约与前端纸墨样式原语化
 
 **正在推进与近期路线：**
-1. **创作闭环收口（进行中）**：UI 排版 6 条规范统一、零迁移 Stale 过期前情检测联动、5 类世界资产接入书灵推演与补全（详见 [closure-tasks-plan-2026-12-13.md](./docs/development/closure-tasks-plan-2026-12-13.md)）。
-2. **M3 长期记忆与上下文连贯性（规划就绪）**：L1 跨章尾段/交接接续 + L2 卷压缩 + L3 极简 2 表活账本（`MemoryEntry` / `MemoryEntityLink`）与「本章收工单」（详见 [novel-memory-plan-2026-12-13.md](./docs/development/novel-memory-plan-2026-12-13.md)）。
-3. **后续规划**：M4 连续性审查、M5 全书阅读与成稿导出（TXT / Markdown / DOCX / EPUB）。
+1. **M2.5 主流程写作质量与共创升级（后端先行，8 个 Task，零迁移）**：正文纯文本流式协议 + 叙事简报输入、关系网络与别名优先召回、文风范文/去 AI 味红线与内置风格预设、`Scene Beats` 节拍与光标续写/局部选区改写后端（详见 [writing-quality-plan-2026-12-13.md](./docs/development/writing-quality-plan-2026-12-13.md)）。
+2. **M3 长期记忆与上下文连贯性（后端先行，9 个 Task）**：L1 跨章尾段/交接接续 + L2 卷压缩与按章切片 + L3 极简 2 表活账本（`MemoryEntry` / `MemoryEntityLink`）与「本章收工单」（详见 [novel-memory-plan-2026-12-13.md](./docs/development/novel-memory-plan-2026-12-13.md)）。
+3. **后续规划**：M4 独立 AI 审稿官与连续性审查（详见 [continuity-critic-plan-2026-12-13.md](./docs/development/continuity-critic-plan-2026-12-13.md)）、v8 新工作台前端统一落地、M5 全书阅读与成稿导出（TXT / Markdown / DOCX / EPUB）。
 
 ## 快速启动
 

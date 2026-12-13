@@ -49,7 +49,12 @@ export function storyDossierData(payload: Payload, fields: readonly StoryField[]
     if (typeof value !== 'string') throw new BadRequestException(`payload.${key} must be a string`);
     if (value.trim()) text[key] = value.trim();
   }
-  return { ...text, name, aliases, importance: storyImportance(payload.importance), fieldStatus: payload.fieldStatus as Prisma.InputJsonObject | undefined };
+  const fieldStatus = payload.fieldStatus === undefined || payload.fieldStatus === null
+    ? undefined
+    : typeof payload.fieldStatus === 'object' && !Array.isArray(payload.fieldStatus)
+      ? payload.fieldStatus as Prisma.InputJsonObject
+      : (() => { throw new BadRequestException('payload.fieldStatus must be an object'); })();
+  return { ...text, name, aliases, importance: storyImportance(payload.importance), fieldStatus };
 }
 
 export function storyCompletionData(
@@ -72,7 +77,13 @@ export function storyCompletionData(
   if (normalized.aliases !== undefined) normalized.aliases = storyAliases(normalized.aliases);
   const issues = storyFieldIssues(normalized, fields.filter((field) => keys.includes(field.key)));
   if (issues.length) throw new BadRequestException(issues.join('；'));
-  const fieldStatus = { ...entity.fieldStatus as Payload };
+  const existingStatus = entity.fieldStatus && typeof entity.fieldStatus === 'object' && !Array.isArray(entity.fieldStatus)
+    ? entity.fieldStatus as Payload
+    : {};
+  const nextStatus = normalized.fieldStatus && typeof normalized.fieldStatus === 'object' && !Array.isArray(normalized.fieldStatus)
+    ? normalized.fieldStatus as Payload
+    : {};
+  const fieldStatus = { ...existingStatus };
   for (const key of keys) delete fieldStatus[key];
-  return { ...normalized, fieldStatus: { ...fieldStatus, ...normalized.fieldStatus as Payload } as Prisma.InputJsonObject };
+  return { ...normalized, fieldStatus: { ...fieldStatus, ...nextStatus } as Prisma.InputJsonObject };
 }

@@ -1,6 +1,11 @@
 # 开发任务与里程碑总览
 
 > 本文件作为当前项目进度、活跃计划与模块边界的唯一真相源（更新日期：**2026-12-13**）。详细可执行任务单见对应专题计划文件。
+>
+> **2026-12-13 架构审查共识（反过度设计）**：
+> - **后端先行，重前端延后至 v8 定稿**：除极小的 `Q1-3`（纯正文流式预览适配）外，M2.5 / M3 / M4 新增重交互界面统一等待 `book-spirit-v8-desk` 原型定稿后一次落地，不重复改造旧页面。
+> - **本地项目无历史兼容负担**：正文去 JSON 化不留旧 JSON 回退；M3 迁移直接清理零引用的旧 `Fact` 表；砍掉用户级 Prompt CRUD（改为静态内置风格预设）、动态 Token 预算器（改为别名优先+固定上限）与首版跨三域反哺（`MEM-4.4` 延后）。
+> - **单次迁移策略**：M2.5 全程零迁移（复用 `Project.metadata` / `ScenePlan.constraints`）；M3 `MEM-2.1` 合并一次 Prisma 迁移同时完成 `MemoryEntry`/`MemoryEntityLink` 建表、删除空壳 `Fact`/`FactType` 与预增 `GenerationTaskType.reviewWriting`。
 
 ---
 
@@ -8,32 +13,56 @@
 
 | 阶段 / 主线 | 状态 | 权威文档 | 核心范围 |
 | --- | --- | --- | --- |
-| **底座与主流程（M0–M2）** | 已完成 | [架构总览](../architecture/overview.md) | 书架/新书构思、小说卷宗、故事准备（人物/地点/关系）、卷章规划、章节与场景工作台、8 类世界资产、统一关系与图谱、`GeneratedDraft` 事务应用、`ContextBuilder` 批处理复用、流式 SSE 事件总线、`AiWorkflowSheet` / `SpiritTracingSheet` 与纸墨样式原语化 |
-| **创作闭环收口（Track A/B/C）** | 进行中（并行工作树） | [创作闭环收口计划](closure-tasks-plan-2026-12-13.md) | **Track A**：场景/章节夹页与卷宗按 6 条排版规范收敛；**Track B**：零迁移 Stale 过期检测与前情刷新联动；**Track C**：势力/物种/规则/能力/道具 5 类世界资产接入 AI 推演与补全 |
-| **M3 长期记忆与上下文连贯性** | 规划已定型，待收口合入后启动 | [M3 记忆开发计划](novel-memory-plan-2026-12-13.md) · [模块规格](../modules/novel-memory.md) | **M3-1** L1 跨章尾段/交接 + L2 卷压缩与按章切片 → **M3-2** `MemoryEntry`/`MemoryEntityLink` 两表落地并移除空壳 `Fact` → **M3-3** 别名召回与上下文注入 → **M3-4** `extract_memory` 与「本章收工单」→ **M3-5** 写作页内联简报与轻量记忆册 |
-| **M4 连续性审查（规划中）** | 待 M3 完成后细化 | [调研结论汇总](../research/summary.md) | 基于活账本与正史的连续性问题检查、角色/地点/时间冲突定位 |
+| **底座与主流程（M0–M2）** | 已完成 | [架构总览](../architecture/overview.md) | 书架/新书构思、小说卷宗、故事准备、卷章规划、章节与场景工作台、8 类世界资产、统一关系与图谱、`GeneratedDraft` 事务应用、`ContextBuilder` 批处理复用、流式 SSE 事件总线与纸墨样式原语化 |
+| **创作闭环收口（Track A/B/C）** | 已完成（已合入 `main`） | [创作闭环收口计划](closure-tasks-plan-2026-12-13.md) | **Track A**：场景/章节夹页与卷宗按 6 条排版规范收敛；**Track B**：零迁移 Stale 过期检测与前情刷新联动；**Track C**：势力/物种/规则/能力/道具 5 类世界资产接入 AI 推演与补全 |
+| **M2.5 主流程写作质量与共创升级（8 个 Task）** | 审查定稿，可立即派发（零迁移） | [主流程写作质量与共创升级计划](writing-quality-plan-2026-12-13.md) | **P0**：`Q1` 纯正文流式协议（零旧 JSON 兼容）+ 叙事简报格式化 + 流式预览适配、`Q2` 确认态 `Relationship` 注入 + 别名优先固定上限召回、`Q3-1` `WritingCraftConfig` 范文/红线/静态内置风格预设；**P1**：`Q4-1` `Scene Beats` 节拍后端、`Q4-3` 光标续写与局部选区改写后端 |
+| **M3 长期记忆与上下文连贯性（9 个后端 Task）** | 审查定稿，可立即派发 | [M3 记忆开发计划](novel-memory-plan-2026-12-13.md) · [模块规格](../modules/novel-memory.md) | **M3-1** L1 跨章尾段/交接 + L2 卷压缩与按章切片 → **M3-2** 单次迁移落 2 表并删 `Fact`、预增 `reviewWriting` + 零循环依赖 `NovelMemoryModule` → **M3-3** 别名召回与 `excludedMemoryIds` → **M3-4** `extract_memory` 与单域事务「本章收工单」 |
+| **M4 独立 AI 审稿官与连续性审查（精简骨架）** | 骨架已纠偏，待 M2.5/M3 后展开 | [M4 连续性审查与 AI 审稿官计划](continuity-critic-plan-2026-12-13.md) | **Writer-Critic 分离**：复用 `MEM-2.1` 预增的 `reviewWriting` 与 `GeneratedDraft`（零额外迁移）；确定性套话预检 + 低温度 Critic 审稿 + 批注状态与 `isStale` |
+| **v8 新工作台前端统一落地（后置汇合）** | 待 `book-spirit-v8-desk` 定稿 | 各专题计划「v8 前端交接清单」 | 集中承接 `Q3-3`（文风/红线）、`Q4-2`（节拍条）、`Q4-4`（原位划词改写/Diff）、`M3-5`（本场记忆简报/收工单/记忆册）、`M4-3`（审稿批注侧栏） |
 | **M5 成稿阅读与导出（后置）** | 后置 | — | 全书阅读、缺失检查、TXT / Markdown / DOCX / EPUB 导出 |
-| **M6 多实例队列与向量增强（后置）** | 后置 | [SSE 模块](../modules/sse.md) · [ADR 0004](../adr/0004-structured-context-builder-before-vector-rag.md) | 多实例 Redis Pub/Sub / 队列化、按实测需要评估 `KnowledgeChunk` 向量检索 |
+| **M6 扩展能力（后置）** | 后置 | [SSE 模块](../modules/sse.md) · [ADR 0004](../adr/0004-structured-context-builder-before-vector-rag.md) | 多模型 Provider 适配、Token 成本看板、全书检索、多实例队列与按需评估 `KnowledgeChunk` 向量检索 |
 
 ---
 
 ## 2. 近期活跃子任务索引
 
-### A. 创作闭环收口（零数据库迁移，详见 [closure-tasks-plan-2026-12-13.md](closure-tasks-plan-2026-12-13.md)）
+### A. 创作闭环收口（已完成并合入 `main`，详见 [closure-tasks-plan-2026-12-13.md](closure-tasks-plan-2026-12-13.md)）
 
 - **Track A（UI 排版 6 条规范 v2）**：`A1` 拆场景/场景计划夹页、`A2` 章节正文/摘要夹页、`A3` 场景正文/摘要交接夹页、`A4` 小说卷宗字段编辑
 - **Track B（版本与前情 Stale 联动）**：`B1` `shared-types` 判定函数与后端派生字段 → `B2` 进度告警与灯笼联动 / `B3` 摘要交接过期条与一键刷新 / `B4` ContextBuilder 过期标记与来源提示
 - **Track C（世界资产 5 类 AI 筹备扩展）**：`C1` 7 类资产统一注册表 → `C2` ContextBuilder / `C4` AiDraftsService → `C3` Generation/Prompt/Parser → `C5` 书灵推演台 / `C6` 5 类实体档案页补全面板
 
-### B. M3 长期记忆与连贯性（详见 [novel-memory-plan-2026-12-13.md](novel-memory-plan-2026-12-13.md)）
+### B. 主流程写作质量与共创升级（M2.5，8 个 Task，零迁移，详见 [writing-quality-plan-2026-12-13.md](writing-quality-plan-2026-12-13.md)）
 
-| 批次 | 职责 | 关键验收 |
+| 赛道 | 优先级 | 可执行 Task | 核心交付 |
+| --- | --- | --- | --- |
+| **Track Q1** | P0 | `Q1-1`、`Q1-2`、`Q1-3` | `scene_version`/`chapter_version` 纯正文流式协议（无旧 JSON 回退）+ 高信噪比叙事简报格式化器 + 前端流式预览适配 |
+| **Track Q2** | P0 | `Q2-1`、`Q2-2` | 写作/规划上下文注入确认态 `Relationship` + 公共别名匹配器（`common/context`）与「显式绑定 + 别名优先 + 固定分类上限」召回 |
+| **Track Q3** | P0 | `Q3-1` | `WritingCraftConfig`（样章范文 + 去 AI 味红线 + 静态内置风格预设）校验与上下文注入（已砍 `Q3-2` CRUD，`Q3-3` 归 v8） |
+| **Track Q4** | P1 | `Q4-1`、`Q4-3` | `ScenePlan.constraints.beats` 节拍生成与按拍执笔 + 光标续写/局部选区改写后端与锚点事务应用（`Q4-2`/`Q4-4` 归 v8） |
+
+### C. M3 长期记忆与连贯性（9 个后端 Task，详见 [novel-memory-plan-2026-12-13.md](novel-memory-plan-2026-12-13.md)）
+
+| 批次 | 可执行 Task | 核心交付 |
 | --- | --- | --- |
-| **M3-1**（MEM-1.1～1.2） | L1 跨章尾段/交接接续 + L2 卷压缩与按章状态切片 | 跨章首场带入上章尾段与 `SceneHandoff`；回改旧章不倒灌后续状态 |
-| **M3-2**（MEM-2.1～2.2） | L3 极简 2 表（`MemoryEntry`/`MemoryEntityLink`）与领域 API | Prisma 迁移落地并移除空壳 `Fact`；CRUD、取代链、`pinned` 保护单测通过 |
-| **M3-3**（MEM-3.1～3.2） | 实体别名触发召回与写作上下文注入 | 按章序防倒灌 + `aliases` 扫描 + POV 秘密护栏 + `reason` 与 `excludedMemoryIds` |
-| **M3-4**（MEM-4.1～4.3） | `extract_memory` 半自动提炼与「本章收工单」批量应用 | 复用 `extractFacts` 与 `GeneratedDraft`；单事务幂等入册；铁律保护 |
-| **M3-5**（MEM-5.1～5.3） | 写作页内联「本场记忆简报」、收工单与轻量记忆册 | 先过交互图确认门禁（`AGENT.md §13.9`）；4 场景实写基准与全量回归通过 |
+| **M3-1（零迁移）** | `MEM-1.1`、`MEM-1.2` | L1 同章/跨章尾段（~500 字）与 `SceneHandoff` 接续；L2 历史分卷摘要 + `CharacterState` 按章序防倒灌切片 |
+| **M3-2（唯一迁移）** | `MEM-2.1`、`MEM-2.2` | 单次迁移落 `MemoryEntry`/`MemoryEntityLink`、删空壳 `Fact`/`FactType`、预增 `reviewWriting`；零业务依赖 `NovelMemoryModule` CRUD/铁律/取代链/章序同步 |
+| **M3-3** | `MEM-3.1`、`MEM-3.2` | 复用公共别名匹配器的 `MemoryRetrievalService`（章序防倒灌 + POV 秘密护栏 + `reason`）接入 `ContextBuilder` 与 `excludedMemoryIds` |
+| **M3-4** | `MEM-4.1`、`MEM-4.2`、`MEM-4.3` | `extract_memory` 上下文与 Prompt + 激活 `extractFacts` 与流式提炼端点 + `AiDraftsService` 单域事务应用（`MEM-4.4` 延后，`M3-5` 归 v8） |
+
+### D. M4 独立 AI 审稿官（精简骨架，详见 [continuity-critic-plan-2026-12-13.md](continuity-critic-plan-2026-12-13.md)）
+
+- **M4-1（`CRIT-1.1`～`CRIT-1.2`）**：`WritingReviewIssue` 契约 + 复用 `Q3-1` 禁词表的确定性预检器 + `review_writing` 上下文与 Critic 版本化 Prompt
+- **M4-2（`CRIT-2.1`～`CRIT-2.2`）**：激活 `reviewWriting` 流式执行（落盘 `GeneratedDraft`）+ 单条批注状态与 `isStale` 派生判定（`M4-3` 归 v8）
+
+### E. 推荐派发顺序（串并行建议）
+
+```text
+1. [已完成] Track A/B/C 闭环收口已合入主分支
+2. [第一波并行 · 零迁移] M2.5 P0（Q1-1/Q2-1/Q3-1 → Q1-2/Q1-3/Q2-2） ║ M3-1（MEM-1.1/MEM-1.2）
+3. [第二波并行 · 单次迁移] M3-2（MEM-2.1 → MEM-2.2）→ M3-3 → M3-4   ║ M2.5 P1（Q4-1 / Q4-3）
+4. [第三波收官] M4 后端骨架细化与实现（CRIT-1 → CRIT-2，零额外迁移） ║ v8 原型定稿后统一落地前端交接清单
+```
 
 ---
 
@@ -42,7 +71,7 @@
 1. **先定边界再写代码**：新增模块前必须先补对应 `docs/modules/<module>.md`，明确职责、不负责什么、接口契约与验收标准。
 2. **实体 API 规范**：新增或调整世界观/业务实体接口必须遵守 [实体 API 原则](entity-api-principles.md)。
 3. **交互与视觉门禁**：涉及新页面入口、导航变化、AI 生成流程或复杂表单，必须先出交互说明并确认，遵守 [交互原则](interaction-principles.md)（含 §9 排版 6 条规范）、[UI 规范](ui-guidelines.md) 与 [ADR 0008](../adr/0008-frontend-style-ownership-and-feature-entries.md)。
-4. **数据库与 Prompt 纪律**：Schema 变更必须走 `pnpm db:migrate` 并在 [migrations/README.md](../database/migrations/README.md) 登记；Prompt 改动必须同步更新 `docs/prompts/`。
+4. **数据库与 Prompt 纪律**：Schema 变更必须走 `pnpm db:migrate` 并在 [migrations/README.md](../database/migrations/README.md) 登记；Prompt 改动必须递增语义版本号并同步更新 `docs/prompts/`（遵守 `PromptsService.getBuiltinVersion` 不可变校验）。
 5. **交付前必跑门禁**：
    ```sh
    pnpm typecheck

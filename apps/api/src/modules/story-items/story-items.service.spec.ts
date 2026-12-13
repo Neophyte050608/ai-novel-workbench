@@ -12,8 +12,13 @@ function createPrismaStub() {
   const chapters: AnyRecord[] = [{ id: 'chapter-1', projectId: 'project-1', deletedAt: null }];
   const worldRules: AnyRecord[] = [{ id: 'rule-1', projectId: 'project-1', deletedAt: null }];
   let idCounter = 1;
-  const matches = (row: AnyRecord, where: AnyRecord) => Object.entries(where).every(([key, value]) =>
-    value && typeof value === 'object' && 'in' in value ? value.in.includes(row[key]) : row[key] === value);
+  const matches = (row: AnyRecord, where: AnyRecord): boolean => Object.entries(where).every(([key, value]) => {
+    if (key === 'worldRule' && value && typeof value === 'object') {
+      const target = worldRules.find((item) => item.id === row.worldRuleId);
+      return Boolean(target && matches(target, value));
+    }
+    return value && typeof value === 'object' && 'in' in value ? value.in.includes(row[key]) : row[key] === value;
+  });
   const orderRows = (rows: AnyRecord[], orderBy?: AnyRecord | AnyRecord[]) => !orderBy ? rows : [...rows].sort((a, b) => { for (const order of (Array.isArray(orderBy) ? orderBy : [orderBy])) { const [field, direction] = Object.entries(order)[0] as [string, 'asc' | 'desc']; const av = a[field] instanceof Date ? a[field].getTime() : a[field]; const bv = b[field] instanceof Date ? b[field].getTime() : b[field]; if (av !== bv) return (av > bv ? 1 : -1) * (direction === 'desc' ? -1 : 1); } return 0; });
   const makeModel = (rows: AnyRecord[], prefix: string) => ({
     findFirst: async (args: AnyRecord) => {
@@ -29,9 +34,10 @@ function createPrismaStub() {
     },
     create: async ({ data }: AnyRecord) => { const now = new Date(); const row = { id: `${prefix}-${idCounter++}`, createdAt: now, updatedAt: now, deletedAt: null, ...data }; rows.push(row); return row; },
     update: async ({ where, data }: AnyRecord) => { const row = rows.find((item) => matches(item, where)); if (!row) throw new Error(`${prefix} not found`); Object.assign(row, data, { updatedAt: new Date() }); return row; },
+    updateMany: async ({ where, data }: AnyRecord) => { let count = 0; for (const row of rows) if (matches(row, where)) { Object.assign(row, data, { updatedAt: new Date() }); count++; } return { count }; },
     delete: async ({ where }: AnyRecord) => rows.splice(rows.findIndex((item) => matches(item, where)), 1)[0],
   });
-  return { calls, data: { projects, storyItems }, prisma: { project: makeModel(projects, 'project'), storyItem: makeModel(storyItems, 'story-item'), storyItemState: makeModel(states, 'state'), storyItemRule: makeModel(rules, 'rule'), chapter: makeModel(chapters, 'chapter'), worldRule: makeModel(worldRules, 'world-rule') } };
+  return { calls, data: { projects, storyItems }, prisma: { $queryRaw: async () => [], async $transaction(work: any) { return work(this); }, project: makeModel(projects, 'project'), storyItem: makeModel(storyItems, 'story-item'), storyItemState: makeModel(states, 'state'), storyItemRule: makeModel(rules, 'rule'), chapter: makeModel(chapters, 'chapter'), worldRule: makeModel(worldRules, 'world-rule') } };
 }
 
 async function testCreateProfileAndTrim() {

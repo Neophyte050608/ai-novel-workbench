@@ -26,9 +26,12 @@ export class GenerationService {
   ) {}
 
   async createSceneTask(projectId: string, input: CreateSceneTaskInput) {
-    validateWrite(input, fields('chapterId sceneId type requestKey previousTaskId sourceDraftId', { input: 'object' }));
+    validateWrite(input, fields('chapterId sceneId type previousTaskId sourceDraftId', { requestKey: 'nonNullString', input: 'object' }));
     if (!(input.type in sceneTaskTargets)) throw new BadRequestException('unsupported scene generation type');
     for (const id of [projectId, input.chapterId, input.sceneId]) if (typeof id !== 'string' || !id.trim()) throw new BadRequestException('project/chapter/scene IDs are required');
+    if (input.requestKey !== undefined && (!input.requestKey.trim() || input.requestKey.length > 200)) {
+      throw new BadRequestException('requestKey must be a non-empty string of at most 200 characters');
+    }
     const intent = { ...input, input: input.input ?? {} };
     generationRequestHash(intent);
     return this.prisma.$transaction(async (tx) => {
@@ -38,9 +41,16 @@ export class GenerationService {
         await lockGenerationRequest(tx, projectId, input.requestKey);
         const existing = await tx.generationTask.findFirst({ where: { projectId, requestKey: input.requestKey } });
         if (existing) {
-          const stored = existing.input as Record<string, unknown>;
-          const original = existing.sourceDraftId ? stored.request : stored;
-          if (stableJson(original) !== stableJson(input.input ?? {}) || existing.sceneId !== input.sceneId || existing.chapterId !== input.chapterId || existing.type !== input.type || existing.sourceDraftId !== (input.sourceDraftId ?? null) || existing.previousTaskId !== (input.previousTaskId ?? null)) throw new ConflictException('requestKey already used for different input');
+          if (existing.sceneId !== input.sceneId || existing.chapterId !== input.chapterId || existing.type !== input.type || existing.sourceDraftId !== (input.sourceDraftId ?? null) || existing.previousTaskId !== (input.previousTaskId ?? null)) {
+            throw new ConflictException('requestKey already used for different input');
+          }
+          const stored = existing.input && typeof existing.input === 'object' && !Array.isArray(existing.input)
+            ? existing.input as Record<string, unknown>
+            : null;
+          const original = existing.sourceDraftId ? stored?.request : stored;
+          if (original === undefined || original === null || stableJson(original) !== stableJson(input.input ?? {})) {
+            throw new ConflictException('requestKey already used for different input');
+          }
           return existing;
         }
       }

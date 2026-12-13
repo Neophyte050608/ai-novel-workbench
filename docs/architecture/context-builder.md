@@ -16,7 +16,7 @@
 | 类别 | Purpose | 典型输入与组装内容 |
 | --- | --- | --- |
 | 立项与卷宗 | `generate_project_profile` | 作者创作输入、修改意图、已有项目档案与类型/标签 |
-| 故事准备 | `generate_characters`、`generate_locations`（以及 `generate_factions`、`generate_world_rules` 等世界资产扩展） | 项目卷宗、按重要度筛选的已确认资产、全量姓名/别名目录（防重名）、关联关系、补全目标或提取来源材料 |
+| 故事准备 | `generate_characters`、`generate_locations`、`generate_factions`、`generate_species`、`generate_world_rules`、`generate_abilities`、`generate_story_items` | 项目卷宗、按重要度筛选的已确认资产、全量姓名/别名目录（防重名）、关联关系、补全目标或提取来源材料 |
 | 卷章规划 | `generate_volume`、`generate_chapter_plan` | 项目卷宗、已确认核心人物/地点/规则、已有分卷与章纲、前序章节确认摘要 |
 | 章节写作 | `generate_chapter_scenes`、`generate_chapter`、`summarize_chapter` | 章节计划、本章各场景计划/摘要/交接/正文（批量加载）、前序章节摘要、显式选择的候选草稿 |
 | 场景写作 | `generate_scene_plan`、`generate_scene`、`summarize_scene` | 所属章纲、本章前序场景计划/摘要/交接、当前场景计划与版本、核心已确认资产 |
@@ -32,8 +32,9 @@
 
 ## 演进路线
 
-1. **当前收口（Track B / C）**：扩展世界资产全 7 类筹备上下文；在上下文中标记过期（stale）摘要/交接提示，便于作者在生成前刷新前情。
-2. **M3 长期记忆与连贯性**（见 [novel-memory.md](../modules/novel-memory.md)）：
+1. **已完成收口（Track B / C）**：已支持全 7 类世界资产筹备上下文，并在上下文与 `sourceRefs` 中标记过期（`stale`）摘要/交接提示，便于作者在生成前刷新前情。
+2. **M2.5 写作质量升级（Track Q2）**（见 [writing-quality-plan-2026-12-13.md](../development/writing-quality-plan-2026-12-13.md)）：写作/规划上下文补充确认态 `Relationship`，引入通用实体别名匹配器（`common/context/entity-mention-matcher.ts`）与“显式绑定 + 别名优先 + 固定分类上限”召回策略。
+3. **M3 长期记忆与连贯性**（见 [novel-memory.md](../modules/novel-memory.md)）：
    - 补齐 `payload.continuity`（L1 同章/跨章尾段原文与 `SceneHandoff`、L2 早期分卷摘要与按章状态切片）；
    - 接入 `payload.memory`（L3 按章序防倒灌切片 + 实体 `name`/`aliases` 零成本触发 + 临期伏笔 + POV 秘密护栏 + 入选 `reason` 与 `excludedMemoryIds` 单次排除）。
-3. **远期扩展**：保留 `StructuredContextRetriever` / `VectorContextRetriever` / `HybridContextRetriever` 接口演进空间，仅在结构化召回被实测证明不足时启用 `KnowledgeChunk` 向量检索。
+4. **远期扩展**：保留 `StructuredContextRetriever` / `VectorContextRetriever` / `HybridContextRetriever` 接口演进空间，仅在结构化召回被实测证明不足时启用 `KnowledgeChunk` 向量检索。

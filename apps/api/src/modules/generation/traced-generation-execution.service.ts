@@ -34,7 +34,7 @@ export type TracedExecution = {
   temperature: number;
   maxTokens: number;
   parse: (text: string) => GenerationDraftOutput | GenerationDraftOutput[];
-  sourceDrafts?: { id: string; updatedAt: Date; supersede?: boolean }[];
+  sourceDrafts?: { id: string; updatedAt: Date; targetType?: string; supersede?: boolean }[];
 };
 
 @Injectable()
@@ -167,7 +167,8 @@ export class TracedGenerationExecutionService {
           const state = await this.progress.read(task.id, tx);
           if (state.status !== 'saving') return [];
         }
-        for (const source of input.sourceDrafts ?? []) {
+        const sortedSourceDrafts = [...(input.sourceDrafts ?? [])].sort((a, b) => a.id.localeCompare(b.id));
+        for (const source of sortedSourceDrafts) {
           await lockDraft(tx, projectId!, source.id);
           const current = await tx.generatedDraft.findFirst({ where: { id: source.id, projectId, status: 'pending', deletedAt: null } });
           if (!current || current.updatedAt.getTime() !== source.updatedAt.getTime()) throw new ConflictException('Source suggestions changed during generation. Generate again using the latest edits.');

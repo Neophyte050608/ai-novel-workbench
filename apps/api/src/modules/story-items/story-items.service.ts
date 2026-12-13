@@ -51,6 +51,15 @@ export class StoryItemsService {
     return getActive(this.prisma.storyItem, { id: storyItemId, projectId, deletedAt: null }, `StoryItem ${storyItemId} not found in project ${projectId}`, () => this.ensureProject(projectId));
   }
   async createStoryItem(projectId: string, dto: CreateStoryItemDto) {
+    if (dto?.parentId !== undefined && dto.parentId !== null) {
+      return this.prisma.$transaction(async (tx) => {
+        await lockHierarchy(tx, projectId, 'story_item');
+        return new StoryItemsService(tx as unknown as PrismaService).createStoryItemRecord(projectId, dto);
+      });
+    }
+    return this.createStoryItemRecord(projectId, dto);
+  }
+  private async createStoryItemRecord(projectId: string, dto: CreateStoryItemDto) {
     validateEntityWrite(dto, 'storyItem', false, 'name', ['importance', 'orderIndex']);
     return createRecord(this.prisma.storyItem, dto, { projectId }, 'storyItem', [
       () => this.ensureProject(projectId),
@@ -78,7 +87,12 @@ export class StoryItemsService {
     }));
   }
   async deleteStoryItem(projectId: string, storyItemId: string) {
-    return writeScoped(() => this.getStoryItem(projectId, storyItemId), () => this.prisma.storyItem.update({ where: { id: storyItemId }, data: { deletedAt: new Date() } }));
+    return this.prisma.$transaction(async (tx) => {
+      await lockHierarchy(tx, projectId, 'story_item');
+      await new StoryItemsService(tx as unknown as PrismaService).getStoryItem(projectId, storyItemId);
+      await tx.storyItem.updateMany({ where: { projectId, parentId: storyItemId, deletedAt: null }, data: { parentId: null } });
+      return tx.storyItem.update({ where: { id: storyItemId }, data: { deletedAt: new Date() } });
+    });
   }
   async confirmStoryItem(projectId: string, storyItemId: string) {
     return writeScoped(() => this.getStoryItem(projectId, storyItemId), () => this.prisma.storyItem.update({ where: { id: storyItemId }, data: { canonStatus: 'confirmed' } }));
@@ -90,7 +104,7 @@ export class StoryItemsService {
     const storyItem = await this.getStoryItem(projectId, storyItemId);
     const [latestState, rules] = await Promise.all([
       this.prisma.storyItemState.findFirst({ where: { projectId, storyItemId }, orderBy: latestStateOrderBy }),
-      this.prisma.storyItemRule.findMany({ where: { projectId, storyItemId }, orderBy: ruleOrderBy }),
+      this.prisma.storyItemRule.findMany({ where: { projectId, storyItemId, worldRule: { deletedAt: null } }, orderBy: ruleOrderBy }),
     ]);
     return { storyItem, latestState, rules };
   }
@@ -118,7 +132,7 @@ export class StoryItemsService {
   }
 
   async listRules(projectId: string, storyItemId: string) {
-    return listScoped(this.prisma.storyItemRule, { where: { projectId, storyItemId }, orderBy: ruleOrderBy }, () => this.getStoryItem(projectId, storyItemId));
+    return listScoped(this.prisma.storyItemRule, { where: { projectId, storyItemId, worldRule: { deletedAt: null } }, orderBy: ruleOrderBy }, () => this.getStoryItem(projectId, storyItemId));
   }
   async getRule(projectId: string, storyItemId: string, storyItemRuleId: string) {
     return getActive(this.prisma.storyItemRule, { id: storyItemRuleId, projectId, storyItemId }, `StoryItemRule ${storyItemRuleId} not found in story item ${storyItemId}`, () => this.getStoryItem(projectId, storyItemId));

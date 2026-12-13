@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { validateWrite, writeSchemas } from '../validation/write-input';
+import { normalizeNullableJsonFields, validateWrite, writeSchemas } from '../validation/write-input';
 import { assertNoAncestorCycle } from '../validation/hierarchy';
 
 /** Services supply the exact model fields and the project or parent check. */
@@ -114,13 +114,14 @@ export function assertNonNegativeInteger(value: number | undefined, field: strin
   if (value !== undefined && (!Number.isInteger(value) || value < 0)) throw new BadRequestException(`${field} must be a non-negative integer`);
 }
 
-/** Writable text fields share trimming; CharacterState chapterId intentionally does not. */
+/** Writable text fields share trimming, and nullable JSON nulls map to Prisma.DbNull. */
 export function normalizeEntityData<T extends object>(dto: T, schema: keyof typeof writeSchemas): T {
   const fields = Object.entries(writeSchemas[schema])
     .filter(([key, kind]) => (kind === 'string' || kind === 'nonNullString')
-      && !(schema === 'characterState' && key === 'chapterId') && !(schema === 'worldItem' && key === 'type'))
+      && !(schema === 'worldItem' && key === 'type'))
     .map(([key]) => key);
-  return normalizeStrings(dto as T & Record<string, unknown>, fields);
+  const trimmed = normalizeStrings(dto as T & Record<string, unknown>, fields);
+  return normalizeNullableJsonFields(trimmed, schema) as T;
 }
 
 export async function createChild<Data extends object, Scope extends object, Row>(
@@ -163,7 +164,9 @@ export async function ensureParent(
 }
 
 export function editedFieldStatus(existing: unknown, dto: object) {
-  const status = { ...(existing as Record<string, unknown> ?? {}) };
+  const status = existing && typeof existing === 'object' && !Array.isArray(existing)
+    ? { ...(existing as Record<string, unknown>) }
+    : {};
   for (const [key, value] of Object.entries(dto)) {
     if (typeof value === 'string' && value.trim()) delete status[key];
   }

@@ -343,7 +343,8 @@ export class ContextBuilderService {
       const profile = built.targetType === 'chapter' ? await this.loadVerifiedChapterProfile(project, dto) : null;
       const chapter = profile?.chapter ?? await this.ensureChapter(project.id, built.chapterId);
       chapterForScene = chapter;
-      if (JSON.stringify(pickChapter(chapter)) !== JSON.stringify(built.payload.chapter)) return false;
+      const cachedChapter = built.targetType === 'chapter_plan' ? built.payload.linkedChapter : built.payload.chapter;
+      if (JSON.stringify(pickChapter(chapter)) !== JSON.stringify(cachedChapter)) return false;
       if (profile && JSON.stringify(profile.previousChapterSummaries.map(pickChapterSummary)) !== JSON.stringify(built.payload.previousChapterSummaries)) return false;
       if (profile && dto.purpose !== 'generate_chapter_scenes' && JSON.stringify([pickTextVersion(profile.currentVersion, 'chapterId', false), profile.previousChapterSummaries.map(pickChapterSummary), profile.currentChapterSummary && pickChapterSummary(profile.currentChapterSummary)])
         !== JSON.stringify([built.payload.currentVersion ?? null, built.payload.previousChapterSummaries, built.payload.currentChapterSummary ?? null])) return false;
@@ -377,12 +378,21 @@ export class ContextBuilderService {
       if (dto.purpose !== 'summarize_scene' && JSON.stringify([prior.previousSceneSummaries.map(pickSceneSummary), prior.previousSceneHandoffs.map(pickSceneHandoff)])
         !== JSON.stringify([built.payload.previousSceneSummaries, built.payload.previousSceneHandoffs])) return false;
     }
-    if (dto.volumeId && !await this.planning.findActiveVolume(project.id, dto.volumeId)) throw new NotFoundException(`Volume ${dto.volumeId} not found in project ${project.id}`);
+    if (dto.volumeId) {
+      const volume = await this.planning.findActiveVolume(project.id, dto.volumeId);
+      if (!volume) throw new NotFoundException(`Volume ${dto.volumeId} not found in project ${project.id}`);
+      if (JSON.stringify(pickVolume(volume)) !== JSON.stringify(built.payload.volume ?? null)) return false;
+    }
     if (dto.planId) {
       const plan = await this.planning.findActiveChapterPlan(project.id, dto.planId);
       if (!plan) throw new NotFoundException(`ChapterPlan ${dto.planId} not found in project ${project.id}`);
       if (plan.status === 'archived' || plan.canonStatus === 'archived') throw new BadRequestException('已归档的章节计划不能补写');
       if (JSON.stringify(pickChapterPlan(plan)) !== JSON.stringify(built.payload.targetPlan)) return false;
+      if (built.chapterId && plan.chapterId !== built.chapterId) return false;
+      if (!built.chapterId && plan.chapterId) {
+        const linked = await this.chapters.getChapter(project.id, plan.chapterId).catch(() => null);
+        if (linked && linked.status !== 'archived') return false;
+      }
     }
     if (dto.purpose === 'generate_characters' || dto.purpose === 'generate_locations') {
       const [characters, locations] = await Promise.all([
@@ -448,8 +458,14 @@ export class ContextBuilderService {
       if (selected.some((member: JsonRecord) => {
         const names = [member.name, ...(member.aliases ?? [])];
         return directory.some((item) => [item.name, ...(item.aliases ?? [])].some((name) => names.includes(name)))
-          || pending.some((item) => item.targetType === 'story_character' && !item.targetId
-            && [((item.payload as JsonRecord).name), ...((item.payload as JsonRecord).aliases ?? [])].some((name) => names.includes(name)));
+          || pending.some((item) => {
+            if (item.targetType !== 'story_character' || item.targetId) return false;
+            const pendingPayload = item.payload && typeof item.payload === 'object' && !Array.isArray(item.payload) ? item.payload as JsonRecord : null;
+            if (!pendingPayload) return false;
+            const pendingAliases = Array.isArray(pendingPayload.aliases) ? pendingPayload.aliases.filter((alias): alias is string => typeof alias === 'string') : [];
+            const pendingNames = [typeof pendingPayload.name === 'string' ? pendingPayload.name : undefined, ...pendingAliases].filter((name): name is string => Boolean(name));
+            return pendingNames.some((name) => names.includes(name));
+          });
       })) throw new BadRequestException('所选角色已有档案或待审建议，请刷新目录');
       details.requiredCharacters = selected;
       details.catalogSource = { id: catalog.id, updatedAt: catalog.updatedAt.toISOString() };
@@ -804,7 +820,8 @@ export class ContextBuilderService {
     ]);
 
     if (targetPlan) volume = allVolumes.find((item) => item.id === targetPlan.volumeId) ?? null;
-    const linkedChapter = targetPlan?.chapterId ? await this.chapters.getChapter(project.id, targetPlan.chapterId).catch(() => null) : null;
+    const rawLinkedChapter = targetPlan?.chapterId ? await this.chapters.getChapter(project.id, targetPlan.chapterId).catch(() => null) : null;
+    const linkedChapter = rawLinkedChapter && rawLinkedChapter.status !== 'archived' ? rawLinkedChapter : null;
     this.addTaxonomyRefs(refs, { genres, tags });
     if (targetPlan) {
       if (volume) addSourceRef(refs, 'volume', volume.id, volume.title);
@@ -1032,8 +1049,8 @@ export class ContextBuilderService {
       .map((row) => markDerivedRecord(row, 'sceneVersionId', profile.versions.get(row.sceneId)));
     const previousSceneSummaries = summarizing ? [] : mark(profile.summaries)
       .sort((a, b) => priorSceneOrder.get(a.sceneId)! - priorSceneOrder.get(b.sceneId)!);
-    const previousSceneHandoffs = mark(profile.handoffs);
-    if (!summarizing) previousSceneHandoffs.sort((a, b) => priorSceneOrder.get(a.sceneId)! - priorSceneOrder.get(b.sceneId)!);
+    const previousSceneHandoffs = mark(profile.handoffs)
+      .sort((a, b) => priorSceneOrder.get(a.sceneId)! - priorSceneOrder.get(b.sceneId)!);
     const previousHandoff = previousSceneHandoffs[previousSceneHandoffs.length - 1] ?? null;
     return { activeChapterScenes, previousSceneSummaries, previousSceneHandoffs, previousHandoff };
   }

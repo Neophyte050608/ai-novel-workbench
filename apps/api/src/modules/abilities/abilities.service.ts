@@ -73,12 +73,12 @@ export class AbilitiesService {
   }
   async getProfile(projectId: string, abilityId: string) {
     const ability = await this.getAbility(projectId, abilityId);
-    const rules = await this.prisma.abilityRule.findMany({ where: { projectId, abilityId }, orderBy: ruleOrderBy });
+    const rules = await this.prisma.abilityRule.findMany({ where: { projectId, abilityId, worldRule: { deletedAt: null } }, orderBy: ruleOrderBy });
     return { ability, rules };
   }
 
   async listRules(projectId: string, abilityId: string) {
-    return listScoped(this.prisma.abilityRule, { where: { projectId, abilityId }, orderBy: ruleOrderBy }, () => this.getAbility(projectId, abilityId));
+    return listScoped(this.prisma.abilityRule, { where: { projectId, abilityId, worldRule: { deletedAt: null } }, orderBy: ruleOrderBy }, () => this.getAbility(projectId, abilityId));
   }
   async getRule(projectId: string, abilityId: string, abilityRuleId: string) {
     return getActive(this.prisma.abilityRule, { id: abilityRuleId, projectId, abilityId }, `AbilityRule ${abilityRuleId} not found in ability ${abilityId}`, () => this.getAbility(projectId, abilityId));

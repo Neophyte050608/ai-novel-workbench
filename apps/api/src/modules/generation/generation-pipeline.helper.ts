@@ -56,7 +56,7 @@ export async function resolveSourceDraftsBatch(
   drafts: AiDraftsService, projectId: string, rawIds: string[],
   target: { types: readonly string[]; id: string; planning?: boolean },
 ) {
-  const ids = [...new Set(rawIds)].map(trimGenerationText).filter((id): id is string => Boolean(id));
+  const ids = [...new Set(rawIds.map(trimGenerationText).filter((id): id is string => Boolean(id)))];
   if (!ids.length) return [];
   const rows = await drafts.getSourceDraftsBatch(projectId, ids);
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -112,7 +112,7 @@ export function prepareGenerationExecution(
   payload: Record<string, unknown>,
   spec: Pick<TracedExecution, 'taskType' | 'intent' | 'maxTokens' | 'messages' | 'parse'> & Partial<Pick<TracedExecution, 'chapterId' | 'sceneId' | 'volumeId' | 'planId'>>,
   temperature: number,
-  sources: { id: string; updatedAt: Date; supersede?: boolean }[],
+  sources: { id: string; updatedAt: Date; targetType?: string; supersede?: boolean }[],
   primarySource: { id: string; updatedAt: Date } | null = sources[0],
 ): TracedExecution {
   const withRefs = (output: GenerationDraftOutput): GenerationDraftOutput => ({

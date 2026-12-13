@@ -17,10 +17,21 @@ const locationOrderBy = [{ createdAt: 'asc' as const }];
 const DEFAULT_PAGE = 1;
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
+const allowedCanonStatuses = new Set(['draft', 'confirmed', 'archived']);
 
+function readQueryString(value: unknown, field: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') {
+    throw new BadRequestException(`${field} must be a string`);
+  }
+  return value.trim() || undefined;
+}
 
-function parsePositiveInteger(value: string | undefined, fallback: number, field: string) {
+function parsePositiveInteger(value: unknown, fallback: number, field: string) {
   if (value === undefined || value === '') return fallback;
+  if (typeof value !== 'string' && typeof value !== 'number') {
+    throw new BadRequestException(`${field} must be a positive integer`);
+  }
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 1) {
     throw new BadRequestException(`${field} must be a positive integer`);
@@ -81,6 +92,16 @@ export class FactionsService {
   }
 
   async createFaction(projectId: string, dto: CreateFactionDto) {
+    if (dto?.parentId !== undefined && dto.parentId !== null) {
+      return this.prisma.$transaction(async (tx) => {
+        await lockHierarchy(tx, projectId, 'faction');
+        return new FactionsService(tx as unknown as PrismaService).createFactionRecord(projectId, dto);
+      });
+    }
+    return this.createFactionRecord(projectId, dto);
+  }
+
+  private async createFactionRecord(projectId: string, dto: CreateFactionDto) {
     validateEntityWrite(dto, 'faction', false, 'name', ['importance', 'orderIndex']);
     return createRecord(this.prisma.faction, dto, { projectId }, 'faction', [
       () => this.ensureProject(projectId),
@@ -111,7 +132,12 @@ export class FactionsService {
   }
 
   async deleteFaction(projectId: string, factionId: string) {
-    return writeScoped(() => this.getFaction(projectId, factionId), () => this.prisma.faction.update({ where: { id: factionId }, data: { deletedAt: new Date() } }));
+    return this.prisma.$transaction(async (tx) => {
+      await lockHierarchy(tx, projectId, 'faction');
+      await new FactionsService(tx as unknown as PrismaService).getFaction(projectId, factionId);
+      await tx.faction.updateMany({ where: { projectId, parentId: factionId, deletedAt: null }, data: { parentId: null } });
+      return tx.faction.update({ where: { id: factionId }, data: { deletedAt: new Date() } });
+    });
   }
 
   async confirmFaction(projectId: string, factionId: string) {
@@ -126,13 +152,13 @@ export class FactionsService {
     const faction = await this.getFaction(projectId, factionId);
     const [latestState, memberships, relations, rules, locations] = await Promise.all([
       this.prisma.factionState.findFirst({ where: { projectId, factionId }, orderBy: latestStateOrderBy }),
-      this.prisma.factionMembership.findMany({ where: { projectId, factionId, deletedAt: null }, orderBy: membershipOrderBy }),
+      this.prisma.factionMembership.findMany({ where: { projectId, factionId, deletedAt: null, character: { deletedAt: null } }, orderBy: membershipOrderBy }),
       this.prisma.factionRelation.findMany({
-        where: { projectId, deletedAt: null, OR: [{ sourceFactionId: factionId }, { targetFactionId: factionId }] },
+        where: { projectId, deletedAt: null, sourceFaction: { deletedAt: null }, targetFaction: { deletedAt: null }, OR: [{ sourceFactionId: factionId }, { targetFactionId: factionId }] },
         orderBy: relationOrderBy,
       }),
-      this.prisma.factionRule.findMany({ where: { projectId, factionId }, orderBy: ruleOrderBy }),
-      this.prisma.locationFaction.findMany({ where: { projectId, factionId, deletedAt: null }, orderBy: locationOrderBy }),
+      this.prisma.factionRule.findMany({ where: { projectId, factionId, worldRule: { deletedAt: null } }, orderBy: ruleOrderBy }),
+      this.prisma.locationFaction.findMany({ where: { projectId, factionId, deletedAt: null, location: { deletedAt: null } }, orderBy: locationOrderBy }),
     ]);
     return { faction, latestState, memberships, relations, rules, locations };
   }
@@ -164,7 +190,7 @@ export class FactionsService {
   }
 
   async listMemberships(projectId: string, factionId: string) {
-    return listScoped(this.prisma.factionMembership, { where: { projectId, factionId, deletedAt: null }, orderBy: membershipOrderBy }, () => this.getFaction(projectId, factionId));
+    return listScoped(this.prisma.factionMembership, { where: { projectId, factionId, deletedAt: null, character: { deletedAt: null } }, orderBy: membershipOrderBy }, () => this.getFaction(projectId, factionId));
   }
 
   async getMembership(projectId: string, factionId: string, membershipId: string) {
@@ -196,7 +222,7 @@ export class FactionsService {
   }
 
   async listRelations(projectId: string, factionId: string) {
-    return listScoped(this.prisma.factionRelation, { where: { projectId, sourceFactionId: factionId, deletedAt: null }, orderBy: relationOrderBy }, () => this.getFaction(projectId, factionId));
+    return listScoped(this.prisma.factionRelation, { where: { projectId, sourceFactionId: factionId, deletedAt: null, targetFaction: { deletedAt: null } }, orderBy: relationOrderBy }, () => this.getFaction(projectId, factionId));
   }
 
   async getRelation(projectId: string, factionId: string, relationId: string) {
@@ -237,7 +263,7 @@ export class FactionsService {
   }
 
   async listRules(projectId: string, factionId: string) {
-    return listScoped(this.prisma.factionRule, { where: { projectId, factionId }, orderBy: ruleOrderBy }, () => this.getFaction(projectId, factionId));
+    return listScoped(this.prisma.factionRule, { where: { projectId, factionId, worldRule: { deletedAt: null } }, orderBy: ruleOrderBy }, () => this.getFaction(projectId, factionId));
   }
 
   async getRule(projectId: string, factionId: string, factionRuleId: string) {
@@ -264,16 +290,25 @@ export class FactionsService {
 
   private buildFactionListWhere(projectId: string, query: ListFactionsQueryDto) {
     const where: Record<string, unknown> = { projectId, deletedAt: null };
-    if (query.canonStatus) where.canonStatus = query.canonStatus.trim();
-    if (query.status) where.status = query.status.trim();
-    if (query.factionType) where.factionType = query.factionType.trim();
-    if (query.narrativeRole) where.narrativeRole = query.narrativeRole.trim();
-    if (query.parentId) {
-      const parentId = query.parentId.trim();
+    const canonStatus = readQueryString(query.canonStatus, 'canonStatus');
+    if (canonStatus) {
+      if (!allowedCanonStatuses.has(canonStatus)) {
+        throw new BadRequestException('canonStatus must be draft, confirmed, or archived');
+      }
+      where.canonStatus = canonStatus;
+    }
+    const status = readQueryString(query.status, 'status');
+    if (status) where.status = status;
+    const factionType = readQueryString(query.factionType, 'factionType');
+    if (factionType) where.factionType = factionType;
+    const narrativeRole = readQueryString(query.narrativeRole, 'narrativeRole');
+    if (narrativeRole) where.narrativeRole = narrativeRole;
+    const parentId = readQueryString(query.parentId, 'parentId');
+    if (parentId) {
       where.parentId = parentId === 'null' ? null : parentId;
     }
-    if (query.keyword?.trim()) {
-      const keyword = query.keyword.trim();
+    const keyword = readQueryString(query.keyword, 'keyword');
+    if (keyword) {
       where.OR = [
         { name: { contains: keyword, mode: 'insensitive' } },
         { summary: { contains: keyword, mode: 'insensitive' } },

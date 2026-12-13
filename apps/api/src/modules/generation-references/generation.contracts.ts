@@ -26,6 +26,22 @@ export type SceneRecapTargetType = (typeof sceneRecapTaskTargets)[number];
 export const storyEntityTaskTargets = [...storyEntityKinds.map((kind) => storyEntityRegistry[kind].targetType), 'story_relationship', 'story_cast'] as const;
 export type StoryEntityTargetType = (typeof storyEntityTaskTargets)[number];
 
+export const standardGenerationTaskTypes = [
+  'generateProjectProfile',
+  'generateStoryEntities',
+  'generateVolumes',
+  'generateChapterPlans',
+  'generateChapterPlan',
+  'generateChapterScenes',
+  'generateChapter',
+  'polishChapter',
+  'rewriteChapter',
+  'summarizeChapter',
+  'summarizeScene',
+  'generateScenePlan',
+  'generateScene',
+] as const;
+
 export type CreateSceneTaskInput = {
   chapterId: string;
   sceneId: string;

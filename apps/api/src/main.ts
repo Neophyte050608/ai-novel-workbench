@@ -5,6 +5,7 @@ import { isAllowedOrigin, localAccessMiddleware } from './common/http/local-acce
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
   app.use(localAccessMiddleware);
   app.enableCors({ origin: (origin, callback) => callback(null, isAllowedOrigin(origin)), credentials: false });
   app.setGlobalPrefix('api');

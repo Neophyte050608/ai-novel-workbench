@@ -30,9 +30,18 @@ export class LocalMasterKeyService {
 
     const key = randomBytes(MASTER_KEY_BYTES);
     mkdirSync(dirname(keyPath), { recursive: true });
-    writeFileSync(keyPath, key.toString('base64'), { mode: 0o600 });
-    this.cachedKey = key;
-    return key;
+    try {
+      writeFileSync(keyPath, key.toString('base64'), { mode: 0o600, flag: 'wx' });
+      this.cachedKey = key;
+      return key;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'EEXIST') {
+        const raw = readFileSync(keyPath, 'utf8').trim();
+        this.cachedKey = this.parseKey(raw);
+        return this.cachedKey;
+      }
+      throw error;
+    }
   }
 
   private parseKey(raw: string): Buffer {
@@ -47,9 +56,13 @@ export class LocalMasterKeyService {
   }
 
   private tryDecodeBase64(value: string): Buffer | null {
+    if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+      return null;
+    }
+
     try {
       const decoded = Buffer.from(value, 'base64');
-      return decoded.length === MASTER_KEY_BYTES ? decoded : null;
+      return decoded.length === MASTER_KEY_BYTES && decoded.toString('base64') === value ? decoded : null;
     } catch {
       return null;
     }

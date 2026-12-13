@@ -34,6 +34,7 @@ export class StoryPreparationGenerationService {
       selectedCastKeys: 'strings', targetIds: 'strings', selectedDraftIds: 'strings', sourceDraftIds: 'strings',
       selectedCharacterIds: 'strings', selectedLocationIds: 'strings', temperature: 'number',
     }, { temperature: false });
+    if (!storyEntityKinds.includes(dto.kind)) throw new BadRequestException('invalid story entity kind');
     const fingerprint = storyPreparationFingerprint(dto);
     const prepare = () => this.prepareInput(projectId, dto);
     if (streaming === 'preview') return runGenerationPipeline(this.execution, projectId, 'generateStoryEntities', dto, streaming, fingerprint, prepare);

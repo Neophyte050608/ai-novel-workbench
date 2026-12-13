@@ -37,6 +37,7 @@ test('invalid taxonomy and provider URL input produce BadRequest rather than Typ
 test('project nullable chapter and word counts can still be cleared', async () => {
   const prisma: any = {
     project: { findFirst: async () => ({ id: 'p', deletedAt: null }), update: async ({ data }: any) => data },
+    $queryRaw: async () => [],
     $transaction: async (fn: any) => fn(prisma),
   };
   const result = await new ProjectsService(prisma).update('p', { estimatedChapters: null, wordsPerChapter: null } as any);

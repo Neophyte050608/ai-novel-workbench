@@ -678,6 +678,23 @@ test('get recovers a committed terminal after enrichment failure and completes t
   f.bus.onModuleDestroy();
 });
 
+test('progress bus delivers terminal states even when sequence is behind cached deltas and cleans up subscribe-only channels', () => {
+  const bus = new GenerationProgressBus<GenerationProgress>();
+  const now = new Date().toISOString();
+  bus.publish({ taskId: 't-term', sequence: 5, status: 'running', text: 'partial', startedAt: now });
+  const observed = observe(bus.subscribe('t-term', { taskId: 't-term', sequence: 1, status: 'running', text: 'old', startedAt: now }));
+  bus.publish({ taskId: 't-term', sequence: 3, status: 'failed', text: 'partial', error: 'boom', startedAt: now });
+  assert.equal(observed.isCompleted(), true);
+  assert.equal(observed.states.at(-1)!.status, 'failed');
+  assert.ok(observed.states.at(-1)!.sequence > 5);
+
+  const subOnly = bus.subscribe('t-sub', { taskId: 't-sub', sequence: 1, status: 'running', text: '', startedAt: now }).subscribe();
+  assert.ok(bus.get('t-sub'));
+  subOnly.unsubscribe();
+  assert.equal(bus.get('t-sub'), undefined);
+  bus.onModuleDestroy();
+});
+
 if (process.env.T02_TEST_DATABASE_URL) {
   test('PostgreSQL 50 emitDelta calls make zero transactions and zero generation event writes', async (t) => {
     const prisma = new PrismaService({ datasourceUrl: process.env.T02_TEST_DATABASE_URL });
