@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { AiDraftsService } from './ai-drafts.service';
 import { test } from 'node:test';
-import { storyCharacterFields } from '@ai-novel/shared-types';
+import { storyCharacterFields, storyEntitySpecByTargetType } from '@ai-novel/shared-types';
 
 type AnyRecord = Record<string, any>;
 
@@ -34,6 +34,13 @@ function createPrismaStub() {
   const characters: AnyRecord[] = [];
   const locations: AnyRecord[] = [];
   const relationships: AnyRecord[] = [];
+  const factions: AnyRecord[] = [];
+  const species: AnyRecord[] = [];
+  const worldRules: AnyRecord[] = [];
+  const abilities: AnyRecord[] = [];
+  const storyItems: AnyRecord[] = [];
+  const tables = { projects, chapters, scenes, generatedDrafts, chapterVersions, scenePlans, sceneVersions, chapterSummaries, characters, locations, relationships, factions, species, worldRules, abilities, storyItems };
+  const events: string[] = [];
   let idCounter = 1;
 
   const matches = (row: AnyRecord, where: AnyRecord): boolean => Object.entries(where ?? {}).every(([key, value]) => {
@@ -61,11 +68,13 @@ function createPrismaStub() {
     findFirst: async ({ where, orderBy }: AnyRecord) => orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null,
     findMany: async ({ where, orderBy }: AnyRecord) => orderRows(rows.filter((row) => matches(row, where)), orderBy),
     create: async ({ data }: AnyRecord) => {
+      events.push(`create:${prefix}`);
       const row = { id: `${prefix}-${idCounter++}`, createdAt: now, updatedAt: now, deletedAt: null, ...data };
       rows.push(row);
       return row;
     },
     update: async ({ where, data }: AnyRecord) => {
+      events.push(`update:${prefix}`);
       const row = rows.find((item) => matches(item, where));
       if (!row) throw new Error(`${prefix} not found`);
       Object.assign(row, data, { updatedAt: now });
@@ -85,12 +94,243 @@ function createPrismaStub() {
     character: makeModel(characters, 'character'),
     location: makeModel(locations, 'location'),
     relationship: makeModel(relationships, 'relationship'),
-    $queryRaw: async () => [],
-    $transaction: async (callbackOrOps: any) => typeof callbackOrOps === 'function' ? callbackOrOps(prisma) : Promise.all(callbackOrOps),
+    faction: makeModel(factions, 'faction'),
+    species: makeModel(species, 'species'),
+    worldRule: makeModel(worldRules, 'world-rule'),
+    ability: makeModel(abilities, 'ability'),
+    storyItem: makeModel(storyItems, 'story-item'),
+    $queryRaw: async (query: AnyRecord) => { events.push(`lock:${query.text ?? query.join('?')}`); return []; },
+    $transaction: async (callbackOrOps: any) => {
+      const saved = structuredClone(tables);
+      try {
+        return typeof callbackOrOps === 'function' ? await callbackOrOps(prisma) : await Promise.all(callbackOrOps);
+      } catch (error) {
+        for (const key of Object.keys(tables) as Array<keyof typeof tables>) tables[key].splice(0, tables[key].length, ...saved[key]);
+        throw error;
+      }
+    },
   };
 
-  return { data: { projects, chapters, scenes, generatedDrafts, chapterVersions, scenePlans, sceneVersions, chapterSummaries, characters, locations, relationships }, prisma };
+  return { data: tables, prisma, events };
 }
+
+const worldCases = [
+  { target: 'story_faction', delegate: 'faction', table: 'factions', sqlTable: 'Faction' },
+  { target: 'story_species', delegate: 'species', table: 'species', sqlTable: 'Species' },
+  { target: 'story_world_rule', delegate: 'worldRule', table: 'worldRules', sqlTable: 'WorldRule' },
+  { target: 'story_ability', delegate: 'ability', table: 'abilities', sqlTable: 'Ability' },
+  { target: 'story_item', delegate: 'storyItem', table: 'storyItems', sqlTable: 'StoryItem' },
+] as const;
+
+function worldPayload(target: string): AnyRecord {
+  return Object.fromEntries(storyEntitySpecByTargetType(target)!.fields.map((field) =>
+    [field.key, field.list ? [' 别称 ', '别称'] : field.numeric ? 7 : ` ${field.key}设定 `]));
+}
+
+for (const entry of worldCases) {
+  test(`${entry.target}: reviewed creation writes only entity fields, keeps draft canon and is idempotent`, async () => {
+    const { data, prisma } = createPrismaStub();
+    const service = new AiDraftsService(prisma as any);
+    const payload = { ...worldPayload(entry.target), evidence: '原文', fieldStatus: {}, projectId: 'project-2',
+      id: 'injected', targetId: 'foreign', baselineUpdatedAt: 'invalid', canonStatus: 'confirmed',
+      sourceType: 'user', sourceId: 'foreign', parentId: 'foreign', deletedAt: 'now', metadata: { set: 'unsafe' },
+      ...(entry.target === 'story_world_rule' ? { name: 'wrong', aliases: ['wrong'] } : {}) };
+    const draft = await service.createDraft('project-1', { targetType: entry.target, draftType: 'story_entities', payload });
+    await service.updateDraft('project-1', draft.id, { review: { selected: true, endpointMap: {} } });
+    const applied = await service.applyDraft('project-1', draft.id);
+    const rows = data[entry.table];
+    assert.equal(rows.length, 1);
+    const row = rows[0];
+    assert.equal(row.projectId, 'project-1');
+    assert.equal(row.canonStatus, 'draft');
+    assert.equal(row.sourceType, 'generated_draft');
+    assert.equal(row.sourceId, draft.id);
+    assert.equal(row[entry.target === 'story_world_rule' ? 'title' : 'name'], entry.target === 'story_world_rule' ? 'title设定' : 'name设定');
+    if (entry.target !== 'story_world_rule') assert.deepEqual(row.aliases, ['别称']);
+    for (const key of ['evidence', 'fieldStatus', 'targetId', 'baselineUpdatedAt', 'parentId', 'metadata']) assert.equal(key in row, false, key);
+    if (entry.target === 'story_world_rule') { assert.equal('name' in row, false); assert.equal('aliases' in row, false); }
+    assert.equal(applied.appliedTargetType, entry.target);
+    assert.equal(applied.appliedTargetId, row.id);
+    assert.equal(((await service.getDraft('project-1', draft.id)).payload as AnyRecord).evidence, '原文');
+    await assert.rejects(service.applyDraft('project-1', draft.id), /pending/);
+    assert.equal(rows.length, 1);
+  });
+
+  test(`${entry.target}: completion preserves canon, provenance and absent fields under the entity lock`, async () => {
+    const { data, prisma, events } = createPrismaStub();
+    const service = new AiDraftsService(prisma as any);
+    const entity = await prisma[entry.delegate].create({ data: { ...worldPayload(entry.target), projectId: 'project-1', summary: null,
+      description: '原内容', canonStatus: 'confirmed', sourceType: 'user', sourceId: 'original' } });
+    const draft = await service.createDraft('project-1', { targetType: entry.target, targetId: entity.id, draftType: 'story_entities',
+      payload: { summary: ' 用户审核补全 ', evidence: '引用', fieldStatus: {}, canonStatus: 'draft', sourceId: 'unsafe' } },
+    { mode: 'complete', schemaVersion: 2, fieldKeys: ['summary'], baselineUpdatedAt: entity.updatedAt.toISOString() });
+    // JSON DTOs reject undefined; this exercises an internal stored-payload edge.
+    (draft.payload as AnyRecord).description = undefined;
+    events.length = 0;
+    const originalFind = prisma[entry.delegate].findFirst;
+    prisma[entry.delegate].findFirst = async (args: AnyRecord) => { events.push('read:target'); return originalFind(args); };
+    await service.applyDraft('project-1', draft.id);
+    const row = data[entry.table][0];
+    assert.equal(row.summary, '用户审核补全');
+    assert.equal(row.description, '原内容');
+    assert.equal(row.canonStatus, 'confirmed');
+    assert.equal(row.sourceType, 'user');
+    assert.equal(row.sourceId, 'original');
+    assert.equal('evidence' in row, false);
+    const lock = events.findIndex((event) => event.includes(`"${entry.sqlTable}"`) && event.includes('FOR UPDATE'));
+    assert.ok(lock >= 0 && lock < events.indexOf('read:target'));
+    assert.ok(events.indexOf('read:target') < events.findIndex((event) => event.startsWith('update:') && event !== 'update:draft'));
+  });
+
+  test(`${entry.target}: stale and invalid baselines reject with 409 and leave all data pending`, async () => {
+    for (const baseline of ['2020-01-01T00:00:00.000Z', 'invalid', '', null, 17, {}]) {
+      const { data, prisma } = createPrismaStub();
+      const service = new AiDraftsService(prisma as any);
+      const entity = await prisma[entry.delegate].create({ data: { ...worldPayload(entry.target), projectId: 'project-1', summary: '原内容', canonStatus: 'draft' } });
+      const draft = await service.createDraft('project-1', { targetType: entry.target, targetId: entity.id, draftType: 'story_entities', payload: { summary: '补全' } },
+        { baselineUpdatedAt: baseline } as any);
+      await assert.rejects(service.applyDraft('project-1', draft.id), (error) => error instanceof ConflictException && error.getStatus() === 409);
+      assert.equal(data[entry.table][0].summary, '原内容');
+      assert.equal((await service.getDraft('project-1', draft.id)).status, 'pending');
+    }
+  });
+
+  test(`${entry.target}: a final draft write failure rolls back both creation and completion`, async () => {
+    for (const complete of [false, true]) {
+      const { data, prisma, events } = createPrismaStub();
+      const service = new AiDraftsService(prisma as any);
+      const entity = complete ? await prisma[entry.delegate].create({ data: { ...worldPayload(entry.target), projectId: 'project-1', summary: '原内容', canonStatus: 'draft' } }) : null;
+      const draft = await service.createDraft('project-1', { targetType: entry.target, targetId: entity?.id, draftType: 'story_entities', payload: complete ? { summary: '补全' } : worldPayload(entry.target) });
+      const before = structuredClone(data[entry.table]);
+      const beforeDraft = structuredClone(draft);
+      const originalUpdate = prisma.generatedDraft.update;
+      prisma.generatedDraft.update = async (args: AnyRecord) => {
+        await originalUpdate(args);
+        throw new Error('injected final status failure');
+      };
+      events.length = 0;
+      await assert.rejects(service.applyDraft('project-1', draft.id), /injected final status failure/);
+      assert.ok(events.some((event) => event === `${complete ? 'update' : 'create'}:${entry.delegate === 'worldRule' ? 'world-rule' : entry.delegate === 'storyItem' ? 'story-item' : entry.delegate}`));
+      assert.deepEqual(data[entry.table], before);
+      assert.deepEqual(await service.getDraft('project-1', draft.id), beforeDraft);
+    }
+  });
+
+  test(`${entry.target}: unavailable targets, unsafe fields and incomplete reviewed input cannot apply`, async () => {
+    const { data, prisma } = createPrismaStub();
+    const service = new AiDraftsService(prisma as any);
+    for (const state of [{ projectId: 'project-2' }, { deletedAt: new Date() }, { canonStatus: 'archived' }, { id: 'absent' }]) {
+      const entity = await prisma[entry.delegate].create({ data: { ...worldPayload(entry.target), projectId: 'project-1', canonStatus: 'confirmed', ...state } });
+      const draft = await service.createDraft('project-1', { targetType: entry.target, targetId: state.id ? 'missing' : entity.id, draftType: 'story_entities', payload: { summary: '补全' } });
+      await assert.rejects(service.applyDraft('project-1', draft.id), (error) => error instanceof BadRequestException || error instanceof NotFoundException);
+      assert.equal((await service.getDraft('project-1', draft.id)).status, 'pending');
+    }
+    for (const patch of [
+      { [entry.target === 'story_world_rule' ? 'title' : 'name']: '' },
+      { summary: null, fieldStatus: { summary: { state: 'undetermined', reason: '还未决定' } } },
+      { summary: { set: 'unsafe' } }, { importance: 11 }, { importance: 1.5 },
+      { importance: '7' }, { importance: null }, { importance: -1 }, { importance: 2147483648 },
+      { fieldStatus: { unknown: { state: 'undetermined', reason: '待定' } } },
+      ...(entry.target === 'story_world_rule' ? [] : [{ aliases: [1] }]),
+    ]) {
+      const draft = await service.createDraft('project-1', { targetType: entry.target, draftType: 'story_entities', payload: worldPayload(entry.target) });
+      await service.updateDraft('project-1', draft.id, { payload: { ...worldPayload(entry.target), ...patch }, review: { selected: true, endpointMap: {} } });
+      await assert.rejects(service.applyDraft('project-1', draft.id), (error) => error instanceof BadRequestException);
+      assert.equal((await service.getDraft('project-1', draft.id)).status, 'pending');
+    }
+    const empty = await service.createDraft('project-1', { targetType: entry.target, draftType: 'story_entities', payload: {} });
+    await assert.rejects(service.applyDraft('project-1', empty.id), (error) => error instanceof BadRequestException);
+    const missingRequired = worldPayload(entry.target);
+    delete missingRequired.summary;
+    const missing = await service.createDraft('project-1', { targetType: entry.target, draftType: 'story_entities', payload: missingRequired });
+    await service.updateDraft('project-1', missing.id, { review: { selected: true, endpointMap: {} } });
+    await assert.rejects(service.applyDraft('project-1', missing.id), (error) => error instanceof BadRequestException);
+    assert.equal(data[entry.table].filter((row) => row.sourceType === 'generated_draft').length, 0);
+  });
+
+  test(`${entry.target}: completion rejects an invalid scope and destructive confirmed clearing`, async () => {
+    const { data, prisma } = createPrismaStub();
+    const service = new AiDraftsService(prisma as any);
+    const optional = entry.target === 'story_faction' ? 'ideology' : entry.target === 'story_species' ? 'rarity' : 'cost';
+    const entity = await prisma[entry.delegate].create({ data: { ...worldPayload(entry.target), projectId: 'project-1', [optional]: '已确认内容', canonStatus: 'confirmed' } });
+    for (const [payload, metadata] of [
+      [{ [optional]: null, fieldStatus: { [optional]: { state: 'undetermined', reason: '待定' } } }, {}],
+      [{ [optional]: '' }, {}],
+      [{ summary: null }, {}],
+      [{ summary: { set: 'unsafe' } }, {}],
+      [{ summary: '修改' }, { mode: 'complete', fieldKeys: [optional] }],
+      [{ summary: '修改' }, { mode: 'complete', fieldKeys: ['unknown'] }],
+      [{ summary: '修改' }, { mode: 'complete', fieldKeys: 'summary' }],
+      [{ evidence: '引用' }, {}],
+    ] as Array<[AnyRecord, AnyRecord]>) {
+      const draft = await service.createDraft('project-1', { targetType: entry.target, targetId: entity.id, draftType: 'story_entities', payload }, metadata);
+      await assert.rejects(service.applyDraft('project-1', draft.id), (error) => error instanceof BadRequestException);
+      assert.equal(data[entry.table][0][optional], '已确认内容');
+      assert.equal((await service.getDraft('project-1', draft.id)).status, 'pending');
+    }
+    if (entry.target !== 'story_world_rule') {
+      const draft = await service.createDraft('project-1', { targetType: entry.target, targetId: entity.id, draftType: 'story_entities', payload: { aliases: [] } });
+      await assert.rejects(service.applyDraft('project-1', draft.id), /清空/);
+      assert.deepEqual(data[entry.table][0].aliases, [' 别称 ', '别称']);
+    }
+  });
+
+  test(`${entry.target}: baseline is read after a writer holding the entity lock finishes`, async () => {
+    const { data, prisma } = createPrismaStub();
+    const service = new AiDraftsService(prisma as any);
+    const entity = await prisma[entry.delegate].create({ data: { ...worldPayload(entry.target), projectId: 'project-1', canonStatus: 'confirmed' } });
+    const draft = await service.createDraft('project-1', { targetType: entry.target, targetId: entity.id, draftType: 'story_entities', payload: { summary: '旧基线补全' } },
+      { baselineUpdatedAt: entity.updatedAt.toISOString() });
+    // Simulate a writer completing before SELECT FOR UPDATE returns. This
+    // verifies read ordering; actual PostgreSQL concurrency is not simulated.
+    prisma.$queryRaw = async (query: AnyRecord) => {
+      if ((query.text ?? '').includes(`"${entry.sqlTable}"`)) {
+        entity.updatedAt = new Date('2026-11-28T00:00:00.000Z');
+      }
+      return [];
+    };
+    await assert.rejects(service.applyDraft('project-1', draft.id), (error) => error instanceof ConflictException);
+    assert.equal(data[entry.table][0].summary, ' summary设定 ');
+    assert.equal((await service.getDraft('project-1', draft.id)).status, 'pending');
+  });
+
+  test(`${entry.target}: optional uncertainty stays in the draft while draft-target completion keeps canon`, async () => {
+    const { data, prisma } = createPrismaStub();
+    const service = new AiDraftsService(prisma as any);
+    const optional = entry.target === 'story_faction' ? 'ideology' : entry.target === 'story_species' ? 'rarity' : 'cost';
+    const fieldStatus = { [optional]: { state: 'undetermined', reason: '等待作者决定' } };
+    const draft = await service.createDraft('project-1', { targetType: entry.target, draftType: 'story_entities',
+      payload: { ...worldPayload(entry.target), [optional]: null, fieldStatus } });
+    const applied = await service.applyDraft('project-1', draft.id);
+    assert.equal(data[entry.table][0][optional], null);
+    assert.equal('fieldStatus' in data[entry.table][0], false);
+    assert.deepEqual((applied.payload as AnyRecord).fieldStatus, fieldStatus);
+    const completion = await service.createDraft('project-1', { targetType: entry.target, targetId: applied.appliedTargetId!, draftType: 'story_entities',
+      payload: { [optional]: '用户补全' } });
+    await service.applyDraft('project-1', completion.id);
+    assert.equal(data[entry.table][0][optional], '用户补全');
+    assert.equal(data[entry.table][0].canonStatus, 'draft');
+    assert.equal(data[entry.table][0].sourceId, draft.id);
+    assert.equal(data[entry.table][0].importance, 7);
+  });
+}
+
+test('review keeps the original story targets and rejects unrelated or malformed review data', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new AiDraftsService(prisma as any);
+  for (const targetType of ['story_cast', 'story_character', 'story_location', 'story_relationship', 'project_profile', 'story_unknown']) {
+    const draft = await service.createDraft('project-1', { targetType, draftType: 'story_entities', payload: {} });
+    const review = service.updateDraft('project-1', draft.id, { review: { selected: false, endpointMap: {} } });
+    if (targetType === 'project_profile' || targetType === 'story_unknown') await assert.rejects(review, /review/);
+    else await review;
+    if (targetType === 'story_cast') await assert.rejects(service.applyDraft('project-1', draft.id), /not supported/);
+  }
+  const draft = await service.createDraft('project-1', { targetType: 'story_faction', draftType: 'story_entities', payload: worldPayload('story_faction') });
+  for (const review of [{ selected: 'yes', endpointMap: {} }, { selected: true, endpointMap: { a: 3 } }]) {
+    await assert.rejects(service.updateDraft('project-1', draft.id, { review } as any), (error) => error instanceof BadRequestException);
+  }
+  await assert.rejects(service.applyDraft('project-2', draft.id), (error) => error instanceof NotFoundException);
+});
 
 test('story completion preserves existing fields and rejects a changed baseline', async () => {
   const { data, prisma } = createPrismaStub();

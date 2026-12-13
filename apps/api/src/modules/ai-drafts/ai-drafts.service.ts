@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { GeneratedDraftStatus, Prisma, type GenerationTask, type GenerationTaskAttempt } from '@prisma/client';
+import { GeneratedDraftStatus, Prisma, type GenerationTask, type GenerationTaskAttempt, type Faction, type Species, type WorldRule, type Ability, type StoryItem } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { ChaptersService } from '../chapters/chapters.service';
 import { ScenesService } from '../scenes/scenes.service';
@@ -14,7 +14,7 @@ import { GenerationReferencesService } from '../generation-references/generation
 import { sceneTaskTargets, type GenerationOutput, type SceneTaskType } from '../generation-references/generation.contracts';
 import { ProjectsService } from '../projects/projects.service';
 import { CreateProjectDto } from '../projects/dto/create-project.dto';
-import { characterRoleOptions } from '@ai-novel/shared-types';
+import { characterRoleOptions, storyEntitySpecByTargetType, storyFieldIssues } from '@ai-novel/shared-types';
 import { CharactersService } from '../characters/characters.service';
 import { LocationsService } from '../locations/locations.service';
 import { RelationshipsService } from '../relationships/relationships.service';
@@ -36,7 +36,27 @@ export type DraftOutputRecordInput = {
 };
 
 const draftStatuses = new Set<string>(Object.values(GeneratedDraftStatus));
-const supportedApplyTargets = new Set(['volumes', 'chapter_plans', 'chapter_plan', 'chapter_version', 'chapter_scenes', 'scene_version', 'scene_plan', 'scene_summary', 'scene_handoff', 'chapter_summary', 'project_profile', 'story_character', 'story_location', 'story_relationship']);
+const storyWorldTargets = {
+  story_faction: { delegate: 'faction', table: 'Faction' },
+  story_species: { delegate: 'species', table: 'Species' },
+  story_world_rule: { delegate: 'worldRule', table: 'WorldRule' },
+  story_ability: { delegate: 'ability', table: 'Ability' },
+  story_item: { delegate: 'storyItem', table: 'StoryItem' },
+} as const;
+type StoryWorldTarget = keyof typeof storyWorldTargets;
+type StoryWorldEntity = Faction | Species | WorldRule | Ability | StoryItem;
+type StoryWorldCreate = Prisma.FactionUncheckedCreateInput | Prisma.SpeciesUncheckedCreateInput | Prisma.WorldRuleUncheckedCreateInput | Prisma.AbilityUncheckedCreateInput | Prisma.StoryItemUncheckedCreateInput;
+// Only this common scalar surface is used; the fixed mapping and registry determine
+// the model-specific identity and writable fields before Prisma receives data.
+type StoryWorldDelegate = {
+  findFirst(args: { where: { id: string; projectId: string; deletedAt: null } }): Promise<StoryWorldEntity | null>;
+  create(args: { data: StoryWorldCreate }): Promise<{ id: string }>;
+  update(args: { where: { id: string; projectId: string; deletedAt: null }; data: Record<string, string | string[] | number | null> }): Promise<{ id: string }>;
+};
+function isStoryWorldTarget(target: string): target is StoryWorldTarget {
+  return Object.prototype.hasOwnProperty.call(storyWorldTargets, target);
+}
+const supportedApplyTargets = new Set(['volumes', 'chapter_plans', 'chapter_plan', 'chapter_version', 'chapter_scenes', 'scene_version', 'scene_plan', 'scene_summary', 'scene_handoff', 'chapter_summary', 'project_profile', 'story_character', 'story_location', 'story_relationship', ...Object.keys(storyWorldTargets)]);
 
 function assertNonEmptyBody(dto: object | undefined) {
   if (!dto || Object.keys(dto).length === 0) throw new BadRequestException('request body cannot be empty');
@@ -222,7 +242,7 @@ export class AiDraftsService {
         }
       }
       if (dto.review !== undefined) {
-        if (!['story_cast', 'story_character', 'story_location', 'story_relationship'].includes(draft.targetType)) throw new BadRequestException('review is only supported for story preparation');
+        if (!['story_cast', 'story_character', 'story_location', 'story_relationship'].includes(draft.targetType) && !isStoryWorldTarget(draft.targetType)) throw new BadRequestException('review is only supported for story preparation');
         validateWrite(dto.review, fields('', { selected: 'boolean', endpointMap: 'object' }));
         if (typeof dto.review.selected !== 'boolean') throw new BadRequestException('review.selected must be a boolean');
         const endpointMap = jsonObject(dto.review.endpointMap);
@@ -420,6 +440,7 @@ export class AiDraftsService {
     if (draft.targetType === 'story_character') return this.applyStoryCharacter(client, draft, dto);
     if (draft.targetType === 'story_location') return this.applyStoryLocation(client, draft);
     if (draft.targetType === 'story_relationship') return this.applyStoryRelationship(client, draft, dto);
+    if (isStoryWorldTarget(draft.targetType)) return this.applyStoryWorldEntity(client, draft);
     throw new BadRequestException(`Applying targetType ${draft.targetType} is not supported in AI Draft P1`);
   }
 
@@ -600,6 +621,68 @@ export class AiDraftsService {
         appliedPlanIds: created.plans.map((plan) => plan.id),
       },
     };
+  }
+
+  private async applyStoryWorldEntity(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) {
+    if (!isStoryWorldTarget(draft.targetType)) throw new BadRequestException('unsupported story world target');
+    const mapping = storyWorldTargets[draft.targetType];
+    const spec = storyEntitySpecByTargetType(draft.targetType)!;
+    const delegate = client[mapping.delegate] as unknown as StoryWorldDelegate;
+    const payload = jsonObject(draft.payload);
+    const metadata = jsonObject(draft.generationMetadata ?? {});
+    const provided: JsonRecord = {};
+    for (const field of spec.fields) {
+      if (!Object.prototype.hasOwnProperty.call(payload, field.key) || payload[field.key] === undefined) continue;
+      const value = payload[field.key];
+      provided[field.key] = field.list ? storyAliases(value)
+        : typeof value === 'string' ? value.trim() : value;
+    }
+    // Validate scalars before they can be interpreted as Prisma update operations.
+    const scalarSchema = Object.fromEntries(spec.fields.map((field) =>
+      [field.key, field.list ? 'strings' as const : field.numeric ? 'integer' as const : 'string' as const]));
+    validateWrite(provided, scalarSchema);
+    const reviewed = { ...provided, ...(payload.fieldStatus !== undefined ? { fieldStatus: payload.fieldStatus } : {}) };
+    const issues = storyFieldIssues(reviewed, spec.fields, !draft.targetId);
+    if (issues.length) throw new BadRequestException(issues.join('；'));
+    const data = provided as Record<string, string | string[] | number | null>;
+    if (!draft.targetId) {
+      const identity = { [spec.nameField]: requiredTrimmed(data[spec.nameField], `payload.${spec.nameField}`) };
+      const created = await delegate.create({
+        data: { ...data, ...identity, projectId: draft.projectId, canonStatus: 'draft', sourceType: 'generated_draft', sourceId: draft.id } as StoryWorldCreate,
+      });
+      return { type: draft.targetType, id: created.id };
+    }
+    const where = { id: draft.targetId, projectId: draft.projectId, deletedAt: null };
+    // Table identifiers come only from the fixed mapping; IDs remain bound values.
+    // The row lock covers the following baseline read and write, including writers
+    // that do not take the project's application lock.
+    await client.$queryRaw(Prisma.sql`SELECT id FROM ${Prisma.raw(`"${mapping.table}"`)} WHERE id = ${draft.targetId} AND "projectId" = ${draft.projectId} FOR UPDATE`);
+    const entity = await delegate.findFirst({ where });
+    if (!entity || entity.canonStatus === 'archived') throw new BadRequestException('补全目标不可用');
+    if (Object.prototype.hasOwnProperty.call(metadata, 'baselineUpdatedAt')) {
+      const baseline = metadata.baselineUpdatedAt;
+      if (typeof baseline !== 'string' || !Number.isFinite(Date.parse(baseline))
+        || new Date(baseline).toISOString() !== baseline || entity.updatedAt.toISOString() !== baseline) {
+        throw new ConflictException('资料已修改或补全基线无效，请重新生成补全建议');
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(metadata, 'fieldKeys')) {
+      const keys = metadata.fieldKeys;
+      if (!Array.isArray(keys) || !keys.length || keys.some((key) => typeof key !== 'string' || !spec.fields.some((field) => field.key === key))) {
+        throw new BadRequestException('补全字段范围无效');
+      }
+      if (Object.keys(data).some((key) => !keys.includes(key))) throw new BadRequestException('补全不能修改范围之外的字段');
+    }
+    if (!Object.keys(data).length) throw new BadRequestException('补全必须提供可写字段');
+    if (entity.canonStatus === 'confirmed') {
+      const current = entity as unknown as JsonRecord;
+      if (Object.entries(data).some(([key, value]) => (value === null || (Array.isArray(value) && !value.length))
+        && current[key] !== null && current[key] !== undefined && current[key] !== '' && (!Array.isArray(current[key]) || current[key].length))) {
+        throw new BadRequestException('补全不能清空已确认内容');
+      }
+    }
+    const updated = await delegate.update({ where, data });
+    return { type: draft.targetType, id: updated.id };
   }
 
   private async applyStoryCharacter(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
