@@ -21,6 +21,7 @@ import { ChaptersModule } from './modules/chapters/chapters.module';
 import { ScenesModule } from './modules/scenes/scenes.module';
 import { PlanningModule } from './modules/planning/planning.module';
 import { AiDraftsModule } from './modules/ai-drafts/ai-drafts.module';
+import { NovelMemoryModule } from './modules/novel-memory/novel-memory.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { AiDraftsModule } from './modules/ai-drafts/ai-drafts.module';
     ScenesModule,
     PlanningModule,
     AiDraftsModule,
+    NovelMemoryModule,
   ],
 })
 export class AppModule {}

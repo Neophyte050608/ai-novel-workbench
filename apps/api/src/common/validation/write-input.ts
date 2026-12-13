@@ -58,6 +58,16 @@ const provenance = { importance: 'integer', sourceType: 'string', sourceId: 'str
 const ordered = { ...provenance, orderIndex: 'integer' } as const;
 const rule = fields('worldRuleId relationType enforcementLevel notes', { isPrimary: 'boolean', orderIndex: 'integer' });
 export const writeSchemas = {
+  memoryEntry: fields('originChapterId originSceneId lastChapterId evidenceSummary sourceType sourceId', {
+    type: 'nonNullString', title: 'nonNullString', content: 'nonNullString', status: 'nonNullString', trustState: 'nonNullString',
+    importance: 'integer', originChapterOrder: 'nullableInteger', payoffHintChapterOrder: 'nullableInteger',
+    readerKnows: 'json', metadata: 'nullableObject', entityLinks: 'json', allowPinnedOverride: 'boolean',
+  }),
+  memoryEntryUpdate: fields('originChapterId originSceneId lastChapterId evidenceSummary sourceType sourceId', {
+    type: 'nonNullString', title: 'nonNullString', content: 'nonNullString', status: 'nonNullString', trustState: 'nonNullString',
+    importance: 'integer', originChapterOrder: 'nullableInteger', payoffHintChapterOrder: 'nullableInteger',
+    readerKnows: 'json', metadata: 'nullableObject', entityLinks: 'json', allowPinnedOverride: 'boolean',
+  }),
   project: fields('title subtitle primaryGenreId logline summary premise coreIdea mainPlot intro storySeed worldview eraBackground targetLength writingStyle tone pov protagonist coverAssetId', { status: 'nonNullString', language: 'nonNullString', genreIds: 'strings', tagIds: 'strings', estimatedChapters: 'nullableInteger', wordsPerChapter: 'nullableInteger', metadata: 'json' }),
   character: fields('name kind role roleType lifeStatus personality motivation background appearance voiceStyle arc', { ...provenance, aliases: 'strings', fieldStatus: 'nullableObject', relationshipMap: 'json', currentState: 'json' }),
   characterState: fields('chapterId stage location physicalState emotionalState goal statusNote sourceType sourceId', { orderIndex: 'integer', knownSecrets: 'json', relationshipChanges: 'json' }),

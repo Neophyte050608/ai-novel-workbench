@@ -16,6 +16,8 @@ function fixture() {
     sceneSummary: [{ id: 'sum', projectId: 'p', chapterId: 'c', sceneId: 's', summary: 'confirmed original', canonStatus: 'confirmed', deletedAt: null }],
     sceneHandoff: [],
     chapterSummary: [],
+    memoryEntry: [],
+    memoryEntityLink: [],
     character: [{ id: 'person', projectId: 'p', name: 'A', personality: 'brave', motivation: 'rescue', background: 'traveller', canonStatus: 'confirmed', deletedAt: null }],
     location: [{ id: 'a', projectId: 'p', parentId: null, name: 'A', deletedAt: null }, { id: 'b', projectId: 'p', parentId: 'a', name: 'B', deletedAt: null }],
     chapterPlan: [], faction: [], species: [], worldRule: [], worldItem: [], storyItem: [], ability: [], generatedDraft: [], relationship: [],
@@ -36,6 +38,9 @@ function fixture() {
     create: async ({ data: input }: any) => { const row = { id: `new-${nextId++}`, deletedAt: null, ...input }; data.push(row); return row; },
     update: async ({ where, data: input }: any) => { const row = data.find((row) => matches(row, where)); Object.assign(row, input); return row; },
     updateMany: async ({ where, data: input }: any) => { const found = data.filter((row) => matches(row, where)); found.forEach((row) => Object.assign(row, input)); return { count: found.length }; },
+    count: async ({ where }: any) => data.filter(row => matches(row, where)).length,
+    createMany: async ({ data: input }: any) => { data.push(...input); return { count: input.length }; },
+    deleteMany: async ({ where }: any) => { const found = data.filter(row => matches(row, where)); found.forEach(row => data.splice(data.indexOf(row), 1)); return { count: found.length }; },
   };
   prisma.$transaction = async (fn: any) => typeof fn === 'function' ? fn(prisma) : Promise.all(fn);
   prisma.$queryRaw = async () => [];

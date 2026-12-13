@@ -39,7 +39,9 @@ function createPrismaStub() {
   const worldRules: AnyRecord[] = [];
   const abilities: AnyRecord[] = [];
   const storyItems: AnyRecord[] = [];
-  const tables = { projects, chapters, scenes, generatedDrafts, chapterVersions, scenePlans, sceneVersions, chapterSummaries, characters, locations, relationships, factions, species, worldRules, abilities, storyItems };
+  const memoryEntries: AnyRecord[] = [];
+  const memoryLinks: AnyRecord[] = [];
+  const tables = { projects, chapters, scenes, generatedDrafts, chapterVersions, scenePlans, sceneVersions, chapterSummaries, characters, locations, relationships, factions, species, worldRules, abilities, storyItems, memoryEntries, memoryLinks };
   const events: string[] = [];
   let idCounter = 1;
 
@@ -80,6 +82,18 @@ function createPrismaStub() {
       Object.assign(row, data, { updatedAt: now });
       return row;
     },
+    updateMany: async ({ where, data }: AnyRecord) => {
+      const found = rows.filter(row => matches(row, where));
+      found.forEach(row => Object.assign(row, data));
+      return { count: found.length };
+    },
+    count: async ({ where }: AnyRecord) => rows.filter(row => matches(row, where)).length,
+    createMany: async ({ data }: AnyRecord) => { rows.push(...data); return { count: data.length }; },
+    deleteMany: async ({ where }: AnyRecord) => {
+      const found = rows.filter(row => matches(row, where));
+      found.forEach(row => rows.splice(rows.indexOf(row), 1));
+      return { count: found.length };
+    },
   });
 
   const prisma = {
@@ -99,6 +113,8 @@ function createPrismaStub() {
     worldRule: makeModel(worldRules, 'world-rule'),
     ability: makeModel(abilities, 'ability'),
     storyItem: makeModel(storyItems, 'story-item'),
+    memoryEntry: makeModel(memoryEntries, 'memory-entry'),
+    memoryEntityLink: makeModel(memoryLinks, 'memory-link'),
     $queryRaw: async (query: AnyRecord) => { events.push(`lock:${query.text ?? query.join('?')}`); return []; },
     $transaction: async (callbackOrOps: any) => {
       const saved = structuredClone(tables);

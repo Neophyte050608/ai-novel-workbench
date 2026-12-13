@@ -59,6 +59,8 @@ function createPlanningPrismaStub() {
   ];
   const chapterVersions: Row[] = [];
   const chapterSummaries: Row[] = [];
+  const memoryEntries: Row[] = [];
+  const memoryLinks: Row[] = [];
 
   function matches(row: Row, where: Row = {}) {
     return Object.entries(where).every(([key, value]) => {
@@ -156,8 +158,20 @@ function createPlanningPrismaStub() {
       },
     },
   };
+  for (const [model, rows] of [['memoryEntry', memoryEntries], ['memoryEntityLink', memoryLinks]] as const) {
+    prisma[model] = {
+      findFirst: async ({ where }: Row) => rows.find(row => matches(row, where)) ?? null,
+      findMany: async ({ where }: Row) => rows.filter(row => matches(row, where)),
+      create: async ({ data }: Row) => { const row = { id: `memory-${seq++}`, deletedAt: null, ...data }; rows.push(row); return row; },
+      update: async ({ where, data }: Row) => { const row = rows.find(row => matches(row, where))!; Object.assign(row, data); return row; },
+      updateMany: async ({ where, data }: Row) => { const found = rows.filter(row => matches(row, where)); found.forEach(row => Object.assign(row, data)); return { count: found.length }; },
+      count: async ({ where }: Row) => rows.filter(row => matches(row, where)).length,
+      createMany: async ({ data }: Row) => { rows.push(...data); return { count: data.length }; },
+      deleteMany: async ({ where }: Row) => { const found = rows.filter(row => matches(row, where)); found.forEach(row => rows.splice(rows.indexOf(row), 1)); return { count: found.length }; },
+    };
+  }
 
-  return { prisma, volumes, plans, drafts, tasks, attempts, chapters, chapterVersions, chapterSummaries };
+  return { prisma, volumes, plans, drafts, tasks, attempts, chapters, chapterVersions, chapterSummaries, memoryEntries, memoryLinks };
 }
 
 test('applyDraft for volumes appends selected volumes after existing orderIndex and rejects invalid indexes', async () => {
@@ -260,7 +274,9 @@ test('applyDraft for chapter_plan updates only writable content fields and rejec
 });
 
 test('applyDraft accepts traced planning and chapter drafts with sourceAttemptId and no sceneId', async () => {
-  const { prisma, volumes, plans, drafts, tasks, attempts, chapterVersions, chapterSummaries } = createPlanningPrismaStub();
+  const { prisma, volumes, plans, drafts, tasks, attempts, chapterVersions, chapterSummaries, memoryEntries } = createPlanningPrismaStub();
+  memoryEntries.push({ id: 'derived-memory', projectId: 'proj-1', originChapterId: 'ch-linked', deletedAt: null,
+    content: '保留正史', trustState: 'pinned', metadata: { keep: 'origin' } });
   const service = new AiDraftsService(prisma as any);
 
   const registerTracedDraft = (spec: {
@@ -354,6 +370,9 @@ test('applyDraft accepts traced planning and chapter drafts with sourceAttemptId
 
   assert.equal((await service.applyDraft('proj-1', 'traced-ch-ver', { activate: true })).status, 'applied');
   assert.equal(chapterVersions.length, 1);
+  assert.deepEqual(memoryEntries[0].metadata, { keep: 'origin', needsReview: true, reviewChapterVersionId: chapterVersions[0].id });
+  assert.equal(memoryEntries[0].content, '保留正史');
+  assert.equal(memoryEntries[0].trustState, 'pinned');
 
   assert.equal((await service.applyDraft('proj-1', 'traced-ch-sum')).status, 'applied');
   assert.equal(chapterSummaries.length, 1);

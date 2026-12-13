@@ -17,6 +17,7 @@ import { lockChapter, lockChapterOrder, lockProject } from '../../infrastructure
 import { ProjectsService } from '../projects/projects.service';
 import { PlanningService } from '../planning/planning.service';
 import { ScenesService } from '../scenes/scenes.service';
+import { NovelMemoryService } from '../novel-memory/novel-memory.service';
 
 const chapterOrderBy = [{ orderIndex: 'asc' as const }, { createdAt: 'asc' as const }, { id: 'asc' as const }];
 const latestVersionOrderBy = [{ createdAt: 'desc' as const }];
@@ -96,18 +97,26 @@ function pickAllowedFields<T extends Record<string, unknown>>(data: T, fields: s
 @Injectable()
 export class ChaptersService {
   private verifiedContextProjects = new WeakMap<object, { id: string; client: unknown }>();
+  private transactionBound = false;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly scenes: ScenesService = new ScenesService(prisma),
     private readonly projects: ProjectsService = new ProjectsService(prisma),
     private readonly planning: PlanningService = new PlanningService(prisma),
+    private readonly novelMemory: NovelMemoryService = new NovelMemoryService(prisma),
   ) {}
 
   withClient(client: unknown) {
-    const scoped = new ChaptersService(client as PrismaService, this.scenes.withClient(client), this.projects, this.planning);
+    const scoped = new ChaptersService(client as PrismaService, this.scenes.withClient(client), this.projects, this.planning,
+      this.novelMemory.withClient(client as Prisma.TransactionClient));
     scoped.verifiedContextProjects = this.verifiedContextProjects;
+    scoped.transactionBound = true;
     return scoped;
+  }
+
+  private memoryTransaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.transactionBound ? operation(this.prisma) : this.prisma.$transaction(operation);
   }
 
   async verifyProjectForChapterContext(projectId: string, client: Prisma.TransactionClient = this.prisma, selection?: Prisma.Project$generatedDraftsArgs) {
@@ -349,15 +358,19 @@ export class ChaptersService {
       throw new BadRequestException('request body must include at least one writable field');
     }
     if (dto.status !== undefined || dto.orderIndex !== undefined || hasVolumeId) {
-      return this.prisma.$transaction(async (tx) => {
+      return this.memoryTransaction(async (tx) => {
         if (dto.orderIndex !== undefined) await lockChapterOrder(tx, projectId);
         await lockProject(tx, projectId);
         await lockChapter(tx, projectId, chapterId, true);
         const scoped = this.withClient(tx);
         const existing = await scoped.getChapter(projectId, chapterId);
+        const originalOrderIndex = existing.orderIndex;
         if (hasVolumeId) await scoped.ensureVolumeBoundary(projectId, dto.volumeId ?? undefined);
         if (dto.orderIndex != null && dto.orderIndex !== existing.orderIndex) await scoped.ensureChapterOrderAvailable(projectId, dto.orderIndex, chapterId);
         const updated = await tx.chapter.update({ where: { id: chapterId }, data });
+        if (dto.orderIndex !== undefined && updated.orderIndex !== originalOrderIndex) {
+          await scoped.novelMemory.syncOriginChapterOrders(projectId, [updated]);
+        }
         if (hasVolumeId && updated.volumeId !== existing.volumeId) {
           await this.planning.syncLinkedChapterVolume(projectId, chapterId, updated.volumeId ?? null, tx);
         }
@@ -386,7 +399,7 @@ export class ChaptersService {
     if (chapterIds.length !== dto.chapterIds.length) throw new BadRequestException('chapterIds cannot contain empty values');
     if (new Set(chapterIds).size !== chapterIds.length) throw new BadRequestException('chapterIds cannot contain duplicates');
 
-    return this.prisma.$transaction(async (tx) => {
+    return this.memoryTransaction(async (tx) => {
       await lockChapterOrder(tx, projectId);
       await lockProject(tx, projectId);
       const scoped = this.withClient(tx);
@@ -394,7 +407,9 @@ export class ChaptersService {
       if (chapters.length !== chapterIds.length) throw new BadRequestException('chapterIds must include every non-deleted chapter in the project');
       const projectChapterIds = new Set(chapters.map((chapter) => chapter.id));
       if (chapterIds.some((id) => !projectChapterIds.has(id))) throw new BadRequestException('all chapterIds must belong to the project and not be deleted');
-      return Promise.all(chapterIds.map((id, orderIndex) => tx.chapter.update({ where: { id }, data: { orderIndex } })));
+      const ordered = await Promise.all(chapterIds.map((id, orderIndex) => tx.chapter.update({ where: { id }, data: { orderIndex } })));
+      await scoped.novelMemory.syncOriginChapterOrders(projectId, ordered);
+      return ordered;
     });
   }
 
@@ -438,7 +453,7 @@ export class ChaptersService {
       source: dto.source === undefined ? undefined : this.normalizeVersionSource(dto.source),
     };
     assertWritableData(Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)));
-    return this.prisma.$transaction(async (tx) => {
+    return this.memoryTransaction(async (tx) => {
       const scoped = this.withClient(tx);
       const initial = await scoped.getVersion(projectId, versionId);
       await lockProject(tx, projectId);
@@ -452,24 +467,37 @@ export class ChaptersService {
           changeSummary: typeof data.changeSummary === 'string' ? data.changeSummary : `revision of ${original.id}`,
         },
       });
-      await tx.chapter.updateMany({
+      const switched = await tx.chapter.updateMany({
         where: { id: original.chapterId, currentVersionId: original.id, deletedAt: null },
         data: { currentVersionId: revision.id },
       });
+      if (switched.count > 0) await scoped.novelMemory.markChapterEntriesForReview(projectId, original.chapterId, revision.id);
       return revision;
     });
   }
 
   async activateVersion(projectId: string, chapterId: string, versionId: string) {
-    const chapter = await this.getChapter(projectId, chapterId);
     const normalizedVersionId = this.normalizeRequiredId(versionId, 'versionId');
-    await this.ensureVersionBoundary(projectId, chapter.id, normalizedVersionId);
-    return this.prisma.chapter.update({ where: { id: chapter.id }, data: { currentVersionId: normalizedVersionId } });
+    return this.memoryTransaction(async tx => {
+      await lockProject(tx, projectId);
+      await lockChapter(tx, projectId, chapterId, true);
+      const scoped = this.withClient(tx);
+      const chapter = await scoped.getChapter(projectId, chapterId);
+      await scoped.ensureVersionBoundary(projectId, chapter.id, normalizedVersionId);
+      return scoped.switchCurrentVersion(projectId, chapter, normalizedVersionId);
+    });
+  }
+
+  private async switchCurrentVersion(projectId: string, chapter: Chapter, versionId: string) {
+    if (chapter.currentVersionId === versionId) return chapter;
+    const updated = await this.prisma.chapter.update({ where: { id: chapter.id }, data: { currentVersionId: versionId } });
+    await this.novelMemory.markChapterEntriesForReview(projectId, chapter.id, versionId);
+    return updated;
   }
 
   async assembleFromScenes(projectId: string, chapterId: string, dto: AssembleChapterFromScenesDto = {}) {
     validateWrite(dto, fields('changeSummary', { includeSceneTitles: 'boolean', activate: 'boolean' }), false);
-    return this.prisma.$transaction(async (tx) => {
+    return this.memoryTransaction(async (tx) => {
       await lockProject(tx, projectId);
       await lockChapter(tx, projectId, chapterId, true);
       const scoped = this.withClient(tx);
@@ -499,7 +527,7 @@ export class ChaptersService {
         },
       });
       if (dto.activate === true) {
-        await tx.chapter.update({ where: { id: chapter.id }, data: { currentVersionId: version.id } });
+        await scoped.switchCurrentVersion(projectId, chapter, version.id);
       }
       return version;
     });

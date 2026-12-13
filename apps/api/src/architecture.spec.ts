@@ -76,3 +76,19 @@ test('context, chapter and draft services access their owned Prisma models', () 
     visit(source);
   }
 });
+
+test('NovelMemory has zero dependencies on other business modules', () => {
+  const root = resolve(__dirname, 'modules/novel-memory');
+  const files = ts.sys.readDirectory(root, ['.ts'], undefined, ['**/*.ts']).filter(file => !file.endsWith('.spec.ts'));
+  assert.ok(files.some(file => file.endsWith('novel-memory.module.ts')), 'NovelMemoryModule must exist');
+  for (const file of files) {
+    for (const { fileName } of ts.preProcessFile(ts.sys.readFile(file)!, true, true).importedFiles) {
+      if (!fileName.startsWith('.')) continue;
+      const resolved = ts.resolveModuleName(fileName, file, { moduleResolution: ts.ModuleResolutionKind.Node10 }, ts.sys).resolvedModule;
+      assert.ok(resolved, `unresolved import ${fileName}`);
+      const path = relative(resolve(__dirname), resolved.resolvedFileName);
+      assert.ok(path.startsWith(`modules${sep}novel-memory${sep}`) || path.startsWith(`infrastructure${sep}prisma${sep}`) || path.startsWith(`common${sep}`),
+        `NovelMemory imports ${path} outside its independent boundary`);
+    }
+  }
+});

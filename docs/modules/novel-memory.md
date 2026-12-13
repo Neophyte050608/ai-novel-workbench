@@ -119,6 +119,55 @@
 
 ---
 
+## 6.1 已实施后端边界（MEM-2.2）
+
+`NovelMemoryModule` 仅依赖 `PrismaModule`，领域服务直接校验项目、七类实体及来源章场的项目范围，不依赖 Chapters、Scenes、ContextBuilder、AiDrafts 或 Generation 的业务服务。Chapter → NovelMemory 是单向依赖，架构测试同时约束文件依赖、业务模块无环和原有 Prisma 属主边界。
+
+所有接口以 `/api/projects/:projectId/memories` 为根，Controller 仅转交 DTO：
+
+| 方法与路径 | 行为 |
+| --- | --- |
+| `GET /` | 返回 `{ items, total, page, pageSize }`，包含 `entityLinks`；`page` 默认 1，`pageSize` 默认 30、上限 100 |
+| `GET /overview` | 返回 `{ openThreads, secrets, counts: { activeFacts, openThreads, activeSecrets, pinnedCount, needsReviewChapters } }` |
+| `GET /:entryId` | 读取本项目未软删除条目及 links |
+| `POST /` | 手动创建，默认 `active / confirmed / importance=3 / sourceType=manual` |
+| `PATCH /:entryId` | 更新白名单 scalar、metadata 和显式提供的 `entityLinks` |
+| `DELETE /:entryId` | 软删除，保留 links 与取代链历史 |
+| `POST /:entryId/close` | 关闭；pinned 需要 `allowPinnedOverride: true` |
+| `POST /:entryId/reopen` | 作者显式重新开启，保留 pinned 与正文；已被取代的条目返回 409 |
+| `POST /:entryId/pin` | 作者显式钉住，保留状态与正文 |
+
+列表支持 `type / status / trustState / entityType+entityId / originChapterId / needsReview / search`。实体类型和 ID 必须一起提供；`needsReview` 接受布尔值或查询串 `true / false`，字符串 `false` 不会变成真。搜索按标题或正文忽略大小写匹配。thread 列表和总览伏笔按 `payoffHintChapterOrder asc nulls last / importance desc / id asc` 排序；其他列表按 `importance desc / id asc`。总览仅展示 active 条目，伏笔、秘密数组各最多 100 条，但 counts 覆盖全部匹配条目。`needsReviewChapters` 对全部未删且待复核的条目按非空 `originChapterId` 去重计数。
+
+创建必须提供非空 `type / title / content`，更新不能为空或只有 override 标志，也不能清空标题、正文。type、status、trustState、importance、JSON、布尔值与章序严格校验，Prisma 操作对象、客户端主键、项目重写及取代指针不在写入白名单。links 仅允许七类实体与 `about / knows`，引用必须同项目且未删；`knows` 仅用于 secret。links 按 `(projectId, entityType, entityId, role)` 去重，更新省略 links 时保留，显式数组替换，`[]` 清空；从 secret 改为其他类型时清除原 knows links。非 secret 的 `readerKnows` 和非 thread 的 `payoffHintChapterOrder` 规范化为 null。
+
+指定 `originChapterId` 时查询真实 `orderIndex` 回填，显式非空 order 不匹配返回 400；没有来源章不能单独写章序。`originSceneId` 必须属于对应来源章，`lastChapterId` 也须同项目有效。来源业务 ID 保持普通 scalar，没有新增数据库外键。metadata 对象按顶层键合并，保留未提供键；同名键整体替换，显式 null 清空整个 metadata，省略则保留。章序与收束序为合法非负整数或 null，来源章存在时实际章序优先。
+
+创建与 links、更新与 links、取代新条目与旧项 `closed + supersededById` 均在同一事务中完成。项目共享行锁保护软删除边界；现有 chapter-order advisory lock 串行化来源章序读取与重排；条目 `FOR UPDATE` 行锁在读取真实 pinned 状态之前取得。update、close、supersede、delete 对 pinned 默认返回 409，只有严格布尔 `allowPinnedOverride: true` 可继续，且不会自动解 pin。pin/reopen 是作者显式快捷动作，reopen 只改状态；PATCH 同样受 pinned 保护。取代始终创建全新的同项目 ID，客户端不能指定旧目标指针，因此不能引入自指、跨项目或循环；已取代旧项不可再次取代或重新开启。
+
+后继 MEM-4.3 可用以下稳定 Service 接口。`withClient(client: Prisma.TransactionClient): NovelMemoryService` 返回事务绑定实例，全部查询、校验、锁和写入复用该 client，不另开事务：
+
+```ts
+createEntry(projectId: string, dto: CreateMemoryEntryDto)
+updateEntry(projectId: string, entryId: string, dto: UpdateMemoryEntryDto)
+closeEntry(projectId: string, entryId: string, dto?: MemoryEntryActionDto)
+reopenEntry(projectId: string, entryId: string, dto?: MemoryEntryActionDto)
+pinEntry(projectId: string, entryId: string)
+deleteEntry(projectId: string, entryId: string, dto?: MemoryEntryActionDto)
+supersedeEntry(projectId: string, entryId: string, dto: CreateMemoryEntryDto)
+listEntries(projectId: string, dto?: ListMemoryEntriesDto)
+getEntry(projectId: string, entryId: string)
+overview(projectId: string)
+syncOriginChapterOrders(projectId: string, orderedChapters: Array<{ id: string; orderIndex: number }>)
+markChapterEntriesForReview(projectId: string, chapterId: string, versionId: string)
+```
+
+`MemoryEntryActionDto` 仅含可选布尔 `allowPinnedOverride`。取代仅提供 Service 方法，无额外 REST 端点。该层支持后续作者 apply 时的 confirmed 写入；当前没有记忆 AI 直接写入或自动确认通路。
+
+Chapters 的全章重排及单章 PATCH orderIndex 在原事务中同步所有未删来源记忆的真实章序。显式激活不同 current 版本、当前版本修订的指针切换、场景组装且 `activate=true`，都在同一事务里设置派生条目 `metadata.needsReview=true` 与 `metadata.reviewChapterVersionId`，保留其他 metadata、正文、trustState/pinned、旧正文版本。激活相同 current 不重复标记，非当前版本修订与未激活组装不标记。所有标记写入先按 id 锁定派生条目，联动失败回滚章节指针/章序/新修订。Chapters 未提供 `createGeneratedVersion`，GeneratedDraft 的 chapter apply 复用 `createVersion + activateVersion` 并保留外层事务。
+
+MEM-3 检索与 Context 注入、MEM-4 提炼/批量草稿应用及记忆册 UI 尚未实施，以下未来规划继续保留。
+
 ## 7. 暂缓能力与未来演进（不做空 TODO）
 
 1. **轻量化「编年年表」子视角（2026-12-06 已确认边界，延后至 M3 之后独立批次）**：

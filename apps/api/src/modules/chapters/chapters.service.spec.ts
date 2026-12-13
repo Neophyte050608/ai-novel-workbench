@@ -72,6 +72,8 @@ function createPrismaStub() {
   const sceneVersions: AnyRecord[] = [];
   const sceneSummaries: AnyRecord[] = [];
   const sceneHandoffs: AnyRecord[] = [];
+  const memoryEntries: AnyRecord[] = [];
+  const memoryLinks: AnyRecord[] = [];
   const calls: string[] = [];
   const queries: Array<{ sql: string; values: unknown[] }> = [];
   let idCounter = 1;
@@ -149,6 +151,13 @@ function createPrismaStub() {
       found.forEach((row) => Object.assign(row, data));
       return { count: found.length };
     },
+    count: async ({ where }: AnyRecord) => rows.filter(row => matches(row, where)).length,
+    createMany: async ({ data }: AnyRecord) => { rows.push(...data); return { count: data.length }; },
+    deleteMany: async ({ where }: AnyRecord) => {
+      const found = rows.filter(row => matches(row, where));
+      for (const row of found) rows.splice(rows.indexOf(row), 1);
+      return { count: found.length };
+    },
   });
 
   const prisma = {
@@ -162,6 +171,8 @@ function createPrismaStub() {
     sceneVersion: makeModel(sceneVersions, 'scene-version'),
     sceneSummary: makeModel(sceneSummaries, 'scene-summary'),
     sceneHandoff: makeModel(sceneHandoffs, 'scene-handoff'),
+    memoryEntry: makeModel(memoryEntries, 'memory-entry'),
+    memoryEntityLink: makeModel(memoryLinks, 'memory-link'),
     $queryRaw: async (query?: { text?: string; sql?: string; values?: unknown[] }) => {
       if (query?.sql?.includes('AS "chapterId"')) {
         queries.push({ sql: query.sql, values: query.values ?? [] });
@@ -188,11 +199,87 @@ function createPrismaStub() {
         };
       });
     },
-    $transaction: async (operations: any) => typeof operations === 'function' ? operations(prisma) : Promise.all(operations),
+    $transaction: async (operations: any) => {
+      const tables = [chapters, chapterVersions, chapterSummaries, scenes, sceneVersions, sceneSummaries, sceneHandoffs, memoryEntries, memoryLinks];
+      const before = structuredClone(tables);
+      try { return await (typeof operations === 'function' ? operations(prisma) : Promise.all(operations)); }
+      catch (error) { tables.forEach((table, index) => table.splice(0, table.length, ...before[index])); throw error; }
+    },
   };
 
-  return { data: { projects, chapters, chapterVersions, chapterSummaries, scenes, sceneVersions, sceneSummaries, sceneHandoffs }, prisma, calls, queries };
+  return { data: { projects, chapters, chapterVersions, chapterSummaries, scenes, sceneVersions, sceneSummaries, sceneHandoffs, memoryEntries, memoryLinks }, prisma, calls, queries };
 }
+
+test('MEM-2.2 real Chapter reorder and all current activation paths synchronize memory in the same transaction', async () => {
+  const { data, prisma } = createPrismaStub();
+  const chapter = data.chapters[0];
+  data.chapters.push({ ...chapter, id: 'chapter-3', orderIndex: 1 });
+  data.memoryEntries.push({ id: 'memory', projectId: 'project-1', originChapterId: chapter.id, originChapterOrder: 0,
+    deletedAt: null, content: '保留', trustState: 'pinned', metadata: { keep: 1 } });
+  const service = new ChaptersService(prisma as any);
+  await service.reorderChapters('project-1', { chapterIds: ['chapter-3', chapter.id] });
+  assert.equal(data.memoryEntries[0].originChapterOrder, 1);
+  const first = await service.createVersion('project-1', chapter.id, { content: '原文' });
+  await service.activateVersion('project-1', chapter.id, first.id);
+  assert.equal(data.memoryEntries[0].metadata.needsReview, true);
+  data.memoryEntries[0].metadata = { keep: 1 };
+  await service.activateVersion('project-1', chapter.id, first.id);
+  assert.deepEqual(data.memoryEntries[0].metadata, { keep: 1 });
+  const revised = await service.updateVersion('project-1', first.id, { content: '新版' });
+  assert.equal(chapter.currentVersionId, revised.id);
+  assert.equal((data.memoryEntries[0].metadata as AnyRecord).reviewChapterVersionId, revised.id);
+  assert.equal(first.content, '原文');
+  data.memoryEntries[0].metadata = { keep: 1 };
+  await service.updateVersion('project-1', first.id, { content: '非当前修订' });
+  assert.deepEqual(data.memoryEntries[0].metadata, { keep: 1 });
+  data.scenes.push({ id: 'scene', projectId: 'project-1', chapterId: chapter.id, deletedAt: null, canonStatus: 'confirmed', currentVersionId: 'scene-v', orderIndex: 0 });
+  data.sceneVersions.push({ id: 'scene-v', projectId: 'project-1', chapterId: chapter.id, sceneId: 'scene', content: '场正文', deletedAt: null });
+  const assembled = await service.assembleFromScenes('project-1', chapter.id, { activate: true });
+  assert.equal((data.memoryEntries[0].metadata as AnyRecord).reviewChapterVersionId, assembled.id);
+  assert.equal(data.memoryEntries[0].content, '保留');
+  assert.equal(data.memoryEntries[0].trustState, 'pinned');
+  assert.equal(data.memoryEntries[0].metadata.keep, 1);
+});
+
+test('MEM-2.2 memory failure rolls back real Chapter reorder, pointer switch and revision creation', async () => {
+  const { data, prisma } = createPrismaStub();
+  const chapter = data.chapters[0];
+  data.chapters.push({ ...chapter, id: 'chapter-3', orderIndex: 1 });
+  data.memoryEntries.push({ id: 'memory', projectId: 'project-1', originChapterId: chapter.id, deletedAt: null, metadata: { keep: 1 } });
+  const service = new ChaptersService(prisma as any);
+  const version = await service.createVersion('project-1', chapter.id, { content: '正文' });
+  prisma.memoryEntry.update = async () => { throw new Error('memory failure'); };
+  prisma.memoryEntry.updateMany = async () => { throw new Error('memory failure'); };
+  await assert.rejects(service.reorderChapters('project-1', { chapterIds: ['chapter-3', chapter.id] }), /memory failure/);
+  assert.equal(data.chapters[0].orderIndex, 0);
+  await assert.rejects(service.activateVersion('project-1', chapter.id, version.id), /memory failure/);
+  assert.equal(data.chapters[0].currentVersionId, null);
+  data.chapters[0].currentVersionId = version.id;
+  await assert.rejects(service.updateVersion('project-1', version.id, { content: '修订' }), /memory failure/);
+  assert.equal(data.chapterVersions.length, 1);
+  assert.equal(data.chapters[0].currentVersionId, version.id);
+});
+
+test('MEM-2.2 Chapter activation honors a caller-owned transaction client without opening a nested transaction', async () => {
+  const { prisma, data } = createPrismaStub();
+  data.chapterVersions.push({ id: 'bound-version', chapterId: 'chapter-1', content: 'bound' });
+  const tx = { ...prisma, $transaction: undefined };
+  const scoped = new ChaptersService(prisma as any).withClient(tx);
+  await scoped.activateVersion('project-1', 'chapter-1', 'bound-version');
+  assert.equal(data.chapters[0].currentVersionId, 'bound-version');
+});
+
+test('MEM-2.2 single Chapter order patch synchronizes origin orders and empty memory still activates normally', async () => {
+  const { prisma, data } = createPrismaStub();
+  data.memoryEntries.push({ id: 'memory', projectId: 'project-1', originChapterId: 'chapter-1', originChapterOrder: 0, deletedAt: null });
+  const service = new ChaptersService(prisma as any);
+  await service.updateChapter('project-1', 'chapter-1', { orderIndex: 8 });
+  assert.equal(data.memoryEntries[0].originChapterOrder, 8);
+  data.memoryEntries.splice(0);
+  const version = await service.createVersion('project-1', 'chapter-1', { content: 'no memory' });
+  await service.activateVersion('project-1', 'chapter-1', version.id);
+  assert.equal(data.chapters[0].currentVersionId, version.id);
+});
 
 function chapterServiceWithSceneStub(prisma: ReturnType<typeof createPrismaStub>['prisma']) {
   return new ChaptersService(prisma as unknown as PrismaService);
