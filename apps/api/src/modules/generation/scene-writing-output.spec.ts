@@ -8,7 +8,108 @@ import {
   parseScenePlanOutput,
   parseSceneRecapOutput,
   parseSceneVersionOutput,
+  parseProseWithOptionalSummary,
 } from './scene-writing-output';
+import {
+  chapterScenesMessages,
+  chapterSummaryMessages,
+  chapterVersionMessages,
+  scenePlanMessages,
+  sceneRecapMessages,
+  sceneVersionMessages,
+  sceneWritingPromptVersions,
+  sceneWritingUserTemplates,
+} from '../prompts/scene-writing.prompts';
+
+const sampleProse = '雨点打在旧码头的铁门上，林砚推开门，听见货栈深处传来脚步声。\n他收起货单，退到墙边，握紧了腰间的短刀。';
+
+test('parseProseWithOptionalSummary trims prose and splits only the first exact summary marker', () => {
+  assert.deepEqual(parseProseWithOptionalSummary(` \n${sampleProse}\n<<<CHANGE_SUMMARY>>>\n 强化动作节奏 \n`, '默认说明'), {
+    content: sampleProse, changeSummary: '强化动作节奏', wordCount: sampleProse.replace(/\s+/g, '').length,
+  });
+  const summary = '说明中保留 <<<CHANGE_SUMMARY>>> 字样';
+  assert.equal(parseProseWithOptionalSummary(`${sampleProse}<<<CHANGE_SUMMARY>>>${summary}`, '默认说明').changeSummary, summary);
+});
+
+test('parseProseWithOptionalSummary defaults missing or empty summaries and preserves non-exact markers', () => {
+  for (const suffix of ['', '\n<<<CHANGE_SUMMARY>>>\n \t']) {
+    assert.deepEqual(parseProseWithOptionalSummary(`${sampleProse}${suffix}`, '默认说明'), {
+      content: sampleProse, changeSummary: '默认说明', wordCount: sampleProse.replace(/\s+/g, '').length,
+    });
+  }
+  const prose = `${sampleProse}\n<<<change_summary>>>\n仍是正文`;
+  assert.equal(parseProseWithOptionalSummary(prose, '默认说明').content, prose);
+  assert.equal(parseProseWithOptionalSummary(prose, '默认说明').changeSummary, '默认说明');
+});
+
+test('parseProseWithOptionalSummary strips whole outer Markdown fences and preserves inner fences', () => {
+  for (const language of ['', 'text', 'markdown', 'json']) {
+    assert.deepEqual(parseProseWithOptionalSummary(` \n\`\`\`${language}\r\n${sampleProse}\r\n<<<CHANGE_SUMMARY>>>\r\n说明\r\n\`\`\`\n `, '默认说明'), {
+      content: sampleProse, changeSummary: '说明', wordCount: sampleProse.replace(/\s+/g, '').length,
+    });
+  }
+  const innerFence = `${sampleProse}\n\`\`\`text\n信上的字还没干。\n\`\`\`\n他把信收进口袋。`;
+  assert.equal(parseProseWithOptionalSummary(innerFence, '默认说明').content, innerFence);
+});
+
+test('parseProseWithOptionalSummary validates content alone using existing Chinese/English non-whitespace counting', () => {
+  for (const prose of ['', ' \n\t ', '字'.repeat(19), `短文<<<CHANGE_SUMMARY>>>${sampleProse}`]) {
+    assert.throws(() => parseProseWithOptionalSummary(prose, '默认说明'), BadRequestException);
+  }
+  assert.equal(parseProseWithOptionalSummary('字'.repeat(20), '默认说明').wordCount, 20);
+  assert.equal(parseProseWithOptionalSummary('a b c d e f g h i j k l m n o p q r s t', '默认说明').wordCount, 20);
+  assert.equal(parseProseWithOptionalSummary('继续写下去', '默认说明', 5).wordCount, 5);
+  assert.throws(() => parseProseWithOptionalSummary('继续写下', '默认说明', 5), BadRequestException);
+});
+
+test('prose parsers no longer decode legacy JSON and accept prose containing braces', () => {
+  const legacy = JSON.stringify({ content: sampleProse, changeSummary: '旧 JSON 说明' });
+  for (const parse of [parseSceneVersionOutput, parseChapterVersionOutput]) {
+    const parsed = parse(legacy, { request: { mode: 'draft' } });
+    assert.equal(parsed.payload.content, legacy);
+    assert.notEqual(parsed.payload.changeSummary, '旧 JSON 说明');
+    const prose = `{信上写着：${sampleProse}}\n他没有回答。`;
+    assert.equal(parse(prose, {}).payload.content, prose);
+    assert.equal(parse('字'.repeat(20), {}).payload.wordCount, 20);
+    assert.throws(() => parse('字'.repeat(19), {}), BadRequestException);
+  }
+});
+
+test('structured writing tasks still require JSON', () => {
+  for (const parse of [parseChapterScenesOutput, parseScenePlanOutput, parseSceneRecapOutput, parseChapterSummaryOutput]) {
+    assert.throws(() => parse(sampleProse, {}), BadRequestException);
+    assert.throws(() => parse('{"broken":', {}), BadRequestException);
+  }
+});
+
+test('only prose prompt versions change and their fixed systems keep all dynamic context in user messages', () => {
+  assert.deepEqual(sceneWritingPromptVersions, {
+    chapter_scenes: 'novel.generateChapterScenes.v1.0.0',
+    scene_plan: 'novel.generateScenePlan.v1.0.0',
+    scene_version: 'novel.generateSceneVersion.v1.1.0',
+    scene_recap: 'novel.summarizeScene.v1.0.0',
+    chapter_version: 'novel.generateChapterVersion.v1.1.0',
+    chapter_summary: 'novel.summarizeChapter.v1.0.0',
+  });
+  assert.equal(sceneWritingUserTemplates.scene_version, '{{sceneVersionInput}}');
+  assert.equal(sceneWritingUserTemplates.chapter_version, '{{chapterVersionInput}}');
+  const context = { project: { writingStyle: '独有风格 $& ${literal}' }, request: { feedback: '独有反馈' } };
+  for (const messages of [sceneVersionMessages, chapterVersionMessages]) {
+    const [system, user] = messages(context);
+    assert.equal(system.content, messages({})[0].content);
+    assert.match(system.content, /纯.*正文/);
+    assert.match(system.content, /<<<CHANGE_SUMMARY>>>/);
+    assert.match(system.content, /自然分段/);
+    assert.match(system.content, /标题/);
+    assert.match(system.content, /代码块/);
+    assert.match(system.content, /作者旁白/);
+    assert.doesNotMatch(system.content, /只输出一个 JSON 对象|"content"|"changeSummary"|独有/);
+    assert.deepEqual(JSON.parse(user.content), context);
+  }
+  for (const messages of [chapterScenesMessages, scenePlanMessages, sceneRecapMessages, chapterSummaryMessages]) {
+    assert.match(messages({})[0].content, /只输出一个 JSON 对象/);
+  }
+});
 
 test('parseChapterScenesOutput resolves valid character/location refs by id and alias while stripping unknown ids', () => {
   const raw = JSON.stringify({
@@ -94,7 +195,7 @@ test('parseScenePlanOutput extracts normalized plan fields and requires goal or 
 test('parseSceneVersionOutput computes wordCount, preserves polish basedOnVersionId, and rejects short text', () => {
   const prose = '雨点砸在缉私码头的铁皮顶上，发出细密而压抑的声响。林砚伏在栈桥阴影里，指节扣紧腰间短刀，目光死死盯着那只刚被吊下货船的黑色铁箱。';
   const parsed = parseSceneVersionOutput(
-    JSON.stringify({ changeSummary: '强化雨夜压迫感与动作节奏', content: prose }),
+    `${prose}\n<<<CHANGE_SUMMARY>>>\n强化雨夜压迫感与动作节奏`,
     {
       request: { mode: 'polish', targetWordCount: 1200, userGuidance: '更克制' },
       currentVersion: { id: 'ver-1', content: '旧稿' },
@@ -107,14 +208,14 @@ test('parseSceneVersionOutput computes wordCount, preserves polish basedOnVersio
   assert.ok(typeof payload.wordCount === 'number' && payload.wordCount >= 60);
 
   const drafted = parseSceneVersionOutput(
-    JSON.stringify({ content: prose }),
+    prose,
     { request: { mode: 'draft' }, currentVersion: { id: 'ver-1', content: '旧稿' } },
   );
   assert.equal((drafted.payload as Record<string, unknown>).basedOnVersionId, null);
   assert.equal((drafted.payload as Record<string, unknown>).changeSummary, 'AI 按场景计划起草正文');
 
   assert.throws(
-    () => parseSceneVersionOutput(JSON.stringify({ content: '太短了' }), { request: { mode: 'draft' } }),
+    () => parseSceneVersionOutput('太短了', { request: { mode: 'draft' } }),
     BadRequestException,
   );
 });
@@ -170,7 +271,7 @@ test('parseSceneRecapOutput supports both, summary-only, and handoff-only scopes
 test('parseChapterVersionOutput handles transition/polish/draft modes, binds basedOnVersionId, and rejects short text', () => {
   const prose = '海雾从码头尽头漫上来，吞没了最后一盏桅灯的余光。林砚合上账本，听见栈桥深处传来沉重脚步声，转身沿着潮湿石阶退入旧货栈的暗门之中。';
   const transition = parseChapterVersionOutput(
-    JSON.stringify({ changeSummary: '顺滑第一场与第二场之间的转场节奏', content: prose }),
+    `${prose}\n<<<CHANGE_SUMMARY>>>\n顺滑第一场与第二场之间的转场节奏`,
     {
       request: { mode: 'transition', targetWordCount: 3000, userGuidance: '保留全部剧情事实' },
       currentVersion: { id: 'ch-ver-2', content: '旧装配正文' },
@@ -184,14 +285,14 @@ test('parseChapterVersionOutput handles transition/polish/draft modes, binds bas
   assert.equal((transition.metadata as Record<string, unknown>).mode, 'transition');
 
   const draft = parseChapterVersionOutput(
-    JSON.stringify({ content: prose }),
+    prose,
     { request: { mode: 'draft' }, currentVersion: { id: 'ch-ver-2', content: '旧正文' } },
   );
   assert.equal((draft.payload as Record<string, unknown>).basedOnVersionId, null);
   assert.equal((draft.payload as Record<string, unknown>).changeSummary, 'AI 按章纲与场景上下文起草章节正文');
 
   assert.throws(
-    () => parseChapterVersionOutput(JSON.stringify({ content: '太短了不足三十字' }), { request: { mode: 'transition' } }),
+    () => parseChapterVersionOutput('太短了不足二十字', { request: { mode: 'transition' } }),
     BadRequestException,
   );
 });

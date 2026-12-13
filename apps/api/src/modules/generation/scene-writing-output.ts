@@ -173,6 +173,28 @@ function countSceneWords(text: string): number {
   return text.replace(/\s+/g, '').length;
 }
 
+export function parseProseWithOptionalSummary(
+  text: string,
+  defaultChangeSummary: string,
+  minWords = 20,
+): { content: string; changeSummary: string; wordCount: number } {
+  let prose = text.trim();
+  const fenced = prose.match(/^(`{3,})[^\r\n]*\r?\n([\s\S]*?)\r?\n\1$/);
+  if (fenced) prose = fenced[2].trim();
+
+  const marker = '<<<CHANGE_SUMMARY>>>';
+  const markerIndex = prose.indexOf(marker);
+  const content = (markerIndex === -1 ? prose : prose.slice(0, markerIndex)).trim();
+  const changeSummary = markerIndex === -1
+    ? defaultChangeSummary
+    : prose.slice(markerIndex + marker.length).trim() || defaultChangeSummary;
+  const wordCount = countSceneWords(content);
+  if (wordCount < minWords) {
+    throw new BadRequestException(`生成的正文过短（至少需要 ${minWords} 字），请重新生成`);
+  }
+  return { content, changeSummary, wordCount };
+}
+
 function normalizeStringList(value: unknown): string[] {
   if (Array.isArray(value)) {
     return value
@@ -189,13 +211,6 @@ function normalizeStringList(value: unknown): string[] {
 }
 
 export function parseSceneVersionOutput(text: string, context: RecordValue): Output {
-  const parsed = parseJsonObject(text);
-  const content = requiredText(parsed.content, '场景正文');
-  const wordCount = countSceneWords(content);
-  if (wordCount < 20) {
-    throw new BadRequestException('生成的场景正文过短（至少需要 20 字），请重新生成');
-  }
-
   const request = (context.request && typeof context.request === 'object' ? context.request : {}) as RecordValue;
   const mode = typeof request.mode === 'string' ? request.mode : 'draft';
   const defaultChangeSummary = mode === 'polish'
@@ -203,7 +218,7 @@ export function parseSceneVersionOutput(text: string, context: RecordValue): Out
     : mode === 'rewrite'
       ? 'AI 按要求定向改写正文'
       : 'AI 按场景计划起草正文';
-  const changeSummary = optionalText(parsed.changeSummary) ?? defaultChangeSummary;
+  const { content, changeSummary, wordCount } = parseProseWithOptionalSummary(text, defaultChangeSummary);
   const currentVersion = context.currentVersion && typeof context.currentVersion === 'object'
     ? (context.currentVersion as RecordValue)
     : undefined;
@@ -342,12 +357,6 @@ export function parseSceneRecapOutput(text: string, context: RecordValue, scope:
 
 
 export function parseChapterVersionOutput(text: string, context: RecordValue): Output {
-  const parsed = parseJsonObject(text);
-  const content = requiredText(parsed.content, '章节正文');
-  const wordCount = countSceneWords(content);
-  if (wordCount < 30) {
-    throw new BadRequestException('生成的章节正文内容过短，请重试或补充写作要求');
-  }
   const request = (context.request && typeof context.request === 'object' ? context.request : {}) as RecordValue;
   const mode = (typeof request.mode === 'string' ? request.mode : 'transition') as ChapterVersionGenerationMode;
   const defaultChangeSummary = mode === 'transition'
@@ -357,7 +366,7 @@ export function parseChapterVersionOutput(text: string, context: RecordValue): O
       : mode === 'rewrite'
         ? 'AI 按要求重写章节正文'
         : 'AI 按章纲与场景上下文起草章节正文';
-  const changeSummary = optionalText(parsed.changeSummary) ?? defaultChangeSummary;
+  const { content, changeSummary, wordCount } = parseProseWithOptionalSummary(text, defaultChangeSummary);
   const currentVersion = context.currentVersion && typeof context.currentVersion === 'object'
     ? (context.currentVersion as RecordValue)
     : undefined;

@@ -1,9 +1,9 @@
 export const sceneWritingPromptVersions = {
   chapter_scenes: 'novel.generateChapterScenes.v1.0.0',
   scene_plan: 'novel.generateScenePlan.v1.0.0',
-  scene_version: 'novel.generateSceneVersion.v1.0.0',
+  scene_version: 'novel.generateSceneVersion.v1.1.0',
   scene_recap: 'novel.summarizeScene.v1.0.0',
-  chapter_version: 'novel.generateChapterVersion.v1.0.0',
+  chapter_version: 'novel.generateChapterVersion.v1.1.0',
   chapter_summary: 'novel.summarizeChapter.v1.0.0',
 } as const;
 
@@ -77,8 +77,8 @@ export function sceneVersionMessages(context: Record<string, unknown>) {
         '- rewrite：以 currentVersion.content 为参考，按 request.userGuidance / request.feedback 要求定向重写，保持与上下文正史衔接。',
         '若存在 adjustmentSource 与 request.feedback，请基于作者已编辑的待审正文草案按反馈修改，保留未被要求改动的优秀段落。',
         '篇幅尽量贴近 request.targetWordCount（允许合理浮动，重质不水字数），正文自然分段（使用换行符分段），不要输出章节编号标题、大纲式提要或作者旁白。',
-        '只输出一个 JSON 对象，不要 Markdown 代码块、注释或额外解释。格式严格如下：',
-        '{"changeSummary":"一句话概括本版写法或主要调整","content":"完整场景小说正文，段落之间用换行分隔"}',
+        '直接输出完整场景的纯小说正文，不要 JSON 包裹、Markdown 代码块、注释或额外解释。',
+        '正文结束后另起一行输出精确标记 <<<CHANGE_SUMMARY>>>，再另起一行用一句话概括本版写法或主要调整。',
       ].join('\n'),
     },
     {
@@ -126,9 +126,9 @@ export function chapterVersionMessages(context: Record<string, unknown>) {
         '- rewrite（按意见重写）：以 currentVersion.content 为参照，结合 scenes 与 request.userGuidance / request.feedback 进行定向大幅改写，保持与前序正史连贯。',
         '- draft（直接起草）：基于 chapterPlan 与 scenes（含各场 currentPlan 与可用的 currentVersion 片段）连贯起草完整章节正文。',
         '若存在 adjustmentSource 与 request.feedback，请基于作者编辑过的待审章节正文草案按反馈修改，保留未被要求改动的优秀段落。',
-        '若提供了 request.targetWordCount，请尽量贴近该篇幅目标（允许合理浮动，重质不水字数）；正文自然分段，不输出额外解释或作者旁白。',
-        '只输出一个 JSON 对象，不要 Markdown 代码块、注释或额外解释。格式严格如下：',
-        '{"changeSummary":"一句话概括本版主要润色、衔接或改写重点","content":"完整章节正文，段落之间用换行分隔"}',
+        '若提供了 request.targetWordCount，请尽量贴近该篇幅目标（允许合理浮动，重质不水字数）；正文自然分段，不输出章节编号标题、大纲式提要、额外解释或作者旁白。',
+        '直接输出完整章节的纯小说正文，不要 JSON 包裹、Markdown 代码块或注释。',
+        '正文结束后另起一行输出精确标记 <<<CHANGE_SUMMARY>>>，再另起一行用一句话概括本版主要润色、衔接或改写重点。',
       ].join('\n'),
     },
     {
