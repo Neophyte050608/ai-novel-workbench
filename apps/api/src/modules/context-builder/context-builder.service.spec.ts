@@ -18,6 +18,256 @@ import { ANTI_AI_CLICHE_RULES } from '../prompts/writing-craft.rules';
 
 type AnyRecord = Record<string, any>;
 
+test('Q2-2 low importance alias in a loaded scene plan outranks unrelated top characters', async () => {
+  const { prisma, data } = createPrismaStub();
+  for (let index = 0; index < 110; index++) data.characters.push({
+    id: `extra-${index}`, projectId: 'project-1', name: `无关人物${index}`,
+    importance: 100 + index, canonStatus: 'confirmed', deletedAt: null,
+  });
+  data.characters.push({ id: 'keeper', projectId: 'project-1', name: '守门人',
+    aliases: ['灰衣客'], importance: 0, canonStatus: 'confirmed', deletedAt: null });
+  data.scenePlans[1].constraints = { beats: [{ action: '灰衣客递出钥匙' }] };
+  const built = await new ContextBuilderService(prisma as any).preview('project-1', { purpose: 'generate_scene', sceneId: 'scene-2' });
+  assert.deepEqual(built.payload.assets.characters.slice(0, 2).map((row: AnyRecord) => row.id), ['character-1', 'keeper']);
+  assert.equal(built.payload.assets.characters.length, 8);
+  assert.ok(hasSourceRef(built, 'character', 'keeper'));
+});
+
+const focusedCaps = { characters: 8, locations: 5, worldRules: 8, factions: 4, storyItems: 6, abilities: 6, species: 3, worldItems: 4 };
+const focusedTypes = { characters: 'character', locations: 'location', worldRules: 'world_rule', factions: 'faction',
+  storyItems: 'story_item', abilities: 'ability', species: 'species', worldItems: 'world_item' };
+
+test('Q2-2 all caps fill without duplicates and WorldRule title/hard candidates preserve plan priority', async () => {
+  const { prisma, data } = createPrismaStub();
+  const worldItems: AnyRecord[] = [];
+  prisma.worldItem.findMany = async ({ take }: AnyRecord = {}) => worldItems.slice(0, take);
+  for (const [kind, cap] of Object.entries(focusedCaps)) {
+    const rows: AnyRecord[] = kind === 'worldItems' ? worldItems : data[kind as keyof typeof data] as AnyRecord[];
+    for (let index = 0; index < 20; index++) rows.push({
+      id: `${kind}-top-${index}`, projectId: 'project-1',
+      name: `无关${kind}${index}`, title: `无关${kind}${index}`, importance: 200 - index,
+      canonStatus: 'confirmed', deletedAt: null,
+    });
+    if (kind !== 'worldItems') {
+      rows.push({ id: `${kind}-mention`, projectId: 'project-1', name: `本场${kind}`, title: `本场${kind}`,
+        aliases: [`别称${kind}`], importance: 0, canonStatus: 'confirmed', deletedAt: null });
+    }
+    assert.ok(cap < rows.length);
+  }
+  data.worldRules.push({ id: 'hard-mention', projectId: 'project-1', title: '硬性律法', isHardRule: true,
+    importance: 0, canonStatus: 'confirmed', deletedAt: null });
+  data.worldRules[1].isHardRule = true;
+  data.scenePlans[1].outline = '硬性律法 本场worldRules ' + Object.keys(focusedCaps).map((kind) => `别称${kind}`).join(' ');
+  const result = await new ContextBuilderService(prisma as any).preview('project-1', { purpose: 'generate_scene', sceneId: 'scene-2' });
+  for (const [kind, cap] of Object.entries(focusedCaps)) {
+    const rows = result.payload.assets[kind] as AnyRecord[];
+    assert.equal(rows.length, cap, kind);
+    assert.equal(new Set(rows.map((row) => row.id)).size, cap, kind);
+    if (kind !== 'worldItems') assert.ok(rows.some((row) => row.id === `${kind}-mention`), kind);
+    assert.deepEqual(new Set(result.sourceRefs.filter((ref) => ref.type === focusedTypes[kind as keyof typeof focusedTypes]).map((ref) => ref.id)),
+      new Set(rows.map((row) => row.id)), kind);
+  }
+  assert.deepEqual(result.payload.assets.worldRules.slice(0, 3).map((row: AnyRecord) => row.id),
+    ['hard-mention', 'worldRules-mention', 'worldRules-top-0']);
+  assert.equal(result.payload.assets.worldRules[0].title, '硬性律法');
+  assert.equal(Object.hasOwn(result.payload.assets.worldRules[0], 'name'), false);
+});
+
+for (const kind of ['factions', 'species', 'worldRules', 'abilities', 'storyItems'] as const) {
+  test(`Q2-2 Track C ${kind} excludes draft archived deleted foreign hits from assets refs and relationship inputs`, async () => {
+    const { prisma, data } = createPrismaStub();
+    const rows = data[kind];
+    for (const state of ['draft', 'archived', 'deleted', 'foreign']) rows.push({
+      id: `${kind}-${state}`, projectId: state === 'foreign' ? 'project-2' : 'project-1',
+      name: `命中${state}`, title: `命中${state}`, aliases: [`别名${state}`], importance: 500,
+      canonStatus: ['draft', 'archived'].includes(state) ? state : 'confirmed',
+      deletedAt: state === 'deleted' ? new Date() : null,
+    });
+    rows.push({ id: `${kind}-good`, projectId: 'project-1', name: '真实资料', title: '真实资料',
+      aliases: ['真实别名'], importance: 0, canonStatus: 'confirmed', deletedAt: null });
+    data.scenePlans[1].outline = '命中draft 命中archived 命中deleted 命中foreign 真实资料 真实别名';
+    const builder = new ContextBuilderService(prisma as any);
+    const queried: string[] = [];
+    const owner = (builder as any).relationships as RelationshipsService;
+    const original = owner.listConfirmedForContextByEntities.bind(owner);
+    owner.listConfirmedForContextByEntities = (projectId, ids, take) => { queried.push(...ids); return original(projectId, ids, take); };
+    const result = await builder.preview('project-1', { purpose: 'generate_scene_plan', sceneId: 'scene-2' });
+    assert.ok(result.payload.assets[kind].some((row: AnyRecord) => row.id === `${kind}-good`));
+    assert.ok(queried.includes(`${kind}-good`));
+    for (const state of ['draft', 'archived', 'deleted', 'foreign']) {
+      assert.ok(!result.payload.assets[kind].some((row: AnyRecord) => row.id === `${kind}-${state}`));
+      assert.ok(!result.sourceRefs.some((ref) => ref.id === `${kind}-${state}`));
+      assert.ok(!queried.includes(`${kind}-${state}`));
+    }
+    const good = rows.find((row) => row.id === `${kind}-good`)!;
+    for (const changes of [{ canonStatus: 'draft' }, { canonStatus: 'archived' },
+      { canonStatus: 'confirmed', deletedAt: new Date() }, { deletedAt: null, projectId: 'project-2' },
+      { projectId: 'project-1', name: '新名', title: '新名', aliases: ['新别名'] }]) {
+      Object.assign(good, changes);
+      const dto = { purpose: 'generate_scene_plan' as const, sceneId: 'scene-2' };
+      const hot = await builder.preview('project-1', dto);
+      const cold = await new ContextBuilderService(prisma as any).preview('project-1', dto);
+      assert.deepEqual(hot, cold);
+      const snapshot = await builder.createSnapshot('project-1', dto);
+      assert.deepEqual(snapshot.payload, cold.payload);
+      assert.deepEqual(snapshot.sourceRefs, cold.sourceRefs);
+    }
+  });
+}
+
+test('Q2-2 explicit single-character binding remains valid while unconfirmed binding cannot bypass assets via related', async () => {
+  const { prisma, data } = createPrismaStub();
+  data.characters[0].name = '林';
+  data.characters[0].importance = 0;
+  data.scenePlans[1].outline = '林一';
+  const builder = new ContextBuilderService(prisma as any);
+  const dto = { purpose: 'generate_scene' as const, sceneId: 'scene-2', userGuidance: '保留作者目标' };
+  const first = await builder.preview('project-1', dto);
+  assert.equal(first.payload.assets.characters[0].id, 'character-1');
+  assert.equal(first.payload.related.povCharacter.name, '林');
+  data.characters[0].canonStatus = 'draft';
+  const result = await builder.preview('project-1', dto);
+  assert.ok(!result.payload.assets.characters.some((row: AnyRecord) => row.id === 'character-1'));
+  assert.equal(result.payload.related.povCharacter, undefined);
+  assert.ok(!result.sourceRefs.some((ref) => ref.type === 'character' && ref.id === 'character-1'));
+  assert.equal(result.payload.userGuidance, '保留作者目标');
+});
+
+for (const dto of [
+  { purpose: 'generate_scene', sceneId: 'scene-2' }, { purpose: 'generate_scene_plan', sceneId: 'scene-2' },
+  { purpose: 'generate_chapter', chapterId: 'chapter-1' }, { purpose: 'generate_chapter_scenes', chapterId: 'chapter-1' },
+  { purpose: 'generate_chapter_plan', planId: 'chapter-plan-confirmed' },
+] as const) {
+  test(`Q2-2 ${dto.purpose} scans actual plans handoff and guidance and invalidates same-ID identities details and canon`, async () => {
+    const { prisma, data, calls } = createPrismaStub();
+    for (let index = 0; index < 10; index++) data.characters.push({
+      id: `filler-${index}`, projectId: 'project-1', name: `填充角色${index}`,
+      importance: 100, canonStatus: 'confirmed', deletedAt: null,
+    });
+    data.chapterPlans[1].volumeId = 'volume-1';
+    for (const [id, alias] of [['scene-hit', '场景别名'], ['chapter-hit', '章纲别名'], ['handoff-hit', '交接别名'], ['guidance-hit', '指导别名']]) {
+      data.characters.push({ id, projectId: 'project-1', name: `真实${id}`, aliases: [alias],
+        importance: 0, canonStatus: 'confirmed', deletedAt: null });
+    }
+    data.scenePlans[1].consequence = '场景别名作出选择';
+    data.chapterPlans[1].goal = '章纲别名进入战场';
+    data.sceneHandoffs[0].nextSceneMust = ['交接别名赶来'];
+    data.relationships.push({ id: 'alias-relationship', projectId: 'project-1', sourceType: 'character', sourceId: 'scene-hit',
+      targetType: 'character', targetId: 'character-1', relationType: '同伴', canonStatus: 'confirmed',
+      isCurrent: true, importance: 1, deletedAt: null });
+    const input = { ...dto, userGuidance: '指导别名应出场' };
+    const builder = new ContextBuilderService(prisma as any);
+    const initial = await builder.preview('project-1', input);
+    for (const id of ['scene-hit', 'chapter-hit', 'handoff-hit', 'guidance-hit']) {
+      assert.ok(initial.payload.assets.characters.some((row: AnyRecord) => row.id === id), `${dto.purpose} ${id}`);
+      assert.ok(hasSourceRef(initial, 'character', id));
+    }
+    assert.ok(hasSourceRef(initial, 'relationship', 'alias-relationship'));
+    const current = async () => {
+      const before = { ...calls };
+      const hot = await builder.preview('project-1', input);
+      assert.ok(calls['character.findMany'] - (before['character.findMany'] ?? 0) <= 5,
+        'one directory, one selected batch, one top batch and at most two disjoint relationship endpoint batches');
+      assert.equal(calls['scenes.aggregate'] - (before['scenes.aggregate'] ?? 0), 1);
+      const cold = await new ContextBuilderService(prisma as any).preview('project-1', input);
+      assert.deepEqual(hot, cold);
+      const snapshot = await builder.createSnapshot('project-1', input);
+      assert.deepEqual(snapshot.payload, cold.payload);
+      assert.deepEqual(snapshot.sourceRefs, cold.sourceRefs);
+      return hot;
+    };
+    await current();
+    const hit = data.characters.find((row) => row.id === 'scene-hit')!;
+    hit.aliases = ['另一个别名'];
+    assert.ok(!(await current()).payload.assets.characters.some((row: AnyRecord) => row.id === 'scene-hit'));
+    hit.aliases = ['场景别名'];
+    hit.description = '同 ID 新资料';
+    assert.equal((await current()).payload.assets.characters.find((row: AnyRecord) => row.id === hit.id).description, '同 ID 新资料');
+    hit.canonStatus = 'archived';
+    assert.ok(!(await current()).sourceRefs.some((ref) => ref.id === hit.id || ref.id === 'alias-relationship'));
+    hit.canonStatus = 'confirmed';
+    hit.deletedAt = new Date();
+    await current();
+    hit.deletedAt = null;
+    hit.name = '更新姓名';
+    assert.equal((await current()).payload.assets.characters.find((row: AnyRecord) => row.id === hit.id).name, '更新姓名');
+    data.scenePlans[1].consequence = '不再点名';
+    await current();
+    data.sceneHandoffs[0].nextSceneMust = ['新的交接目标'];
+    await current();
+  });
+}
+
+test('Q2-2 each actual scene-plan field and chapter target field triggers low-importance recall after loading', async () => {
+  const sceneFields = ['title', 'goal', 'outline', 'conflict', 'choice', 'consequence', 'constraints'] as const;
+  for (const field of sceneFields) {
+    for (const purpose of ['generate_scene', 'generate_scene_plan', 'generate_chapter', 'generate_chapter_scenes'] as const) {
+      const { prisma, data } = createPrismaStub();
+      for (let index = 0; index < 10; index++) data.characters.push({
+        id: `unrelated-${index}`, projectId: 'project-1', name: `路人${index}`,
+        importance: 90, canonStatus: 'confirmed', deletedAt: null,
+      });
+      data.characters.push({ id: 'field-hit', projectId: 'project-1', name: '守城人', aliases: ['银面客'],
+        importance: 0, canonStatus: 'confirmed', deletedAt: null });
+      data.scenePlans[1][field] = field === 'constraints' ? { beats: [{ goal: '银面客现身' }] } : '银面客现身';
+      const built = await new ContextBuilderService(prisma as any).preview('project-1', {
+        purpose, ...(purpose.startsWith('generate_scene') ? { sceneId: 'scene-2' } : { chapterId: 'chapter-1' }),
+      });
+      assert.ok(built.payload.assets.characters.some((row: AnyRecord) => row.id === 'field-hit'), `${purpose} ${field}`);
+    }
+  }
+  for (const field of ['title', 'goal', 'outline']) {
+    const { prisma, data } = createPrismaStub();
+    data.characters.push({ id: 'target-hit', projectId: 'project-1', name: '隐士', aliases: ['青衫客'],
+      importance: 0, canonStatus: 'confirmed', deletedAt: null });
+    data.chapterPlans[1][field] = '青衫客离开';
+    const built = await new ContextBuilderService(prisma as any).preview('project-1', {
+      purpose: 'generate_chapter_plan', planId: 'chapter-plan-confirmed',
+    });
+    assert.ok(built.payload.assets.characters.some((row: AnyRecord) => row.id === 'target-hit'), field);
+  }
+});
+
+test('Q2-2 capped-out confirmed aliases do not seed relationships and top ranking/hard edits invalidate cached results', async () => {
+  const { prisma, data } = createPrismaStub();
+  const aliases = [];
+  for (let index = 0; index < 12; index++) {
+    aliases.push(`配角别名${index}号`);
+    data.characters.push({ id: `mentioned-${index}`, projectId: 'project-1', name: `人物${index}`,
+      aliases: [aliases[index]], importance: 0, canonStatus: 'confirmed', deletedAt: null });
+  }
+  data.scenePlans[1].outline = aliases.join(' ');
+  const builder = new ContextBuilderService(prisma as any);
+  let relationshipIds: readonly string[] = [];
+  (builder as any).relationships.listConfirmedForContextByEntities = async (_project: string, ids: string[]) => { relationshipIds = ids; return []; };
+  const dto = { purpose: 'generate_scene' as const, sceneId: 'scene-2' };
+  const first = await builder.preview('project-1', dto);
+  assert.equal(first.payload.assets.characters.length, 8);
+  for (let index = 7; index < 12; index++) {
+    assert.ok(!relationshipIds.includes(`mentioned-${index}`));
+    assert.ok(!first.sourceRefs.some((ref) => ref.id === `mentioned-${index}`));
+  }
+  const world = { id: 'new-world', projectId: 'project-1', title: '新规则', importance: 0,
+    isHardRule: false, canonStatus: 'confirmed', deletedAt: null };
+  for (let index = 0; index < 10; index++) data.worldRules.push({
+    id: `top-world-${index}`, projectId: 'project-1', title: `普通规则${index}`,
+    importance: 50 - index, canonStatus: 'confirmed', deletedAt: null,
+  });
+  data.worldRules.push(world);
+  assert.ok(!(await builder.preview('project-1', dto)).payload.assets.worldRules.some((row: AnyRecord) => row.id === world.id));
+  for (const changes of [
+    { title: '改名规则' }, { importance: 100 }, { isHardRule: true }, { canonStatus: 'draft' },
+    { canonStatus: 'confirmed', deletedAt: new Date() }, { deletedAt: null },
+  ]) {
+    Object.assign(world, changes);
+    const hot = await builder.preview('project-1', dto);
+    const coldBuilder = new ContextBuilderService(prisma as any);
+    (coldBuilder as any).relationships.listConfirmedForContextByEntities = async () => [];
+    assert.deepEqual(hot, await coldBuilder.preview('project-1', dto));
+    if (changes.importance === 100) assert.equal(hot.payload.assets.worldRules[0].id, world.id);
+  }
+});
+
 test('Q3-1 anti-AI rules are a frozen static list of concrete phrase and writing prohibitions', () => {
   assert.equal(ANTI_AI_CLICHE_RULES.length, 9);
   assert.equal(Object.isFrozen(ANTI_AI_CLICHE_RULES), true);
@@ -377,7 +627,7 @@ test('Q2-1 chapter scene sets feed the owner and plans without linked scenes fal
     (builder as any).relationships.listConfirmedForContextByEntities = async (_projectId: string, ids: readonly string[]) => { actual = ids; return []; };
     await builder.preview('project-1', dto as any);
     assert.deepEqual(new Set(actual), dto.purpose === 'generate_chapter_plan' && !('planId' in dto)
-      ? new Set() : new Set(['character-other', 'character-1', 'location-1']));
+      ? new Set() : new Set(['character-1', 'location-1']), 'nonexistent explicit IDs never seed canon relationships');
   }
 });
 
@@ -886,12 +1136,18 @@ test('ten scenes use only batch assembly and preserve ordered source references'
     for (const table of ['scene-plan', 'scene-version', 'scene-summary', 'scene-handoff']) assert.equal(calls[`${table}.findMany`] ?? 0, 0);
     assert.equal(calls['chapter.currentVersions'], 1, 'one additional owner batch for included previous chapter summaries');
     assert.equal(calls['relationship.findMany'] ?? 0, purpose === 'summarize_chapter' ? 0 : 1, 'unbound scenes fall back to one core relationship query');
-    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter_scenes' ? 18 : purpose === 'summarize_chapter' ? 13 : 14);
+    if (purpose !== 'summarize_chapter') {
+      assert.equal(calls['project.findFirst'], 6, 'preview scope and the five Track C directory scopes');
+      for (const model of ['character', 'location', 'faction', 'species', 'world-rule', 'ability', 'story-item']) {
+        assert.equal(calls[`${model}.findMany`], 2, 'one complete directory and one bounded top batch, no mentions in this fixture');
+      }
+    }
+    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter_scenes' ? 28 : purpose === 'summarize_chapter' ? 13 : 26);
     console.log('T03 full Prisma reads', purpose, calls, 'total', Object.values(calls).reduce((sum, count) => sum + count, 0));
   }
 });
 
-test('real generation consumes preview context once and snapshot reuse does not rebuild', async () => {
+test('real generation and snapshots validate focused assets in one batch set per request', async () => {
   const { prisma, calls, data } = createPrismaStub();
   const builder = new ContextBuilderService(prisma as any);
   let starts = 0;
@@ -903,11 +1159,11 @@ test('real generation consumes preview context once and snapshot reuse does not 
   await generation.generateChapterVersion('project-1', dto, true);
   assert.equal(starts, 1);
   assert.equal(data.contextSnapshots.length, 1);
-  assert.equal(calls['character.findMany'], assemblyReads);
+  assert.equal(calls['character.findMany'], assemblyReads + 3, 'generation validates directory, selected and top once before snapshot save');
   await builder.preview('project-1', { purpose: 'generate_chapter', chapterId: 'chapter-1', previousChapterCount: 0 });
-  assert.equal(calls['character.findMany'], assemblyReads + 1);
+  assert.equal(calls['character.findMany'], assemblyReads + 6, 'directory, selected explicit batch and top batch are revalidated once');
   await builder.createSnapshot('project-1', { purpose: 'generate_chapter', chapterId: 'chapter-1', previousChapterCount: 0 });
-  assert.equal(calls['character.findMany'], assemblyReads + 1);
+  assert.equal(calls['character.findMany'], assemblyReads + 9, 'snapshot request validates the same three batches once');
 });
 
 test('chapter generation rejects cached deleted, archived, moved or repointed scene sources', async () => {
@@ -944,20 +1200,20 @@ test('preview cache isolates parameters, scope, expiry, errors and revoked bound
   first.payload.project.title = 'caller mutation';
   const second = await builder.preview('project-1', dto);
   assert.equal(second.payload.project.title, '星海遗民');
-  assert.equal(calls['character.findMany'], 1);
+  assert.equal(calls['character.findMany'], 6, 'two requests, each with directory, explicit selected and top batches');
   await builder.preview('project-1', dto);
   await builder.preview('project-1', { ...dto, userGuidance: 'different' });
-  assert.equal(calls['character.findMany'], 3);
+  assert.equal(calls['character.findMany'], 12);
   await assert.rejects(() => builder.preview('project-2', dto), NotFoundException);
   await assert.rejects(() => builder.preview('project-1', { ...dto, previousChapterCount: -1 }), BadRequestException);
   t.mock.method(Date, 'now', () => 11000);
   await builder.preview('project-1', dto);
-  assert.equal(calls['character.findMany'], 4);
+  assert.equal(calls['character.findMany'], 15);
   data.chapters[1].status = 'archived';
   await assert.rejects(() => builder.preview('project-1', dto), NotFoundException);
   data.chapters[1].status = 'draft';
   await builder.preview('project-1', dto);
-  assert.equal(calls['character.findMany'], 5);
+  assert.equal(calls['character.findMany'], 18);
   data.projects[0].deletedAt = new Date();
   await assert.rejects(() => builder.preview('project-1', dto), NotFoundException);
 });
@@ -968,12 +1224,12 @@ test('preview cache retains only fifty entries and detects changed selected sour
   const dto = { purpose: 'generate_chapter' as const, chapterId: 'chapter-1', previousChapterCount: 0 };
   for (let index = 0; index < 51; index++) await builder.preview('project-1', { ...dto, userGuidance: String(index) });
   await builder.preview('project-1', { ...dto, userGuidance: '0' });
-  assert.equal(calls['character.findMany'], 52);
+  assert.equal(calls['character.findMany'], 156, '52 requests use three bounded batches apiece');
   await builder.preview('project-1', { ...dto, selectedDraftIds: ['draft-1'] });
   data.generatedDrafts.find((draft) => draft.id === 'draft-1')!.status = 'applied';
   const fresh = await builder.preview('project-1', { ...dto, selectedDraftIds: ['draft-1'] });
   assert.equal(fresh.payload.selectedDrafts.length, 0);
-  assert.equal(calls['character.findMany'], 54);
+  assert.equal(calls['character.findMany'], 162);
 });
 
 test('token estimates match JSON with numbers, unicode and escaping', async () => {
@@ -1031,7 +1287,7 @@ test('minimum chapter reads still include all eight domains and boundaries', asy
     data.sceneVersions.push({ id: 'v1', sceneId: 'scene-1', projectId: 'project-1', chapterId: 'chapter-1', deletedAt: null, content: '正文' });
     await new ContextBuilderService(prisma as any).preview('project-1', { purpose, chapterId: 'chapter-1', previousChapterCount: 0 });
     assert.equal(calls['relationship.findMany'] ?? 0, purpose === 'generate_chapter' ? 2 : 0, 'explicit scene bindings use two disjoint buckets');
-    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter' ? 14 : 12);
+    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter' ? 30 : 12);
     console.log('T03 minimum Prisma reads', purpose, calls);
   }
 });

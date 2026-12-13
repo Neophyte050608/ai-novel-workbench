@@ -9,6 +9,31 @@
 - **预览与生成复用**：`preview()` 与 `createSnapshot()` 共享同一构建管线；批处理查询消除场景 N+1，并在短时间窗口内对未变更输入复用预览构建结果，避免“先预览、立刻点生成”重复查库。
 - **工作计划区分**：未归档的当前 `ChapterPlan` / `ScenePlan` 作为作者当前工作计划进入上下文，并在 `sourceRefs` 中与已确认正史明确区分。
 
+## 写作资产召回（Q2-2）
+
+`generate_scene`、`generate_scene_plan`、`generate_chapter`、`generate_chapter_scenes`、`generate_chapter_plan` 在计划、场景集合和交接加载完成后召回资料。扫描当前场景计划及本章场景计划的 `title/goal/outline/conflict/choice/consequence/constraints.beats`、章节计划和补写 `targetPlan` 的 `title/goal/outline`、前场及本章确认交接、场景标题/目标和请求 `userInput/userGuidance`。补写章纲关联章节的场景集合也参与扫描；当前场景或整章场景集合的 POV、主要地点作为显式绑定。
+
+公共纯函数 `common/context/entity-mention-matcher.ts` 只接受七种 singular `entityType` 的 `{ entityType, id, name, aliases? }` 目录和显式引用，返回带 `matchedBy: explicit | name | alias` 及自动命中的 `matchedTerm` 的实体。顺序为显式、姓名、别名，同组保持目录顺序；按类型与 ID 去重。姓名/别名 trim 后少于两个字符不自动命中，匹配采用大小写不敏感子串；显式单字名合法，不存在于目录的 ID 不产生命中，不修改输入。`world_rule` 目录由世界规则属主把 `title` 映射为 `name` 且 aliases 为空，输出详情仍保留真实 `title`。
+
+七类完整目录先匹配，再以命中 ID 调用属主 `listSelectedForContext` 批量读详情，明确过滤 `canonStatus === 'confirmed'`。Track C 五类目录可以包含 draft/archived，命中不能改变确认态；各属主查询保证项目和软删除隔离。每类先保留实际确认命中，剩余由原确认态 `listForContext` 的重要度顺序补齐，去重后严格截断：
+
+| 资产 | 固定上限 |
+| --- | ---: |
+| characters | 8 |
+| locations | 5 |
+| worldRules | 8 |
+| factions | 4 |
+| storyItems | 6 |
+| abilities | 6 |
+| species | 3 |
+| worldItems | 4 |
+
+世界规则在“命中详情 + 有上限的确认态 top”候选集合内依次选择显式、命中硬规则、其他命中、top 硬规则、其他 top；同组保持 matcher 或原 top 顺序。worldItems 沿用确认态 top4，不进入七类 matcher。超出 cap 的命中不会产生 asset refs 或成为关系查询种子。关系属主 Q2-1 方法接收实际确认且入选的显式/姓名/别名 ID，拉一度确认关系；无种子时保持原核心关系语义。场景 `related.povCharacter/primaryLocation` 保持原“显式绑定且确认”的详情语义，未确认绑定不进入 related、assets 或 refs，作者的原场景绑定 ID 和生成目标仍保留。
+
+十秒、最多五十条的 preview cache 和返回 clone 保留。写作 preview 的一致性验证读取本请求完整目录、确认态 top、命中详情、真实计划/交接/绑定、关系和 Q3 writingCraft，并比较完整构建结果；校验 miss 直接消费同一次构建，避免第二套查询。目录和关系读、场景聚合、构建结果只按本请求 project 对象复用并在 finally 清理，不跨请求保留资料 Map。同 ID 姓名/别名、确认态、详情、重要度、硬规则以及新增/删除、扫描源或绑定变化由这些属主读重新确认；未影响实际输出的目录变化可以继续复用相同快照内容。每类最多一套目录、命中详情、top 批量读，关系属主仍保留其有界候选查询及端点批量验证。生成或保存 snapshot 前同样验证资料，不能把旧 preview 直接作为正史快照。
+
+其他 purpose（卷规划、故事筹备、摘要等）保持原 top12 / 显式候选语义与估算、来源引用；不添加动态 token 预算报告或向量检索。MEM-3.1 可直接复用公共 matcher 的七类型签名，自行负责记忆确认态、章序和 POV 权限；本次未接入 memory retrieval 或增加 schema。
+
 ## 当前支持的 `ContextPurpose`
 
 定义位于 `apps/api/src/modules/context-builder/dto/build-context.dto.ts`：

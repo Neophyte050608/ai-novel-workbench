@@ -18,6 +18,7 @@ import { StoryItemsService } from '../story-items/story-items.service';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { RelationshipsService } from '../relationships/relationships.service';
 import { normalizeWritingCraftConfig } from '@ai-novel/shared-types';
+import { matchMentionedEntities, type EntityDirectoryEntry } from '../../common/context/entity-mention-matcher';
 import { characterRelationshipOptions, characterRoleOptions, isDerivedRecordStale, missingStoryFields, storyCharacterFields, storyLocationFields, storyEntityKinds, storyEntityRegistry, storyEntityDisplayName, type StoryEntityKind } from '@ai-novel/shared-types';
 
 type SourceRef = { type: string; id: string; label?: string; stale?: boolean };
@@ -42,6 +43,9 @@ type BuiltContext = {
 const builderVersion = 'context-builder-p1';
 const knownPurposes = new Set<ContextPurpose>(contextPurposes);
 const topAssetLimit = 12;
+const writingAssetCaps = { characters: 8, locations: 5, worldRules: 8, factions: 4, storyItems: 6, abilities: 6, species: 3, worldItems: 4 } as const;
+const writingAssetTypes = { characters: 'character', locations: 'location', factions: 'faction', species: 'species',
+  worldRules: 'world_rule', storyItems: 'story_item', abilities: 'ability' } as const;
 const relationshipPurposes = new Set<ContextPurpose>([
   'generate_chapter_plan', 'generate_chapter_scenes', 'generate_scene_plan', 'generate_scene', 'generate_chapter',
 ]);
@@ -231,6 +235,11 @@ function pickTag(projectTag: AnyRecord) {
 
 @Injectable()
 export class ContextBuilderService {
+  private readonly writingPreviewBuilds = new WeakMap<object, BuiltContext>();
+  private readonly writingDirectories = new WeakMap<object, Promise<{
+    directory: EntityDirectoryEntry[]; characters: AnyRecord[]; locations: AnyRecord[];
+  }>>();
+  private readonly writingEntityIds = new WeakMap<object, string[]>();
   private readonly relationshipReads = new WeakMap<object, Map<string, Promise<AnyRecord[]>>>();
   private readonly previewDrafts = new WeakMap<object, GeneratedDraft[]>();
   private readonly chapterProfiles = new WeakMap<object, NonNullable<Awaited<ReturnType<ChaptersService['findChapterContextProfile']>>>>();
@@ -297,7 +306,7 @@ export class ContextBuilderService {
       if (cached && cached.expiresAt > Date.now() && await this.canReusePreview(project, normalized, cached.built)) {
         return structuredClone(cached.built);
       }
-      const built = await buildContext(project, normalized);
+      const built = this.writingPreviewBuilds.get(project) ?? await buildContext(project, normalized);
       if (relationshipPurposes.has(normalized.purpose)) {
         const writingCraft = pickWritingCraft(project);
         if (writingCraft) built.payload.writingCraft = writingCraft;
@@ -313,6 +322,9 @@ export class ContextBuilderService {
       this.recapReads.delete(project);
       this.worldPreviewBuilds.delete(project);
       this.relationshipReads.delete(project);
+      this.writingPreviewBuilds.delete(project);
+      this.writingDirectories.delete(project);
+      this.writingEntityIds.delete(project);
     }
   }
 
@@ -344,6 +356,16 @@ export class ContextBuilderService {
   }
 
   private async canReusePreview(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>, built: BuiltContext) {
+    if (relationshipPurposes.has(dto.purpose)) {
+      // Full owner reads validate directory identities/lifecycle, ranking, details and scan
+      // sources together. A miss consumes this same request build, never a second batch.
+      const current = await this.purposeBuilders[dto.purpose]!(project, dto);
+      const craft = pickWritingCraft(project);
+      if (craft) current.payload.writingCraft = craft;
+      current.tokenEstimate = Math.ceil(estimateJsonChars(current.payload) / 4);
+      this.writingPreviewBuilds.set(project, current);
+      return JSON.stringify(current) === JSON.stringify(built);
+    }
     const worldKind = worldKindForPurpose(dto.purpose);
     if (worldKind) {
       const current = await this.buildGenerateWorldEntities(project, dto, worldKind);
@@ -836,15 +858,14 @@ export class ContextBuilderService {
 
     const volumeId = targetPlan?.volumeId ?? volume?.id;
     const targetId = targetPlan?.id ?? volume?.id ?? project.id;
-    const [{ genres, tags }, allVolumes, existingPlans, allPlans, previousChapterSummaries, assets, characterDirectory, locationDirectory, selectedDrafts] = await Promise.all([
+    const [{ genres, tags }, allVolumes, existingPlans, allPlans, previousChapterSummaries, characterDirectory, locationDirectory, selectedDrafts] = await Promise.all([
       this.projects.getContextTaxonomy(project.id),
       this.planning.listVolumesForContext(project.id),
       this.planning.listChapterPlansForContext(project.id, volumeId ? { volumeId } : { unassignedOnly: true }),
       targetPlan ? [] : this.planning.listChapterPlansForContext(project.id, { limit: 60 }),
       this.recentSummaries(project, dto, volumeId ?? undefined),
-      this.findTopAssets(project.id),
-      this.characters.listNameDirectoryForContext(project.id),
-      this.locations.listNameDirectoryForContext(project.id),
+      this.findWritingDirectory(project).then((rows) => rows.characters),
+      this.findWritingDirectory(project).then((rows) => rows.locations),
       this.findSelectedDrafts(project, dto, targetId),
     ]);
 
@@ -858,7 +879,6 @@ export class ContextBuilderService {
     } else allVolumes.forEach((item) => addSourceRef(refs, 'volume', item.id, item.title));
     existingPlans.forEach((plan) => addSourceRef(refs, 'chapter_plan', plan.id, plan.title));
     previousChapterSummaries.forEach((summary) => addSourceRef(refs, 'chapter_summary', summary.id, undefined, summary.stale));
-    this.addAssetRefs(refs, assets);
     selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
 
     const otherVolumePlans = allPlans
@@ -885,12 +905,13 @@ export class ContextBuilderService {
         })),
       } : { existingPlans: existingPlans.map(pickChapterPlan), otherVolumePlans }),
       previousChapterSummaries: previousChapterSummaries.map(pickChapterSummary),
-      assets: this.pickAssets(assets),
+      assets: {},
       characterDirectory,
       locationDirectory,
       selectedDrafts: selectedDrafts.map((draft) => ({ ...pickDraft(draft), candidate: true })),
     });
 
+    await this.attachFocusedWritingAssets(project, dto, payload, refs);
     payload.relationships = await this.findWritingRelationships(project, payload);
     this.addRelationshipRefs(refs, payload.relationships);
     return this.completeBuild(project.id, dto.purpose, targetPlan ? 'chapter_plan' : volume ? 'volume' : 'project', targetId, linkedChapter?.id, undefined, payload, refs, dto);
@@ -920,11 +941,11 @@ export class ContextBuilderService {
     const [planning, sceneProfiles, assets, selectedDrafts, taxonomy, characterDirectory, locationDirectory] = await Promise.all([
       this.planning.findChapterPlanningProfile(project.id, chapter.id, chapter.volumeId),
       this.sceneProfilesForRecaps(project, chapter.id),
-      this.findTopAssets(project.id),
+      dto.purpose === 'summarize_chapter' ? this.findTopAssets(project.id) : null,
       this.findSelectedDrafts(project, dto, chapter.id),
       splitting ? this.projects.getContextTaxonomy(project.id) : null,
-      splitting ? this.characters.listNameDirectoryForContext(project.id) : [],
-      splitting ? this.locations.listNameDirectoryForContext(project.id) : [],
+      splitting ? this.findWritingDirectory(project).then((rows) => rows.characters) : [],
+      splitting ? this.findWritingDirectory(project).then((rows) => rows.locations) : [],
     ]);
     const { volume, chapterPlan } = planning;
     if (taxonomy) this.addTaxonomyRefs(refs, taxonomy);
@@ -976,7 +997,7 @@ export class ContextBuilderService {
       throw new BadRequestException('当前章节还没有已激活的章节正文，也没有已确认的场景摘要；请先装配或保存章节正文，或至少确认一份场景摘要后再提炼。');
     }
 
-    this.addAssetRefs(refs, assets);
+    if (assets) this.addAssetRefs(refs, assets);
     selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
 
     const payload: JsonRecord = compactRecord({
@@ -991,12 +1012,13 @@ export class ContextBuilderService {
         currentChapterSummary: currentChapterSummary ? pickChapterSummary(currentChapterSummary) : null,
         scenes: sceneContexts,
       }),
-      assets: this.pickAssets(assets),
+      assets: assets ? this.pickAssets(assets) : {},
       ...(splitting ? { characterDirectory, locationDirectory } : {}),
       selectedDrafts: selectedDrafts.map((draft) => summarizing || splitting ? { ...pickDraft(draft), candidate: true } : pickDraft(draft)),
     });
 
     if (!summarizing) {
+      await this.attachFocusedWritingAssets(project, dto, payload, refs);
       payload.relationships = await this.findWritingRelationships(project, payload);
       this.addRelationshipRefs(refs, payload.relationships);
     }
@@ -1019,13 +1041,12 @@ export class ContextBuilderService {
     addSourceRef(refs, 'scene', scene.id, scene.title);
     if (recapVersion) addSourceRef(refs, 'scene_version', recapVersion.id, recapVersion.changeSummary ?? undefined);
 
-    const [chapterPlan, scenePlan, currentVersion, previousScenes, previousChapterSummaries, assets, povCharacter, primaryLocation, selectedDrafts, nextScene] = await Promise.all([
+    const [chapterPlan, scenePlan, currentVersion, previousScenes, previousChapterSummaries, povCharacter, primaryLocation, selectedDrafts, nextScene] = await Promise.all([
       summarizing ? null : this.planning.findChapterPlanForContext(project.id, chapter.id),
       this.scenes.findPlanForContext(project.id, scene),
       summarizing ? recapVersion : dto.purpose === 'generate_scene' ? this.scenes.findCurrentVersionForContext(project.id, scene) : null,
       this.sceneProfilesForRecaps(project, chapter.id),
       summarizing ? [] : this.previousSummaries(project, chapter, dto.previousChapterCount),
-      summarizing ? null : this.findTopAssets(project.id),
       scene.povCharacterId ? this.characters.findConfirmedForContext(project.id, scene.povCharacterId) : null,
       scene.primaryLocationId ? this.locations.findConfirmedForContext(project.id, scene.primaryLocationId) : null,
       this.findSelectedDrafts(project, dto, scene.id),
@@ -1046,7 +1067,6 @@ export class ContextBuilderService {
 
     previousSceneSummaries.forEach((summary) => addSourceRef(refs, 'scene_summary', summary.id, undefined, summary.stale));
     (summarizing ? previousHandoff ? [previousHandoff] : [] : previousSceneHandoffs).forEach((handoff) => addSourceRef(refs, 'scene_handoff', handoff.id, undefined, handoff.stale));
-    if (assets) this.addAssetRefs(refs, assets);
     selectedDrafts.forEach((draft) => addSourceRef(refs, 'generated_draft', draft.id, draft.textPreview));
 
     const payload: JsonRecord = compactRecord({
@@ -1069,11 +1089,12 @@ export class ContextBuilderService {
       }),
       previousHandoff: previousHandoff ? pickSceneHandoff(previousHandoff) : null,
       related: compactRecord({ povCharacter: povCharacter ? pickNamedAsset(povCharacter) : null, primaryLocation: primaryLocation ? pickNamedAsset(primaryLocation) : null }),
-      ...(assets ? { assets: this.pickAssets(assets) } : {}),
+      ...(!summarizing ? { assets: {} } : {}),
       selectedDrafts: selectedDrafts.map(pickDraft),
     });
 
     if (!summarizing) {
+      await this.attachFocusedWritingAssets(project, dto, payload, refs);
       payload.relationships = await this.findWritingRelationships(project, payload);
       this.addRelationshipRefs(refs, payload.relationships);
     }
@@ -1081,6 +1102,8 @@ export class ContextBuilderService {
   }
 
   private async findWritingRelationships(project: ContextProject, payload: JsonRecord) {
+    const focusedIds = this.writingEntityIds.get(project);
+    if (focusedIds) return this.findRelationshipsForWritingEntities(project, focusedIds);
     const scenes: AnyRecord[] = payload.scene ? [payload.scene]
       : (payload.scenes ?? payload.existingScenes ?? []).map((context: AnyRecord) => context.scene);
     if (payload.linkedChapter) scenes.push(...(await this.sceneProfilesForRecaps(project, payload.linkedChapter.id)).scenes);
@@ -1168,6 +1191,120 @@ export class ContextBuilderService {
       if (!byScene.has(row.sceneId)) byScene.set(row.sceneId, row);
     }
     return Array.from(byScene.values());
+  }
+
+  private writingAssetOwners() {
+    return { characters: this.characters, locations: this.locations, factions: this.factions,
+      species: this.species, worldRules: this.worldRules, storyItems: this.storyItems, abilities: this.abilities };
+  }
+
+  private findWritingDirectory(project: ContextProject) {
+    let read = this.writingDirectories.get(project);
+    if (!read) {
+      read = Promise.all(Object.entries(this.writingAssetOwners()).map(async ([kind, owner]) =>
+        [kind, await owner.listNameDirectoryForContext(project.id)] as const)).then((entries) => {
+        const rows = Object.fromEntries(entries);
+        return {
+          characters: rows.characters, locations: rows.locations,
+          directory: entries.flatMap(([kind, items]) => items.map((item) => ({
+            entityType: writingAssetTypes[kind as keyof typeof writingAssetTypes],
+            id: item.id, name: item.name, aliases: item.aliases ?? [],
+          }))),
+        };
+      });
+      this.writingDirectories.set(project, read);
+    }
+    return read;
+  }
+
+  private async attachFocusedWritingAssets(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>, payload: JsonRecord, refs: SourceRef[]) {
+    const scenes: AnyRecord[] = payload.scene ? [payload.scene]
+      : (payload.scenes ?? payload.existingScenes ?? []).map((context: AnyRecord) => context.scene);
+    const plans: AnyRecord[] = [payload.scenePlan, payload.chapterPlan, payload.targetPlan,
+      ...(payload.scenes ?? payload.existingScenes ?? []).map((context: AnyRecord) => context.currentPlan),
+      ...(payload.existingPlans ?? [])].filter(Boolean);
+    const handoffs = [payload.previousHandoff, ...(payload.previousSceneHandoffs ?? []),
+      ...(payload.scenes ?? payload.existingScenes ?? []).map((context: AnyRecord) => context.confirmedHandoff)].filter(Boolean);
+    if (payload.linkedChapter) {
+      const linked = await this.sceneProfilesForRecaps(project, payload.linkedChapter.id);
+      scenes.push(...linked.scenes);
+      plans.push(...linked.plans.values());
+      handoffs.push(...this.latestPerScene(linked.handoffs).map(pickSceneHandoff));
+    }
+    const texts: string[] = [];
+    const collect = (value: unknown) => {
+      if (typeof value === 'string') texts.push(value);
+      else if (Array.isArray(value)) value.forEach(collect);
+      else if (value && typeof value === 'object') Object.values(value).forEach(collect);
+    };
+    plans.forEach((plan) => {
+      ['title', 'goal', 'outline', 'conflict', 'choice', 'consequence'].forEach((field) => collect(plan[field]));
+      collect(plan.constraints?.beats);
+    });
+    handoffs.forEach((handoff) => ['readerKnows', 'actualChanges', 'openQuestions', 'promisesOpened',
+      'promisesClosed', 'nextSceneMust', 'riskNotes'].forEach((field) => collect(handoff[field])));
+    scenes.forEach((scene) => { collect(scene.title); collect(scene.goal); });
+    collect(dto.userInput);
+    collect(dto.userGuidance);
+    const explicitRefs: Array<{ entityType: EntityDirectoryEntry['entityType']; id: string }> = scenes.flatMap((scene) => [
+      ...(scene.povCharacterId ? [{ entityType: 'character' as const, id: scene.povCharacterId }] : []),
+      ...(scene.primaryLocationId ? [{ entityType: 'location' as const, id: scene.primaryLocationId }] : []),
+    ]);
+    const assets = await this.findFocusedAssetsForWriting(project, texts, explicitRefs);
+    payload.assets = this.pickAssets(assets as Awaited<ReturnType<ContextBuilderService['findTopAssets']>>);
+    const assetRefs: SourceRef[] = [];
+    this.addAssetRefs(assetRefs, assets as Awaited<ReturnType<ContextBuilderService['findTopAssets']>>);
+    const firstDraft = refs.findIndex((ref) => ref.type === 'generated_draft');
+    const newRefs = assetRefs.filter((ref) => !refs.some((existing) => existing.type === ref.type && existing.id === ref.id));
+    refs.splice(firstDraft < 0 ? refs.length : firstDraft, 0, ...newRefs);
+  }
+
+  private async findFocusedAssetsForWriting(project: ContextProject, scanTexts: string[], explicitRefs: Array<{ entityType: EntityDirectoryEntry['entityType']; id: string }>) {
+    const { directory } = await this.findWritingDirectory(project);
+    const hits = matchMentionedEntities({ texts: scanTexts, directory, explicitRefs });
+    const relationshipIds: string[] = [];
+    const entries = await Promise.all(Object.entries(this.writingAssetOwners()).map(async ([kind, owner]) => {
+      const key = kind as keyof typeof writingAssetTypes;
+      const cap = writingAssetCaps[key];
+      const kindHits = hits.filter((hit) => hit.entityType === writingAssetTypes[key]);
+      const [selected, top] = await Promise.all([
+        owner.listSelectedForContext(project.id, kindHits.map((hit) => hit.id)),
+        owner.listForContext(project.id, cap),
+      ]);
+      // Track C selected batches include draft/archived rows. All owners enforce
+      // project/deletedAt scope; confirmation is an additional writing-only gate.
+      const confirmed = selected.filter((row) => row.canonStatus === 'confirmed');
+      const byId = new Map(confirmed.map((row) => [row.id, row]));
+      const prioritized = kindHits.flatMap((hit) => byId.has(hit.id) ? [byId.get(hit.id)!] : []);
+      const seen = new Set<string>();
+      const candidates = [...prioritized, ...top].filter((row) => {
+        if (row.canonStatus !== 'confirmed' || seen.has(row.id)) return false;
+        seen.add(row.id);
+        return true;
+      });
+      if (key === 'worldRules') {
+        // Explicit, matched hard, other matched, hard top, other top.
+        const rank = (row: AnyRecord) => {
+          const hit = kindHits.find((item) => item.id === row.id);
+          return hit?.matchedBy === 'explicit' ? 0 : hit ? row.isHardRule ? 1 : 2 : row.isHardRule ? 3 : 4;
+        };
+        candidates.sort((a, b) => rank(a) - rank(b));
+      }
+      const rows = candidates.slice(0, cap);
+      const included = new Set(rows.map((row) => row.id));
+      relationshipIds.push(...kindHits.filter((hit) => included.has(hit.id)).map((hit) => hit.id));
+      return [kind, rows] as const;
+    }));
+    const worldItemIds = new Set<string>();
+    const worldItems = (await this.worldItems.listForContext(project.id, writingAssetCaps.worldItems)).filter((row) => {
+      if (row.canonStatus !== 'confirmed' || worldItemIds.has(row.id)) return false;
+      worldItemIds.add(row.id);
+      return true;
+    }).slice(0, writingAssetCaps.worldItems);
+    this.writingEntityIds.set(project, [...new Set(relationshipIds)].sort());
+    const rows = Object.fromEntries(entries);
+    return { characters: rows.characters, locations: rows.locations, factions: rows.factions, species: rows.species,
+      worldRules: rows.worldRules, worldItems, storyItems: rows.storyItems, abilities: rows.abilities };
   }
 
   private async findTopAssets(projectId: string) {
