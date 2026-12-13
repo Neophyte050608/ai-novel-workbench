@@ -57,7 +57,7 @@ export type ReviseProjectProfileInput = Pick<GenerationInput, 'providerId' | 'mo
   candidate?: Record<string, unknown>;
 };
 export interface GenerateStoryEntitiesInput extends GenerationInput {
-  kind: 'characters' | 'locations';
+  kind: import('./story-preparation').StoryEntityKind;
   mode?: 'cast' | 'prepare' | 'add' | 'complete' | 'classify' | 'extract';
   castDraftId?: string;
   selectedCastKeys?: string[];

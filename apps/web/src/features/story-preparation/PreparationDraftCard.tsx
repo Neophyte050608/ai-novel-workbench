@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { Button, Checkbox, Popconfirm, Select, Typography } from '@douyinfe/semi-ui';
-import { characterRoleOptions, characterRelationshipOptions } from '@ai-novel/shared-types';
-import { AiInstructionInput } from '../../shared/ui/workbench/AiInstructionInput';
+import { Button, Checkbox, Input, Popconfirm, Select, Typography } from '@douyinfe/semi-ui';
+import { characterRoleOptions, characterRelationshipOptions, storyEntitySpecByTargetType } from '@ai-novel/shared-types';
 import { PreparationCardFeedback } from './PreparationCardFeedback';
-import { asRecord, canResolveRelationship, draftFields, draftQualityIssues, endpointName, fieldText } from './storyPreparationModel';
+import { asRecord, canResolveRelationship, draftFields, draftName, draftGlyph, draftQualityIssues, endpointName, fieldText } from './storyPreparationModel';
 import type { GeneratedDraft } from '../ai-drafts/types';
 import type { Character, Location } from '../entities/types';
 import type { useStoryPreparation } from './useStoryPreparation';
@@ -30,16 +29,17 @@ export function PreparationDraftCard({ draft, state, confirmedCharacters, confir
   const singleResolvable = !relationship || Boolean(draft.targetId) || canResolveRelationship(payload, mappings, new Set());
   const title = draft.targetId ? draft.textPreview || '资料修订' : relationship
     ? `${endpointName(fieldText(payload.sourceKey), state.activeRound, confirmedCharacters, mappings)} → ${endpointName(fieldText(payload.targetKey), state.activeRound, confirmedCharacters, mappings)}`
-    : fieldText(payload.name);
-  const similar = !relationship && (draft.targetType === 'story_character' ? confirmedCharacters : confirmedLocations)
+    : draftName(draft, payload);
+  const spec = storyEntitySpecByTargetType(draft.targetType);
+  const similar = !relationship && (draft.targetType === 'story_character' ? confirmedCharacters : draft.targetType === 'story_location' ? confirmedLocations : [])
     .find(item => item.name.trim() === fieldText(payload.name).trim());
   function closeEdit() {
     if (state.isDraftDirty(draft.id)) setExitRequested(true);
     else setEditing(false);
   }
-  return <article className={`story-preparation-card preparation-paper-${relationship ? 'relationship' : draft.targetType === 'story_location' ? 'location' : 'character'}`} aria-label={`${title}建议卡`}>
+  return <article className={`story-preparation-card preparation-paper-${relationship ? 'relationship' : draft.targetType === 'story_character' ? 'character' : 'location'}`} aria-label={`${title}建议卡`}>
     <header>
-      <span className="preparation-card-glyph" aria-hidden="true">{relationship ? '络' : draft.targetType === 'story_location' ? '地' : '人'}</span>
+      <span className="preparation-card-glyph" aria-hidden="true">{draftGlyph(draft.targetType)}</span>
       {pending ? <Checkbox aria-label={`采用${title}`} checked={Boolean(review?.selected) && resolvable} disabled={disabled || !resolvable}
         onChange={event => state.selectDraft(draft.id, Boolean(event.target.checked))}>{title}</Checkbox> : <strong>{title}</strong>}
       {pending ? <Button size="small" disabled={disabled} onClick={() => editing ? closeEdit() : setEditing(true)}>{editing ? '退出编辑' : '原地微调'}</Button>
@@ -92,9 +92,14 @@ export function PreparationDraftCard({ draft, state, confirmedCharacters, confir
           aria-label={`${title}${field.label}`} value={payload[field.key] as string} disabled={disabled || (selectedIdentity && field.key === 'roleType')}
           optionList={field.key === 'roleType' ? [...characterRoleOptions] : [...characterRelationshipOptions]}
           onChange={value => state.changeField(draft.id, field, String(value))} /></label> :
-        <AiInstructionInput key={field.key} label={field.label} rows={field.numeric || field.key === 'name' ? 1 : 3}
-          value={fieldText(payload[field.key])} disabled={disabled || (selectedIdentity && ['name', 'aliases'].includes(field.key))}
-          onChange={value => state.changeField(draft.id, field, value)} />
+        <label key={field.key} className="profile-ai-input"><span>{field.label}</span>
+          {field.numeric || field.key === spec?.nameField ? <Input aria-label={field.label}
+            value={fieldText(payload[field.key])} disabled={disabled || (selectedIdentity && field.key === 'name')}
+            onChange={value => state.changeField(draft.id, field, value)} />
+            : <textarea aria-label={field.label} rows={3} value={fieldText(payload[field.key])}
+              ref={element => { if (element?.scrollHeight) { element.style.height = 'auto'; element.style.height = `${element.scrollHeight + element.offsetHeight - element.clientHeight}px`; } }}
+              disabled={disabled || (selectedIdentity && field.key === 'aliases')} onChange={event => state.changeField(draft.id, field, event.currentTarget.value)} />}
+        </label>
       )}</div> : <details open><summary>完整建议</summary><dl className="preparation-card-field-grid">
         {fields.filter(field => fieldText(payload[field.key])).map(field =>
           <div key={field.key}><dt>{field.label}</dt><dd>{fieldText(payload[field.key])}</dd></div>)}

@@ -4,7 +4,7 @@ import { characterRoleOptions, characterRelationshipOptions } from '@ai-novel/sh
 import { spiritDropAttributes } from '../../shared/book-spirit/bookSpiritDrop';
 import type { GeneratedDraft } from '../ai-drafts/types';
 import type { useStoryPreparation } from './useStoryPreparation';
-import { asRecord, computeSandtableEdges, endpointName, fieldText, sandtableCurve, type SandtableBox } from './storyPreparationModel';
+import { asRecord, computeSandtableEdges, draftName, draftGlyph, endpointName, fieldText, sandtableCurve, type SandtableBox } from './storyPreparationModel';
 
 export type PreparationState = ReturnType<typeof useStoryPreparation>;
 const EMPTY_DRAFTS: GeneratedDraft[] = [];
@@ -16,8 +16,8 @@ export function PreparationSandtable({ projectId, state, skeleton, onOpen }: {
   const [hover, setHover] = useState<string>();
   const [geometry, setGeometry] = useState<{ width: number; height: number; boxes: Record<string, SandtableBox> }>({ width: 0, height: 0, boxes: {} });
   const drafts = state.activeRound?.drafts ?? EMPTY_DRAFTS;
-  const edges = useMemo(() => skeleton ? [] : computeSandtableEdges(drafts, state.reviews,
-    state.characters.filter((item) => item.canonStatus === 'confirmed')), [drafts, skeleton, state.reviews, state.characters]);
+  const edges = useMemo(() => skeleton || state.kind !== 'characters' ? [] : computeSandtableEdges(drafts, state.reviews,
+    state.characters.filter((item) => item.canonStatus === 'confirmed')), [drafts, skeleton, state.kind, state.reviews, state.characters]);
   const sourceIds = new Set(edges.flatMap((edge) => [edge.from, edge.to]).filter((id) => id.startsWith('character:')));
   const sources = state.characters.filter((item) => sourceIds.has(`character:${item.id}`));
   const disabled = Boolean(state.busy) || state.loading;
@@ -59,10 +59,10 @@ export function PreparationSandtable({ projectId, state, skeleton, onOpen }: {
     const payload = state.reviews[draft.id]?.payload ?? asRecord(draft.payload);
     return draft.targetType === 'story_relationship'
       ? fieldText(payload.label) || `${endpointName(fieldText(payload.sourceKey), state.activeRound, state.characters, state.endpointMap)} → ${endpointName(fieldText(payload.targetKey), state.activeRound, state.characters, state.endpointMap)}`
-      : fieldText(payload.name) || draft.textPreview || '待审建议';
+      : draftName(draft, payload);
   }
   return <div ref={board} className="preparation-sand-board" aria-label={skeleton ? '演员表骨架排阵' : '灵光纸牌排阵'}>
-    <svg className="preparation-sand-threads" width={geometry.width} height={geometry.height} aria-hidden="true">
+    {state.kind === 'characters' ? <svg className="preparation-sand-threads" width={geometry.width} height={geometry.height} aria-hidden="true">
       {edges.map((edge) => {
         const a = geometry.boxes[edge.from]; const b = geometry.boxes[edge.to];
         if (!a || !b) return null;
@@ -75,7 +75,7 @@ export function PreparationSandtable({ projectId, state, skeleton, onOpen }: {
           <text x={curve.label.x} y={curve.label.y + 4} textAnchor="middle">{label}</text>
         </g>;
       })}
-    </svg>
+    </svg> : null}
     {!skeleton ? sources.map((source) => <article key={source.id} data-sandtable-id={`character:${source.id}`}
       className={`preparation-sand-card is-source${hover && !linked.has(`character:${source.id}`) ? ' is-dim' : ''}`}
       onMouseEnter={() => setHover(`character:${source.id}`)} onMouseLeave={() => setHover(undefined)} tabIndex={0}
@@ -120,7 +120,7 @@ export function PreparationSandtable({ projectId, state, skeleton, onOpen }: {
         onMouseEnter={() => setHover(draft.id)} onMouseLeave={() => setHover(undefined)}
         onFocus={() => setHover(draft.id)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setHover(undefined); }}>
         <button type="button" className="preparation-sand-open" disabled={disabled} onClick={() => onOpen(draft.id)} aria-label={`展卷细审 ${title}`}>
-          <header><span className="preparation-sand-glyph">{relationship ? '络' : draft.targetType === 'story_location' ? '地' : '人'}</span><h3>{title}</h3>
+          <header><span className="preparation-sand-glyph">{draftGlyph(draft.targetType)}</span><h3>{title}</h3>
             <span className="preparation-sand-status">{draft.status === 'pending' ? '灵 · 待审' : draft.status === 'applied' ? '已落墨' : draft.status === 'superseded' ? '已替代' : '已光散'}</span></header>
           <p className="preparation-sand-role">{role || '点击展卷核对完整建议'}</p>
           <p className="preparation-sand-excerpt">{fieldText(payload.motivation ?? payload.summary ?? payload.description ?? payload.personality) || draft.textPreview || '展卷查看完整字段'}</p>

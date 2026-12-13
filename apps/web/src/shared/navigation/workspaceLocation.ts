@@ -1,3 +1,4 @@
+import { storyEntityKinds, type StoryEntityKind } from '@ai-novel/shared-types';
 type AppView = 'shelf' | 'settings';
 type ProjectViewMode = 'shelf' | 'manual-create' | 'workspace';
 export type WorkspaceSection = 'info' | 'preparation' | 'planning' | 'chapters' | 'characters' | 'locations' | 'factions' | 'species' | 'rules' | 'worldItems' | 'assets' | 'relationships';
@@ -19,7 +20,7 @@ export type NovelLocationState = {
   volumeId?: string;
   planId?: string;
   includeArchived?: boolean;
-  preparationKind?: 'characters' | 'locations';
+  preparationKind?: StoryEntityKind;
   preparationQuickEntry?: boolean;
   preparationFromAiCreate?: boolean;
 };
@@ -90,7 +91,7 @@ function normalizeLocation(value: NovelLocationState): NovelLocationState {
     volumeId: normalizeString(value.volumeId),
     planId: normalizeString(value.planId),
     includeArchived: typeof value.includeArchived === 'boolean' ? value.includeArchived : undefined,
-    preparationKind: pickAllowed(value.preparationKind, ['characters', 'locations'] as const),
+    preparationKind: pickAllowed(value.preparationKind, storyEntityKinds),
     preparationQuickEntry: typeof value.preparationQuickEntry === 'boolean' ? value.preparationQuickEntry : undefined,
     preparationFromAiCreate: typeof value.preparationFromAiCreate === 'boolean' ? value.preparationFromAiCreate : undefined,
   };
@@ -118,7 +119,7 @@ export function readUrlLocation(): NovelLocationState {
     volumeId: params.get('volumeId') ?? undefined,
     planId: params.get('planId') ?? undefined,
     includeArchived: includeArchivedParam === null ? undefined : includeArchivedParam === '1' || includeArchivedParam === 'true',
-    preparationKind: pickAllowed(params.get('preparationKind'), ['characters', 'locations'] as const),
+    preparationKind: pickAllowed(params.get('preparationKind'), storyEntityKinds),
     preparationQuickEntry: params.has('preparationQuickEntry') ? params.get('preparationQuickEntry') === '1' : undefined,
     preparationFromAiCreate: params.has('preparationFromAiCreate') ? params.get('preparationFromAiCreate') === '1' : undefined,
   });

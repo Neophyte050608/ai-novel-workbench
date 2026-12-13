@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@douyinfe/semi-ui';
 import { PreparationDraftCard } from './PreparationDraftCard';
-import { asRecord, fieldText, kindLabels } from './storyPreparationModel';
+import { asRecord, draftName, kindLabels } from './storyPreparationModel';
 import type { PreparationState } from './PreparationSandtable';
 
 export function PreparationUnfold({ id, state, onChange }: {
@@ -34,7 +34,7 @@ export function PreparationUnfold({ id, state, onChange }: {
   return <div className="preparation-unfold-mask" onMouseDown={(event) => { if (event.target === event.currentTarget) request(); }}>
     <section ref={host} className="preparation-unfold" tabIndex={-1} role="dialog" aria-modal="false" aria-label="宣纸长卷细审">
       <header className="preparation-unfold-head">
-        <div><small>灵稿细审 · {index + 1} / {drafts.length}</small><h2>{fieldText(state.reviews[id]?.payload.name ?? asRecord(draft.payload).name) || draft.textPreview || '人物关系建议'}</h2></div>
+        <div><small>灵稿细审 · {index + 1} / {drafts.length}</small><h2>{draftName(draft, state.reviews[id]?.payload ?? asRecord(draft.payload))}</h2></div>
         <Button size="small" disabled={disabled || index <= 0} onClick={() => request(drafts[index - 1]?.id)}>上一张</Button>
         <Button size="small" disabled={disabled || index === drafts.length - 1} onClick={() => request(drafts[index + 1]?.id)}>下一张</Button>
         <Button size="small" theme="borderless" disabled={disabled} onClick={() => request()}>收卷</Button>
@@ -57,7 +57,7 @@ export function PreparationUnfold({ id, state, onChange }: {
           confirmedLocations={state.locations.filter((item) => item.canonStatus === 'confirmed')}
           label={kindLabels[state.kind]} disabled={disabled} />
       </div>
-      <footer className="preparation-unfold-foot">采用前保留灵稿 · 人物先落墨，关系按依赖采用</footer>
+      <footer className="preparation-unfold-foot">{state.kind === 'characters' ? '采用前保留灵稿 · 人物先落墨，关系按依赖采用' : `采用前保留${kindLabels[state.kind]}灵稿 · 审阅后再落墨`}</footer>
     </section>
   </div>;
 }

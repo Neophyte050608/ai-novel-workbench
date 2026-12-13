@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as model from '../src/features/story-preparation/storyPreparationModel';
 import type { GeneratedDraft } from '../src/features/ai-drafts/types';
+import { storyEntityKinds, storyEntityRegistry } from '@ai-novel/shared-types';
 
 const draft = (id: string, targetType: string, payload: Record<string, unknown>, extra = {}): GeneratedDraft => ({
   id, targetType, payload, projectId: 'p1', draftType: 'story_entities',
@@ -48,4 +49,28 @@ test('relationships to confirmed sources connect to read-only persisted characte
     draft('r', 'story_relationship', { sourceKey: 'ka', targetKey: 'existing' })];
   assert.equal(model.computeSandtableEdges(items, {}, [{ id: 'existing' }])[0]?.to, 'character:existing');
   assert.deepEqual(model.computeSandtableEdges(items), []);
+});
+
+test('seven categories keep their own rounds, fields, defaults and quality rules', () => {
+  const items = storyEntityKinds.map(kind => draft(kind, storyEntityRegistry[kind].targetType,
+    { [storyEntityRegistry[kind].nameField]: kind }, { sourceTaskId: 'shared-round' }));
+  items.push(draft('relation', 'story_relationship', { relationType: 'ally' }));
+  items.push(draft('unknown', 'story_unknown', { name: 'not a character' }));
+  for (const kind of storyEntityKinds) {
+    const spec = storyEntityRegistry[kind];
+    assert.equal(model.kindLabels[kind], spec.label);
+    assert.deepEqual(model.groupRounds(items, kind).flatMap(round => round.drafts.map(item => item.id)),
+      kind === 'characters' ? ['characters', 'relation'] : [kind]);
+    assert.deepEqual(model.draftFields(spec.targetType), spec.fields);
+    assert.equal(model.defaultCount(kind, 0), kind === 'characters' ? 5 : 3);
+    assert.equal(model.defaultCount(kind, 5), 1);
+    const payload = Object.fromEntries(spec.fields.map(field => [field.key, field.numeric ? 3 : field.list ? [] : '内容']));
+    if (kind === 'characters') payload.roleType = 'protagonist';
+    assert.deepEqual(model.draftQualityIssues(items.find(item => item.id === kind)!, payload), []);
+    assert.ok(model.draftQualityIssues(items.find(item => item.id === kind)!, { ...payload, [spec.nameField]: '' }).length);
+  }
+  assert.deepEqual(model.draftFields('story_unknown'), []);
+  assert.ok(model.draftQualityIssues(items.at(-1)!, {}).length);
+  assert.equal(model.draftFields('story_world_rule').some(field => field.key === 'aliases' || field.key === 'name'), false);
+  assert.deepEqual(model.computeSandtableEdges(items.filter(item => item.targetType !== 'story_character')), []);
 });

@@ -235,7 +235,7 @@ export type BookSpiritJumpPatch = {
   sceneTab?: 'plan' | 'version' | 'summary' | 'handoff';
   volumeId?: string;
   planId?: string;
-  preparationKind?: 'characters' | 'locations';
+  preparationKind?: import('@ai-novel/shared-types').StoryEntityKind;
   preparationQuickEntry?: boolean;
 };
 

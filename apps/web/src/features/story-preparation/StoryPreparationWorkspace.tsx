@@ -3,7 +3,8 @@ import { Button, Select, Spin } from '@douyinfe/semi-ui';
 import { notifyBookSpiritDraftsChanged, notifyBookSpiritStreamState, publishBookSpiritContext, subscribeBookSpiritCommand } from '../../shared/book-spirit/bookSpiritBus';
 import type { Project } from '../projects/types';
 import { useStoryPreparation, type PreparationApi } from './useStoryPreparation';
-import { asRecord, draftFields, fieldText, kindLabels, type StoryEntityKind } from './storyPreparationModel';
+import { asRecord, draftFields, draftName, fieldText, kindLabels, type StoryEntityKind } from './storyPreparationModel';
+import { storyEntityKinds, storyEntityRegistry } from '@ai-novel/shared-types';
 import { readPartialJson } from '../../shared/api/partialJson';
 import { StreamingPreview } from '../../shared/ui/workbench/StreamingPreview';
 import { preparationInputSources } from './preparationSources';
@@ -76,23 +77,40 @@ export function StoryPreparationWorkspace({ project, onOpenDossier, onOpenStage,
     && (view === 'skeleton' || !state.activeRound?.drafts.length);
   const streamPreview = state.stream.active || ['failed', 'canceled'].includes(state.stream.progress?.status ?? '');
   const payload = asRecord(readPartialJson(state.stream.progress?.text ?? ''));
-  const previewItems = ['cast', 'characters', 'locations', 'relationships'].flatMap((key) => {
+  const previewItems = ['cast', ...storyEntityKinds.map(kind => storyEntityRegistry[kind].payloadKey), 'relationships'].flatMap((key) => {
     const items = payload[key];
     return Array.isArray(items) ? items.map((item) => ({ payload: asRecord(item),
-      target: key === 'locations' ? 'story_location' : key === 'relationships' ? 'story_relationship' : 'story_character' })) : [];
+      target: key === 'relationships' ? 'story_relationship' : key === 'cast' ? 'story_character'
+        : storyEntityRegistry[storyEntityKinds.find(kind => storyEntityRegistry[kind].payloadKey === key)!].targetType })) : [];
   });
+  const streamSources = preparationInputSources(state.stream.progress?.input);
+  if (streamSources) {
+    const confirmed = asRecord(state.stream.progress?.input?.confirmed);
+    for (const kind of storyEntityKinds) {
+      const spec = storyEntityRegistry[kind];
+      const type = kind === 'story_items' ? 'story_item' : spec.targetType.replace(/^story_/, '');
+      const items = confirmed[spec.payloadKey];
+      if (!Array.isArray(items)) continue;
+      for (const value of items) {
+        const item = asRecord(value);
+        if (typeof item.id !== 'string' || streamSources.some(source => source.id === `${type}:${item.id}`)) continue;
+        streamSources.push({ id: `${type}:${item.id}`, kind: spec.label,
+          name: draftName({ targetType: spec.targetType }, item), note: fieldText(item.summary) || '本次使用的已确认资料。' });
+      }
+    }
+  }
   const changeKind = (kind: StoryEntityKind) => {
-    state.changeKind(kind); setView('drafts'); setUnfoldId(undefined);
+    if (state.changeKind(kind)) { setView('drafts'); setUnfoldId(undefined); }
   };
 
   return <div className="preparation-sandtable" aria-label="书灵推演台" style={{ '--preparation-letter-space': `${letterHeight + 36}px` } as CSSProperties}>
     <nav className="preparation-ruler" aria-label="推演墨尺">
       <div className="preparation-ruler-modes">
-        <Button size="small" theme="borderless" aria-pressed={state.kind === 'characters'} disabled={navigationDisabled} onClick={() => changeKind('characters')}>群像与关系</Button>
-        <Button size="small" theme="borderless" aria-pressed={state.kind === 'locations'} disabled={navigationDisabled} onClick={() => changeKind('locations')}>地点风物</Button>
+        {storyEntityKinds.map(kind => <Button key={kind} size="small" theme="borderless" aria-label={`切换${kindLabels[kind]}`}
+          aria-pressed={state.kind === kind} disabled={navigationDisabled} onClick={() => changeKind(kind)}>
+          {kind === 'characters' ? '群像与关系' : kind === 'locations' ? '地点风物' : kindLabels[kind]}</Button>)}
         <details className="preparation-ruler-route"><summary>全书脉络 ▾</summary><div>
           <Button size="small" theme="borderless" disabled={disabled} onClick={onOpenDossier}>立意卷宗 →</Button>
-          <p>法则 / 势力联动推演 · 规划中</p>
           <Button size="small" theme="borderless" disabled={disabled || !onOpenStage} onClick={() => onOpenStage?.('rules')}>世界规则档案 →</Button>
           <Button size="small" theme="borderless" disabled={disabled || !onOpenStage} onClick={() => onOpenStage?.('factions')}>势力档案 →</Button>
           <Button size="small" theme="borderless" disabled={disabled || !onOpenStage} onClick={() => onOpenStage?.('planning')}>卷章规划 →</Button>
@@ -118,20 +136,20 @@ export function StoryPreparationWorkspace({ project, onOpenDossier, onOpenStage,
           startedAt={state.stream.progress?.startedAt} hasText={Boolean(state.stream.progress?.text)} connecting={state.stream.connecting}
           taskId={state.stream.progress?.taskId} error={state.error} stopping={state.stream.stopping}
           onStop={state.stream.active && state.stream.progress ? state.stream.stop : undefined} onReturn={state.stream.dismiss}
-          sources={preparationInputSources(state.stream.progress?.input)}
-          groups={previewItems.map((item) => ({ title: fieldText(item.payload.name ?? item.payload.relationType),
+          sources={streamSources}
+          groups={previewItems.map((item) => ({ title: draftName({ targetType: item.target }, item.payload),
             fields: draftFields(item.target).filter((field) => fieldText(item.payload[field.key])).map((field) => ({ label: field.label, value: fieldText(item.payload[field.key]) })) }))} /> : null}
         {state.loading ? <div className="preparation-empty" role="status"><Spin /><p>正在整理案头资料……</p></div>
           : skeleton || state.activeRound?.drafts.length ? <PreparationSandtable projectId={project.id} state={state} skeleton={skeleton} onOpen={openDraft} />
             : !streamPreview ? <div className="preparation-empty">
               <span className="preparation-empty-glyph" aria-hidden="true">笺</span>
-              <h2>{fromAiCreate ? '新书已成，展开世界与群像' : `为故事铺开${state.kind === 'characters' ? '群像与关系' : '地点风物'}`}</h2>
+              <h2>{fromAiCreate ? '新书已成，展开世界与群像' : `为故事铺开${state.kind === 'characters' ? '群像与关系' : state.kind === 'locations' ? '地点风物' : kindLabels[state.kind]}`}</h2>
               <p>递一句构思，灵光先留在纸上，审阅后再落墨。</p>
               <div>
                 {state.kind === 'characters' ? <>
                   <Button disabled={disabled} onClick={() => { setView('skeleton'); void state.recognizeCast(); }}>识别演员表</Button>
                   <Button disabled={disabled} onClick={() => { state.setMode('add'); document.querySelector<HTMLInputElement>('.preparation-letter input')?.focus(); }}>推演新群像</Button>
-                </> : <Button disabled={disabled} onClick={() => void state.generate()}>推演关键地点</Button>}
+                </> : <Button disabled={disabled} onClick={() => void state.generate()}>推演{state.kind === 'world_rules' ? '' : '关键'}{kindLabels[state.kind]}</Button>}
                 <Button theme="borderless" disabled={disabled} onClick={onOpenDossier}>核对小说卷宗 →</Button>
               </div>
             </div> : null}

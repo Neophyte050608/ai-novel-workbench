@@ -10,7 +10,7 @@ export type BookSpiritWritingInput = {
 export type BookSpiritCommand =
   | { section: 'info'; action: 'dossier-ai'; intent?: 'revise' | 'reimagine'; draftId?: string }
   | { section: 'info'; action: 'dossier-field'; fieldKey: string }
-  | { section: 'preparation'; action: 'story-entities'; kind: 'characters' | 'locations'; quickEntry?: boolean }
+  | { section: 'preparation'; action: 'story-entities'; kind: import('@ai-novel/shared-types').StoryEntityKind; quickEntry?: boolean }
   | { section: 'preparation'; action: 'story-draft'; draftId: string }
   | { section: 'planning'; action: 'planning-ai'; mode: 'volumes' | 'chapter_plans' | 'chapter_plan'; volumeId?: string; planId?: string }
   | {

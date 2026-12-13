@@ -65,11 +65,17 @@ export const {
 } = makeSubResourceApi<Entity.LocationFaction, Entity.LocationFactionInput>('locations', 'factions');
 
 export const {
-  list: listFactions, create: createFaction,
+  create: createFaction,
   update: updateFaction, remove: deleteFaction,
   confirm: confirmFaction, archive: archiveFaction,
   profile: getFactionProfile,
 } = makeEntityApi<Entity.Faction, Entity.FactionInput, Entity.FactionProfile, PaginatedResponse<Entity.Faction> | Entity.Faction[]>('factions');
+
+export function listFactions(projectId: string, query: { page?: number; pageSize?: number } = {}) {
+  const params = new URLSearchParams();
+  Object.entries(query).forEach(([key, value]) => { if (value !== undefined) params.set(key, String(value)); });
+  return apiGet<PaginatedResponse<Entity.Faction> | Entity.Faction[]>(`/projects/${projectId}/factions${params.size ? `?${params}` : ''}`);
+}
 
 export const {
   list: listFactionStates, create: createFactionState,

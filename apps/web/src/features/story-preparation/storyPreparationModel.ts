@@ -1,16 +1,25 @@
 import type { GeneratedDraft } from '../ai-drafts/types';
 import type { Character } from '../entities/types';
-import { storyCharacterFields, storyLocationFields, storyFieldIssues, isCharacterRelationshipType } from '@ai-novel/shared-types';
-export type { StoryField } from '@ai-novel/shared-types';
+import { storyCharacterFields, storyLocationFields, storyFieldIssues, isCharacterRelationshipType, storyEntityKinds, storyEntityRegistry, storyEntitySpecByTargetType, storyEntityDisplayName } from '@ai-novel/shared-types';
+export type { StoryField, StoryEntityKind } from '@ai-novel/shared-types';
 import type { StoryField } from '@ai-novel/shared-types';
+import type { StoryEntityKind } from '@ai-novel/shared-types';
 
-export type StoryEntityKind = 'characters' | 'locations';
 export type PreparationStageTarget = 'info' | 'locations' | 'rules' | 'factions' | 'relationships' | 'planning' | 'chapters';
 export type StoryPayload = Record<string, unknown>;
 export type StoryRound = { id: string; drafts: GeneratedDraft[]; createdAt: string };
 
-export const kindLabels = { characters: '人物', locations: '地点' } as const;
-export const storyTargets = ['story_character', 'story_location', 'story_relationship'];
+export const kindLabels = Object.fromEntries(storyEntityKinds.map(kind => [kind, storyEntityRegistry[kind].label])) as Record<StoryEntityKind, string>;
+export const storyTargets: string[] = [...storyEntityKinds.map(kind => storyEntityRegistry[kind].targetType), 'story_relationship'];
+export function draftName(draft: Pick<GeneratedDraft, 'targetType' | 'textPreview' | 'targetId'>, payload: StoryPayload) {
+  const spec = storyEntitySpecByTargetType(draft.targetType);
+  return draft.targetId && draft.textPreview ? draft.textPreview : spec ? storyEntityDisplayName(payload, spec.kind)
+    : draft.targetType === 'story_relationship' ? fieldText(payload.label || payload.relationType) || '人物关系建议' : '未知资料建议';
+}
+export function draftGlyph(target: string) {
+  const kind = storyEntitySpecByTargetType(target)?.kind;
+  return target === 'story_relationship' ? '络' : kind ? { characters: '人', locations: '地', factions: '势', species: '族', world_rules: '规', abilities: '能', story_items: '物' }[kind] : '笺';
+}
 export const characterFields = storyCharacterFields;
 export const locationFields = storyLocationFields;
 export const relationshipFields: StoryField[] = [
@@ -29,7 +38,7 @@ export function defaultCount(kind: StoryEntityKind, confirmedCount: number, quic
 export function groupRounds(drafts: GeneratedDraft[], kind: StoryEntityKind): StoryRound[] {
   const groups = new Map<string, StoryRound>();
   for (const draft of drafts) {
-    const draftKind = draft.targetType === 'story_location' ? 'locations' : 'characters';
+    const draftKind = draft.targetType === 'story_relationship' ? 'characters' : storyEntitySpecByTargetType(draft.targetType)?.kind;
     if (!storyTargets.includes(draft.targetType) || draftKind !== kind) continue;
     const id = draft.sourceTaskId ?? String(asRecord(draft.generationMetadata).roundId ?? draft.id);
     const round = groups.get(id) ?? { id, drafts: [], createdAt: draft.createdAt };
@@ -44,7 +53,7 @@ export function groupRounds(drafts: GeneratedDraft[], kind: StoryEntityKind): St
 
 export function draftFields(target: string) {
   if (target === 'story_relationship') return relationshipFields;
-  return target === 'story_location' ? locationFields : characterFields;
+  return storyEntitySpecByTargetType(target)?.fields ?? [];
 }
 
 export function fieldText(value: unknown) {
@@ -64,6 +73,7 @@ export function changeField(payload: StoryPayload, field: StoryField, value: str
 export function draftQualityIssues(draft: GeneratedDraft, payload: StoryPayload) {
   const strict = asRecord(draft.generationMetadata).schemaVersion === 2;
   if (draft.targetType === 'story_relationship') return isCharacterRelationshipType(payload.relationType) ? [] : ['关系类型尚未归类'];
+  if (!storyEntitySpecByTargetType(draft.targetType)) return ['未知资料类型'];
   const fields = draftFields(draft.targetType);
   return storyFieldIssues(payload, fields, !draft.targetId).map((issue) => strict ? issue : `旧建议 · ${issue}`);
 }

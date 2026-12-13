@@ -99,6 +99,19 @@ test('every existing feature type export stays compatible with the shared transp
         fixture += `type DraftRest = Assert<Extends<Omit<Shared.GeneratedDraft, 'projectId'>, Omit<Frozen${index}.GeneratedDraft, 'projectId'>>>;\n`;
         continue;
       }
+      if (name === 'GenerateStoryEntitiesInput') {
+        // Only kind intentionally widens. Preserve both directions for every other field.
+        fixture += `type CurrentKind = Assert<Extends<Old${index}.${name}['kind'], Shared.StoryEntityKind>>;\n`;
+        fixture += `type SharedKind = Assert<Extends<Shared.StoryEntityKind, Old${index}.${name}['kind']>>;\n`;
+        fixture += `type FrozenKind = Assert<Extends<Frozen${index}.${name}['kind'], Shared.${name}['kind']>>;\n`;
+        for (const [label, left, right] of [
+          ['Current', `Old${index}`, 'Shared'], ['Back', 'Shared', `Old${index}`],
+          ['Frozen', `Frozen${index}`, 'Shared'], ['FrozenBack', 'Shared', `Frozen${index}`],
+        ]) fixture += `type ${label}Rest${index} = Assert<Extends<Omit<${left}.${name}, 'kind'>, Omit<${right}.${name}, 'kind'>>>;\n`;
+        fixture += `type LegacyCharacters = Assert<Extends<Omit<Shared.${name}, 'kind'> & {kind: 'characters'}, Frozen${index}.${name}>>;\n`;
+        fixture += `type LegacyLocations = Assert<Extends<Omit<Shared.${name}, 'kind'> & {kind: 'locations'}, Frozen${index}.${name}>>;\n`;
+        continue;
+      }
       fixture += `type Check${index}${name} = Assert<Extends<Old${index}.${name}, Shared.${name}>>;\n`;
       fixture += `type Back${index}${name} = Assert<Extends<Shared.${name}, Old${index}.${name}>>;\n`;
       // Frozen progress embeds the old erroneous non-nullable draft projectId.
@@ -285,5 +298,22 @@ test('public asset types constrain stable spellings and support ordinary consume
     // @ts-expect-error Alias flag is boolean.
     const wrongAliases: StoryEntitySpec['hasAliases'] = 'false';
     void [fields, name, found, wrongKind, wrongTarget, wrongPayload, wrongPurpose, wrongName, wrongAliases];
+  `);
+});
+
+test('story generation requests accept exactly the seven shared kinds', () => {
+  compileFixture(new URL('story-request-types.ts', import.meta.url).pathname, `
+    import type { GenerateStoryEntitiesInput, StoryEntityKind } from '../src';
+    type Assert<T extends true> = T;
+    type Extends<A, B> = [A] extends [B] ? true : false;
+    type Kind = Assert<Extends<GenerateStoryEntitiesInput['kind'], StoryEntityKind>>;
+    type Back = Assert<Extends<StoryEntityKind, GenerateStoryEntitiesInput['kind']>>;
+    const kinds: GenerateStoryEntitiesInput['kind'][] = ['characters', 'locations', 'factions', 'species', 'world_rules', 'abilities', 'story_items'];
+    const legacy: GenerateStoryEntitiesInput[] = [{kind: 'characters'}, {kind: 'locations'}];
+    // @ts-expect-error Invalid public kind.
+    const wrong: GenerateStoryEntitiesInput = {kind: 'worldRules'};
+    // @ts-expect-error Legacy request fields remain constrained.
+    const wrongMode: GenerateStoryEntitiesInput = {kind: 'factions', mode: 'unknown'};
+    void [kinds, legacy, wrong, wrongMode];
   `);
 });

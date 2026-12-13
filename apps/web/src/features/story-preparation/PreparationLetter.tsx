@@ -4,7 +4,8 @@ import type { Project } from '../projects/types';
 import { GenerationSources } from '../../shared/ui/workbench/GenerationSources';
 import { subscribeBookSpiritDockRect, type BookSpiritDockRect } from '../../shared/book-spirit/bookSpiritBus';
 import { PreparationActions } from './PreparationActions';
-import { asRecord, fieldText, kindLabels } from './storyPreparationModel';
+import { asRecord, draftName, kindLabels } from './storyPreparationModel';
+import { storyEntityDisplayName, storyEntityKinds, storyEntityRegistry } from '@ai-novel/shared-types';
 import { preparationSources } from './preparationSources';
 import type { PreparationState } from './PreparationSandtable';
 
@@ -27,8 +28,13 @@ export function PreparationLetter({ project, state, onSkeleton, onPaperHeight }:
     [`project:${project.id}`, project.title],
     ...state.characters.flatMap((item) => [[`character:${item.id}`, item.name], [`character_candidate:${item.id}`, item.name]]),
     ...state.locations.flatMap((item) => [[`location:${item.id}`, item.name], [`location_candidate:${item.id}`, item.name]]),
-    ...state.drafts.map((item) => [`generated_draft:${item.id}`, item.textPreview || fieldText(asRecord(item.payload).name) || '待审建议']),
+    ...state.currentEntities.map(item => [`${state.kind === 'story_items' ? 'story_item' : storyEntityRegistry[state.kind].targetType.replace(/^story_/, '')}:${item.id}`, storyEntityDisplayName(item as unknown as Record<string, unknown>, state.kind)]),
+    ...state.drafts.map((item) => [`generated_draft:${item.id}`, draftName(item, asRecord(item.payload))]),
   ]);
+  const sources = (refs: unknown) => preparationSources(refs, names).map(source => {
+    const spec = storyEntityKinds.map(kind => storyEntityRegistry[kind]).find(spec => source.id.startsWith(`${spec.kind === 'story_items' ? 'story_item' : spec.targetType.replace(/^story_/, '')}:`));
+    return spec ? { ...source, kind: spec.label } : source;
+  });
   useEffect(() => {
     const element = host.current;
     if (!element) return;
@@ -89,10 +95,10 @@ export function PreparationLetter({ project, state, onSkeleton, onPaperHeight }:
         {state.locations.filter((item) => item.canonStatus === 'draft').map((item) => <Checkbox key={`l-${item.id}`}
           disabled={disabled} checked={state.selectedLocationIds.includes(item.id)} onChange={() => state.toggleLocationReference(item.id)}>{item.name} · 地点草稿</Checkbox>)}
         {references.map((draft) => <Checkbox key={draft.id} disabled={disabled} checked={state.selectedDraftIds.includes(draft.id)}
-          onChange={() => state.toggleReference(draft.id)}>{draft.textPreview || fieldText(asRecord(draft.payload).name) || '待审建议'}</Checkbox>)}
+          onChange={() => state.toggleReference(draft.id)}>{draftName(draft, asRecord(draft.payload))}</Checkbox>)}
         <Button size="small" disabled={disabled || !valid} onClick={() => void state.preview()}>核对本次参考资料</Button>
-        {state.context ? <GenerationSources sources={preparationSources(state.context.sourceRefs, names)} title="本次资料预览" /> : null}
-        {state.activeRound ? <GenerationSources sources={preparationSources(asRecord(state.activeRound.drafts[0]?.generationMetadata).sourceRefs, names)} title="当前轮次保存的来源" /> : null}
+        {state.context ? <GenerationSources sources={sources(state.context.sourceRefs)} title="本次资料预览" /> : null}
+        {state.activeRound ? <GenerationSources sources={sources(asRecord(state.activeRound.drafts[0]?.generationMetadata).sourceRefs)} title="当前轮次保存的来源" /> : null}
       </> : <>
         {state.rounds.length ? <Select aria-label="切换构思轮次" value={state.activeRound?.id} disabled={disabled}
           optionList={state.rounds.map((round) => ({ value: round.id, label: `${new Date(round.createdAt).toLocaleString('zh-CN')} · ${round.drafts.filter((draft) => draft.status === 'pending').length} 项待审` }))}
@@ -107,8 +113,8 @@ export function PreparationLetter({ project, state, onSkeleton, onPaperHeight }:
             </Popconfirm>
           </div>
         </> : null}
-        <PreparationActions key={state.kind} projectId={project.id} kind={state.kind} characters={state.characters}
-          locations={state.locations} disabled={disabled} generate={state.generateAction} />
+        <PreparationActions key={`${project.id}:${state.kind}`} projectId={project.id} kind={state.kind} entities={state.currentEntities}
+          loadEntities={state.loadCurrentEntities} disabled={disabled} generate={state.generateAction} />
       </>}
     </div> : null}
     <div className="preparation-letter-intents">
@@ -117,7 +123,7 @@ export function PreparationLetter({ project, state, onSkeleton, onPaperHeight }:
           onClick={() => { state.setMode('prepare'); onSkeleton(); if (!state.catalog) void state.recognizeCast(); }}>识别演员表</Button>
         <Button size="small" theme={!preparing ? 'light' : 'borderless'} disabled={disabled} onClick={() => state.setMode('add')}>推演新群像</Button>
         {state.catalog ? <Button size="small" theme="borderless" disabled={disabled} onClick={() => void state.recognizeCast()}>重新识别角色</Button> : null}
-      </> : <span>补全关键地点</span>}
+      </> : <span>推演{kindLabels[state.kind]}</span>}
       <label className="preparation-letter-count">{preparing ? `已选 ${state.selectedCastKeys.length} 人 · 再添` : `新增${kindLabels[state.kind]}`}
         <InputNumber aria-label={preparing ? '额外新增人物数量' : `新增${kindLabels[state.kind]}数量`}
           value={preparing ? state.newCount : state.counts[state.kind]} min={preparing ? 0 : 1} max={10} step={1} disabled={disabled}
@@ -132,7 +138,7 @@ export function PreparationLetter({ project, state, onSkeleton, onPaperHeight }:
         placeholder="递给书灵一句要求，回车铺牌显墨…" />
       {state.stream.active ? <Button type="danger" disabled={state.stream.stopping || !state.stream.progress} loading={state.stream.stopping}
         onClick={() => void state.stream.stop()}>停止落笔</Button> : <Button htmlType="submit" className="spirit-ai-button" disabled={disabled || !valid} loading={state.busy === 'generate'}>
-        {preparing && !state.catalog ? '请先识别演员表' : `请书灵推演 · ${count} ${state.kind === 'characters' ? '人' : '地'}`}
+        {preparing && !state.catalog ? '请先识别演员表' : `请书灵推演 · ${count} ${state.kind === 'characters' ? '人' : state.kind === 'locations' ? '地' : '项'}`}
       </Button>}
     </form>
     {!disabled && !valid ? <small className="preparation-count-hint" role="status">{preparing && !state.catalog ? '先识别演员表，或选择「推演新群像」。' : '本轮数量须为 1 到 10 的整数。'}</small> : null}
