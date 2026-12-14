@@ -552,7 +552,11 @@ export class ScenesService {
     return this.prisma.sceneVersion.findMany({ where: { projectId, sceneId, deletedAt: null }, orderBy: latestOrderBy });
   }
 
-  async getVersion(projectId: string, versionId: string) {
+  async getVersion(projectId: string, versionId: string, locking = false) {
+    if (locking) {
+      if (!this.transactionClient) throw new BadRequestException('source locking requires withClient transaction');
+      await this.prisma.$queryRaw(Prisma.sql`SELECT id FROM "SceneVersion" WHERE id = ${versionId} AND "projectId" = ${projectId} FOR SHARE`);
+    }
     const version = await this.prisma.sceneVersion.findFirst({ where: { id: versionId, projectId, deletedAt: null } });
     if (!version) throw new NotFoundException(`SceneVersion ${versionId} not found in project ${projectId}`);
     await this.ensureSceneTriplet(projectId, version.chapterId, version.sceneId);
@@ -733,7 +737,11 @@ export class ScenesService {
     return this.prisma.sceneSummary.findMany({ where: { projectId, sceneId, deletedAt: null }, orderBy: latestOrderBy });
   }
 
-  async getSummary(projectId: string, summaryId: string) {
+  async getSummary(projectId: string, summaryId: string, locking = false) {
+    if (locking) {
+      if (!this.transactionClient) throw new BadRequestException('source locking requires withClient transaction');
+      await this.prisma.$queryRaw(Prisma.sql`SELECT id FROM "SceneSummary" WHERE id = ${summaryId} AND "projectId" = ${projectId} FOR SHARE`);
+    }
     const summary = await this.prisma.sceneSummary.findFirst({ where: { id: summaryId, projectId, deletedAt: null } });
     if (!summary) throw new NotFoundException(`SceneSummary ${summaryId} not found in project ${projectId}`);
     await this.ensureSceneTriplet(projectId, summary.chapterId, summary.sceneId);

@@ -495,7 +495,45 @@ export class AiDraftsService {
       const scene = await this.ensureSceneBoundary(client, projectId, sceneId, 'sceneId');
       if (scene.chapterId !== chapter.id) throw new BadRequestException('sceneId must belong to the target chapter');
     }
-    if (payload.sourceVersionId != null) {
+    if (draft.sourceTaskId) {
+      const references = this.generationReferences.withClient(client);
+      const task = await references.task(projectId, draft.sourceTaskId);
+      if (task.type !== 'extractFacts' || task.status !== 'succeeded' || !task.inputFrozenAt
+        || task.chapterId !== chapter.id || (task.sceneId ?? null) !== sceneId) {
+        throw new BadRequestException('memory source must be a frozen succeeded extractFacts task matching chapter/scene');
+      }
+      // References owns the task/attempt/output triplet; memory never uses its legacy fallback.
+      await references.validateDraftSource(projectId, draft);
+      const metadata = jsonObject(draft.generationMetadata, 'generationMetadata');
+      const source = jsonObject(metadata.extractionSource, 'extractionSource');
+      const sourceId = requiredTrimmed(source.id, 'extractionSource.id');
+      const isVersion = source.sourceType === 'chapter_version' || source.sourceType === 'scene_version';
+      if (!Object.prototype.hasOwnProperty.call(metadata, 'sceneId')
+        || !Object.prototype.hasOwnProperty.call(metadata, 'sourceVersionId')
+        || !Object.prototype.hasOwnProperty.call(payload, 'sceneId')
+        || !Object.prototype.hasOwnProperty.call(payload, 'sourceVersionId')
+        || metadata.sceneId !== sceneId || (payload.sourceVersionId ?? null) !== metadata.sourceVersionId
+        || metadata.sourceVersionId !== (isVersion ? sourceId : null)) {
+        throw new BadRequestException('memory proposal scene/sourceVersion must match immutable extraction source');
+      }
+      const chapters = this.chaptersService.withClient(client);
+      const scenes = this.scenesService.withClient(client);
+      // Lock only the immutable source row after chapter/draft/scene locks, then read via its owner.
+      // contentHash remains generation evidence; this verifies source identity and withdrawal.
+      if (source.sourceType === 'chapter_version' && sceneId === null) {
+        const version = await chapters.getVersion(projectId, sourceId, true);
+        if (version.chapterId !== chapter.id || !version.content.trim()) throw new BadRequestException('chapter version extraction source unavailable');
+      } else if (source.sourceType === 'scene_version' && sceneId !== null) {
+        const version = await scenes.getVersion(projectId, sourceId, true);
+        if (version.chapterId !== chapter.id || version.sceneId !== sceneId || !version.content.trim()) throw new BadRequestException('scene version extraction source unavailable');
+      } else if (source.sourceType === 'chapter_summary' && sceneId === null) {
+        const summary = await chapters.getSummary(projectId, sourceId, true);
+        if (summary.chapterId !== chapter.id || summary.canonStatus !== 'confirmed' || !summary.summary.trim()) throw new BadRequestException('chapter summary extraction source unavailable');
+      } else if (source.sourceType === 'scene_summary' && sceneId !== null) {
+        const summary = await scenes.getSummary(projectId, sourceId, true);
+        if (summary.chapterId !== chapter.id || summary.sceneId !== sceneId || summary.canonStatus !== 'confirmed' || !summary.summary.trim()) throw new BadRequestException('scene summary extraction source unavailable');
+      } else throw new BadRequestException('memory extraction source type does not match chapter/scene');
+    } else if (payload.sourceVersionId != null) {
       const versionId = requiredTrimmed(payload.sourceVersionId, 'sourceVersionId');
       if (sceneId) {
         const version = await this.scenesService.withClient(client).getVersion(projectId, versionId);

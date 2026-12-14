@@ -463,7 +463,16 @@ export class ChaptersService {
     });
   }
 
-  async getVersion(projectId: string, versionId: string) {
+  async getVersion(projectId: string, versionId: string, locking = false) {
+    if (locking) {
+      if (!this.transactionBound) throw new BadRequestException('source locking requires withClient transaction');
+      await this.prisma.$queryRaw(Prisma.sql`
+        SELECT version.id FROM "ChapterVersion" AS version
+        JOIN "Chapter" AS chapter ON chapter.id = version."chapterId"
+        WHERE version.id = ${versionId} AND chapter."projectId" = ${projectId}
+        FOR SHARE OF version
+      `);
+    }
     const version = await this.prisma.chapterVersion.findFirst({ where: { id: versionId } });
     if (!version) throw new NotFoundException(`ChapterVersion ${versionId} not found`);
     await this.ensureChapterBoundary(projectId, version.chapterId);
@@ -562,7 +571,11 @@ export class ChaptersService {
     return this.prisma.chapterSummary.findMany({ where: { projectId, chapterId, deletedAt: null }, orderBy: latestVersionOrderBy });
   }
 
-  async getSummary(projectId: string, summaryId: string) {
+  async getSummary(projectId: string, summaryId: string, locking = false) {
+    if (locking) {
+      if (!this.transactionBound) throw new BadRequestException('source locking requires withClient transaction');
+      await this.prisma.$queryRaw(Prisma.sql`SELECT id FROM "ChapterSummary" WHERE id = ${summaryId} AND "projectId" = ${projectId} FOR SHARE`);
+    }
     const summary = await this.prisma.chapterSummary.findFirst({ where: { id: summaryId, projectId, deletedAt: null } });
     if (!summary) throw new NotFoundException(`ChapterSummary ${summaryId} not found in project ${projectId}`);
     await this.ensureChapterBoundary(projectId, summary.chapterId);
