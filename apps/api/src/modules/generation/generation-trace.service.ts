@@ -127,7 +127,12 @@ export class GenerationTraceService {
         const task = await this.prisma.generationTask.findUnique({ where: { id: draft.sourceTaskId } });
         if (!task) issues.push({ code: 'missing_reference', id: draft.id, field: 'sourceTaskId' });
         else if (task.projectId !== draft.projectId) issues.push({ code: 'project_mismatch', id: draft.id, field: 'sourceTaskId' });
-        else if (task.sceneId && task.sceneId !== draft.targetId) issues.push({ code: 'target_mismatch', id: draft.id });
+        else if (task.type === 'extractFacts') {
+          const chapter = task.chapterId?.trim() ? await this.references.historyChapter(projectId, task.chapterId) : null;
+          if (!chapter || draft.targetType !== 'memory_proposal' || draft.targetId !== task.chapterId || draft.draftType !== 'extractFacts') {
+            issues.push({ code: 'target_mismatch', id: draft.id });
+          }
+        } else if (task.sceneId && task.sceneId !== draft.targetId) issues.push({ code: 'target_mismatch', id: draft.id });
         if (draft.sourceAttemptId) {
           const attempt = await this.prisma.generationTaskAttempt.findUnique({ where: { id: draft.sourceAttemptId } });
           if (!attempt) issues.push({ code: 'missing_reference', id: draft.id, field: 'sourceAttemptId' });
@@ -156,16 +161,23 @@ export class GenerationTraceService {
             const source = await this.drafts.getHistoricalDraft(projectId, task.sourceDraftId);
             const taskInput = (task.input && typeof task.input === 'object' ? task.input : {}) as Record<string, any>;
             const request = (taskInput.request && typeof taskInput.request === 'object' ? taskInput.request : {}) as Record<string, any>;
-            const expectedTargetId = task.type === 'generateVolumes'
-              ? projectId
-              : task.type === 'generateChapterPlans'
-                ? (typeof request.volumeId === 'string' && request.volumeId.trim() ? request.volumeId.trim() : projectId)
-                : task.type === 'generateChapterPlan'
-                  ? (typeof request.planId === 'string' && request.planId.trim() ? request.planId.trim() : null)
-                  : ['generateChapterScenes', 'generateChapter', 'polishChapter', 'rewriteChapter', 'summarizeChapter'].includes(task.type)
-                    ? task.chapterId
-                    : task.sceneId;
-            if (source.targetId !== expectedTargetId) issues.push({ code: 'target_mismatch', id: task.id, field: 'sourceDraftId' });
+            if (task.type === 'extractFacts') {
+              const chapter = task.chapterId?.trim() ? await this.references.historyChapter(projectId, task.chapterId) : null;
+              if (!chapter || source.targetType !== 'memory_proposal' || source.targetId !== task.chapterId || source.draftType !== 'extractFacts') {
+                issues.push({ code: 'target_mismatch', id: task.id, field: 'sourceDraftId' });
+              }
+            } else {
+              const expectedTargetId = task.type === 'generateVolumes'
+                ? projectId
+                : task.type === 'generateChapterPlans'
+                  ? (typeof request.volumeId === 'string' && request.volumeId.trim() ? request.volumeId.trim() : projectId)
+                  : task.type === 'generateChapterPlan'
+                    ? (typeof request.planId === 'string' && request.planId.trim() ? request.planId.trim() : null)
+                    : ['generateChapterScenes', 'generateChapter', 'polishChapter', 'rewriteChapter', 'summarizeChapter'].includes(task.type)
+                      ? task.chapterId
+                      : task.sceneId;
+              if (source.targetId !== expectedTargetId) issues.push({ code: 'target_mismatch', id: task.id, field: 'sourceDraftId' });
+            }
           } catch (error) {
             if (!(error instanceof NotFoundException)) throw error;
             issues.push({ code: 'missing_reference', id: task.id, field: 'sourceDraftId' });

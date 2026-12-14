@@ -41,12 +41,13 @@ function fixture(text = raw) {
     if (value && typeof value === 'object' && !(value instanceof Date)) {
       if ('in' in value) return value.in.includes(row[key]);
       if ('not' in value) return row[key] !== value.not;
+      if ('gt' in value) return row[key] > value.gt;
       throw new Error(`Unsupported fixture predicate ${key}:${JSON.stringify(value)}`);
     }
     return value instanceof Date ? row[key]?.getTime() === value.getTime() : row[key] === value;
   });
   const prisma: Row = {};
-  for (const table of ['project', 'chapter', 'scene', 'generationTask', 'generationTaskAttempt', 'generationEvent',
+  for (const table of ['project', 'chapter', 'scene', 'scenePlan', 'sceneVersion', 'generationTask', 'generationTaskAttempt', 'generationEvent',
     'contextSnapshot', 'generatedDraft', 'promptTemplate', 'promptVersion', 'promptRender']) {
     const rows: Row[] = tables[table] = [];
     const find = ({ where = {}, orderBy, take }: Row) => {
@@ -437,6 +438,84 @@ test('MEM4.2 automatic trigger skips same version chapter proposals but not an u
   await f.service.triggerIfIdle('p', 'c');
   assert.equal(f.tables.generationTask.length, 2);
   await f.finish(f.tables.generationTask[1].id);
+});
+
+test('MEM4.2 repair audit accepts optional scene chapter proposals and rejects forged proposal categories or chapter scope', async t => {
+  const f = fixture(); t.after(() => f.bus.onModuleDestroy());
+  const draft = await f.service.extract('p', { chapterId: 'c', sceneId: 's' }) as Row;
+  assert.deepEqual(await f.trace.auditReferences('p'), []);
+  const persisted = f.tables.generatedDraft.find(row => row.id === draft.id)!;
+  for (const change of [
+    { targetId: 's' }, { targetId: 'other' }, { targetId: null },
+    { targetType: 'scene_version' }, { draftType: 'generateScene' },
+  ]) {
+    const original = structuredClone(persisted); Object.assign(persisted, change);
+    assert.ok((await f.trace.auditReferences('p')).some(row => row.code === 'target_mismatch' && row.id === draft.id),
+      `forged proposal ${JSON.stringify(change)}`);
+    Object.assign(persisted, original);
+  }
+  const task = f.tables.generationTask[0];
+  for (const chapterId of [null, '', 'missing', 'foreign-chapter']) {
+    f.tables.chapter.push({ id: 'foreign-chapter', projectId: 'q', status: 'draft', deletedAt: null });
+    const original = task.chapterId; task.chapterId = chapterId;
+    persisted.targetId = chapterId;
+    assert.ok((await f.trace.auditReferences('p')).some(row => row.code === 'target_mismatch' && row.id === draft.id),
+      `invalid task chapter ${chapterId}`);
+    task.chapterId = original; persisted.targetId = original;
+  }
+  assert.deepEqual(await f.trace.auditReferences('p'), []);
+});
+
+test('MEM4.2 repair audit detects scene-ID proposal forgery without relying on a clean audit first', async t => {
+  const f = fixture(); t.after(() => f.bus.onModuleDestroy());
+  const draft = await f.service.extract('p', { chapterId: 'c', sceneId: 's' }) as Row;
+  f.tables.generatedDraft.find(row => row.id === draft.id)!.targetId = 's';
+  assert.ok((await f.trace.auditReferences('p')).some(row => row.code === 'target_mismatch' && row.id === draft.id));
+});
+
+for (const sceneId of [undefined, 's']) {
+  test(`MEM4.2 repair audit accepts ${sceneId ? 'scene' : 'chapter'} feedback source and rejects forged source categories`, async t => {
+    const f = fixture(); t.after(() => f.bus.onModuleDestroy());
+    const first = await f.service.extract('p', { chapterId: 'c', sceneId }) as Row;
+    const second = await f.service.extract('p', { chapterId: 'c', sceneId, sourceDraftId: first.id, feedback: '更简洁' }) as Row;
+    assert.equal(second.previousDraftId, first.id);
+    assert.deepEqual(await f.trace.auditReferences('p'), []);
+    const source = f.tables.generatedDraft.find(row => row.id === first.id)!;
+    for (const change of [{ targetId: 's' }, { targetId: 'other' }, { targetType: 'chapter_summary' }, { draftType: 'summarizeChapter' }]) {
+      const original = structuredClone(source); Object.assign(source, change);
+      assert.ok((await f.trace.auditReferences('p')).some(row => row.code === 'target_mismatch'
+        && row.id === second.sourceTaskId && row.field === 'sourceDraftId'), `forged source ${JSON.stringify(change)}`);
+      Object.assign(source, original);
+    }
+    const task = f.tables.generationTask.find(row => row.id === second.sourceTaskId)!;
+    for (const chapterId of [null, '', 'missing']) {
+      const original = task.chapterId, targetId = source.targetId;
+      task.chapterId = chapterId; source.targetId = chapterId;
+      assert.ok((await f.trace.auditReferences('p')).some(row => row.code === 'target_mismatch'
+        && row.id === task.id && row.field === 'sourceDraftId'), `invalid source chapter ${chapterId}`);
+      task.chapterId = original; source.targetId = targetId;
+    }
+    source.projectId = 'q';
+    assert.ok((await f.trace.auditReferences('p')).some(row => row.code === 'missing_reference'
+      && row.id === task.id && row.field === 'sourceDraftId'), 'foreign source preserves historical missing reference');
+    source.projectId = 'p';
+    assert.deepEqual(await f.trace.auditReferences('p'), []);
+  });
+}
+
+test('MEM4.2 repair audit preserves historical non-extraction scene target and missing project/attempt errors', async t => {
+  const f = fixture(); t.after(() => f.bus.onModuleDestroy());
+  const task = await f.prisma.generationTask.create({ data: { id: 'legacy-task', projectId: 'p', chapterId: 'c', sceneId: 's', type: 'generateScene', status: 'succeeded' } });
+  await f.prisma.generationTaskAttempt.create({ data: { id: 'legacy-attempt', projectId: 'p', taskId: task.id, status: 'succeeded' } });
+  const draft = await f.prisma.generatedDraft.create({ data: { id: 'legacy-draft', projectId: 'p',
+    targetType: 'scene_version', targetId: 's', draftType: 'generateScene', sourceTaskId: task.id, sourceAttemptId: 'legacy-attempt' } });
+  assert.deepEqual((await f.trace.auditReferences('p')).filter(row => row.code !== 'legacy_incomplete'), []);
+  draft.targetId = 'c';
+  assert.ok((await f.trace.auditReferences('p')).some(row => row.code === 'target_mismatch' && row.id === draft.id));
+  draft.targetId = 's'; task.projectId = 'q';
+  assert.ok((await f.trace.auditReferences('p')).some(row => row.code === 'project_mismatch' && row.id === draft.id && row.field === 'sourceTaskId'));
+  task.projectId = 'p'; draft.sourceAttemptId = 'missing';
+  assert.ok((await f.trace.auditReferences('p')).some(row => row.code === 'missing_reference' && row.id === draft.id && row.field === 'sourceAttemptId'));
 });
 
 if (process.env.MEM42_TEST_DATABASE_URL) test('MEM4.2 owned PostgreSQL proves real Context pipeline, multi-instance request locking and atomic supersession', { timeout: 30000 }, async t => {
