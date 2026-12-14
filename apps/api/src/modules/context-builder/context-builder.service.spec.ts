@@ -1352,6 +1352,70 @@ for (const sceneId of [undefined, 'scene-2']) {
   });
 }
 
+for (const sceneId of [undefined, 'scene-2']) {
+  for (const withBody of [false, true]) {
+    test(`MEM-4.1 repair ${sceneId ?? 'chapter'} latest nonempty confirmed summary with ${withBody ? 'active body' : 'no body'} preserves scope tie order refs and snapshot`, async () => {
+      const { prisma, data, calls } = createPrismaStub();
+      const parent = sceneId ? data.scenes[1] : data.chapters[1];
+      const versions = sceneId ? data.sceneVersions : data.chapterVersions;
+      const summaries = sceneId ? data.sceneSummaries : data.chapterSummaries;
+      summaries.length = 0;
+      const summary = { id: 'a-valid', projectId: 'project-1', chapterId: 'chapter-1',
+        ...(sceneId ? { sceneId } : {}), summary: ' \r\n确认摘要原文  ', canonStatus: 'confirmed',
+        deletedAt: null, createdAt: new Date('2026-01-01') };
+      summaries.push(
+        { ...summary, id: 'old-valid', createdAt: new Date('2025-01-01'), summary: '更旧有效摘要' },
+        summary,
+        { ...summary, id: 'z-valid', summary: ' \n同时间较大ID有效摘要  ' },
+        { ...summary, id: 'new-blank', summary: ' \r\n ', createdAt: new Date('2027-01-01') },
+        { ...summary, id: 'foreign', projectId: 'project-2', createdAt: new Date('2028-01-01') },
+        { ...summary, id: 'draft', canonStatus: 'draft', createdAt: new Date('2028-01-01') },
+        { ...summary, id: 'deleted', deletedAt: new Date(), createdAt: new Date('2028-01-01') },
+        { ...summary, id: 'wrong-chapter', chapterId: 'chapter-0', createdAt: new Date('2028-01-01') },
+        ...(sceneId ? [{ ...summary, id: 'wrong-scene', sceneId: 'scene-1', createdAt: new Date('2028-01-01') }] : []),
+      );
+      const version = { id: 'repair-active', projectId: 'project-1', chapterId: 'chapter-1',
+        ...(sceneId ? { sceneId } : {}), content: ' \r\n当前正文原字节  ', deletedAt: null };
+      versions.push(version);
+      parent.currentVersionId = withBody ? version.id : null;
+      const builder = new ContextBuilderService(prisma as any);
+      const dto = { purpose: 'extract_memory' as const, chapterId: 'chapter-1', sceneId,
+        userInput: ' \n作者输入  ', userGuidance: ' \r\n作者指令  ' };
+      const prefix = sceneId ? 'scene-summary' : 'chapter-summary';
+      const type = sceneId ? 'scene_summary' : 'chapter_summary';
+      const check = async (expected: AnyRecord | null) => {
+        const before = { ...calls };
+        const hot = await builder.preview('project-1', dto);
+        assert.equal((calls[`${prefix}.findMany`] ?? 0) - (before[`${prefix}.findMany`] ?? 0), 1);
+        assert.equal(calls[`${prefix}.findFirst`], undefined, 'extraction never lets the newest blank row hide a valid summary');
+        assert.equal(hot.payload.confirmedSummary?.id ?? null, expected?.id ?? null);
+        assert.equal(hot.payload.confirmedSummary?.summary ?? null, expected?.summary ?? null);
+        assert.equal(hot.payload.sourceVersionId, withBody ? version.id : null);
+        assert.equal(hot.payload.source.id, withBody ? version.id : expected!.id);
+        assert.equal(hot.payload.source.content, withBody ? version.content : expected!.summary);
+        assert.deepEqual(hot.sourceRefs.filter(ref => ref.type === type).map(ref => ref.id), expected ? [expected.id] : []);
+        assert.equal(hot.payload.userInput, dto.userInput);
+        assert.equal(hot.payload.userGuidance, dto.userGuidance);
+        assert.deepEqual(hot, await new ContextBuilderService(prisma as any).preview('project-1', dto));
+        const snapshot = await builder.createSnapshot('project-1', dto);
+        assert.deepEqual(snapshot.payload, hot.payload);
+        assert.deepEqual(snapshot.sourceRefs, hot.sourceRefs);
+        assert.equal(snapshot.tokenEstimate, hot.tokenEstimate);
+      };
+      const z = summaries.find(row => row.id === 'z-valid')!;
+      await check(z);
+      z.summary = ' \n ';
+      await check(summary);
+      summary.summary = ' 同ID有效摘要编辑 \r\n ';
+      await check(summary);
+      summaries.find(row => row.id === 'old-valid')!.summary = ' ';
+      summary.summary = ' \r\n ';
+      if (withBody) await check(null);
+      else await assert.rejects(() => builder.preview('project-1', dto), BadRequestException);
+    });
+  }
+}
+
 test('MEM-4.1 extraction has all seven confirmed typed directories without caps and exactly 60 actual memory refs ignoring writing exclusions', async () => {
   const { prisma, data, calls } = createPrismaStub();
   for (const [kind, entityType] of Object.entries(focusedTypes)) {

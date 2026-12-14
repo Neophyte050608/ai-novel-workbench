@@ -5,6 +5,10 @@ import type { Prisma } from '@prisma/client';
 import { parseMemoryExtractionOutput } from './memory-extraction-output';
 import { extractMemoryMessages, memoryPromptVersions, memoryUserTemplates } from '../prompts/memory.prompts';
 import { PromptsService } from '../prompts/prompts.service';
+import { projectProfilePromptVersions, projectProfileUserTemplates, createProfileMessages } from '../prompts/project-profile.prompts';
+import { planningPromptVersions, planningUserTemplates, volumesMessages } from '../prompts/planning.prompts';
+import { sceneWritingPromptVersions, sceneWritingUserTemplates, sceneVersionMessages } from '../prompts/scene-writing.prompts';
+import { storyEntityMessages, storyEntityPromptVersion } from '../prompts/story-entity.prompts';
 
 const entityTypes = ['character', 'location', 'faction', 'species', 'world_rule', 'ability', 'story_item'];
 const context = () => ({
@@ -168,5 +172,83 @@ test('MEM-4.1 immutable builtin memory prompt identity rejects contaminated save
     first[key] = 'contaminated';
     await assert.rejects(get(), /prompt changed without a version update/);
     first[key] = original;
+  }
+});
+
+function memoryIdentityFixture() {
+  const templates: Record<string, any>[] = [], versions: Record<string, any>[] = [];
+  const calls: Record<string, any>[] = [];
+  const upsert = (model: string, rows: Record<string, any>[]) => async (args: Record<string, any>) => {
+    calls.push({ model, ...structuredClone(args) });
+    let saved = rows.find(row => row.id === args.where.id);
+    if (!saved) {
+      saved = structuredClone(args.create);
+      rows.push(saved!);
+    }
+    return structuredClone(saved);
+  };
+  const client = { $queryRaw: async () => [],
+    promptTemplate: { upsert: upsert('template', templates) },
+    promptVersion: { upsert: upsert('version', versions) },
+  } as unknown as Prisma.TransactionClient;
+  const service = new PromptsService(client as any);
+  const get = (input = context()) => service.getMemoryVersion('extract_memory',
+    extractMemoryMessages(input)[0].content, memoryUserTemplates.extract_memory, client);
+  return { templates, versions, calls, client, service, get };
+}
+
+for (const [collection, key] of [['templates', 'name'], ['templates', 'domain'], ['templates', 'task'], ['versions', 'version']] as const) {
+  test(`MEM-4.1 repair memory prompt rejects persisted ${collection}.${key} pollution without healing`, async () => {
+    const f = memoryIdentityFixture();
+    await f.get();
+    f[collection][0][key] = 'polluted';
+    const before = structuredClone({ templates: f.templates, versions: f.versions });
+    await assert.rejects(f.get(), /prompt|version|template/i);
+    assert.deepEqual({ templates: f.templates, versions: f.versions }, before);
+    assert.ok(f.calls.every(call => Object.keys(call.update).length === 0));
+  });
+}
+
+test('MEM-4.1 repair memory identity and content are immutable while different user inputs reuse the version', async () => {
+  const f = memoryIdentityFixture();
+  const first = await f.get();
+  assert.deepEqual(f.templates[0], { id: 'builtin:memory:extract_memory', name: 'memory-extract', domain: 'novel', task: 'extractFacts' });
+  assert.equal(first.version, 'novel.extractMemory.v1.0.0');
+  assert.deepEqual(await f.get({ ...context(), chapterOrder: 7 }), first);
+  assert.equal(f.templates.length, 1);
+  assert.equal(f.versions.length, 1);
+  for (const key of ['systemPrompt', 'userPrompt', 'promptTemplateId']) {
+    const original = f.versions[0][key];
+    f.versions[0][key] = 'polluted';
+    const before = structuredClone(f.versions);
+    await assert.rejects(f.get(), /changed without a version update/);
+    assert.deepEqual(f.versions, before);
+    f.versions[0][key] = original;
+  }
+  assert.ok(f.calls.every(call => Object.keys(call.update).length === 0));
+});
+
+test('MEM-4.1 repair old prompt entry points retain their version and content checks without memory-only identity rules', async () => {
+  const f = memoryIdentityFixture();
+  const entries = [
+    { get: () => f.service.getProfileVersion('create', createProfileMessages({})[0].content, projectProfileUserTemplates.create, f.client),
+      version: projectProfilePromptVersions.create },
+    { get: () => f.service.getPlanningVersion('volumes', volumesMessages({})[0].content, planningUserTemplates.volumes, f.client),
+      version: planningPromptVersions.volumes },
+    { get: () => f.service.getSceneWritingVersion('scene_version', sceneVersionMessages({})[0].content, sceneWritingUserTemplates.scene_version, f.client),
+      version: sceneWritingPromptVersions.scene_version },
+    { get: () => f.service.getStoryEntityVersion(storyEntityMessages({ request: { kind: 'characters' } })[0].content, '{{storyEntityInput}}', f.client),
+      version: storyEntityPromptVersion },
+  ];
+  for (const entry of entries) {
+    const first = await entry.get();
+    assert.equal(first.version, entry.version);
+    const template = f.templates.find(row => row.id === first.promptTemplateId)!;
+    const saved = f.versions.find(row => row.id === first.id)!;
+    Object.assign(template, { name: 'legacy-name', domain: 'legacy-domain', task: 'legacy-task' });
+    saved.version = 'legacy-version';
+    assert.deepEqual(await entry.get(), saved, 'old identity behavior is unchanged');
+    saved.systemPrompt = 'polluted';
+    await assert.rejects(entry.get(), /changed without a version update/);
   }
 });

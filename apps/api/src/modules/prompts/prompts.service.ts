@@ -35,19 +35,24 @@ export class PromptsService {
     label: string,
     client: Prisma.TransactionClient,
     versionId = `builtin:${version}`,
+    verifyMemoryIdentity = false,
   ) {
     await lockPromptTemplate(client, templateId);
-    await client.promptTemplate.upsert({
+    const template = await client.promptTemplate.upsert({
       where: { id: templateId },
       create: { id: templateId, name, domain: 'novel', task },
       update: {},
     });
+    if (verifyMemoryIdentity && (template.name !== name || template.domain !== 'novel' || template.task !== task)) {
+      throw new Error(`${label} prompt template changed without a version update: ${version}`);
+    }
     const saved = await client.promptVersion.upsert({
       where: { id: versionId },
       create: { id: versionId, promptTemplateId: templateId, version, systemPrompt, userPrompt },
       update: {},
     });
-    if (saved.promptTemplateId !== templateId || saved.systemPrompt !== systemPrompt || saved.userPrompt !== userPrompt) {
+    if (saved.promptTemplateId !== templateId || saved.systemPrompt !== systemPrompt || saved.userPrompt !== userPrompt
+      || verifyMemoryIdentity && saved.version !== version) {
       throw new Error(`${label} prompt changed without a version update: ${version}`);
     }
     return saved;
@@ -135,6 +140,8 @@ export class PromptsService {
       userPrompt,
       'Memory extraction',
       client,
+      undefined,
+      true,
     );
   }
 }

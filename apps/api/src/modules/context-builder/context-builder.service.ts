@@ -1153,16 +1153,23 @@ export class ContextBuilderService {
       throw new NotFoundException(`Scene ${scene.id} not found in project ${project.id}`);
     }
     if (scene && scene.chapterId !== chapter.id) throw new BadRequestException('scene does not belong to the supplied chapterId');
-    const [version, summary] = await Promise.all([
+    const [version, summaries] = await Promise.all([
       scene ? this.scenes.findCurrentVersionForContext(project.id, scene)
         : this.chapters.findCurrentVersionForContext(project.id, chapter),
-      scene ? this.scenes.findConfirmedSummary(project.id, chapter.id, scene.id)
-        : this.chapters.findConfirmedSummary(project.id, chapter.id),
+      scene ? this.scenes.listSummaries(project.id, scene.id)
+        : this.chapters.listSummaries(project.id, chapter.id),
     ]);
     const hasText = (record: AnyRecord | null, field: string) =>
       typeof record?.[field] === 'string' && record[field].trim().length > 0;
     const currentVersion = hasText(version, 'content') ? version : null;
-    const confirmedSummary = hasText(summary, 'summary') ? summary : null;
+    // Extraction needs the latest usable confirmed summary, including when
+    // persisted blank rows are newer. Read only this target through its owner;
+    // keep the writing-purpose summary selection unchanged.
+    const confirmedSummary = summaries.filter(row => row.projectId === project.id
+      && row.chapterId === chapter.id && (!scene || 'sceneId' in row && row.sceneId === scene.id)
+      && row.deletedAt === null && row.canonStatus === 'confirmed' && hasText(row, 'summary'))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))[0] ?? null;
     if (!currentVersion && !confirmedSummary) {
       throw new BadRequestException('目标章/场尚无非空激活正文或确认摘要，无法提炼记忆');
     }
