@@ -94,12 +94,13 @@ test('parsed scene beat draft stays pending until real apply creates a separate 
   await service.applyDraft('p', selected.id, { activate: true });
   assert.equal(state.scene.currentPlanId, state.plans[2].id);
   const scenes = new ScenesService(prisma);
-  const owner = { listForContext: async () => [], listSelectedForContext: async () => [], listNameDirectoryForContext: async () => [] };
+  const owner = { listForContext: async () => [], listSelectedForContext: async () => [], listNameDirectoryForContext: async () => [],
+    listLatestStatesAsOfChapterForContext: async () => [] };
   const chapters = { verifyProjectForChapterContext: async () => ({ ...state.project }),
     getChapter: async () => state.chapter, listPreviousConfirmedSummaries: async () => [],
     listCurrentVersionsForContext: async () => new Map() };
   const context = new ContextBuilderService(prisma, {} as any,
-    { findChapterPlanForContext: async () => null } as any, chapters as any, scenes, service,
+    { findChapterPlanForContext: async () => null, listEarlierVolumeSummariesForContext: async () => [] } as any, chapters as any, scenes, service,
     owner as any, owner as any, owner as any, owner as any, owner as any, owner as any, owner as any, owner as any,
     { listConfirmedForContextByEntities: async () => [] } as any);
   let input: any;
