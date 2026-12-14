@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import * as writing from '@ai-novel/shared-types';
 import type { SceneProfile } from '@ai-novel/shared-types';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { ScenesService } from './scenes.service';
 
 type AnyRecord = Record<string, any>;
@@ -492,3 +493,63 @@ async function testChapterBatchReadsRespectClientAndFilters() {
 }
 
 test('scene writes, profile readiness and derived canon preserve behavior', run);
+
+test('scene plans normalize beats on create, merge beat patches and preserve explicit clearing semantics', async () => {
+  const { prisma } = createPrismaStub();
+  const service = new ScenesService(prisma as any);
+  const scene = await service.createScene('project-1', 'chapter-1', { title: '开场' });
+  const raw = [{ summary: '  开门  ', orderIndex: 7, emotionShift: ' 疑虑 ', wordShare: 'short' }];
+  const plan = await service.createPlan('project-1', scene.id, {
+    goal: '找到货单', constraints: { beats: raw, authorNote: ['保留', { dialogue: '原话' }], pacing: 0 },
+  });
+  assert.deepEqual(plan.constraints, {
+    beats: [{ id: 'beat-1', orderIndex: 0, summary: '开门', emotionShift: '疑虑', wordShare: 'short' }],
+    authorNote: ['保留', { dialogue: '原话' }], pacing: 0,
+  });
+  await service.updatePlan('project-1', plan.id, { constraints: { beats: [{ summary: '核对' }] } });
+  assert.deepEqual(plan.constraints, {
+    beats: [{ id: 'beat-1', orderIndex: 0, summary: '核对' }],
+    authorNote: ['保留', { dialogue: '原话' }], pacing: 0,
+  });
+  await service.updatePlan('project-1', plan.id, { constraints: { beats: [] } });
+  assert.deepEqual(plan.constraints.beats, []);
+  assert.deepEqual(plan.constraints.authorNote, ['保留', { dialogue: '原话' }]);
+  const before = structuredClone(plan.constraints);
+  await service.updatePlan('project-1', plan.id, { title: '新标题' });
+  assert.deepEqual(plan.constraints, before);
+  await service.updatePlan('project-1', plan.id, { constraints: null } as any);
+  assert.equal(plan.constraints, Prisma.DbNull);
+  assert.deepEqual(raw, [{ summary: '  开门  ', orderIndex: 7, emotionShift: ' 疑虑 ', wordShare: 'short' }]);
+});
+
+test('scene plan beat errors are 400 before writes including generated plans and JSON operation shapes', async () => {
+  const { data, prisma } = createPrismaStub();
+  const service = new ScenesService(prisma as any);
+  const scene = await service.createScene('project-1', 'chapter-1', { title: '开场' });
+  const plan = await service.createPlan('project-1', scene.id, { constraints: { keep: '作者内容' } });
+  for (const beats of [null, {}, { set: [] }, [null], [{ summary: ' ' }],
+    [{ summary: '字'.repeat(201) }], [{ summary: '拍', wordShare: null }],
+    Array.from({ length: 13 }, () => ({ summary: '拍' }))]) {
+    const dto: any = { constraints: { beats, keep: '替换' } };
+    for (const action of [
+      () => service.createPlan('project-1', scene.id, dto),
+      () => service.updatePlan('project-1', plan.id, dto),
+      () => service.withClient(prisma).createGeneratedPlan('project-1', scene.id, dto, 'd'),
+    ]) await assert.rejects(action, (error: any) => error instanceof BadRequestException && error.getStatus() === 400);
+    assert.equal(data.scenePlans.length, 1);
+    assert.deepEqual(plan.constraints, { keep: '作者内容' });
+  }
+  const generated = await service.withClient(prisma).createGeneratedPlan('project-1', scene.id,
+    { constraints: { beats: [{ summary: '抉择' }], keep: '其他键' } }, 'd');
+  assert.equal(generated.sourceType, 'generated_draft');
+  assert.equal(generated.sourceId, 'd');
+  assert.equal(generated.canonStatus, 'draft');
+  assert.deepEqual(generated.constraints, { beats: [{ id: 'beat-1', orderIndex: 0, summary: '抉择' }], keep: '其他键' });
+  await assert.rejects(() => service.updatePlan('project-1', generated.id, { sourceId: 'other' }), /immutable/);
+  assert.throws(() => service.createGeneratedPlan('project-1', scene.id, {}, 'd'), /transaction/);
+  await assert.rejects(() => service.createPlan('project-1', scene.id, { sourceType: 'generated_draft', sourceId: 'd' }), /provenance/);
+  for (const constraints of [{ set: { beats: [{ summary: ' ' }] } }, { set: { beats: [] }, author: '内容' }]) {
+    await assert.rejects(() => service.updatePlan('project-1', plan.id, { constraints }), /constraints/);
+    assert.deepEqual(plan.constraints, { keep: '作者内容' });
+  }
+});

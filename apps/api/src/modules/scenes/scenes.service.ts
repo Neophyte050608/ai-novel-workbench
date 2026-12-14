@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type Scene, type ScenePlan, type SceneVersion, type SceneSummary, type SceneHandoff } from '@prisma/client';
-import { isDerivedRecordStale } from '@ai-novel/shared-types';
+import { isDerivedRecordStale, normalizeSceneBeats, validateSceneBeats } from '@ai-novel/shared-types';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateSceneDto } from './dto/create-scene.dto';
 import { UpdateSceneDto } from './dto/update-scene.dto';
@@ -463,6 +463,13 @@ export class ScenesService {
     )) throw new BadRequestException('generated plan provenance is immutable');
     await this.ensureChapterPlanBoundary(projectId, plan.chapterId, dto.chapterPlanId ?? undefined);
     const data = this.normalizePlanData(dto);
+    if (this.hasPlanBeats(dto.constraints)) {
+      const current = plan.constraints;
+      data.constraints = {
+        ...(current && typeof current === 'object' && !Array.isArray(current) ? current : {}),
+        ...(data.constraints as Record<string, unknown>),
+      };
+    }
     assertWritableData(data);
     return this.prisma.scenePlan.update({ where: { id: planId }, data });
   }
@@ -929,6 +936,14 @@ export class ScenesService {
     if (requireBody) assertNonEmptyBody(dto);
     assertNonNegativeInteger(dto?.orderIndex, 'orderIndex');
     assertStringField(dto?.chapterPlanId, 'chapterPlanId');
+    if (dto?.constraints && typeof dto.constraints === 'object'
+      && Object.prototype.hasOwnProperty.call(dto.constraints, 'set')) {
+      throw new BadRequestException('constraints must contain JSON values, not a set operation');
+    }
+    if (this.hasPlanBeats(dto?.constraints)) {
+      const issues = validateSceneBeats(dto.constraints.beats);
+      if (issues.length) throw new BadRequestException(issues.join('; '));
+    }
   }
 
   private validateVersionBody(dto: CreateSceneVersionDto | UpdateSceneVersionDto, requireBody: boolean) {
@@ -964,6 +979,12 @@ export class ScenesService {
   }
 
   private normalizePlanData(data: PlanData) {
+    if (this.hasPlanBeats(data.constraints)) {
+      data = { ...data, constraints: {
+        ...data.constraints,
+        beats: normalizeSceneBeats(data.constraints.beats).map((beat) => ({ ...beat })),
+      } };
+    }
     return normalizeNullableJsonFields(
       pickAllowedFields(
         data,
@@ -1000,6 +1021,11 @@ export class ScenesService {
       ),
       'scenePlan',
     );
+  }
+
+  private hasPlanBeats(value: unknown): value is Record<string, Prisma.InputJsonValue> {
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+      && Object.prototype.hasOwnProperty.call(value, 'beats');
   }
 
   private normalizeVersionData(data: VersionData) {

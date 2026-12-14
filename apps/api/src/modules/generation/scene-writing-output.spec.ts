@@ -102,11 +102,11 @@ test('structured writing tasks still require JSON', () => {
   }
 });
 
-test('only prose prompt versions change and their fixed systems keep all dynamic context in user messages', () => {
+test('scene plan and scene prose versions advance for beats while chapter prose and other versions stay fixed', () => {
   assert.deepEqual(sceneWritingPromptVersions, {
     chapter_scenes: 'novel.generateChapterScenes.v1.0.0',
-    scene_plan: 'novel.generateScenePlan.v1.0.0',
-    scene_version: 'novel.generateSceneVersion.v1.1.0',
+    scene_plan: 'novel.generateScenePlan.v1.1.0',
+    scene_version: 'novel.generateSceneVersion.v1.2.0',
     scene_recap: 'novel.summarizeScene.v1.0.0',
     chapter_version: 'novel.generateChapterVersion.v1.1.0',
     chapter_summary: 'novel.summarizeChapter.v1.0.0',
@@ -129,6 +129,57 @@ test('only prose prompt versions change and their fixed systems keep all dynamic
   }
   for (const messages of [chapterScenesMessages, scenePlanMessages, sceneRecapMessages, chapterSummaryMessages]) {
     assert.match(messages({})[0].content, /只输出一个 JSON 对象/);
+  }
+});
+
+test('scene beat prompt systems stay fixed and ordered author beats appear only in the user brief', () => {
+  const context = { scenePlan: { goal: '查账', constraints: { beats: [
+    { id: 'a', orderIndex: 0, summary: '独有开门动作 $&', emotionShift: '独有惊疑', wordShare: 'short' },
+    { id: 'b', orderIndex: 1, summary: '独有追问动作', wordShare: 'long' },
+  ] } } };
+  for (const messages of [scenePlanMessages, sceneVersionMessages]) {
+    const [system, user] = messages(context);
+    assert.equal(system.content, messages({})[0].content);
+    assert.doesNotMatch(system.content, /独有/);
+    assert.match(user.content, /【本场目标与节拍】/);
+    assert.ok(user.content.includes('独有开门动作 $&'));
+    assert.ok(user.content.indexOf('独有开门动作') < user.content.indexOf('独有追问动作'));
+    assert.match(user.content, /独有惊疑/);
+    assert.match(user.content, /short/);
+    assert.match(user.content, /long/);
+  }
+  assert.match(scenePlanMessages({})[0].content, /4[–-]8/);
+  assert.match(scenePlanMessages({})[0].content, /最多 12/);
+  assert.match(scenePlanMessages({})[0].content, /"beats".*"summary".*"emotionShift".*"wordShare"/);
+  assert.match(sceneVersionMessages({})[0].content, /按拍/);
+  assert.match(sceneVersionMessages({})[0].content, /不跳拍/);
+  assert.match(sceneVersionMessages({})[0].content, /不剧透/);
+});
+
+test('scene plan parser preserves metadata and optional beats without inventing empty constraints', () => {
+  const context = { request: { userGuidance: '保留反馈 $&' } };
+  const raw = { title: ' 雨夜 ', goal: ' 查账 ', conflict: '守卫', beats: [
+    { summary: '  开门  ', emotionShift: ' 惊疑 ', wordShare: 'short', orderIndex: 9 },
+    { summary: '追问', emotionShift: null, wordShare: 'long' },
+  ] };
+  const parsed = parseScenePlanOutput(JSON.stringify(raw), context);
+  assert.deepEqual(parsed.payload.constraints, { beats: [
+    { id: 'beat-1', orderIndex: 0, summary: '开门', emotionShift: '惊疑', wordShare: 'short' },
+    { id: 'beat-2', orderIndex: 1, summary: '追问', emotionShift: null, wordShare: 'long' },
+  ] });
+  assert.equal(parsed.payload.goal, '查账');
+  assert.equal(parsed.payload.conflict, '守卫');
+  assert.equal(parsed.payload.choice, null);
+  assert.equal(parsed.textPreview, '雨夜 · 查账');
+  assert.deepEqual(parsed.metadata, { intent: 'scene_plan', schemaVersion: 1, instruction: '保留反馈 $&' });
+  assert.equal('constraints' in parseScenePlanOutput('{"goal":"查账"}', {}).payload, false);
+  assert.deepEqual(parseScenePlanOutput('{"goal":"查账","beats":[]}', {}).payload.constraints, { beats: [] });
+  assert.equal((parseScenePlanOutput(JSON.stringify({ goal: '查账',
+    beats: Array.from({ length: 12 }, () => ({ summary: '字'.repeat(200) })) }), {}).payload.constraints as any).beats.length, 12);
+  for (const beats of [null, {}, '拍', [null], [{}], [{ summary: ' ' }], [{ summary: false }],
+    [{ summary: '字'.repeat(201) }], [{ summary: '拍', wordShare: 'huge' }],
+    [{ summary: '拍', emotionShift: {} }], Array.from({ length: 13 }, () => ({ summary: '拍' }))]) {
+    assert.throws(() => parseScenePlanOutput(JSON.stringify({ goal: '查账', beats }), {}), BadRequestException);
   }
 });
 

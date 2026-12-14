@@ -7,8 +7,8 @@
 | 模板 ID | 版本号 | 任务 | 输出契约 |
 | --- | --- | --- | --- |
 | `builtin:scene-writing:chapter_scenes` | `novel.generateChapterScenes.v1.0.0` | 章节拆解多场景与初始计划 | `{"scenes":[{title, goal, storyTimeLabel, povCharacterId, povCharacterName, primaryLocationId, primaryLocationName, outline, conflict, choice, consequence, readerPromise, readerPayoff, nextHook}]}` |
-| `builtin:scene-writing:scene_plan` | `novel.generateScenePlan.v1.0.0` | 单场场景计划生成/细化 | `{title, goal, outline, conflict, choice, consequence, readerPromise, readerPayoff, nextHook}` |
-| `builtin:scene-writing:scene_version` | `novel.generateSceneVersion.v1.1.0` | 单场正文起草 / 润色 / 定向改写 | 纯正文 + `<<<CHANGE_SUMMARY>>>` + 一句话版本说明 |
+| `builtin:scene-writing:scene_plan` | `novel.generateScenePlan.v1.1.0` | 单场场景计划生成/细化 | `{title, goal, outline, conflict, choice, consequence, readerPromise, readerPayoff, nextHook, beats?: [{summary, emotionShift?, wordShare?}]}` |
+| `builtin:scene-writing:scene_version` | `novel.generateSceneVersion.v1.2.0` | 单场正文起草 / 润色 / 定向改写 | 按场景节拍展开的纯正文 + `<<<CHANGE_SUMMARY>>>` + 一句话版本说明 |
 | `builtin:scene-writing:scene_recap` | `novel.summarizeScene.v1.0.0` | 完稿后提炼场景摘要与交接草案 | `{summary?: {summary, keyEvents, characterChanges, locationChanges, factionChanges, worldRuleChanges, newFacts, readerVisibleInfo}, handoff?: {readerKnows, actualChanges, openQuestions, promisesOpened, promisesClosed, nextSceneMust, riskNotes}}` |
 | `builtin:scene-writing:chapter_version` | `novel.generateChapterVersion.v1.1.0` | 章节正文过渡衔接 / 润色 / 定向改写 / 按章纲起草 | 纯正文 + `<<<CHANGE_SUMMARY>>>` + 一句话版本说明 |
 | `builtin:scene-writing:chapter_summary` | `novel.summarizeChapter.v1.0.0` | 基于当前章节正文与已确认场景摘要提炼章节摘要草案 | `{summary, keyEvents, characterChanges, newFacts}` |
@@ -33,7 +33,7 @@
 
 ## 叙事简报输入
 
-六个写作入口的 user 占位符运行期值由 `formatWritingContextBrief(context)` 渲染，取代原始 JSON。`ContextSnapshot.payload` 仍保存完整结构化 JSON；本变更只改变发给模型的 user 文本。system、userTemplate 常量及版本身份全部保持，正文仍使用现有 `v1.1.0` 纯正文协议，其余结构化输出仍为 JSON。
+六个写作入口的 user 占位符运行期值由 `formatWritingContextBrief(context)` 渲染，取代原始 JSON。`ContextSnapshot.payload` 仍保存完整结构化 JSON；简报只改变发给模型的 user 文本。Q1-2 保持 system、userTemplate 常量及版本身份；Q4-1 升级场景计划至 `v1.1.0`、场景正文至 `v1.2.0`，章节正文仍为 `v1.1.0`，纯正文协议与其余结构化 JSON 协议保持。
 
 简报按以下顺序输出有内容的节，空节、null、undefined、空数组不输出；有意义的 false 和 0 保留：
 
@@ -51,7 +51,26 @@
 
 Q4 选区（beforeContext/selectedText/afterContext/mode，以及基准版本与偏移）和 M3 continuity/memory 目前仅有渲染兼容 fixture；本任务不实现其业务、召回、保密判断或锚点校验。
 
+## 场景节拍合同
+
+`scene_plan` 推荐返回 4–8 拍的 `beats`，技术上限为 12 拍。每拍 `summary` 必须是 trim 后非空的字符串且不超过 200 个 Unicode 字符；`emotionShift` 可省略或为字符串/null，`wordShare` 可省略或为 `short | medium | long`。示例：
+
+```json
+{"goal":"核对货单","outline":"潜入、追问、撤退","beats":[{"summary":"推开货栈侧门","emotionShift":"警惕→犹疑","wordShare":"short"},{"summary":"对照编号并追问守卫","emotionShift":"犹疑→决断","wordShare":"long"}]}
+```
+
+解析器只在模型返回 `beats` 时校验并放入待审载荷 `constraints.beats`，缺省不新造空约束。存储时按数组顺序赋连续的 0-based `orderIndex`，保留首次有效 ID，缺失/重复 ID 补为不冲突的 `beat-N`（必要时追加数字后缀）；不会修改原输入。显式非法 shape、summary、emotionShift 或 wordShare 返回 400。
+
+作者创建、更新和审阅应用计划共用同一校验：beats PATCH 保留原 constraints 的其他键，`beats: []` 清除节拍，`constraints: null` 清空整个约束，省略 constraints 不修改。应用草稿事务创建独立 `ScenePlan` 并保留来源，不覆盖作者原计划或正文；新计划仍是 draft，只有显式 `activate: true` 才切换当前计划。
+
+`scene_version` 的固定 system 要求有 beats 时按输入顺序推进动作与情绪，参考篇幅权重，不跳拍、不剧透下场。动态节拍仍通过已接受的叙事简报放在 user；system 和 userTemplate 不包含项目数据。此交付不包含前端节拍编辑条或 Q4-3 选区业务。
+
 ## 变更记录
+
+- 场景节拍（2026-12-14，Q4-1）：
+  - `generateScenePlan` 升至 `v1.1.0`，固定 JSON 推荐 beats；解析、保存与审阅应用共用纯 shared 合同。
+  - `generateSceneVersion` 升至 `v1.2.0`，追加按拍执笔规则；`generateChapterVersion` 保持 `v1.1.0`，其余版本不变。
+  - 计划其余字段、元数据、反馈、生成来源与纯正文标记协议保持，独立提交待审，尚未主集成或部署。
 
 - 叙事简报输入（2026-12-14，Q1-2）：
   - 六个 user 位置改用中文简报，覆盖真实 ContextBuilder 的场景、整章及摘要载荷。

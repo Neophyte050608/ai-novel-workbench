@@ -1,4 +1,62 @@
 import type { CanonStatus, OptionalText, RecordDates, SourceRecord, SubResourceBase } from './common';
+export type SceneBeatWordShare = 'short' | 'medium' | 'long';
+export type SceneBeat = {
+  id: string;
+  orderIndex: number;
+  summary: string;
+  emotionShift?: string | null;
+  wordShare?: SceneBeatWordShare;
+};
+
+/** Explicit malformed beats are errors; callers omit undefined fields themselves. */
+export function validateSceneBeats(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return ['beats must be an array'];
+  const issues: string[] = [];
+  if (raw.length > 12) issues.push('beats must contain at most 12 entries');
+  for (const [index, beat] of raw.entries()) {
+    if (!beat || typeof beat !== 'object' || Array.isArray(beat)) {
+      issues.push(`beats[${index}] must be an object`);
+      continue;
+    }
+    const entry = beat as Record<string, unknown>;
+    if (typeof entry.summary !== 'string' || !entry.summary.trim()) {
+      issues.push(`beats[${index}].summary must be a non-empty string`);
+    } else if (Array.from(entry.summary.trim()).length > 200) {
+      issues.push(`beats[${index}].summary must contain at most 200 characters`);
+    }
+    if (entry.emotionShift !== undefined && entry.emotionShift !== null && typeof entry.emotionShift !== 'string') {
+      issues.push(`beats[${index}].emotionShift must be a string or null`);
+    }
+    if (entry.wordShare !== undefined && !['short', 'medium', 'long'].includes(entry.wordShare as string)) {
+      issues.push(`beats[${index}].wordShare must be short, medium or long`);
+    }
+  }
+  return issues;
+}
+
+/** Array order wins; reserve supplied IDs before allocating unique replacements. */
+export function normalizeSceneBeats(raw: unknown): SceneBeat[] {
+  const issues = validateSceneBeats(raw);
+  if (issues.length) throw new TypeError(issues.join('; '));
+  const entries = raw as Array<Partial<SceneBeat>>;
+  const ids = entries.map((entry) => typeof entry.id === 'string' ? entry.id.trim() : '');
+  const reserved = new Set(ids.filter(Boolean)), used = new Set<string>();
+  return entries.map((entry, orderIndex) => {
+    let id = ids[orderIndex];
+    if (!id || used.has(id)) {
+      const base = `beat-${orderIndex + 1}`;
+      id = base;
+      for (let suffix = 2; reserved.has(id) || used.has(id); suffix++) id = `${base}-${suffix}`;
+    }
+    used.add(id);
+    return {
+      id, orderIndex, summary: entry.summary!.trim(),
+      ...(entry.emotionShift !== undefined ? { emotionShift: entry.emotionShift?.trim() ?? null } : {}),
+      ...(entry.wordShare !== undefined ? { wordShare: entry.wordShare } : {}),
+    };
+  });
+}
+
 /** Nonblank version identity takes precedence over safe legacy timestamp fallback. */
 export function isDerivedRecordStale(
   record: { versionId?: string | null; updatedAt?: string | Date | null } | null | undefined,

@@ -38,6 +38,72 @@ const craftKeys = ['none', 'restrained_cold', 'delicate_sketch', 'fast_webnovel'
 const craftDefault = { antiAiClicheEnabled: true, styleExemplars: [], forbiddenPhrases: [], stylePreset: 'none' };
 const exemplar = (excerpt = '雨落在门槛上。') => ({ id: 'sample', title: '雨夜', excerpt });
 
+test('scene beats pure helpers expose CJS and native ESM named exports and public types', async () => {
+  const cjs = require('../dist/index.js');
+  const esm = await import('../dist/index.js');
+  for (const name of ['normalizeSceneBeats', 'validateSceneBeats']) {
+    assert.equal(typeof cjs[name], 'function');
+    assert.equal(esm[name], cjs[name]);
+  }
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e',
+    "import { normalizeSceneBeats, validateSceneBeats } from '@ai-novel/shared-types'; if (normalizeSceneBeats([{summary:' 一 '}])[0].id !== 'beat-1' || validateSceneBeats([]).length) process.exit(1);",
+  ], { cwd: new URL('../../../apps/web/', import.meta.url), encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  compileFixture(new URL('scene-beat-types.ts', import.meta.url).pathname, `
+    import { normalizeSceneBeats, validateSceneBeats } from '../src';
+    import type { SceneBeat, SceneBeatWordShare } from '../src';
+    const shares: SceneBeatWordShare[] = ['short', 'medium', 'long'];
+    const beats: SceneBeat[] = normalizeSceneBeats([]);
+    const issues: string[] = validateSceneBeats([]);
+    const beat: SceneBeat = {id: 'a', orderIndex: 0, summary: '入场', emotionShift: null};
+    // @ts-expect-error Unsupported weight.
+    const bad: SceneBeatWordShare = 'huge';
+    // @ts-expect-error Summary is required.
+    const missing: SceneBeat = {id: 'a', orderIndex: 0};
+    void [shares, beats, issues, beat, bad, missing];
+  `);
+});
+
+test('scene beats normalize ordered fresh entries with unique stable or generated IDs', () => {
+  const { normalizeSceneBeats: normalize, validateSceneBeats: validate } = require('../dist/index.js');
+  const raw = [
+    { summary: '  开门  ', orderIndex: 99, emotionShift: ' 警惕→犹疑 ', wordShare: 'short' },
+    { id: ' beat-1 ', summary: '查看货单', orderIndex: -3, emotionShift: null },
+    { id: 'same', summary: '追问', wordShare: 'medium' },
+    { id: 'same', summary: '退让', wordShare: 'long' },
+    { id: '', summary: '收尾' },
+  ];
+  const before = structuredClone(raw);
+  assert.deepEqual(validate(raw), []);
+  const beats = normalize(raw);
+  assert.deepEqual(beats.map((beat) => beat.orderIndex), [0, 1, 2, 3, 4]);
+  assert.deepEqual(beats.map((beat) => beat.id), ['beat-1-2', 'beat-1', 'same', 'beat-4', 'beat-5']);
+  assert.equal(beats[0].summary, '开门');
+  assert.equal(beats[0].emotionShift, '警惕→犹疑');
+  assert.equal(beats[1].emotionShift, null);
+  assert.equal('emotionShift' in beats[2], false);
+  assert.equal('wordShare' in beats[1], false);
+  assert.deepEqual(raw, before);
+  beats[0].summary = 'changed';
+  assert.deepEqual(normalize(raw)[0].summary, '开门');
+  assert.deepEqual(normalize([]), []);
+});
+
+test('scene beats accept 12 entries and 200 Unicode characters and reject explicit malformed values', () => {
+  const { normalizeSceneBeats: normalize, validateSceneBeats: validate } = require('../dist/index.js');
+  const twelve = Array.from({ length: 12 }, () => ({ summary: ` ${'𠮷'.repeat(200)} ` }));
+  assert.deepEqual(validate(twelve), []);
+  assert.equal(normalize(twelve).length, 12);
+  for (const raw of [undefined, null, {}, 'beats', 1, false, Array(1), [null], [[]], ['拍'],
+    [{}], [{ summary: '' }], [{ summary: ' \n ' }], [{ summary: 1 }],
+    [{ summary: '字'.repeat(201) }], [...twelve, { summary: '十三拍' }],
+    ...[null, 1, false, {}, [], '', 'heavy'].map((wordShare) => [{ summary: '拍', wordShare }]),
+    ...[1, false, {}, []].map((emotionShift) => [{ summary: '拍', emotionShift }])]) {
+    assert.ok(validate(raw).length, JSON.stringify(raw));
+    assert.throws(() => normalize(raw), TypeError);
+  }
+});
+
 test('writing craft CJS and native ESM named exports expose the fixed presets and pure helpers', async () => {
   const shared = require('../dist/index.js');
   const esm = await import('../dist/index.js');
@@ -305,10 +371,10 @@ test('one novel memory migration creates the ledger and removes only the legacy 
 });
 
 function assertSharedCore(sources) {
-  // Q3-1 adds its own allowance and five index lines; legacy module budgets stay fixed.
+  // Q4-1 authorizes +60 writing lines, +5 index lines and +70 aggregate lines.
   const limits = {
-    common: 50, generation: 80, drafts: 160, writing: 160, entities: 180,
-    'story-preparation': 250, 'writing-craft': 180, index: 85,
+    common: 50, generation: 80, drafts: 160, writing: 220, entities: 180,
+    'story-preparation': 250, 'writing-craft': 180, index: 90,
   };
   let total = 0;
   for (const name of Object.keys(limits)) {
@@ -319,7 +385,7 @@ function assertSharedCore(sources) {
     assert.doesNotMatch(text, /from ['"](?:@prisma\/client|@nestjs\/[^'"]+|react)['"]/);
     assert.doesNotMatch(text, /export\s+\*|as unknown as|@ts-ignore/);
   }
-  assert.ok(total <= 1070, `shared core total: ${total}`);
+  assert.ok(total <= 1140, `shared core total: ${total}`);
 }
 
 function readSharedCore() {
@@ -333,17 +399,18 @@ test('shared core stays pure and within the specified source budgets', () => {
   assertSharedCore(readSharedCore());
 });
 
-test('fixed shared budgets reject frozen 181-line, 86-line and 1071-total fixtures', () => {
+test('fixed shared budgets reject frozen 181-line, 221-line, 91-line and 1141-total fixtures', () => {
   const frozenLines = (count) => '// frozen budget fixture\n'.repeat(count - 1);
   const sources = readSharedCore();
   assert.throws(() => assertSharedCore({ ...sources, 'writing-craft': frozenLines(181) }), /writing-craft: 181 > 180/);
-  assert.throws(() => assertSharedCore({ ...sources, index: frozenLines(86) }), /index: 86 > 85/);
+  assert.throws(() => assertSharedCore({ ...sources, writing: frozenLines(221) }), /writing: 221 > 220/);
+  assert.throws(() => assertSharedCore({ ...sources, index: frozenLines(91) }), /index: 91 > 90/);
   // Every file is within its fixed capacity; only the fixed aggregate limit is exceeded.
   const totalFixture = Object.fromEntries(Object.entries({
-    common: 50, generation: 80, drafts: 160, writing: 160, entities: 156,
-    'story-preparation': 200, 'writing-craft': 180, index: 85,
+    common: 50, generation: 80, drafts: 160, writing: 220, entities: 161,
+    'story-preparation': 200, 'writing-craft': 180, index: 90,
   }).map(([name, count]) => [name, frozenLines(count)]));
-  assert.throws(() => assertSharedCore(totalFixture), /shared core total: 1071/);
+  assert.throws(() => assertSharedCore(totalFixture), /shared core total: 1141/);
 });
 
 // Literal expectations from the approved asset contract, independent of the registry.

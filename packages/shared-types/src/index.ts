@@ -20,7 +20,7 @@ export {
   characterRelationshipCategory,
 } from './story-preparation';
 export { GENERATION_TASK_TYPES } from './generation';
-export { isDerivedRecordStale } from './writing';
+export { isDerivedRecordStale, normalizeSceneBeats, validateSceneBeats } from './writing';
 export { WRITING_STYLE_PRESET_KEYS, WRITING_STYLE_PRESETS, DEFAULT_WRITING_CRAFT_CONFIG,
   normalizeWritingCraftConfig, validateWritingCraftConfig } from './writing-craft';
 export type { WritingStylePresetKey, WritingStyleExemplar, WritingCraftConfig } from './writing-craft';
@@ -35,6 +35,7 @@ export type {
   GenerationInput, SourceGenerationInput, GenerationContextPreview,
 } from './generation';
 export type {
+  SceneBeatWordShare, SceneBeat,
   VolumeLite, Volume, VolumeInput, ChapterPlan, ChapterPlanInput, Chapter, ChapterInput,
   ChapterProgressSceneItem, ChapterProgressItem, ChapterVersion, ChapterVersionInput,
   ChapterSummary, ChapterSummaryInput, ChapterProfile, AssembleChapterInput,

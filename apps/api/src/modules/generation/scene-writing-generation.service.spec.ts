@@ -514,7 +514,7 @@ for (const target of ['scene_version', 'chapter_version'] as const) {
         assert.equal(draft.outputIndex, 0);
         assert.deepEqual(attempt.outputPayload.payload, draft.payload);
         assert.equal(f.tables.promptVersion[0].version, target === 'scene_version'
-          ? 'novel.generateSceneVersion.v1.1.0' : 'novel.generateChapterVersion.v1.1.0');
+          ? 'novel.generateSceneVersion.v1.2.0' : 'novel.generateChapterVersion.v1.1.0');
         assert.match(f.tables.promptRender[0].renderedSystem, /<<<CHANGE_SUMMARY>>>/);
         assert.equal(f.tables.promptRender[0].generationTaskId, taskId);
         assert.equal(f.tables.promptVersion[0].userPrompt, target === 'scene_version' ? '{{sceneVersionInput}}' : '{{chapterVersionInput}}');

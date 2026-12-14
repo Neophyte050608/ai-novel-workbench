@@ -2,8 +2,8 @@ import { formatWritingContextBrief } from './context-brief-formatter';
 
 export const sceneWritingPromptVersions = {
   chapter_scenes: 'novel.generateChapterScenes.v1.0.0',
-  scene_plan: 'novel.generateScenePlan.v1.0.0',
-  scene_version: 'novel.generateSceneVersion.v1.1.0',
+  scene_plan: 'novel.generateScenePlan.v1.1.0',
+  scene_version: 'novel.generateSceneVersion.v1.2.0',
   scene_recap: 'novel.summarizeScene.v1.0.0',
   chapter_version: 'novel.generateChapterVersion.v1.1.0',
   chapter_summary: 'novel.summarizeChapter.v1.0.0',
@@ -54,8 +54,9 @@ export function scenePlanMessages(context: Record<string, unknown>) {
         '如果当前场景已有 scenePlan，则在其基础上按作者要求细化、深化冲突与节奏，不凭空偏离本场定位。',
         '如果存在 adjustmentSource 与 request.feedback，请基于作者编辑后的草稿按反馈定向修改。',
         '带 candidate 标记的 selectedDrafts 仅作参考，不得当作已确认正史。',
+        '推荐用 beats 给出 4–8 拍有因果衔接的动作节拍（技术上限最多 12 拍），每拍 summary 必填且最多 200 字；emotionShift 可省略或填 null，wordShare 可省略或填 short、medium、long。',
         '只输出一个 JSON 对象，不要 Markdown 代码块、注释或额外解释。格式严格如下：',
-        '{"title":"计划标题","goal":"本场要达成的叙事目标","outline":"起承转合的细化节拍与推进步骤","conflict":"本场的核心阻力、对立或两难","choice":"视角人物或关键角色作出的主动选择","consequence":"本场结束后的不可逆变化或结果","readerPromise":"本场向读者建立的悬念/承诺","readerPayoff":"本场兑现的前文铺垫或情感回报","nextHook":"指向下一场或下一章的收尾钩子"}',
+        '{"title":"计划标题","goal":"本场要达成的叙事目标","outline":"起承转合的细化节拍与推进步骤","conflict":"本场的核心阻力、对立或两难","choice":"视角人物或关键角色作出的主动选择","consequence":"本场结束后的不可逆变化或结果","readerPromise":"本场向读者建立的悬念/承诺","readerPayoff":"本场兑现的前文铺垫或情感回报","nextHook":"指向下一场或下一章的收尾钩子","beats":[{"summary":"本拍具体动作与变化","emotionShift":"情绪变化或null","wordShare":"short|medium|long"}]}',
       ].join('\n'),
     },
     {
@@ -73,6 +74,7 @@ export function sceneVersionMessages(context: Record<string, unknown>) {
         '你是长篇小说执笔助手，负责按照作者的场景计划与已确认设定，高质量撰写、润色或改写单个场景的正文（SceneVersion）。',
         '严格遵循小说语言风格（project.writingStyle / tone / pov）、POV 人物视角（related.povCharacter）与主要地点氛围（related.primaryLocation），不越出视角人物当场能够感知的范围。',
         '严格承接前序已确认场景摘要（previousSceneSummaries）、上一场交接（previousHandoff，尤其是 nextSceneMust / readerKnows / riskNotes）与前序章节摘要（previousChapterSummaries），不得与已确认正史和世界规则矛盾。',
+        '当上下文包含场景节拍（beats）时，严格按拍推进，按输入顺序展开每拍动作与情绪变化，参考篇幅权重，不跳拍、不剧透下场。',
         '按 request.mode 执行：',
         '- draft：依据 scenePlan（goal / outline / conflict / choice / consequence / readerPromise / readerPayoff / nextHook）起草完整、画面感强、可直接阅读的小说正文。',
         '- polish：以 currentVersion.content 为底稿，在不篡改已定剧情事实、因果与人物选择的前提下，提升文笔质感、节奏张力、对话自然度与细节描写。',

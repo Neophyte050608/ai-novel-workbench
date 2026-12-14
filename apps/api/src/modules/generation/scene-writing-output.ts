@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { SceneRecapScope, ChapterVersionGenerationMode } from '@ai-novel/shared-types';
+import { normalizeSceneBeats, validateSceneBeats } from '@ai-novel/shared-types';
 export type { SceneRecapScope, ChapterVersionGenerationMode } from '@ai-novel/shared-types';
 
 type RecordValue = Record<string, any>;
@@ -144,6 +145,11 @@ export function parseScenePlanOutput(text: string, context: RecordValue): Output
     throw new BadRequestException('场景计划缺少目标或大纲内容，请重新生成');
   }
 
+  const hasBeats = Object.prototype.hasOwnProperty.call(parsed, 'beats');
+  if (hasBeats) {
+    const issues = validateSceneBeats(parsed.beats);
+    if (issues.length) throw new BadRequestException(issues.join('; '));
+  }
   const request = (context.request && typeof context.request === 'object' ? context.request : {}) as RecordValue;
   const payload = {
     title,
@@ -155,6 +161,7 @@ export function parseScenePlanOutput(text: string, context: RecordValue): Output
     readerPromise,
     readerPayoff,
     nextHook,
+    ...(hasBeats ? { constraints: { beats: normalizeSceneBeats(parsed.beats).map((beat) => ({ ...beat })) } } : {}),
   };
   const preview = [title, goal ?? outline].filter(Boolean).join(' · ').slice(0, 180) || 'AI 场景计划草案';
 
