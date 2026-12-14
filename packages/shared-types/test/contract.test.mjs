@@ -31,7 +31,7 @@ const expected = [
   'generateProjectProfile', 'generateStoryEntities', 'generateVolumes',
   'generateChapterPlans', 'generateChapterPlan', 'generateChapterScenes',
   'generateScenePlan', 'generateScene', 'summarizeScene', 'generateChapter',
-  'polishChapter', 'rewriteChapter', 'summarizeChapter',
+  'polishChapter', 'rewriteChapter', 'summarizeChapter', 'extractFacts',
 ];
 
 const craftKeys = ['none', 'restrained_cold', 'delicate_sketch', 'fast_webnovel', 'dialogue_driven'];
@@ -193,11 +193,11 @@ test('CJS and native Node ESM expose the active registry and existing named expo
   assert.equal(esm.characterRoleOptions[0].value, 'protagonist');
   // Static named-import syntax uses Node's CJS analysis, independent of Vite/tsx.
   const result = spawnSync(process.execPath, ['--input-type=module', '-e',
-    "import { GENERATION_TASK_TYPES, storyFieldIssues, characterRoleOptions } from './dist/index.js'; if (GENERATION_TASK_TYPES.length !== 13 || typeof storyFieldIssues !== 'function' || characterRoleOptions.length !== 4) process.exit(1);",
+    "import { GENERATION_TASK_TYPES, storyFieldIssues, characterRoleOptions } from './dist/index.js'; if (GENERATION_TASK_TYPES.length !== 14 || typeof storyFieldIssues !== 'function' || characterRoleOptions.length !== 4) process.exit(1);",
   ], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const packageImport = spawnSync(process.execPath, ['--input-type=module', '-e',
-    "import { GENERATION_TASK_TYPES, characterRelationshipCategory } from '@ai-novel/shared-types'; if (GENERATION_TASK_TYPES.length !== 13 || characterRelationshipCategory('friend') !== 'friend') process.exit(1);",
+    "import { GENERATION_TASK_TYPES, characterRelationshipCategory } from '@ai-novel/shared-types'; if (GENERATION_TASK_TYPES.length !== 14 || characterRelationshipCategory('friend') !== 'friend') process.exit(1);",
   ], { cwd: new URL('../../../apps/web/', import.meta.url), encoding: 'utf8' });
   assert.equal(packageImport.status, 0, packageImport.stderr);
 });
@@ -295,11 +295,11 @@ test('actual Prisma results assign to internal Date contracts without assertions
   `);
 });
 
-test('historical database tasks stay separate from the 13 active tasks', () => {
+test('historical database tasks stay separate from the 14 active tasks', () => {
   const schema = readFileSync(new URL('../../../apps/api/prisma/schema.prisma', import.meta.url), 'utf8');
   const values = schema.match(/enum GenerationTaskType \{([^}]+)\}/)[1].trim().split(/\s+/);
   assert.equal(values.length, 16);
-  assert.deepEqual(values.filter((value) => !expected.includes(value)), ['continueChapter', 'extractFacts', 'reviewWriting']);
+  assert.deepEqual(values.filter((value) => !expected.includes(value)), ['continueChapter', 'reviewWriting']);
 });
 
 test('novel memory schema has exactly the two ledger models and four enums without legacy Fact', () => {

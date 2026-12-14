@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ChapterStatus, ChapterVersionSource, Prisma } from '@prisma/client';
 import type { Chapter, ChapterSummary, ChapterVersion } from '@prisma/client';
 import type { ChapterProgressItem } from '@ai-novel/shared-types';
@@ -96,6 +96,8 @@ function pickAllowedFields<T extends Record<string, unknown>>(data: T, fields: s
 
 @Injectable()
 export class ChaptersService {
+  private readonly logger = new Logger(ChaptersService.name);
+  private summaryConfirmedCallback?: (projectId: string, chapterId: string) => void | Promise<void>;
   private verifiedContextProjects = new WeakMap<object, { id: string; client: unknown }>();
   private transactionBound = false;
 
@@ -624,9 +626,24 @@ export class ChaptersService {
     return this.prisma.chapterSummary.update({ where: { id: summaryId }, data: { deletedAt: new Date() } });
   }
 
-  async confirmSummary(projectId: string, summaryId: string) {
+  registerSummaryConfirmedCallback(callback: (projectId: string, chapterId: string) => void | Promise<void>) {
+    this.summaryConfirmedCallback = callback;
+    return () => {
+      if (this.summaryConfirmedCallback === callback) this.summaryConfirmedCallback = undefined;
+    };
+  }
+
+  async confirmSummary(projectId: string, summaryId: string, options: { extractMemory?: boolean } = {}) {
     await this.getSummary(projectId, summaryId);
-    return this.prisma.chapterSummary.update({ where: { id: summaryId }, data: { canonStatus: 'confirmed' } });
+    const summary = await this.prisma.chapterSummary.update({ where: { id: summaryId }, data: { canonStatus: 'confirmed' } });
+    const callback = this.summaryConfirmedCallback;
+    if (options.extractMemory === true && callback) {
+      queueMicrotask(() => {
+        void Promise.resolve().then(() => callback(projectId, summary.chapterId))
+          .catch(() => this.logger.warn(`Memory extraction notification failed for chapter ${summary.chapterId}`));
+      });
+    }
+    return summary;
   }
 
   async archiveSummary(projectId: string, summaryId: string) {

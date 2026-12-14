@@ -1,6 +1,6 @@
 import type { GeneratedDraft } from './drafts';
 
-/** Active streaming registry; the database retains 15 historical enum values. */
+/** Active streaming registry; the database retains 16 historical enum values. */
 export const GENERATION_TASK_TYPES = [
   'generateProjectProfile',
   'generateStoryEntities',
@@ -15,6 +15,7 @@ export const GENERATION_TASK_TYPES = [
   'polishChapter',
   'rewriteChapter',
   'summarizeChapter',
+  'extractFacts',
 ] as const;
 export type GenerationTaskType = (typeof GENERATION_TASK_TYPES)[number];
 export type SceneRecapScope = 'both' | 'summary' | 'handoff';

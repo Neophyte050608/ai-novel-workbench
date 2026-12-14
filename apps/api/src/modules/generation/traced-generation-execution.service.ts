@@ -13,6 +13,7 @@ import { generationRequestHash } from './generation-input';
 import { storyEntityUserTemplate } from '../prompts/story-entity.prompts';
 import { sceneWritingUserTemplates, type SceneWritingPromptIntent } from '../prompts/scene-writing.prompts';
 import { planningUserTemplates, type PlanningPromptIntent } from '../prompts/planning.prompts';
+import { memoryUserTemplates, type MemoryPromptIntent } from '../prompts/memory.prompts';
 import { GenerationProgressService, type GenerationProgress } from './generation-progress.service';
 import { GenerationReferencesService } from '../generation-references/generation-references.service';
 import { generationDraftRecords, GENERATION_OUTPUT_RULES, type GenerationDraftOutput, type GenerationTaskType } from './generation.types';
@@ -21,7 +22,7 @@ export type TracedExecution = {
   context: Awaited<ReturnType<ContextBuilderService['preview']>> | null;
   payload: Prisma.InputJsonObject;
   taskType: GenerationTaskType;
-  intent: ProjectProfileIntent | 'story_entities' | SceneWritingPromptIntent | PlanningPromptIntent;
+  intent: ProjectProfileIntent | 'story_entities' | SceneWritingPromptIntent | PlanningPromptIntent | MemoryPromptIntent;
   volumeId?: string;
   planId?: string;
   chapterId?: string;
@@ -298,6 +299,13 @@ export class TracedGenerationExecutionService {
   }
 
   private async requireTarget(tx: Prisma.TransactionClient, input: TracedExecution, projectId: string | null) {
+    if (input.taskType === 'extractFacts') {
+      if (!projectId || !input.chapterId) throw new BadRequestException('extractFacts requires a project and chapterId');
+      const references = this.references.withClient(tx);
+      if (input.sceneId) await references.target(projectId, input.chapterId, input.sceneId, true);
+      else await references.chapterTarget(projectId, input.chapterId, true);
+      return;
+    }
     if (projectId && input.taskType === 'generateChapterPlans' && input.volumeId) {
       await this.references.withClient(tx).planningVolumeTarget(projectId, input.volumeId, true);
       return;
@@ -319,6 +327,9 @@ export class TracedGenerationExecutionService {
 
   private promptVersion(input: TracedExecution, tx: Prisma.TransactionClient) {
     const system = input.messages[0].content;
+    if (input.taskType === 'extractFacts') {
+      return this.prompts.getMemoryVersion(input.intent as MemoryPromptIntent, system, memoryUserTemplates.extract_memory, tx);
+    }
     if (input.taskType === 'generateProjectProfile') {
       const intent = input.intent as ProjectProfileIntent;
       return this.prompts.getProfileVersion(intent, system, projectProfileUserTemplates[intent], tx);

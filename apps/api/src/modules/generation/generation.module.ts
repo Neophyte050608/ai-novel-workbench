@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, PlanningGenerationController, SceneWritingGenerationController, GenerationProgressController } from './generation.controller';
+import { GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, PlanningGenerationController, SceneWritingGenerationController, GenerationProgressController, MemoryExtractionGenerationController } from './generation.controller';
 import { GenerationProgressService } from './generation-progress.service';
 import { GenerationProgressBus } from './generation-progress-bus';
 import { GenerationService } from './generation.service';
@@ -16,10 +16,12 @@ import { ProjectsModule } from '../projects/projects.module';
 import { StoryPreparationGenerationService } from './story-preparation-generation.service';
 import { PlanningGenerationService } from './planning-generation.service';
 import { SceneWritingGenerationService } from './scene-writing-generation.service';
+import { MemoryExtractionService } from './memory-extraction.service';
+import { ChaptersModule } from '../chapters/chapters.module';
 
 @Module({
-  imports: [PrismaModule, GenerationReferencesModule, AiDraftsModule, PromptsModule, ContextBuilderModule, LlmProviderModule, ProjectsModule],
-  controllers: [GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, PlanningGenerationController, SceneWritingGenerationController, GenerationProgressController],
-  providers: [GenerationService, GenerationTraceService, ProjectProfileDraftGenerationService, TracedGenerationExecutionService, StoryPreparationGenerationService, PlanningGenerationService, SceneWritingGenerationService, GenerationProgressService, GenerationProgressBus], exports: [GenerationService],
+  imports: [PrismaModule, GenerationReferencesModule, AiDraftsModule, PromptsModule, ContextBuilderModule, LlmProviderModule, ProjectsModule, ChaptersModule],
+  controllers: [GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, PlanningGenerationController, SceneWritingGenerationController, GenerationProgressController, MemoryExtractionGenerationController],
+  providers: [GenerationService, GenerationTraceService, ProjectProfileDraftGenerationService, TracedGenerationExecutionService, StoryPreparationGenerationService, PlanningGenerationService, SceneWritingGenerationService, GenerationProgressService, GenerationProgressBus, MemoryExtractionService], exports: [GenerationService],
 })
 export class GenerationModule {}

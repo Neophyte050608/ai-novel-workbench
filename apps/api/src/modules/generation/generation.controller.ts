@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Param, Post, Query, Sse, type MessageEvent } from '@nestjs/common';
 import { distinctUntilChanged, from, map, mergeAll, type Observable } from 'rxjs';
 import { GenerationProgressService } from './generation-progress.service';
+import { MemoryExtractionDto, MemoryExtractionService } from './memory-extraction.service';
 import { GenerationService } from './generation.service';
 import { ReviseProjectProfileDto } from '../ai-drafts/dto/revise-project-profile.dto';
 import { ProjectProfileDraftGenerationService } from './project-profile-draft-generation.service';
@@ -22,6 +23,26 @@ import {
   GenerateVolumesDto,
   PlanningGenerationService,
 } from './planning-generation.service';
+
+@Controller('projects/:projectId/ai-drafts/generation')
+export class MemoryExtractionGenerationController {
+  constructor(private readonly memory: MemoryExtractionService) {}
+
+  @Post('memory-extraction')
+  extract(@Param('projectId') projectId: string, @Body() dto: MemoryExtractionDto) {
+    return this.memory.extract(projectId, dto);
+  }
+
+  @Post('memory-extraction/stream')
+  stream(@Param('projectId') projectId: string, @Body() dto: MemoryExtractionDto) {
+    return this.memory.extract(projectId, dto, true);
+  }
+
+  @Post('memory-extraction/context')
+  preview(@Param('projectId') projectId: string, @Body() dto: MemoryExtractionDto) {
+    return this.memory.preview(projectId, dto);
+  }
+}
 
 @Controller()
 export class ProjectProfileGenerationController {

@@ -207,6 +207,21 @@ export class AiDraftsService {
     return this.prisma.generatedDraft.findMany({ where: { projectId, id: { in: ids }, deletedAt: null } });
   }
 
+  /** Read once through the draft owner; callers validate explicitly requested sources. */
+  async getPendingMemoryProposals(projectId: string, chapterId: string, sourceIds: string[] = []) {
+    await this.ensureProject(projectId);
+    return this.prisma.generatedDraft.findMany({
+      where: {
+        projectId, deletedAt: null,
+        OR: [
+          { targetType: 'memory_proposal', targetId: chapterId, draftType: 'extractFacts', status: 'pending' },
+          ...(sourceIds.length ? [{ id: { in: sourceIds } }] : []),
+        ],
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
   async updateDraft(projectId: string, draftId: string, dto: UpdateAiDraftDto) {
     validateWrite(dto, writeSchemas.draftUpdate, false);
     assertNonEmptyBody(dto);

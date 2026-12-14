@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ChaptersService } from './chapters.service';
 import { AssembleChapterFromScenesDto } from './dto/assemble-chapter-from-scenes.dto';
 import { CreateChapterDto } from './dto/create-chapter.dto';
@@ -89,8 +89,13 @@ export class ChaptersController {
   }
 
   @Post('chapter-summaries/:summaryId/confirm')
-  confirmSummary(@Param('projectId') projectId: string, @Param('summaryId') summaryId: string) {
-    return this.chapters.confirmSummary(projectId, summaryId);
+  confirmSummary(@Param('projectId') projectId: string, @Param('summaryId') summaryId: string, @Body() dto: { extractMemory?: boolean } = {}) {
+    if (!dto || typeof dto !== 'object' || Array.isArray(dto)
+      || Object.keys(dto).some(key => key !== 'extractMemory')
+      || (dto.extractMemory !== undefined && typeof dto.extractMemory !== 'boolean')) {
+      throw new BadRequestException('body only allows extractMemory boolean');
+    }
+    return this.chapters.confirmSummary(projectId, summaryId, { extractMemory: dto.extractMemory ?? false });
   }
 
   @Post('chapter-summaries/:summaryId/archive')

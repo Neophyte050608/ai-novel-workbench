@@ -12,6 +12,58 @@ import { HttpExceptionFilter } from '../../common/filters/http-exception.filter'
 
 type AnyRecord = Record<string, any>;
 
+test('MEM4.2 confirmation callback is optional, asynchronous, removable and never blocks confirmation', async () => {
+  const { prisma, data } = createPrismaStub();
+  data.chapters.push({ id: 'memory-ch', projectId: 'project-1', deletedAt: null, status: 'draft' });
+  data.chapterSummaries.push({ id: 'memory-sum', projectId: 'project-1', chapterId: 'memory-ch', deletedAt: null, canonStatus: 'draft' });
+  const service = new ChaptersService(prisma as any);
+  let calls = 0;
+  let resolveBackground: () => void = () => undefined;
+  const background = new Promise<void>(resolve => { resolveBackground = resolve; });
+  const unsubscribe = service.registerSummaryConfirmedCallback(async (p, c) => {
+    assert.deepEqual([p, c], ['project-1', 'memory-ch']);
+    calls++;
+    await background;
+    throw new Error('background failure');
+  });
+  await service.confirmSummary('project-1', 'memory-sum');
+  await service.confirmSummary('project-1', 'memory-sum', { extractMemory: false });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(calls, 0);
+  assert.equal((await service.confirmSummary('project-1', 'memory-sum', { extractMemory: true })).canonStatus, 'confirmed');
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(calls, 1, 'confirmation returns with background callback still unresolved');
+  resolveBackground();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  await assert.rejects(service.confirmSummary('project-1', 'missing', { extractMemory: true }), NotFoundException);
+  assert.equal(calls, 1);
+  unsubscribe();
+  await service.confirmSummary('project-1', 'memory-sum', { extractMemory: true });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(calls, 1);
+  const old = service.registerSummaryConfirmedCallback(() => { throw new Error('old callback'); });
+  const newer = service.registerSummaryConfirmedCallback(() => { calls++; });
+  old();
+  await service.confirmSummary('project-1', 'memory-sum', { extractMemory: true });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(calls, 2, 'old teardown does not remove a newer registration');
+  newer();
+});
+
+test('MEM4.2 confirm controller accepts only the optional extractMemory boolean', async () => {
+  const calls: any[] = [];
+  const controller = new ChaptersController({ confirmSummary: async (...args: any[]) => { calls.push(args); } } as any);
+  await controller.confirmSummary('p', 'sum');
+  await controller.confirmSummary('p', 'sum', {});
+  await controller.confirmSummary('p', 'sum', { extractMemory: false });
+  await controller.confirmSummary('p', 'sum', { extractMemory: true });
+  assert.deepEqual(calls.map(call => call[2]), [{ extractMemory: false }, { extractMemory: false }, { extractMemory: false }, { extractMemory: true }]);
+  for (const dto of [null, [], true, '', { extractMemory: null }, { extractMemory: 1 }, { extractMemory: 'true' }, { other: true }]) {
+    assert.throws(() => controller.confirmSummary('p', 'sum', dto as any), BadRequestException);
+  }
+  assert.equal(calls.length, 4);
+});
+
 test('MEM-1.1 strict predecessor has bounded scoped ordering and invalid boundaries cost zero reads', async () => {
   const queries: AnyRecord[] = [];
   const { prisma, data } = createPrismaStub();

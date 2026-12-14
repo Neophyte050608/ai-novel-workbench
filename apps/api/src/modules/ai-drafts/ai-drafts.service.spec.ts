@@ -6,6 +6,35 @@ import { storyCharacterFields, storyEntitySpecByTargetType } from '@ai-novel/sha
 
 type AnyRecord = Record<string, any>;
 
+test('MEM4.2 memory proposal owner reads same target pending plus explicit scoped sources once without mutations', async () => {
+  const rows = [
+    { id: 'pending', projectId: 'p', targetId: 'c', draftType: 'extractFacts', targetType: 'memory_proposal', status: 'pending', deletedAt: null },
+    { id: 'applied', projectId: 'p', targetId: 'c', draftType: 'extractFacts', targetType: 'memory_proposal', status: 'applied', deletedAt: null },
+    { id: 'other', projectId: 'p', targetId: 'other', draftType: 'extractFacts', targetType: 'memory_proposal', status: 'pending', deletedAt: null },
+    { id: 'foreign', projectId: 'q', targetId: 'c', draftType: 'extractFacts', targetType: 'memory_proposal', status: 'pending', deletedAt: null },
+    { id: 'deleted', projectId: 'p', targetId: 'c', draftType: 'extractFacts', targetType: 'memory_proposal', status: 'pending', deletedAt: new Date() },
+  ];
+  const before = structuredClone(rows);
+  const calls: any[] = [];
+  const match = (row: any, where: any): boolean => Object.entries(where).every(([key, value]: any) =>
+    key === 'OR' ? value.some((entry: any) => match(row, entry))
+      : value && typeof value === 'object' && 'in' in value ? value.in.includes(row[key]) : row[key] === value);
+  const service = new AiDraftsService({
+    project: { findFirst: async () => ({ id: 'p', deletedAt: null }) },
+    generatedDraft: { findMany: async (q: any) => { calls.push(q); return rows.filter(row => match(row, q.where)); } },
+  } as any);
+  assert.deepEqual((await service.getPendingMemoryProposals('p', 'c', ['applied', 'other', 'foreign', 'deleted'])).map(row => row.id),
+    ['pending', 'applied', 'other']);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], {
+    where: { projectId: 'p', deletedAt: null, OR: [
+      { targetType: 'memory_proposal', targetId: 'c', draftType: 'extractFacts', status: 'pending' },
+      { id: { in: ['applied', 'other', 'foreign', 'deleted'] } },
+    ] }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  assert.deepEqual(rows, before);
+});
+
 test('contextSelection retains pending scope, OR selection and original ordering', async () => {
   const calls: unknown[] = [];
   const service = new AiDraftsService({ generatedDraft: { async findMany(query: unknown) { calls.push(query); return []; } } } as any);

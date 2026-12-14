@@ -105,6 +105,16 @@ export class GenerationReferencesService {
     if (!draft.sourceAttemptId || !Number.isInteger(draft.outputIndex) || draft.outputIndex! < 0) throw new BadRequestException('standard generation source requires attempt and output index');
     const attempt = await this.prisma.generationTaskAttempt.findFirst({ where: { id: draft.sourceAttemptId, taskId: task.id, projectId } });
     if (!attempt || attempt.status !== (completing ? 'running' : 'succeeded')) throw new BadRequestException('source attempt is invalid');
+    if (task.type === 'extractFacts') {
+      if (!projectId || !task.inputFrozenAt || task.status !== (completing ? 'running' : 'succeeded')
+        || !task.chapterId || draft.targetType !== 'memory_proposal'
+        || draft.targetId !== task.chapterId || draft.outputIndex !== 0) {
+        throw new BadRequestException('draft target does not match memory extraction generation task');
+      }
+      if (task.sceneId) await this.target(projectId, task.chapterId, task.sceneId);
+      else await this.chapterTarget(projectId, task.chapterId);
+      return;
+    }
     if (task.type === 'generateProjectProfile') {
       if (!task.inputFrozenAt || task.status !== (completing ? 'running' : 'succeeded')
         || draft.targetType !== 'project_profile' || draft.targetId !== projectId || draft.outputIndex !== 0) {

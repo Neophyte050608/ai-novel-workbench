@@ -47,7 +47,7 @@ export class GenerationTraceService {
         || !chapter || chapter.deletedAt || chapter.status === 'archived') {
         warnings.push({ code: 'target_unavailable', id: task.sceneId });
       }
-    } else if (projectId && ['generateChapterScenes', 'generateChapter', 'polishChapter', 'rewriteChapter', 'summarizeChapter'].includes(task.type) && task.chapterId) {
+    } else if (projectId && ['generateChapterScenes', 'generateChapter', 'polishChapter', 'rewriteChapter', 'summarizeChapter', 'extractFacts'].includes(task.type) && task.chapterId) {
       const chapter = await this.references.historyChapter(projectId, task.chapterId);
       if (!chapter || chapter.deletedAt || chapter.status === 'archived') {
         warnings.push({ code: 'target_unavailable', id: task.chapterId });
@@ -97,6 +97,7 @@ export class GenerationTraceService {
           'polishChapter',
           'rewriteChapter',
           'summarizeChapter',
+          'extractFacts',
         ] satisfies GenerationTaskType[]).includes(task.type as GenerationTaskType) ? task.error : undefined,
       },
       target,
