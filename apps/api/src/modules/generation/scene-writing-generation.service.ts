@@ -1,9 +1,11 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import type { ScenePartialEditMode, SceneTextSelectionAnchor } from '@ai-novel/shared-types';
+import { fields, validateWrite } from '../../common/validation/write-input';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import {
   chapterScenesMessages, chapterSummaryMessages, chapterVersionMessages,
-  scenePlanMessages, sceneRecapMessages, sceneVersionMessages,
+  scenePlanMessages, sceneRecapMessages, sceneVersionMessages, scenePartialEditMessages,
 } from '../prompts/scene-writing.prompts';
 import { TracedGenerationExecutionService, type TracedExecution } from './traced-generation-execution.service';
 import { BaseGenerationInputDto, SourceGenerationInputDto } from './generation.types';
@@ -13,7 +15,7 @@ import {
 } from './generation-pipeline.helper';
 import {
   parseChapterScenesOutput, parseChapterSummaryOutput, parseChapterVersionOutput,
-  parseScenePlanOutput, parseSceneRecapOutput, parseSceneVersionOutput,
+  parseScenePlanOutput, parseSceneRecapOutput, parseSceneVersionOutput, parseScenePartialEditOutput,
   type ChapterVersionGenerationMode, type SceneRecapScope,
 } from './scene-writing-output';
 
@@ -31,6 +33,14 @@ export class GenerateSceneVersionDto extends SourceGenerationInputDto {
   sceneId!: string;
   mode?: SceneVersionGenerationMode;
   targetWordCount?: number;
+}
+export class PartialEditSceneVersionDto extends BaseGenerationInputDto {
+  chapterId?: string;
+  sceneId!: string;
+  mode!: ScenePartialEditMode;
+  selection!: SceneTextSelectionAnchor;
+  targetWordCount?: number;
+  previousChapterCount?: number;
 }
 export class GenerateSceneRecapDto extends BaseGenerationInputDto {
   chapterId?: string;
@@ -121,6 +131,67 @@ export class SceneWritingGenerationService {
   }
   previewSceneVersion(projectId: string, dto: GenerateSceneVersionDto) {
     return this.runSceneWritingTask('sceneVersion', projectId, dto, 'preview');
+  }
+  async partialEditSceneVersion(projectId: string, dto: PartialEditSceneVersionDto, streaming?: false): ReturnType<TracedGenerationExecutionService['execute']>;
+  async partialEditSceneVersion(projectId: string, dto: PartialEditSceneVersionDto, streaming: true): ReturnType<TracedGenerationExecutionService['start']>;
+  async partialEditSceneVersion(projectId: string, dto: PartialEditSceneVersionDto, streaming = false) {
+    validateCommonGenerationInput(dto, {
+      chapterId: 'string', sceneId: 'nonNullString', mode: 'nonNullString', selection: 'object',
+      targetWordCount: 'integer', previousChapterCount: 'integer',
+    }, { previous: true });
+    if (!trim(dto.sceneId)) throw new BadRequestException('sceneId is required');
+    if (!['continue', 'rewrite_selection', 'expand_selection', 'condense_selection'].includes(dto.mode)) {
+      throw new BadRequestException('mode must be continue, rewrite_selection, expand_selection, or condense_selection');
+    }
+    validateWrite(dto.selection, fields('', {
+      baseVersionId: 'nonNullString', startOffset: 'number', endOffset: 'number', selectedText: 'nonNullString',
+    }));
+    const { baseVersionId, startOffset, endOffset, selectedText } = dto.selection;
+    if (!trim(baseVersionId) || typeof selectedText !== 'string'
+      || !Number.isSafeInteger(startOffset) || !Number.isSafeInteger(endOffset)
+      || startOffset < 0 || endOffset < startOffset
+      || (dto.mode === 'continue' ? startOffset !== endOffset || selectedText !== '' : startOffset === endOffset || selectedText.length === 0)) {
+      throw new BadRequestException('selection must contain a valid UTF-16 anchor');
+    }
+    if (dto.targetWordCount !== undefined && (dto.targetWordCount < 5 || dto.targetWordCount > 6000)) {
+      throw new BadRequestException('targetWordCount must be an integer between 5 and 6000');
+    }
+    const fingerprint = generationFingerprint(dto, {
+      intent: 'scene_partial_edit', chapterId: trim(dto.chapterId) ?? null, sceneId: trim(dto.sceneId),
+      mode: dto.mode, selection: { baseVersionId: baseVersionId.trim(), startOffset, endOffset, selectedText },
+      targetWordCount: dto.targetWordCount ?? null, previousChapterCount: dto.previousChapterCount ?? 2,
+      temperature: dto.temperature ?? 0.78,
+    });
+    return runGenerationPipeline(this.execution, projectId, 'generateScene', dto, streaming, fingerprint, async () => {
+      const context = await this.contextBuilder.preview(projectId, {
+        purpose: 'generate_scene', chapterId: trim(dto.chapterId), sceneId: dto.sceneId.trim(),
+        previousChapterCount: dto.previousChapterCount ?? 2,
+        userGuidance: trim(dto.instruction), selectedDraftIds: dto.selectedDraftIds ?? [],
+      });
+      const version = context.payload.currentVersion as { id?: string; content?: string } | null;
+      if (!version || version.id !== baseVersionId.trim() || typeof version.content !== 'string'
+        || endOffset > version.content.length || version.content.slice(startOffset, endOffset) !== selectedText) {
+        throw new ConflictException('当前正文已变更，请基于最新正文重新选区');
+      }
+      const chapterId = (context.payload.scene as { chapterId: string }).chapterId;
+      const payload = {
+        ...context.payload,
+        selection: {
+          mode: dto.mode, baseVersionId: version.id, startOffset, endOffset,
+          beforeContext: version.content.slice(Math.max(0, startOffset - 600), startOffset),
+          selectedText, afterContext: version.content.slice(endOffset, endOffset + 400),
+        },
+        request: {
+          ...(context.payload.request as Record<string, unknown>), mode: dto.mode,
+          feedback: trim(dto.feedback) ?? null, targetWordCount: dto.targetWordCount ?? null,
+        },
+      };
+      return prepareGenerationExecution(dto, context, payload, {
+        taskType: 'generateScene', intent: 'scene_partial_edit', chapterId, sceneId: dto.sceneId.trim(),
+        maxTokens: Math.min(8192, Math.max(6000, Math.round((dto.targetWordCount ?? 1500) * 2.5))),
+        messages: scenePartialEditMessages(payload), parse: (text) => parseScenePartialEditOutput(text, payload),
+      }, 0.78, []);
+    });
   }
   async generateSceneRecap(projectId: string, dto: GenerateSceneRecapDto, streaming?: false): ReturnType<TracedGenerationExecutionService['execute']>;
   async generateSceneRecap(projectId: string, dto: GenerateSceneRecapDto, streaming: true): ReturnType<TracedGenerationExecutionService['start']>;

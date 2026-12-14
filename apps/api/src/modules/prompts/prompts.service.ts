@@ -89,6 +89,7 @@ export class PromptsService {
       chapter_scenes: 'generateChapterScenes',
       scene_plan: 'generateScenePlan',
       scene_version: 'generateScene',
+      scene_partial_edit: 'generateScene',
       scene_recap: 'summarizeScene',
       chapter_version: 'polishChapter',
       chapter_summary: 'summarizeChapter',

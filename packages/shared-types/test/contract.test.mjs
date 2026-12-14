@@ -371,9 +371,9 @@ test('one novel memory migration creates the ledger and removes only the legacy 
 });
 
 function assertSharedCore(sources) {
-  // Q4-1 authorizes +60 writing lines, +5 index lines and +70 aggregate lines.
+  // Q4-3 authorizes another 20 writing and aggregate lines; all other caps stay fixed.
   const limits = {
-    common: 50, generation: 80, drafts: 160, writing: 220, entities: 180,
+    common: 50, generation: 80, drafts: 160, writing: 240, entities: 180,
     'story-preparation': 250, 'writing-craft': 180, index: 90,
   };
   let total = 0;
@@ -385,7 +385,7 @@ function assertSharedCore(sources) {
     assert.doesNotMatch(text, /from ['"](?:@prisma\/client|@nestjs\/[^'"]+|react)['"]/);
     assert.doesNotMatch(text, /export\s+\*|as unknown as|@ts-ignore/);
   }
-  assert.ok(total <= 1140, `shared core total: ${total}`);
+  assert.ok(total <= 1160, `shared core total: ${total}`);
 }
 
 function readSharedCore() {
@@ -399,18 +399,36 @@ test('shared core stays pure and within the specified source budgets', () => {
   assertSharedCore(readSharedCore());
 });
 
-test('fixed shared budgets reject frozen 181-line, 221-line, 91-line and 1141-total fixtures', () => {
+test('fixed shared budgets reject frozen 181-line, 241-line, 91-line and 1161-total fixtures', () => {
   const frozenLines = (count) => '// frozen budget fixture\n'.repeat(count - 1);
   const sources = readSharedCore();
   assert.throws(() => assertSharedCore({ ...sources, 'writing-craft': frozenLines(181) }), /writing-craft: 181 > 180/);
-  assert.throws(() => assertSharedCore({ ...sources, writing: frozenLines(221) }), /writing: 221 > 220/);
+  assert.throws(() => assertSharedCore({ ...sources, writing: frozenLines(241) }), /writing: 241 > 240/);
   assert.throws(() => assertSharedCore({ ...sources, index: frozenLines(91) }), /index: 91 > 90/);
   // Every file is within its fixed capacity; only the fixed aggregate limit is exceeded.
   const totalFixture = Object.fromEntries(Object.entries({
-    common: 50, generation: 80, drafts: 160, writing: 220, entities: 161,
+    common: 50, generation: 80, drafts: 160, writing: 240, entities: 161,
     'story-preparation': 200, 'writing-craft': 180, index: 90,
   }).map(([name, count]) => [name, frozenLines(count)]));
-  assert.throws(() => assertSharedCore(totalFixture), /shared core total: 1141/);
+  assert.throws(() => assertSharedCore(totalFixture), /shared core total: 1161/);
+});
+
+test('partial edit modes and UTF16 anchors have explicit type-only exports', () => {
+  const writing = readSharedCore().writing;
+  for (const mode of ['continue', 'rewrite_selection', 'expand_selection', 'condense_selection']) assert.ok(writing.includes(`| '${mode}'`));
+  assert.match(writing, /export type SceneTextSelectionAnchor = \{\s+baseVersionId: string;\s+startOffset: number;\s+endOffset: number;\s+selectedText: string;\s+\};/);
+  const index = readSharedCore().index;
+  assert.match(index, /export type \{[^}]*ScenePartialEditMode, SceneTextSelectionAnchor,[^}]*\} from '\.\/writing';/);
+  compileFixture(new URL('partial-edit-types.ts', import.meta.url).pathname, `
+    import type { ScenePartialEditMode, SceneTextSelectionAnchor } from '../src/index';
+    const modes: ScenePartialEditMode[] = ['continue', 'rewrite_selection', 'expand_selection', 'condense_selection'];
+    const anchor: SceneTextSelectionAnchor = { baseVersionId: 'v', startOffset: 0, endOffset: 2, selectedText: '😀' };
+    // @ts-expect-error no full scene modes
+    const invalid: ScenePartialEditMode = 'polish';
+    // @ts-expect-error anchor fields are required
+    const missing: SceneTextSelectionAnchor = { baseVersionId: 'v', startOffset: 0 };
+    void modes; void anchor; void invalid; void missing;
+  `);
 });
 
 // Literal expectations from the approved asset contract, independent of the registry.

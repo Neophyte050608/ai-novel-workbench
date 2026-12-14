@@ -7,8 +7,108 @@ import { PromptsService } from '../prompts/prompts.service';
 import { GenerationProgressBus } from './generation-progress-bus';
 import { GenerationProgressService, type GenerationProgress } from './generation-progress.service';
 import { TracedGenerationExecutionService } from './traced-generation-execution.service';
+import { scenePartialEditMessages, sceneWritingPromptVersions, sceneWritingUserTemplates } from '../prompts/scene-writing.prompts';
+import { SceneWritingGenerationController } from './generation.controller';
+import { ScenesService } from '../scenes/scenes.service';
 
 type AnyRecord = Record<string, any>;
+
+const partialProse = '林砚按住门把，仔细听清楼梯上渐近的脚步声，随后退入阴影。';
+const partialInput = (content: string, mode = 'rewrite_selection', startOffset = 2, endOffset = 6) => ({
+  sceneId: 'scene-1', mode,
+  selection: { baseVersionId: 'base', startOffset, endOffset, selectedText: content.slice(startOffset, endOffset) },
+});
+
+test('partial editing freezes four modes and exact UTF16 anchors in user messages only', async () => {
+  const content = ` \n${'前'.repeat(700)}😀  原文\n${'后'.repeat(500)} \n`;
+  let fixedSystem = '';
+  for (const mode of ['continue', 'rewrite_selection', 'expand_selection', 'condense_selection']) {
+    const start = 703, end = mode === 'continue' ? start : 710;
+    const f = createFixture(partialProse, undefined, { id: 'base', content });
+    const output = await f.service.partialEditSceneVersion('proj-1', {
+      ...partialInput(content, mode, start, end), targetWordCount: 20, instruction: '指令 $& 不进入 system',
+    } as any) as AnyRecord;
+    const input = f.execution.inputs[0];
+    assert.equal(input.intent, 'scene_partial_edit');
+    assert.equal(input.taskType, 'generateScene');
+    assert.equal(f.contextBuilder.previewCalls[0].dto.purpose, 'generate_scene');
+    assert.deepEqual(input.payload.selection, {
+      mode, baseVersionId: 'base', startOffset: start, endOffset: end,
+      beforeContext: content.slice(start - 600, start),
+      selectedText: content.slice(start, end), afterContext: content.slice(end, end + 400),
+    });
+    assert.equal(input.context.payload.currentVersion.content, content);
+    assert.equal(input.context.payload.request.targetWordCount, 20);
+    assert.deepEqual(input.context.sourceRefs, [{ type: 'scene', id: 'scene-1' }]);
+    assert.equal(output.payload.originalText, content.slice(start, end));
+    assert.equal(output.payload.replacementText, partialProse);
+    assert.equal(output.payload.partialEdit, true);
+    assert.equal(output.payload.content, undefined);
+    assert.equal(output.metadata.intent, 'scene_partial_edit');
+    assert.ok(input.messages[1].content.includes('指令 $&'));
+    assert.doesNotMatch(input.messages[0].content, /指令|前前|原文/);
+    if (fixedSystem) assert.equal(input.messages[0].content, fixedSystem);
+    fixedSystem = input.messages[0].content;
+  }
+  assert.equal(sceneWritingPromptVersions.scene_partial_edit, 'novel.partialEditScene.v1.0.0');
+  assert.equal(sceneWritingUserTemplates.scene_partial_edit, '{{scenePartialEditInput}}');
+  assert.equal(scenePartialEditMessages({})[0].content, fixedSystem);
+});
+
+test('partial editing supports middle and end cursors and rejects malformed inputs before execution', async () => {
+  const content = '  开门😀\n原文  ';
+  for (const offset of [0, 6, content.length]) {
+    const f = createFixture(partialProse, undefined, { id: 'base', content });
+    await f.service.partialEditSceneVersion('proj-1', partialInput(content, 'continue', offset, offset) as any);
+  }
+  const valid = partialInput(content);
+  for (const patch of [
+    { mode: 'polish' }, { mode: null }, { selection: null }, { selection: [] }, { selection: {} },
+    { sceneId: { set: 's' } }, { extra: true }, { sourceDraftId: 'd' }, { targetWordCount: 4 },
+    { targetWordCount: 6001 }, { targetWordCount: 5.1 }, { previousChapterCount: 6 },
+    ...[
+      { baseVersionId: '' }, { baseVersionId: { set: 'base' } }, { selectedText: null },
+      { startOffset: -1 }, { startOffset: 1.5 }, { startOffset: Number.MAX_SAFE_INTEGER + 1 },
+      { startOffset: 8, endOffset: 3 }, { endOffset: undefined }, { unexpected: {} },
+    ].map((anchor) => ({ selection: { ...valid.selection, ...anchor } })),
+    { mode: 'continue', selection: valid.selection },
+    { selection: { ...valid.selection, endOffset: 2, selectedText: '' } },
+  ]) {
+    const f = createFixture(partialProse, undefined, { id: 'base', content });
+    await assert.rejects(() => f.service.partialEditSceneVersion('proj-1', { ...valid, ...patch } as any), BadRequestException);
+    assert.equal(f.contextBuilder.previewCalls.length, 0);
+    assert.equal(f.execution.inputs.length, 0);
+  }
+  for (const [version, anchor] of [
+    [null, valid.selection], [{ id: 'other', content }, valid.selection],
+    [{ id: 'base', content: 'changed' }, valid.selection],
+    [{ id: 'base', content }, { ...valid.selection, endOffset: 999 }],
+  ]) {
+    const f = createFixture(partialProse, undefined, version as any);
+    await assert.rejects(() => f.service.partialEditSceneVersion('proj-1', { ...valid, selection: anchor } as any), ConflictException);
+    assert.equal(f.execution.inputs.length, 0);
+  }
+});
+
+test('partial streaming replay uses all anchor fields and base generation fingerprint fields', async () => {
+  const content = '  开门😀\n原文  ';
+  const f = createFixture(partialProse, undefined, { id: 'base', content });
+  const dto = { ...partialInput(content), requestKey: 'partial-key' } as any;
+  const first = await f.service.partialEditSceneVersion('proj-1', dto, true);
+  const replay = await f.service.partialEditSceneVersion('proj-1', dto, true);
+  assert.equal(first.taskId, replay.taskId);
+  assert.equal(replay.created, false);
+  assert.equal(f.contextBuilder.previewCalls.length, 1);
+  const fingerprints: string[] = [];
+  f.execution.findReplay = async (_p, _t, _k, hash) => { fingerprints.push(hash); return undefined; };
+  for (const patch of [
+    {}, { mode: 'expand_selection' }, { targetWordCount: 30 }, { instruction: 'different' },
+    { feedback: 'different' }, { model: 'other' }, { providerId: 'other' }, { temperature: 0.5 },
+    { selectedDraftIds: ['d'] }, { previousChapterCount: 1 },
+    { selection: { ...dto.selection, startOffset: 3, selectedText: content.slice(3, 6) } },
+  ]) await f.service.partialEditSceneVersion('proj-1', { ...dto, ...patch }, true);
+  assert.equal(new Set(fingerprints).size, fingerprints.length);
+});
 
 function createFixture(providerText: string, sourceDraft?: AnyRecord | AnyRecord[], currentVersion?: AnyRecord | null) {
   const sourceDraftList = Array.isArray(sourceDraft) ? sourceDraft : sourceDraft ? [sourceDraft] : [];
@@ -431,7 +531,87 @@ function createPublicationFixture(text: string) {
   const progress = new GenerationProgressService(prisma as any, undefined, drafts, bus);
   const execution = new TracedGenerationExecutionService(prisma as any, context as any, drafts, provider as any, prompts, undefined, progress);
   const service = new SceneWritingGenerationService(context as any, drafts, execution);
-  return { tables, service, progress, bus, providerCalls, contextBuilder };
+  return { tables, service, progress, bus, providerCalls, contextBuilder, drafts, prisma };
+}
+
+for (const streaming of [false, true]) {
+  test(`real partial ${streaming ? 'stream' : 'sync'} traces parse to pending to immutable Scenes apply`, { timeout: 5000 }, async (t) => {
+    const raw = `${partialProse}\n<<<CHANGE_SUMMARY>>>\n局部调整`;
+    const f = createPublicationFixture(raw);
+    t.after(() => f.bus.onModuleDestroy());
+    const base = f.tables.sceneVersion[0];
+    Object.assign(base, { projectId: 'proj-1', sceneId: 'scene-1', chapterId: 'ch-1', deletedAt: null });
+    const old = structuredClone(base);
+    const dto: any = { ...partialInput(base.content, 'rewrite_selection', 2, 10),
+      selection: { baseVersionId: base.id, startOffset: 2, endOffset: 10, selectedText: base.content.slice(2, 10) },
+      instruction: '只改选区', requestKey: 'partial-real' };
+    const controller = new SceneWritingGenerationController(f.service);
+    assert.equal(Reflect.getMetadata('path', controller.partialEditSceneVersion), 'scene-version/partial-edit');
+    assert.equal(Reflect.getMetadata('path', controller.startPartialEditSceneVersion), 'scene-version/partial-edit/stream');
+    let draft: AnyRecord;
+    let taskId: string;
+    if (streaming) {
+      const started = await controller.startPartialEditSceneVersion('proj-1', dto);
+      taskId = started.taskId;
+      const states: GenerationProgress[] = [];
+      const stream = await f.progress.stream('proj-1', taskId);
+      const terminal = new Promise<GenerationProgress>((resolve, reject) => stream.subscribe({
+        next(state) {
+          states.push(state);
+          if (state.status === 'failed') reject(new Error(state.error));
+          if (state.status === 'succeeded') resolve(state);
+        }, error: reject,
+      }));
+      assert.deepEqual(await controller.startPartialEditSceneVersion('proj-1', dto), { taskId, created: false });
+      const finished = await terminal;
+      draft = finished.drafts![0] as AnyRecord;
+      assert.equal(finished.text, raw);
+      assert.ok(states.some((state) => state.status === 'running'));
+      await assert.rejects(() => controller.startPartialEditSceneVersion('proj-1', { ...dto, mode: 'expand_selection' }), BadRequestException);
+      await assert.rejects(() => controller.startPartialEditSceneVersion('proj-1', {
+        ...dto, selection: { ...dto.selection, startOffset: 3, selectedText: base.content.slice(3, 10) },
+      }), BadRequestException);
+      // A stream replay bypasses context preparation even after the active body changes.
+      base.content = '漂移';
+      assert.deepEqual(await controller.startPartialEditSceneVersion('proj-1', dto), { taskId, created: false });
+      base.content = old.content;
+    } else {
+      draft = await controller.partialEditSceneVersion('proj-1', dto) as AnyRecord;
+      taskId = draft.sourceTaskId;
+    }
+    assert.equal(f.providerCalls.length, 1);
+    assert.equal(draft.status, 'pending');
+    assert.equal(draft.payload.content, undefined);
+    assert.equal(draft.payload.originalText, dto.selection.selectedText);
+    assert.equal(draft.sourceAttemptId, f.tables.generationTaskAttempt[0].id);
+    const task = f.tables.generationTask.find((row) => row.id === taskId)!;
+    const attempt = f.tables.generationTaskAttempt[0];
+    assert.equal(task.status, 'succeeded');
+    assert.ok(task.inputFrozenAt);
+    assert.equal(attempt.status, 'succeeded');
+    assert.equal(attempt.rawOutputText, raw);
+    assert.equal(f.tables.promptVersion[0].version, 'novel.partialEditScene.v1.0.0');
+    assert.equal(f.tables.promptVersion[0].userPrompt, '{{scenePartialEditInput}}');
+    assert.equal(f.tables.contextSnapshot[0].payload.selection.selectedText, dto.selection.selectedText);
+    assert.equal(f.tables.promptRender[0].renderedHash, attempt.requestHash);
+    assert.equal(f.tables.sceneVersion.length, 1);
+    assert.equal(f.tables.scene[0].currentVersionId, base.id);
+    const applied = await f.drafts.applyDraft('proj-1', draft.id, { activate: true });
+    const next = await new ScenesService(f.prisma as any).getVersion('proj-1', applied.appliedTargetId!);
+    assert.equal(next.content, old.content.slice(0, 2) + partialProse + old.content.slice(10));
+    assert.equal(next.basedOnVersionId, base.id);
+    assert.equal(next.sourceId, draft.id);
+    assert.equal(f.tables.scene[0].currentVersionId, next.id);
+    assert.deepEqual(base, old);
+    assert.equal((await f.drafts.applyDraft('proj-1', draft.id)).appliedTargetId, next.id);
+    if (!streaming) {
+      // Existing sync execution does not promise requestKey replay; the new endpoint retains it.
+      f.tables.scene[0].currentVersionId = base.id;
+      const second = await controller.partialEditSceneVersion('proj-1', dto) as AnyRecord;
+      assert.notEqual(second.sourceTaskId, taskId);
+      assert.equal(f.providerCalls.length, 2);
+    }
+  });
 }
 
 for (const target of ['scene_version', 'chapter_version'] as const) {

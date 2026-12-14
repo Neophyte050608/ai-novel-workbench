@@ -13,6 +13,7 @@ import {
   GenerateScenePlanDto,
   GenerateSceneRecapDto,
   GenerateSceneVersionDto,
+  PartialEditSceneVersionDto,
   SceneWritingGenerationService,
 } from './scene-writing-generation.service';
 import {
@@ -125,6 +126,16 @@ export class PlanningGenerationController {
 @Controller('projects/:projectId/ai-drafts/generation')
 export class SceneWritingGenerationController {
   constructor(private readonly sceneWriting: SceneWritingGenerationService) {}
+
+  @Post('scene-version/partial-edit')
+  partialEditSceneVersion(@Param('projectId') projectId: string, @Body() dto: PartialEditSceneVersionDto) {
+    return this.sceneWriting.partialEditSceneVersion(projectId, dto);
+  }
+
+  @Post('scene-version/partial-edit/stream')
+  startPartialEditSceneVersion(@Param('projectId') projectId: string, @Body() dto: PartialEditSceneVersionDto) {
+    return this.sceneWriting.partialEditSceneVersion(projectId, dto, true);
+  }
 
   @Post('chapter-scenes')
   generateChapterScenes(@Param('projectId') projectId: string, @Body() dto: GenerateChapterScenesDto) {

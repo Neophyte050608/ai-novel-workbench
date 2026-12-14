@@ -284,6 +284,7 @@ export class AiDraftsService {
           await references.target(projectId, task.chapterId!, task.sceneId!);
         }
       }
+      if (draft.status === 'applied') return draft;
       if (!supportedApplyTargets.has(draft.targetType)) throw new BadRequestException(`Applying targetType ${draft.targetType} is not supported in AI Draft P1`);
       const metadata = jsonObject(draft.generationMetadata ?? {});
       if (metadata.mode === 'extract') await this.generationReferences.withClient(client).validateStoryMaterial(projectId, jsonObject(metadata.sourceMaterial));
@@ -298,7 +299,7 @@ export class AiDraftsService {
           ...(applied.metadata ? { generationMetadata: { ...metadata, ...applied.metadata } as Prisma.InputJsonObject } : {}),
         },
       });
-    });
+    }, true);
   }
 
   async regenerateDraft(projectId: string, draftId: string, dto: RegenerateAiDraftDto = {}) {
@@ -332,7 +333,7 @@ export class AiDraftsService {
     });
   }
 
-  private async changePendingDraft<T>(projectId: string, draftId: string, change: (client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) => Promise<T>): Promise<T> {
+  private async changePendingDraft<T>(projectId: string, draftId: string, change: (client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) => Promise<T>, replayPartialApply = false): Promise<T> {
     const normalizedId = requiredTrimmed(draftId, 'draftId');
     return this.prisma.$transaction(async (tx) => {
       const scoped = new AiDraftsService(tx as unknown as PrismaService);
@@ -350,7 +351,11 @@ export class AiDraftsService {
         await lockChapterPlan(tx, projectId, first.targetId);
       }
       await lockDraft(tx, projectId, normalizedId);
-      const draft = await scoped.getPendingDraft(projectId, normalizedId);
+      const draft = await scoped.getDraft(projectId, normalizedId);
+      if (draft.status !== 'pending' && !(replayPartialApply && draft.status === 'applied'
+        && draft.targetType === 'scene_version' && draft.appliedTargetId && jsonObject(draft.payload).partialEdit === true)) {
+        throw new BadRequestException(`GeneratedDraft ${normalizedId} is ${draft.status}; only pending drafts can be changed`);
+      }
       return change(tx, draft);
     });
   }
@@ -744,6 +749,9 @@ export class AiDraftsService {
   private async applySceneVersion(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
     const scene = await this.ensureSceneBoundary(client, draft.projectId, draft.targetId, 'scene_version targetId');
     const payload = jsonObject(draft.payload);
+    if (['partialEdit', 'baseVersionId', 'startOffset', 'endOffset', 'originalText', 'replacementText'].some((key) => Object.prototype.hasOwnProperty.call(payload, key))) {
+      return this.applyScenePartialEdit(client, draft, dto, payload, scene.id);
+    }
     const content = requiredTrimmed(payload.content, 'payload.content');
     const service = this.scenesService.withClient(client);
     const version = await service.createGeneratedVersion(draft.projectId, scene.id, {
@@ -754,6 +762,49 @@ export class AiDraftsService {
         wordCount: typeof payload.wordCount === 'number' ? payload.wordCount : this.countWords(content),
         changeSummary: optionalStringFromPayload(payload, 'changeSummary') ?? draft.textPreview ?? 'applied from AI draft',
         basedOnVersionId: nullableStringFromPayload(payload, 'basedOnVersionId') ?? undefined,
+    }, draft.id);
+    if (dto.activate === true) await service.activateVersion(draft.projectId, scene.id, version.id);
+    return { type: 'scene_version', id: version.id };
+  }
+
+  private async applyScenePartialEdit(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto, payload: JsonRecord, sceneId: string) {
+    validateWrite(payload, fields('', {
+      partialEdit: 'boolean', mode: 'nonNullString', baseVersionId: 'nonNullString',
+      startOffset: 'number', endOffset: 'number', originalText: 'nonNullString',
+      replacementText: 'nonNullString', changeSummary: 'nonNullString', wordCount: 'number',
+    }));
+    const { mode, baseVersionId, startOffset, endOffset, originalText, replacementText, changeSummary, wordCount } = payload;
+    if (payload.partialEdit !== true || typeof mode !== 'string'
+      || !['continue', 'rewrite_selection', 'expand_selection', 'condense_selection'].includes(mode)
+      || typeof baseVersionId !== 'string' || !baseVersionId.trim()
+      || typeof startOffset !== 'number' || typeof endOffset !== 'number'
+      || !Number.isSafeInteger(startOffset) || !Number.isSafeInteger(endOffset)
+      || startOffset < 0 || startOffset > endOffset
+      || typeof originalText !== 'string' || typeof replacementText !== 'string' || !replacementText.trim()
+      || typeof changeSummary !== 'string' || typeof wordCount !== 'number' || !Number.isSafeInteger(wordCount) || wordCount < 0
+      || (mode === 'continue' ? startOffset !== endOffset || originalText !== '' : startOffset === endOffset || originalText.length === 0)) {
+      throw new BadRequestException('payload must contain a valid partial edit anchor and replacement');
+    }
+    if (this.countWords(replacementText) < (mode === 'condense_selection' ? 5 : 20)) {
+      throw new BadRequestException('partial edit replacement is too short');
+    }
+    const service = this.scenesService.withClient(client);
+    const scene = await service.getScene(draft.projectId, sceneId);
+    const conflict = () => new ConflictException('当前正文已变更，请基于最新正文重新选区');
+    if (scene.currentVersionId !== baseVersionId.trim()) throw conflict();
+    let base;
+    try {
+      base = await service.getVersion(draft.projectId, baseVersionId.trim());
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof BadRequestException) throw conflict();
+      throw error;
+    }
+    if (base.sceneId !== scene.id || base.chapterId !== scene.chapterId || base.projectId !== draft.projectId
+      || endOffset > base.content.length || base.content.slice(startOffset, endOffset) !== originalText) throw conflict();
+    const content = base.content.slice(0, startOffset) + replacementText + base.content.slice(endOffset);
+    const version = await service.createGeneratedVersion(draft.projectId, scene.id, {
+      content, wordCount: this.countWords(content), basedOnVersionId: base.id,
+      source: 'ai', sourceType: 'generated_draft', sourceId: draft.id, changeSummary,
     }, draft.id);
     if (dto.activate === true) await service.activateVersion(draft.projectId, scene.id, version.id);
     return { type: 'scene_version', id: version.id };

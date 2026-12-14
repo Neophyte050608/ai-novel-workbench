@@ -35,7 +35,7 @@ export type {
   GenerationInput, SourceGenerationInput, GenerationContextPreview,
 } from './generation';
 export type {
-  SceneBeatWordShare, SceneBeat,
+  SceneBeatWordShare, SceneBeat, ScenePartialEditMode, SceneTextSelectionAnchor,
   VolumeLite, Volume, VolumeInput, ChapterPlan, ChapterPlanInput, Chapter, ChapterInput,
   ChapterProgressSceneItem, ChapterProgressItem, ChapterVersion, ChapterVersionInput,
   ChapterSummary, ChapterSummaryInput, ChapterProfile, AssembleChapterInput,

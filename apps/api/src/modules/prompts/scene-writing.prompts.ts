@@ -4,6 +4,7 @@ export const sceneWritingPromptVersions = {
   chapter_scenes: 'novel.generateChapterScenes.v1.0.0',
   scene_plan: 'novel.generateScenePlan.v1.1.0',
   scene_version: 'novel.generateSceneVersion.v1.2.0',
+  scene_partial_edit: 'novel.partialEditScene.v1.0.0',
   scene_recap: 'novel.summarizeScene.v1.0.0',
   chapter_version: 'novel.generateChapterVersion.v1.1.0',
   chapter_summary: 'novel.summarizeChapter.v1.0.0',
@@ -15,6 +16,7 @@ export const sceneWritingUserTemplates: Record<SceneWritingPromptIntent, string>
   chapter_scenes: '{{chapterScenesInput}}',
   scene_plan: '{{scenePlanInput}}',
   scene_version: '{{sceneVersionInput}}',
+  scene_partial_edit: '{{scenePartialEditInput}}',
   scene_recap: '{{sceneRecapInput}}',
   chapter_version: '{{chapterVersionInput}}',
   chapter_summary: '{{chapterSummaryInput}}',
@@ -113,6 +115,30 @@ export function sceneRecapMessages(context: Record<string, unknown>) {
     {
       role: 'user' as const,
       content: sceneWritingUserTemplates.scene_recap.replace('{{sceneRecapInput}}', () => formatWritingContextBrief(context)),
+    },
+  ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
+}
+
+export function scenePartialEditMessages(context: Record<string, unknown>) {
+  return [
+    {
+      role: 'system' as const,
+      content: [
+        '你是长篇小说局部执笔助手，严格遵守已确认的设定、叙事视角、场景节拍和作者要求。',
+        '根据 selection.mode 执行以下四种模式：',
+        '- continue：在光标处续写，只生成插入片段，自然衔接两侧上下文。',
+        '- rewrite_selection：按作者要求改写选中文本，保留剧情事实与因果。',
+        '- expand_selection：扩展选中文本的动作、对白与细节，不改变既定事实。',
+        '- condense_selection：精简选中文本，保留核心信息与叙事推进。',
+        '只输出要插入或替换的局部纯小说正文，严禁复述 beforeContext、afterContext 或输出整场正文。',
+        '不要 JSON 包裹、Markdown 代码块、标题、注释或解释；有篇幅目标时尽量贴近目标。',
+        '可在片段结束后另起一行输出精确标记 <<<CHANGE_SUMMARY>>>，再用一句话说明调整。',
+        '带 candidate 标记的参考草稿不能作为已确认正史。',
+      ].join('\n'),
+    },
+    {
+      role: 'user' as const,
+      content: sceneWritingUserTemplates.scene_partial_edit.replace('{{scenePartialEditInput}}', () => formatWritingContextBrief(context)),
     },
   ] satisfies [{ role: 'system'; content: string }, { role: 'user'; content: string }];
 }

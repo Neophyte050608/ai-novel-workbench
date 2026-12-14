@@ -215,3 +215,15 @@ export interface SceneProfile<TDate = string> {
   primaryLocation?: Record<string, unknown> | null;
   readiness?: SceneReadiness;
 }
+export type ScenePartialEditMode =
+  | 'continue'
+  | 'rewrite_selection'
+  | 'expand_selection'
+  | 'condense_selection';
+
+export type SceneTextSelectionAnchor = {
+  baseVersionId: string;
+  startOffset: number;
+  endOffset: number;
+  selectedText: string;
+};

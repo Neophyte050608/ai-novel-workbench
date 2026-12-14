@@ -510,7 +510,8 @@ export class ScenesService {
   async createVersion(projectId: string, sceneId: string, dto: CreateSceneVersionDto) {
     this.validateVersionBody(dto, false);
     this.assertGeneratedSource(dto);
-    const content = dto.content.trim();
+    const content = this.transactionClient && this.generatedDraftSource && dto.sourceType === 'generated_draft'
+      ? dto.content : dto.content.trim();
     const scene = await this.getScene(projectId, sceneId);
     await this.ensureVersionBoundary(projectId, scene.chapterId, sceneId, dto.basedOnVersionId, false, 'basedOnVersionId');
     return this.prisma.sceneVersion.create({

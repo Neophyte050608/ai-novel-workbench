@@ -107,6 +107,7 @@ test('scene plan and scene prose versions advance for beats while chapter prose 
     chapter_scenes: 'novel.generateChapterScenes.v1.0.0',
     scene_plan: 'novel.generateScenePlan.v1.1.0',
     scene_version: 'novel.generateSceneVersion.v1.2.0',
+    scene_partial_edit: 'novel.partialEditScene.v1.0.0',
     scene_recap: 'novel.summarizeScene.v1.0.0',
     chapter_version: 'novel.generateChapterVersion.v1.1.0',
     chapter_summary: 'novel.summarizeChapter.v1.0.0',
@@ -406,4 +407,24 @@ test('normalizeStringList preserves meaningful leading digits while stripping li
     '100枚金币遗失',
     '50人失踪',
   ]);
+});
+import { parseScenePartialEditOutput } from './scene-writing-output';
+
+test('partial prose parser preserves exact original anchors, fences and optional summary with mode thresholds', () => {
+  const selection = { mode: 'condense_selection', baseVersionId: 'base', startOffset: 2, endOffset: 10, selectedText: ' 😀 原文\n ' };
+  const output = parseScenePartialEditOutput('```text\n雨落灯熄灭\n<<<CHANGE_SUMMARY>>>\n压缩\n```', { selection });
+  assert.deepEqual(output.payload, {
+    partialEdit: true, mode: selection.mode, baseVersionId: 'base', startOffset: 2, endOffset: 10,
+    originalText: selection.selectedText, replacementText: '雨落灯熄灭', changeSummary: '压缩', wordCount: 5,
+  });
+  assert.equal(output.textPreview, '雨落灯熄灭');
+  assert.throws(() => parseScenePartialEditOutput('雨落灯熄', { selection }), /至少需要 5/);
+  for (const mode of ['continue', 'rewrite_selection', 'expand_selection']) {
+    assert.throws(() => parseScenePartialEditOutput('文'.repeat(19), { selection: { ...selection, mode } }), /至少需要 20/);
+    const parsed = parseScenePartialEditOutput(`${'文'.repeat(20)}\n<<<CHANGE_SUMMARY>>>\n`, { selection: { ...selection, mode } });
+    assert.equal(parsed.payload.wordCount, 20);
+    assert.ok(parsed.payload.changeSummary);
+  }
+  const json = '{"content":"这不是旧协议回退，完整字符串应作为原文返回而不是取JSON字段"}';
+  assert.equal(parseScenePartialEditOutput(json, { selection }).payload.replacementText, json);
 });

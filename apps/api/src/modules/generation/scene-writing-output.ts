@@ -202,6 +202,22 @@ export function parseProseWithOptionalSummary(
   return { content, changeSummary, wordCount };
 }
 
+export function parseScenePartialEditOutput(text: string, context: RecordValue): Output {
+  const selection = context.selection as RecordValue;
+  const { content, changeSummary, wordCount } = parseProseWithOptionalSummary(
+    text, 'AI 局部调整正文', selection.mode === 'condense_selection' ? 5 : 20,
+  );
+  return {
+    payload: {
+      partialEdit: true, mode: selection.mode, baseVersionId: selection.baseVersionId,
+      startOffset: selection.startOffset, endOffset: selection.endOffset, originalText: selection.selectedText,
+      replacementText: content, changeSummary, wordCount,
+    },
+    textPreview: content.replace(/\s+/g, ' ').slice(0, 180),
+    metadata: { intent: 'scene_partial_edit', schemaVersion: 1, mode: selection.mode, wordCount },
+  };
+}
+
 function normalizeStringList(value: unknown): string[] {
   if (Array.isArray(value)) {
     return value

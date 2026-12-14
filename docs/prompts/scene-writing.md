@@ -9,6 +9,7 @@
 | `builtin:scene-writing:chapter_scenes` | `novel.generateChapterScenes.v1.0.0` | 章节拆解多场景与初始计划 | `{"scenes":[{title, goal, storyTimeLabel, povCharacterId, povCharacterName, primaryLocationId, primaryLocationName, outline, conflict, choice, consequence, readerPromise, readerPayoff, nextHook}]}` |
 | `builtin:scene-writing:scene_plan` | `novel.generateScenePlan.v1.1.0` | 单场场景计划生成/细化 | `{title, goal, outline, conflict, choice, consequence, readerPromise, readerPayoff, nextHook, beats?: [{summary, emotionShift?, wordShare?}]}` |
 | `builtin:scene-writing:scene_version` | `novel.generateSceneVersion.v1.2.0` | 单场正文起草 / 润色 / 定向改写 | 按场景节拍展开的纯正文 + `<<<CHANGE_SUMMARY>>>` + 一句话版本说明 |
+| `builtin:scene-writing:scene_partial_edit` | `novel.partialEditScene.v1.0.0` | 光标续写 / 选区改写 / 扩写 / 精简 | 仅插入或替换片段的纯正文，可选 `<<<CHANGE_SUMMARY>>>` 与调整说明 |
 | `builtin:scene-writing:scene_recap` | `novel.summarizeScene.v1.0.0` | 完稿后提炼场景摘要与交接草案 | `{summary?: {summary, keyEvents, characterChanges, locationChanges, factionChanges, worldRuleChanges, newFacts, readerVisibleInfo}, handoff?: {readerKnows, actualChanges, openQuestions, promisesOpened, promisesClosed, nextSceneMust, riskNotes}}` |
 | `builtin:scene-writing:chapter_version` | `novel.generateChapterVersion.v1.1.0` | 章节正文过渡衔接 / 润色 / 定向改写 / 按章纲起草 | 纯正文 + `<<<CHANGE_SUMMARY>>>` + 一句话版本说明 |
 | `builtin:scene-writing:chapter_summary` | `novel.summarizeChapter.v1.0.0` | 基于当前章节正文与已确认场景摘要提炼章节摘要草案 | `{summary, keyEvents, characterChanges, newFacts}` |
@@ -49,7 +50,7 @@
 
 正文、证据、反馈、引文、范文和连续性尾段不截断、不改写，保留换行和 Unicode。未知顶层字段不自动倾倒；局部开放状态/约束袋保留作者内容。没有 writingCraft 的目的不生成动态配置。
 
-Q4 选区（beforeContext/selectedText/afterContext/mode，以及基准版本与偏移）和 M3 continuity/memory 目前仅有渲染兼容 fixture；本任务不实现其业务、召回、保密判断或锚点校验。
+Q4-3 选区通过独立 `scene_partial_edit` 意图使用这些字段，锚点在生成前与应用事务中分别校验。M3 continuity/memory 的渲染兼容不代表本任务实现其召回或保密判断。
 
 ## 场景节拍合同
 
@@ -63,9 +64,27 @@ Q4 选区（beforeContext/selectedText/afterContext/mode，以及基准版本与
 
 作者创建、更新和审阅应用计划共用同一校验：beats PATCH 保留原 constraints 的其他键，`beats: []` 清除节拍，`constraints: null` 清空整个约束，省略 constraints 不修改。应用草稿事务创建独立 `ScenePlan` 并保留来源，不覆盖作者原计划或正文；新计划仍是 draft，只有显式 `activate: true` 才切换当前计划。
 
-`scene_version` 的固定 system 要求有 beats 时按输入顺序推进动作与情绪，参考篇幅权重，不跳拍、不剧透下场。动态节拍仍通过已接受的叙事简报放在 user；system 和 userTemplate 不包含项目数据。此交付不包含前端节拍编辑条或 Q4-3 选区业务。
+`scene_version` 的固定 system 要求有 beats 时按输入顺序推进动作与情绪，参考篇幅权重，不跳拍、不剧透下场。动态节拍仍通过已接受的叙事简报放在 user；system 和 userTemplate 不包含项目数据。
+
+## 局部选区生成与应用（Q4-3）
+
+`scene_partial_edit` 的固定 system 同时规定四种模式：`continue` 在光标处插入，`rewrite_selection` 改写选区，`expand_selection` 扩展选区，`condense_selection` 精简选区。只输出新片段，禁止复述前后文、输出整场正文或 JSON；可追加精确说明标记。固定 user 模板为 `{{scenePartialEditInput}}`，动态模式、锚点、选区原文、最多 600 个 UTF-16 单元的前文和 400 个单元的后文、作者指令均由叙事简报放在 user。完整上下文与引用仍被冻结，不改变原场景计划、场景全文及章节全文的 Prompt 身份。
+
+两个接口为 `POST /api/projects/:projectId/ai-drafts/generation/scene-version/partial-edit` 和相同路径的 `/stream`。输入：
+
+```json
+{"sceneId":"scene-id","mode":"rewrite_selection","selection":{"baseVersionId":"active-version-id","startOffset":3,"endOffset":7,"selectedText":"所选原文"},"targetWordCount":100,"instruction":"让对白更克制"}
+```
+
+`chapterId`、`targetWordCount`（5–6000 整数）、`previousChapterCount`（0–5 整数）可省略；沿用 Base 输入的模型、temperature、selectedDraftIds、feedback 和 requestKey。偏移使用 JavaScript `String.slice` 的 UTF-16 下标；不按 Unicode 字符或字节计数。selection 必须包含四个字段，baseVersionId trim 后非空，selectedText 不 trim。continue 必须为空区间与空原文，其余模式必须为非空区间；未知字段和 Prisma 操作对象返回 400。有效当前版本不匹配、越界或原文漂移返回 409，尚未创建任务或草稿。流式 requestKey 重放沿用已有 pipeline，指纹包含独立意图、四种模式、完整锚点、目标篇幅与 Base 关键输入；同 key 不同输入返回 400。同步执行沿用既有非幂等规则，相同 requestKey 不复用已完成任务。
+
+解析沿用纯正文协议与围栏容错，精简片段至少 5 个非空白 UTF-16 单元，其他模式至少 20 个。待审载荷为 `{partialEdit:true, mode, baseVersionId, startOffset, endOffset, originalText, replacementText, changeSummary, wordCount}`，无冗余整篇 content。预览显示实际新片段，生成不自动应用。
+
+应用持有原有项目、章节、场景和草稿锁，通过 Scenes 属主服务重读基线。当前指针、版本归属、区间和实际原文必须全部匹配，漂移返回 `当前正文已变更，请基于最新正文重新选区`（409）。通过后逐字拼接 prefix + replacement + suffix，创建带 basedOnVersionId、generated_draft 来源的新不可变版本，整篇 wordCount 重算；只有 activate 为 true 才切换指针。受验证的 generated_draft 事务入口保留整篇首尾空白，手动创建和更新仍沿用原有 trim 行为。最终草稿写入失败时版本、指针与状态一起回滚；相同已应用局部草稿重试返回原结果。这些接口供后续 v8 选区 UI 对接，本任务不交付 UI。
 
 ## 变更记录
+
+- 局部选区（2026-12-14，Q4-3）：新增独立 `novel.partialEditScene.v1.0.0`、两个执行路由与锚点事务应用；保留其他六个模板及版本。
 
 - 场景节拍（2026-12-14，Q4-1）：
   - `generateScenePlan` 升至 `v1.1.0`，固定 JSON 推荐 beats；解析、保存与审阅应用共用纯 shared 合同。
