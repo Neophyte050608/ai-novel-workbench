@@ -151,6 +151,37 @@ export class CharactersService {
     return listScoped(this.prisma.characterState, { where: { projectId, characterId }, orderBy: stateOrderBy }, () => this.getCharacter(projectId, characterId));
   }
 
+  async listLatestStatesAsOfChapterForContext(projectId: string, characterIds: readonly string[], maxChapterOrder: number) {
+    if (!Number.isSafeInteger(maxChapterOrder) || maxChapterOrder < 0) {
+      throw new BadRequestException('maxChapterOrder must be a non-negative safe integer');
+    }
+    const ids = [...new Set(characterIds)];
+    if (!ids.length) return [];
+    const rows = await this.prisma.characterState.findMany({
+      where: {
+        projectId, characterId: { in: ids },
+        character: { is: { projectId, deletedAt: null, canonStatus: 'confirmed' } },
+        OR: [
+          { chapterId: null },
+          { chapter: { is: { projectId, deletedAt: null, status: { not: 'archived' }, orderIndex: { lte: maxChapterOrder } } } },
+        ],
+      },
+      include: { chapter: { select: { orderIndex: true } } },
+    });
+    // Chapter-linked snapshots precede unlinked snapshots. Sort after the batched
+    // scope filter, so a later update to an old snapshot never outranks a later chapter.
+    rows.sort((a, b) =>
+      (b.chapter?.orderIndex ?? -1) - (a.chapter?.orderIndex ?? -1)
+      || b.orderIndex - a.orderIndex
+      || b.updatedAt.getTime() - a.updatedAt.getTime()
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const latest = new Map<string, Omit<(typeof rows)[number], 'chapter'>>();
+    for (const { chapter: _chapter, ...state } of rows) {
+      if (!latest.has(state.characterId)) latest.set(state.characterId, state);
+    }
+    return ids.flatMap((id) => latest.has(id) ? [latest.get(id)!] : []);
+  }
+
   async getState(projectId: string, characterId: string, stateId: string) {
     return getActive(this.prisma.characterState, { id: stateId, projectId, characterId }, `CharacterState ${stateId} not found in character ${characterId}`, () => this.getCharacter(projectId, characterId));
   }

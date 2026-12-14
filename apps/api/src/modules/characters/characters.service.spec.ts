@@ -217,3 +217,72 @@ test('Character story draft application keeps formal provenance and stale-write 
     { ...metadata, baselineUpdatedAt: '2000-01-01T00:00:00.000Z' }), { message: '资料已修改，请重新生成补全建议' });
   assert.equal((await service.getCharacter('project-1', row.id)).background, 'new');
 });
+
+test('MEM-1.2 states are sliced before selecting latest, with deterministic chapter/order/time/id priority', async () => {
+  const chapters = [
+    { id: 'first', projectId: 'p', orderIndex: 1, status: 'draft', deletedAt: null },
+    { id: 'second', projectId: 'p', orderIndex: 2, status: 'draft', deletedAt: null },
+    { id: 'future', projectId: 'p', orderIndex: 5, status: 'draft', deletedAt: null },
+    { id: 'foreign', projectId: 'foreign', orderIndex: 1, status: 'draft', deletedAt: null },
+    { id: 'deleted', projectId: 'p', orderIndex: 1, status: 'draft', deletedAt: new Date() },
+    { id: 'archived', projectId: 'p', orderIndex: 1, status: 'archived', deletedAt: null },
+  ];
+  const characters = [
+    { id: 'hero', projectId: 'p', canonStatus: 'confirmed', deletedAt: null },
+    { id: 'unlinked', projectId: 'p', canonStatus: 'confirmed', deletedAt: null },
+    { id: 'draft', projectId: 'p', canonStatus: 'draft', deletedAt: null },
+    { id: 'deleted', projectId: 'p', canonStatus: 'confirmed', deletedAt: new Date() },
+    { id: 'foreign', projectId: 'foreign', canonStatus: 'confirmed', deletedAt: null },
+  ];
+  const states: AnyRecord[] = [
+    { id: 'healthy', chapterId: 'first', orderIndex: 9999, physicalState: '健康', updatedAt: new Date('2030-01-01') },
+    { id: 'lost-arm', chapterId: 'future', orderIndex: 999, physicalState: '断臂' },
+    { id: 'no-chapter-hero', chapterId: null, orderIndex: 999 },
+    ...['foreign', 'deleted', 'archived'].map((chapterId) => ({ id: `bad-${chapterId}`, chapterId, orderIndex: 999 })),
+    { id: 'second-low-order', chapterId: 'second', orderIndex: 1, updatedAt: new Date('2030-01-01') },
+    { id: 'second-old-time', chapterId: 'second', orderIndex: 2, updatedAt: new Date('2025-01-01') },
+    { id: 'z-tie', chapterId: 'second', orderIndex: 2 },
+    { id: 'a-tie', chapterId: 'second', orderIndex: 2, knownSecrets: ['真实快照'], statusNote: '实际字段' },
+    { id: 'unlinked-old', characterId: 'unlinked', chapterId: null, orderIndex: 0 },
+    { id: 'unlinked-old-time', characterId: 'unlinked', chapterId: null, orderIndex: 1, updatedAt: new Date('2025-01-01') },
+    { id: 'z-unlinked-tie', characterId: 'unlinked', chapterId: null, orderIndex: 1 },
+    { id: 'a-unlinked-tie', characterId: 'unlinked', chapterId: null, orderIndex: 1 },
+    ...['draft', 'deleted', 'foreign'].map((characterId) => ({ id: `bad-character-${characterId}`, characterId, chapterId: null })),
+    { id: 'foreign-state', projectId: 'foreign', chapterId: 'first', orderIndex: 999 },
+  ].map((row) => ({ projectId: 'p', characterId: 'hero', updatedAt: new Date('2026-01-01'), ...row }));
+  let queries = 0;
+  const matches = (row: AnyRecord, where: AnyRecord): boolean => Object.entries(where).every(([key, value]) => {
+    if (key === 'OR') return value.some((part: AnyRecord) => matches(row, part));
+    if (value && typeof value === 'object') {
+      if ('is' in value) return row[key] != null && matches(row[key], value.is);
+      if ('in' in value) return value.in.includes(row[key]);
+      if ('lte' in value) return row[key] <= value.lte;
+      if ('not' in value) return row[key] !== value.not;
+      return row[key] != null && matches(row[key], value);
+    }
+    return row[key] === value;
+  });
+  const service = new CharactersService({ characterState: { findMany: async (args: AnyRecord) => {
+    queries++;
+    assert.equal(args.take, undefined, 'do not take latest before filtering chapter scope');
+    assert.deepEqual(args.where.characterId.in, ['hero', 'unlinked', 'draft', 'deleted', 'foreign']);
+    return states.map((row) => ({ ...row, character: characters.find((character) => character.id === row.characterId),
+      chapter: chapters.find((chapter) => chapter.id === row.chapterId) ?? null }))
+      .filter((row) => matches(row, args.where)).map(({ character: _character, chapter, ...row }) => ({ ...row, chapter }));
+  } } } as any);
+  const ids = ['hero', 'unlinked', 'hero', 'draft', 'deleted', 'foreign'];
+  const first = await service.listLatestStatesAsOfChapterForContext('p', ids, 1);
+  assert.deepEqual(first.map((row) => row.id), ['healthy', 'a-unlinked-tie']);
+  const second = await service.listLatestStatesAsOfChapterForContext('p', ids, 2);
+  assert.deepEqual(second.map((row) => row.id), ['a-tie', 'a-unlinked-tie']);
+  assert.deepEqual(second[0].knownSecrets, ['真实快照']);
+  assert.equal(second[0].statusNote, '实际字段');
+  assert.equal(Object.hasOwn(second[0], 'chapter'), false);
+  assert.equal(queries, 2, 'one batch for any number of selected characters');
+  assert.deepEqual(await service.listLatestStatesAsOfChapterForContext('p', [], 2), []);
+  assert.equal(queries, 2);
+  for (const order of [-1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(() => service.listLatestStatesAsOfChapterForContext('p', ids, order), BadRequestException);
+  }
+  assert.equal(queries, 2);
+});

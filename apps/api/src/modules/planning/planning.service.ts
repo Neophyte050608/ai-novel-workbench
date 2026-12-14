@@ -115,6 +115,25 @@ export class PlanningService {
     return this.prisma.volume.findMany({ where: { projectId, deletedAt: null }, orderBy });
   }
 
+  async listEarlierVolumeSummariesForContext(projectId: string, currentVolumeOrderIndex?: number | null) {
+    // Without a current volume boundary no volume can be proven to be earlier.
+    if (currentVolumeOrderIndex == null) return [];
+    if (!Number.isSafeInteger(currentVolumeOrderIndex) || currentVolumeOrderIndex < 0) {
+      throw new BadRequestException('currentVolumeOrderIndex must be a non-negative safe integer');
+    }
+    if (currentVolumeOrderIndex === 0) return [];
+    const rows = await this.prisma.volume.findMany({
+      where: {
+        projectId, deletedAt: null, orderIndex: { lt: currentVolumeOrderIndex },
+        OR: [{ status: null }, { status: { not: 'archived' } }],
+        summary: { not: null },
+      },
+      select: { id: true, orderIndex: true, title: true, summary: true },
+      orderBy: [{ orderIndex: 'asc' }, { id: 'asc' }],
+    });
+    return rows.filter((row) => typeof row.summary === 'string' && row.summary.trim().length > 0);
+  }
+
   listChapterPlansForContext(
     projectId: string,
     options: { volumeId?: string | null; unassignedOnly?: boolean; limit?: number } = {},

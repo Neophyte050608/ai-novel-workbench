@@ -853,6 +853,7 @@ export class ContextBuilderService {
     if (!targetPlan && dto.volumeId) {
       volume = await this.planning.findActiveVolume(project.id, dto.volumeId);
       if (!volume) throw new NotFoundException(`Volume ${dto.volumeId} not found in project ${project.id}`);
+      if (volume.status === 'archived') throw new BadRequestException('已归档的分卷不能生成章节计划');
       addSourceRef(refs, 'volume', volume.id, volume.title);
     }
 
@@ -869,9 +870,11 @@ export class ContextBuilderService {
       this.findSelectedDrafts(project, dto, targetId),
     ]);
 
-    if (targetPlan) volume = allVolumes.find((item) => item.id === targetPlan.volumeId) ?? null;
+    if (targetPlan) volume = allVolumes.find((item) => item.id === targetPlan.volumeId
+      && item.projectId === project.id && !item.deletedAt && item.status !== 'archived') ?? null;
     const rawLinkedChapter = targetPlan?.chapterId ? await this.chapters.getChapter(project.id, targetPlan.chapterId).catch(() => null) : null;
-    const linkedChapter = rawLinkedChapter && rawLinkedChapter.status !== 'archived' ? rawLinkedChapter : null;
+    const linkedChapter = rawLinkedChapter && rawLinkedChapter.projectId === project.id
+      && !rawLinkedChapter.deletedAt && rawLinkedChapter.status !== 'archived' ? rawLinkedChapter : null;
     this.addTaxonomyRefs(refs, { genres, tags });
     if (targetPlan) {
       if (volume) addSourceRef(refs, 'volume', volume.id, volume.title);
@@ -912,6 +915,7 @@ export class ContextBuilderService {
     });
 
     await this.attachFocusedWritingAssets(project, dto, payload, refs);
+    await this.attachWritingContinuity(project, payload, refs, linkedChapter, volume);
     payload.relationships = await this.findWritingRelationships(project, payload);
     this.addRelationshipRefs(refs, payload.relationships);
     return this.completeBuild(project.id, dto.purpose, targetPlan ? 'chapter_plan' : volume ? 'volume' : 'project', targetId, linkedChapter?.id, undefined, payload, refs, dto);
@@ -1019,6 +1023,7 @@ export class ContextBuilderService {
 
     if (!summarizing) {
       await this.attachFocusedWritingAssets(project, dto, payload, refs);
+      await this.attachWritingContinuity(project, payload, refs, chapter, volume);
       payload.relationships = await this.findWritingRelationships(project, payload);
       this.addRelationshipRefs(refs, payload.relationships);
     }
@@ -1041,7 +1046,7 @@ export class ContextBuilderService {
     addSourceRef(refs, 'scene', scene.id, scene.title);
     if (recapVersion) addSourceRef(refs, 'scene_version', recapVersion.id, recapVersion.changeSummary ?? undefined);
 
-    const [chapterPlan, scenePlan, currentVersion, previousScenes, previousChapterSummaries, povCharacter, primaryLocation, selectedDrafts, nextScene] = await Promise.all([
+    const [chapterPlan, scenePlan, currentVersion, previousScenes, previousChapterSummaries, povCharacter, primaryLocation, selectedDrafts, nextScene, volume] = await Promise.all([
       summarizing ? null : this.planning.findChapterPlanForContext(project.id, chapter.id),
       this.scenes.findPlanForContext(project.id, scene),
       summarizing ? recapVersion : dto.purpose === 'generate_scene' ? this.scenes.findCurrentVersionForContext(project.id, scene) : null,
@@ -1051,6 +1056,7 @@ export class ContextBuilderService {
       scene.primaryLocationId ? this.locations.findConfirmedForContext(project.id, scene.primaryLocationId) : null,
       this.findSelectedDrafts(project, dto, scene.id),
       summarizing ? this.scenes.findNextSceneInChapter(project.id, scene) : null,
+      !summarizing && chapter.volumeId ? this.planning.findActiveVolume(project.id, chapter.volumeId) : null,
     ]);
 
     const nextScenePlan = nextScene ? await this.scenes.findPlanForContext(project.id, nextScene) : null;
@@ -1095,6 +1101,7 @@ export class ContextBuilderService {
 
     if (!summarizing) {
       await this.attachFocusedWritingAssets(project, dto, payload, refs);
+      await this.attachWritingContinuity(project, payload, refs, chapter, volume);
       payload.relationships = await this.findWritingRelationships(project, payload);
       this.addRelationshipRefs(refs, payload.relationships);
     }
@@ -1257,6 +1264,29 @@ export class ContextBuilderService {
     const firstDraft = refs.findIndex((ref) => ref.type === 'generated_draft');
     const newRefs = assetRefs.filter((ref) => !refs.some((existing) => existing.type === ref.type && existing.id === ref.id));
     refs.splice(firstDraft < 0 ? refs.length : firstDraft, 0, ...newRefs);
+  }
+
+  private async attachWritingContinuity(project: ContextProject, payload: JsonRecord, refs: SourceRef[],
+    chapter: AnyRecord | null, volume: AnyRecord | null) {
+    const currentVolumeOrder = volume && volume.projectId === project.id && !volume.deletedAt
+      && volume.status !== 'archived' && Number.isSafeInteger(volume.orderIndex) && volume.orderIndex >= 0
+      ? volume.orderIndex as number : undefined;
+    const characters: AnyRecord[] = [...(payload.assets?.characters ?? []),
+      ...(payload.related?.povCharacter ? [payload.related.povCharacter] : [])];
+    const hasChapterOrder = chapter && chapter.projectId === project.id && !chapter.deletedAt
+      && chapter.status !== 'archived' && Number.isSafeInteger(chapter.orderIndex) && chapter.orderIndex >= 0;
+    const [earlierVolumeSummaries, states] = await Promise.all([
+      this.planning.listEarlierVolumeSummariesForContext(project.id, currentVolumeOrder),
+      hasChapterOrder ? this.characters.listLatestStatesAsOfChapterForContext(project.id,
+        [...new Set(characters.map((character) => character.id))], chapter.orderIndex) : [],
+    ]);
+    payload.continuity = { ...payload.continuity, earlierVolumeSummaries };
+    earlierVolumeSummaries.forEach((summary) => addSourceRef(refs, 'volume', summary.id, summary.title));
+    const byCharacter = new Map(states.map((state) => [state.characterId, state]));
+    for (const character of characters) {
+      const state = byCharacter.get(character.id);
+      if (state) character.stateAsOfChapter = state;
+    }
   }
 
   private async findFocusedAssetsForWriting(project: ContextProject, scanTexts: string[], explicitRefs: Array<{ entityType: EntityDirectoryEntry['entityType']; id: string }>) {

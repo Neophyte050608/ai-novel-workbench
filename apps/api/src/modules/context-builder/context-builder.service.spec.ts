@@ -58,6 +58,8 @@ test('Q2-2 all caps fill without duplicates and WorldRule title/hard candidates 
     importance: 0, canonStatus: 'confirmed', deletedAt: null });
   data.worldRules[1].isHardRule = true;
   data.scenePlans[1].outline = '硬性律法 本场worldRules ' + Object.keys(focusedCaps).map((kind) => `别称${kind}`).join(' ');
+  data.characterStates.push({ id: 'seven-category-state', projectId: 'project-1', characterId: 'characters-mention',
+    chapterId: 'chapter-0', orderIndex: 0, physicalState: '召回后状态', updatedAt: new Date('2026-01-01') });
   const result = await new ContextBuilderService(prisma as any).preview('project-1', { purpose: 'generate_scene', sceneId: 'scene-2' });
   for (const [kind, cap] of Object.entries(focusedCaps)) {
     const rows = result.payload.assets[kind] as AnyRecord[];
@@ -71,6 +73,7 @@ test('Q2-2 all caps fill without duplicates and WorldRule title/hard candidates 
     ['hard-mention', 'worldRules-mention', 'worldRules-top-0']);
   assert.equal(result.payload.assets.worldRules[0].title, '硬性律法');
   assert.equal(Object.hasOwn(result.payload.assets.worldRules[0], 'name'), false);
+  assert.equal(result.payload.assets.characters.find((row: AnyRecord) => row.id === 'characters-mention').stateAsOfChapter.physicalState, '召回后状态');
 });
 
 for (const kind of ['factions', 'species', 'worldRules', 'abilities', 'storyItems'] as const) {
@@ -239,12 +242,15 @@ test('Q2-2 capped-out confirmed aliases do not seed relationships and top rankin
   data.scenePlans[1].outline = aliases.join(' ');
   const builder = new ContextBuilderService(prisma as any);
   let relationshipIds: readonly string[] = [];
+  let stateIds: readonly string[] = [];
   (builder as any).relationships.listConfirmedForContextByEntities = async (_project: string, ids: string[]) => { relationshipIds = ids; return []; };
+  (builder as any).characters.listLatestStatesAsOfChapterForContext = async (_project: string, ids: string[]) => { stateIds = ids; return []; };
   const dto = { purpose: 'generate_scene' as const, sceneId: 'scene-2' };
   const first = await builder.preview('project-1', dto);
   assert.equal(first.payload.assets.characters.length, 8);
   for (let index = 7; index < 12; index++) {
     assert.ok(!relationshipIds.includes(`mentioned-${index}`));
+    assert.ok(!stateIds.includes(`mentioned-${index}`), 'capped-out aliases must not enter the state batch');
     assert.ok(!first.sourceRefs.some((ref) => ref.id === `mentioned-${index}`));
   }
   const world = { id: 'new-world', projectId: 'project-1', title: '新规则', importance: 0,
@@ -327,6 +333,7 @@ function createPrismaStub() {
     { id: 'character-1', projectId: 'project-1', name: '林眠', role: 'protagonist', summary: '失忆的领航员', importance: 10, canonStatus: 'confirmed', deletedAt: null },
     { id: 'character-draft', projectId: 'project-1', name: '草稿角色', summary: '不应出现', importance: 99, canonStatus: 'draft', deletedAt: null },
   ];
+  const characterStates: AnyRecord[] = [];
   const locations: AnyRecord[] = [{ id: 'location-1', projectId: 'project-1', name: '无光遗迹', summary: '吞噬记忆的星门遗迹', importance: 9, canonStatus: 'confirmed', deletedAt: null }];
   const factions: AnyRecord[] = [{ id: 'faction-1', projectId: 'project-1', name: '旧帝国残党', summary: '追索王座的势力', importance: 8, canonStatus: 'confirmed', deletedAt: null }];
   const species: AnyRecord[] = [{ id: 'species-1', projectId: 'project-1', name: '潮汐民', summary: '能读取记忆潮汐', importance: 7, canonStatus: 'confirmed', deletedAt: null }];
@@ -356,12 +363,14 @@ function createPrismaStub() {
     if (key === 'AND') return value.every((condition: AnyRecord) => matches(row, condition));
     if (key === 'NOT') return !matches(row, value);
     if (value && typeof value === 'object' && !Array.isArray(value)) {
+      if ('is' in value) return row[key] != null && matches(row[key], value.is);
       if ('in' in value) return value.in.includes(row[key]);
       if ('not' in value) return row[key] !== value.not;
       if ('lt' in value) return row[key] < value.lt;
       if ('lte' in value) return row[key] <= value.lte;
       if ('gt' in value) return row[key] > value.gt;
       if ('gte' in value) return row[key] >= value.gte;
+      return row[key] != null && matches(row[key], value);
     }
     return row[key] === value;
   });
@@ -392,7 +401,7 @@ function createPrismaStub() {
       const result = orderRows(rows.filter((row) => matches(row, where)), orderBy);
       const offset = (cursor ? result.findIndex((row) => row.id === cursor.id) : 0) + skip;
       const bounded = result.slice(offset, typeof take === 'number' ? offset + take : undefined);
-      return select && ['faction', 'species', 'world-rule', 'ability', 'story-item'].includes(prefix)
+      return select && ['volume', 'faction', 'species', 'world-rule', 'ability', 'story-item'].includes(prefix)
         ? bounded.map((row) => Object.fromEntries(Object.keys(select).map((key) => [key, row[key]]))) : bounded;
     },
     create: async ({ data }: AnyRecord) => {
@@ -456,6 +465,15 @@ function createPrismaStub() {
     sceneSummary: makeModel(sceneSummaries, 'scene-summary'),
     sceneHandoff: makeModel(sceneHandoffs, 'scene-handoff'),
     character: makeModel(characters, 'character'),
+    characterState: {
+      findMany: async ({ where }: AnyRecord) => {
+        calls['character-state.findMany'] = (calls['character-state.findMany'] ?? 0) + 1;
+        return characterStates.map((row) => ({ ...row,
+          character: characters.find((character) => character.id === row.characterId),
+          chapter: chapters.find((chapter) => chapter.id === row.chapterId) ?? null,
+        })).filter((row) => matches(row, where)).map(({ character: _character, ...row }) => row);
+      },
+    },
     location: makeModel(locations, 'location'),
     faction: makeModel(factions, 'faction'),
     species: makeModel(species, 'species'),
@@ -472,7 +490,7 @@ function createPrismaStub() {
     relationship: makeModel(relationships, 'relationship'),
   };
 
-  return { data: { contextSnapshots, scenes, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, projects, chapters, chapterSummaries, chapterVersions, generatedDrafts, chapterPlans,
+  return { data: { volumes, characterStates, contextSnapshots, scenes, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, projects, chapters, chapterSummaries, chapterVersions, generatedDrafts, chapterPlans,
     characters, locations, factions, species, worldRules, abilities, storyItems, relationships }, prisma, calls };
 }
 
@@ -483,6 +501,182 @@ const writingRelationshipCases = [
   { purpose: 'generate_scene_plan', sceneId: 'scene-2' },
   { purpose: 'generate_scene', sceneId: 'scene-2' },
 ] as const;
+
+for (const dto of writingRelationshipCases) {
+  test(`MEM-1.2 ${dto.purpose} uses actual volume and chapter boundaries with hot/snapshot/cold equality`, async () => {
+    const { prisma, data, calls } = createPrismaStub();
+    data.volumes.push({ id: 'volume-2', projectId: 'project-1', orderIndex: 1, title: '第二卷', summary: '当前卷', deletedAt: null },
+      { id: 'volume-3', projectId: 'project-1', orderIndex: 2, title: '第三卷', summary: '未来卷', deletedAt: null });
+    data.chapters[1].volumeId = 'volume-2';
+    data.chapters[1].orderIndex = 2;
+    data.chapterPlans[1].volumeId = 'volume-2';
+    data.chapters.push({ id: 'chapter-5', projectId: 'project-1', orderIndex: 5, status: 'draft', deletedAt: null });
+    for (let index = 0; index < 15; index++) data.characters.push({
+      id: `unrelated-${index}`, projectId: 'project-1', name: `无关人物${index}`,
+      importance: 99, canonStatus: 'confirmed', deletedAt: null,
+    });
+    data.characters.push({ id: 'alias-hero', projectId: 'project-1', name: '隐姓者', aliases: ['银面客'],
+      importance: 0, canonStatus: 'confirmed', deletedAt: null });
+    data.scenePlans[1].outline = '银面客现身';
+    data.volumes.push(...[
+      { id: 'blank-summary', summary: ' \n\t ' }, { id: 'empty-summary', summary: '' }, { id: 'null-summary', summary: null },
+      { id: 'archived-summary', status: 'archived' }, { id: 'deleted-summary', deletedAt: new Date() },
+      { id: 'foreign-summary', projectId: 'project-2' },
+    ].map((row) => ({ projectId: 'project-1', orderIndex: 0, title: '排除卷', summary: '不应入选', deletedAt: null, ...row })));
+    data.characterStates.push(...['character-1', 'alias-hero'].flatMap((characterId) => [
+      { id: `${characterId}-healthy`, projectId: 'project-1', characterId, chapterId: 'chapter-0', orderIndex: 0,
+        physicalState: '健康', updatedAt: new Date('2026-01-01') },
+      { id: `${characterId}-future`, projectId: 'project-1', characterId, chapterId: 'chapter-5', orderIndex: 99,
+        physicalState: '断臂', updatedAt: new Date('2026-12-01') },
+    ]));
+    const builder = new ContextBuilderService(prisma as any);
+    const current = async () => {
+      const before = { ...calls };
+      const hot = await builder.preview('project-1', dto);
+      assert.equal(calls['character-state.findMany'] - (before['character-state.findMany'] ?? 0), 1);
+      assert.equal(calls['scenes.aggregate'] - (before['scenes.aggregate'] ?? 0), 1);
+      assert.ok(calls['volume.findMany'] - (before['volume.findMany'] ?? 0) <= 2, 'one earlier summary batch plus chapter-plan directory');
+      const cold = await new ContextBuilderService(prisma as any).preview('project-1', dto);
+      assert.deepEqual(hot, cold);
+      const snapshot = await builder.createSnapshot('project-1', dto);
+      assert.deepEqual(snapshot.payload, cold.payload);
+      assert.deepEqual(snapshot.sourceRefs, cold.sourceRefs);
+      return hot;
+    };
+    let result = await current();
+    assert.deepEqual(result.payload.continuity.earlierVolumeSummaries,
+      [{ id: 'volume-1', orderIndex: 0, title: '第一卷', summary: '启程' }]);
+    for (const id of ['blank-summary', 'empty-summary', 'null-summary', 'archived-summary', 'deleted-summary', 'foreign-summary']) {
+      assert.ok(!result.payload.continuity.earlierVolumeSummaries.some((row: AnyRecord) => row.id === id));
+      if (dto.purpose !== 'generate_chapter_plan') assert.ok(!hasSourceRef(result, 'volume', id));
+    }
+    assert.ok(hasSourceRef(result, 'volume', 'volume-1'));
+    for (const characterId of ['character-1', 'alias-hero']) {
+      assert.equal(result.payload.assets.characters.find((row: AnyRecord) => row.id === characterId).stateAsOfChapter.physicalState, '健康');
+    }
+    if ('sceneId' in dto) assert.equal(result.payload.related.povCharacter.stateAsOfChapter.physicalState, '健康');
+    assert.equal(result.payload.assets.characters.length, 8, 'Q2 cap survives state enrichment');
+    data.volumes[0].summary = '  同 ID 修改的前卷摘要\n原文  ';
+    data.characterStates[0].physicalState = '同 ID 康复';
+    result = await current();
+    assert.equal(result.payload.continuity.earlierVolumeSummaries[0].summary, data.volumes[0].summary);
+    assert.equal(result.payload.assets.characters.find((row: AnyRecord) => row.id === 'character-1').stateAsOfChapter.physicalState, '同 ID 康复');
+    data.volumes[0].summary = ' \n ';
+    assert.deepEqual((await current()).payload.continuity.earlierVolumeSummaries, []);
+    data.volumes[0].summary = '恢复前卷摘要';
+    data.volumes[0].orderIndex = 2;
+    assert.deepEqual((await current()).payload.continuity.earlierVolumeSummaries, []);
+    data.volumes[0].orderIndex = 0;
+    assert.equal((await current()).payload.continuity.earlierVolumeSummaries[0].summary, '恢复前卷摘要');
+    data.chapters[1].orderIndex = 5;
+    assert.equal((await current()).payload.assets.characters.find((row: AnyRecord) => row.id === 'character-1').stateAsOfChapter.physicalState, '断臂');
+    data.chapters.find((row) => row.id === 'chapter-5')!.deletedAt = new Date();
+    assert.equal((await current()).payload.assets.characters.find((row: AnyRecord) => row.id === 'character-1').stateAsOfChapter.physicalState, '同 ID 康复');
+    data.chapters.find((row) => row.id === 'chapter-5')!.deletedAt = null;
+    data.chapters.find((row) => row.id === 'chapter-5')!.projectId = 'project-2';
+    assert.equal((await current()).payload.assets.characters.find((row: AnyRecord) => row.id === 'character-1').stateAsOfChapter.physicalState, '同 ID 康复');
+    data.chapters.find((row) => row.id === 'chapter-5')!.projectId = 'project-1';
+    data.chapters.find((row) => row.id === 'chapter-5')!.status = 'archived';
+    assert.equal((await current()).payload.assets.characters.find((row: AnyRecord) => row.id === 'character-1').stateAsOfChapter.physicalState, '同 ID 康复');
+    data.chapters[1].volumeId = 'volume-1';
+    data.chapterPlans[1].volumeId = 'volume-1';
+    assert.deepEqual((await current()).payload.continuity.earlierVolumeSummaries, []);
+    data.chapters[1].volumeId = null;
+    data.chapterPlans[1].volumeId = null;
+    assert.deepEqual((await current()).payload.continuity.earlierVolumeSummaries, []);
+    data.projects[0].deletedAt = new Date();
+    await assert.rejects(() => builder.preview('project-1', dto), NotFoundException);
+    await assert.rejects(() => new ContextBuilderService(prisma as any).preview('project-1', dto), NotFoundException);
+  });
+}
+
+test('MEM-1.2 chapter plans without valid linked chapters omit as-of states but retain independent volume summaries', async () => {
+  for (const linked of [null, 'missing', 'chapter-other', 'chapter-1']) {
+    const { prisma, data, calls } = createPrismaStub();
+    data.volumes.push({ id: 'volume-2', projectId: 'project-1', orderIndex: 1, title: '第二卷', deletedAt: null });
+    data.chapterPlans[1].volumeId = 'volume-2';
+    data.chapterPlans[1].chapterId = linked;
+    data.chapters[1].status = 'archived';
+    const result = await new ContextBuilderService(prisma as any).preview('project-1',
+      { purpose: 'generate_chapter_plan', planId: 'chapter-plan-confirmed' });
+    assert.equal(result.payload.continuity.earlierVolumeSummaries.length, 1);
+    assert.equal(calls['character-state.findMany'] ?? 0, 0);
+    assert.ok(result.payload.assets.characters.every((row: AnyRecord) => !Object.hasOwn(row, 'stateAsOfChapter')));
+  }
+});
+
+test('MEM-1.2 volume safety, missing chapter order and chapter-wide POV scope remain bounded', async () => {
+  for (const changes of [{ status: 'archived' }, { deletedAt: new Date() }, { projectId: 'project-2' }]) {
+    const { prisma, data, calls } = createPrismaStub();
+    Object.assign(data.volumes[0], changes);
+    delete data.chapters[1].orderIndex;
+    const result = await new ContextBuilderService(prisma as any).preview('project-1', { purpose: 'generate_scene_plan', sceneId: 'scene-2' });
+    assert.deepEqual(result.payload.continuity.earlierVolumeSummaries, []);
+    assert.equal(calls['character-state.findMany'] ?? 0, 0);
+    assert.equal(result.payload.related.povCharacter.stateAsOfChapter, undefined);
+  }
+  const { prisma, data, calls } = createPrismaStub();
+  data.characters.push({ id: 'second-pov', projectId: 'project-1', name: '第二视角', importance: 0, canonStatus: 'confirmed', deletedAt: null });
+  data.scenes[1].povCharacterId = 'second-pov';
+  data.characterStates.push({ id: 'pov-state', projectId: 'project-1', characterId: 'second-pov',
+    chapterId: null, orderIndex: 0, goal: '真实无章快照', updatedAt: new Date() });
+  const result = await new ContextBuilderService(prisma as any).preview('project-1', { purpose: 'generate_chapter', chapterId: 'chapter-1' });
+  assert.equal(result.payload.assets.characters.find((row: AnyRecord) => row.id === 'second-pov').stateAsOfChapter.goal, '真实无章快照');
+  assert.equal(calls['character-state.findMany'], 1);
+});
+
+for (const dto of writingRelationshipCases) {
+  test(`MEM-1.2 ${dto.purpose} omits state without a real safe chapter order and omits unknown volume summaries`, async () => {
+    for (const order of [undefined, null, -1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      const { prisma, data, calls } = createPrismaStub();
+      data.chapters[1].orderIndex = order;
+      data.chapters[1].volumeId = null;
+      data.chapterPlans[1].volumeId = null;
+      data.characterStates.push({ id: 'global-latest', projectId: 'project-1', characterId: 'character-1',
+        chapterId: null, orderIndex: 99, physicalState: '不能冒充历史切片', updatedAt: new Date() });
+      const result = await new ContextBuilderService(prisma as any).preview('project-1', dto);
+      assert.deepEqual(result.payload.continuity, { earlierVolumeSummaries: [] });
+      assert.equal(calls['character-state.findMany'] ?? 0, 0);
+      assert.ok(result.payload.assets.characters.every((row: AnyRecord) => !Object.hasOwn(row, 'stateAsOfChapter')));
+      assert.equal(result.payload.related?.povCharacter?.stateAsOfChapter, undefined);
+    }
+  });
+}
+
+test('MEM-1.2 target plan volume must be active in this project and unassigned targets never infer a future boundary', async () => {
+  for (const changes of [{ status: 'archived' }, { deletedAt: new Date() }, { projectId: 'project-2' }]) {
+    const { prisma, data } = createPrismaStub();
+    data.volumes.push({ id: 'target-volume', projectId: 'project-1', title: '目标卷', orderIndex: 2, deletedAt: null, ...changes });
+    data.chapterPlans[1].volumeId = 'target-volume';
+    const result = await new ContextBuilderService(prisma as any).preview('project-1',
+      { purpose: 'generate_chapter_plan', planId: 'chapter-plan-confirmed' });
+    assert.deepEqual(result.payload.continuity.earlierVolumeSummaries, []);
+    assert.equal(result.payload.volume, undefined);
+  }
+  const { prisma, data } = createPrismaStub();
+  data.volumes.push({ id: 'future-volume', projectId: 'project-1', title: '未来卷', orderIndex: 2, summary: '未来', deletedAt: null });
+  data.chapterPlans[1].volumeId = null;
+  data.chapters[1].volumeId = 'future-volume';
+  const result = await new ContextBuilderService(prisma as any).preview('project-1',
+    { purpose: 'generate_chapter_plan', planId: 'chapter-plan-confirmed' });
+  assert.deepEqual(result.payload.continuity.earlierVolumeSummaries, []);
+});
+
+test('MEM-1.2 non-writing purposes retain their payloads without continuity or state reads', async () => {
+  for (const dto of [
+    { purpose: 'generate_project_profile' }, { purpose: 'generate_volume' },
+    { purpose: 'generate_characters' }, { purpose: 'generate_locations' },
+    { purpose: 'summarize_chapter', chapterId: 'chapter-1' }, { purpose: 'summarize_scene', sceneId: 'scene-2' },
+    ...['generate_factions', 'generate_species', 'generate_world_rules', 'generate_abilities', 'generate_story_items'].map((purpose) => ({ purpose })),
+  ]) {
+    const { prisma, data, calls } = createPrismaStub();
+    data.scenes[1].currentVersionId = 'v2';
+    data.sceneVersions.push({ id: 'v2', projectId: 'project-1', chapterId: 'chapter-1', sceneId: 'scene-2', content: '已激活正文', deletedAt: null });
+    const result = await new ContextBuilderService(prisma as any).preview('project-1', dto as any);
+    assert.equal(Object.hasOwn(result.payload, 'continuity'), false, dto.purpose);
+    assert.equal(calls['character-state.findMany'] ?? 0, 0, dto.purpose);
+  }
+});
 
 for (const dto of writingRelationshipCases) {
   test(`Q3-1 ${dto.purpose} defaults, disabling and same-ID craft edits match cold context and snapshots`, async () => {
@@ -1095,6 +1289,9 @@ test('all planning, story and writing paths preserve complete ordered outputs', 
     // Compare the entire legacy context unchanged after removing the approved additive contract.
     if (writingRelationshipCases.some((writing) => writing.purpose === dto.purpose)) {
       assert.deepEqual(result.payload.writingCraft, { styleExemplars: [], forbiddenPhrases: [], antiAiClicheEnabled: true, stylePreset: 'none' });
+      assert.deepEqual(result.payload.continuity, { earlierVolumeSummaries: [] });
+      assert.ok(result.payload.assets.characters.every((row: AnyRecord) => !Object.hasOwn(row, 'stateAsOfChapter')));
+      delete result.payload.continuity;
       delete result.payload.writingCraft;
       result.tokenEstimate = Math.ceil(JSON.stringify(result.payload).length / 4);
     }
@@ -1142,7 +1339,8 @@ test('ten scenes use only batch assembly and preserve ordered source references'
         assert.equal(calls[`${model}.findMany`], 2, 'one complete directory and one bounded top batch, no mentions in this fixture');
       }
     }
-    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter_scenes' ? 28 : purpose === 'summarize_chapter' ? 13 : 26);
+    assert.equal(calls['character-state.findMany'] ?? 0, purpose === 'summarize_chapter' ? 0 : 1, 'one new state batch; first volume has zero summary reads');
+    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter_scenes' ? 29 : purpose === 'summarize_chapter' ? 13 : 27);
     console.log('T03 full Prisma reads', purpose, calls, 'total', Object.values(calls).reduce((sum, count) => sum + count, 0));
   }
 });
@@ -1287,7 +1485,8 @@ test('minimum chapter reads still include all eight domains and boundaries', asy
     data.sceneVersions.push({ id: 'v1', sceneId: 'scene-1', projectId: 'project-1', chapterId: 'chapter-1', deletedAt: null, content: '正文' });
     await new ContextBuilderService(prisma as any).preview('project-1', { purpose, chapterId: 'chapter-1', previousChapterCount: 0 });
     assert.equal(calls['relationship.findMany'] ?? 0, purpose === 'generate_chapter' ? 2 : 0, 'explicit scene bindings use two disjoint buckets');
-    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter' ? 30 : 12);
+    assert.equal(calls['character-state.findMany'] ?? 0, purpose === 'generate_chapter' ? 1 : 0, 'one additional batched state read, no volume read without a boundary');
+    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter' ? 31 : 12);
     console.log('T03 minimum Prisma reads', purpose, calls);
   }
 });
