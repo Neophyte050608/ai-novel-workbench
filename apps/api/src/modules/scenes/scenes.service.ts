@@ -32,6 +32,14 @@ type SceneBoundary = { id: string; projectId: string; chapterId: string; orderIn
 
 type ReadinessItem = { key: string; ready: boolean; message: string };
 
+export type LastSceneTailForContext = {
+  chapterId: string;
+  sceneId: string;
+  sceneVersionId: string | null;
+  tailText: string | null;
+  handoff: (SceneHandoff & { stale: boolean }) | null;
+};
+
 function assertNonEmptyBody(dto: object | undefined) {
   if (!dto || Object.keys(dto).length === 0) {
     throw new BadRequestException('request body cannot be empty');
@@ -112,10 +120,54 @@ export class ScenesService {
     return this.prisma.scene.findMany({ where: { projectId, chapterId, deletedAt: null }, orderBy: sceneOrderBy });
   }
 
-  async listChapterSceneProfilesForContext(projectId: string, chapterId: string, includeVersion: boolean) {
+  tailTextForContext(content: string | null | undefined): string | null {
+    if (typeof content !== 'string' || !content.trim()) return null;
+    const characters = Array.from(content);
+    if (characters.length <= 500) return content;
+    const start = characters.length - 500;
+    // Keep an already complete line; otherwise move forward within this window.
+    if (characters[start - 1] === '\n') return characters.slice(start).join('');
+    const boundary = characters.indexOf('\n', start);
+    return characters.slice(boundary >= start && boundary < characters.length - 1 ? boundary + 1 : start).join('');
+  }
+
+  async findLastSceneTailForContext(projectId: string, chapterId: string): Promise<LastSceneTailForContext | null> {
+    if (typeof projectId !== 'string' || !projectId.trim() || typeof chapterId !== 'string' || !chapterId.trim()) {
+      throw new BadRequestException('projectId and chapterId are required for scene continuity');
+    }
+    const scenes = await this.prisma.scene.findMany({
+      where: { projectId, chapterId, deletedAt: null, canonStatus: { not: 'archived' },
+        chapter: { is: { id: chapterId, projectId, deletedAt: null, status: { not: 'archived' } } } },
+      orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      take: 1, select: { id: true, currentVersionId: true },
+    });
+    const scene = scenes[0];
+    if (!scene) return null;
+    const [version, handoffs] = await Promise.all([
+      scene.currentVersionId ? this.prisma.sceneVersion.findFirst({
+        where: { projectId, chapterId, sceneId: scene.id, id: scene.currentVersionId, deletedAt: null },
+        select: { id: true, content: true, createdAt: true },
+      }) : null,
+      this.prisma.sceneHandoff.findMany({
+        where: { projectId, chapterId, sceneId: scene.id, canonStatus: 'confirmed', deletedAt: null },
+        orderBy: latestDerivedOrderBy, take: 1,
+      }),
+    ]);
+    const handoff = handoffs[0];
+    return {
+      chapterId, sceneId: scene.id, sceneVersionId: version?.id ?? null,
+      tailText: this.tailTextForContext(version?.content),
+      // Raw handoff fields are retained for the Context owner's projection.
+      handoff: handoff ? { ...handoff, stale: isDerivedRecordStale(
+        { versionId: handoff.sceneVersionId, updatedAt: handoff.updatedAt }, version) } : null,
+    };
+  }
+
+  async listChapterSceneProfilesForContext(projectId: string, chapterId: string, includeVersion: boolean, omitVersionSceneId?: string) {
+    const versionScope = omitVersionSceneId ? Prisma.sql`AND s.id <> ${omitVersionSceneId}` : Prisma.empty;
     const version = includeVersion ? Prisma.sql`
       (SELECT to_jsonb(v) FROM "SceneVersion" v WHERE v.id = s."currentVersionId" AND v."sceneId" = s.id
-       AND v."projectId" = ${projectId} AND v."chapterId" = ${chapterId} AND v."deletedAt" IS NULL)
+       AND v."projectId" = ${projectId} AND v."chapterId" = ${chapterId} AND v."deletedAt" IS NULL ${versionScope})
     ` : Prisma.sql`NULL::jsonb`;
     const rows = await this.prisma.$queryRaw<Array<{ scene: Scene; plan: ScenePlan | null; version: SceneVersion | null; summary: SceneSummary | null; handoff: SceneHandoff | null }>>(Prisma.sql`
       SELECT to_jsonb(s) AS scene,

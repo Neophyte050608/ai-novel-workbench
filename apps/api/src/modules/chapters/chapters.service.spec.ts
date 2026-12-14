@@ -12,6 +12,56 @@ import { HttpExceptionFilter } from '../../common/filters/http-exception.filter'
 
 type AnyRecord = Record<string, any>;
 
+test('MEM-1.1 strict predecessor has bounded scoped ordering and invalid boundaries cost zero reads', async () => {
+  const queries: AnyRecord[] = [];
+  const { prisma, data } = createPrismaStub();
+  const current = { id: 'current', orderIndex: 3, createdAt: new Date(3) };
+  for (const row of [
+    { id: 'earlier', orderIndex: 2, createdAt: new Date(9) },
+    { id: 'a', orderIndex: 3, createdAt: current.createdAt, volumeId: 'other-volume' },
+    { id: 'z', orderIndex: 3, createdAt: current.createdAt },
+    { id: 'later', orderIndex: 4, createdAt: new Date(1) },
+    { id: 'archived', orderIndex: 3, createdAt: new Date(2), status: 'archived' },
+    { id: 'deleted', orderIndex: 3, createdAt: new Date(2), deletedAt: new Date(1) },
+    { id: 'foreign', orderIndex: 3, createdAt: new Date(2), projectId: 'project-2' },
+    current,
+  ]) data.chapters.push({ projectId: 'project-1', status: 'draft', deletedAt: null, ...row });
+  const original = prisma.chapter.findMany;
+  prisma.chapter.findMany = async (query: any) => { queries.push(structuredClone(query)); return original(query); };
+  const service = new ChaptersService(prisma as any);
+  assert.equal((await service.findPreviousChapterForContext('project-1', current))?.id, 'a');
+  assert.deepEqual(queries, [{
+    where: { projectId: 'project-1', deletedAt: null, status: { not: 'archived' }, OR: [
+      { orderIndex: { lt: 3 } }, { orderIndex: 3, createdAt: { lt: current.createdAt } },
+      { orderIndex: 3, createdAt: current.createdAt, id: { lt: 'current' } },
+    ] },
+    orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], take: 1,
+  }]);
+  data.chapters.find((row) => row.id === 'a')!.deletedAt = new Date(1);
+  assert.equal((await service.findPreviousChapterForContext('project-1', current))?.id, 'earlier');
+  assert.equal((await service.findPreviousChapterForContext('project-1', { ...current, createdAt: new Date(4) }))?.id, 'z');
+  assert.equal(await service.findPreviousChapterForContext('project-1', { id: 'first', orderIndex: 0, createdAt: new Date(0) }), null);
+  const before = queries.length;
+  for (const boundary of [null, { ...current, createdAt: new Date(NaN) }, { ...current, orderIndex: -1 }, { ...current, id: '' }]) {
+    await assert.rejects(service.findPreviousChapterForContext('project-1', boundary as any), BadRequestException);
+  }
+  await assert.rejects(service.findPreviousChapterForContext('', current), BadRequestException);
+  assert.equal(queries.length, before);
+});
+
+test('MEM-1.1 chapter fallback reads only the active version under its valid project chapter relation', async () => {
+  const queries: any[] = [];
+  const service = new ChaptersService({
+    project: { findFirst: async () => ({ id: 'p', deletedAt: null }) },
+    chapterVersion: { findFirst: async (q: any) => { queries.push(structuredClone(q)); return { id: 'v', content: '正文' }; } },
+  } as any);
+  assert.equal(await service.findCurrentVersionForContext('p', { id: 'c', currentVersionId: null }), null);
+  assert.equal(queries.length, 0);
+  assert.equal((await service.findCurrentVersionForContext('p', { id: 'c', currentVersionId: 'v' }))?.id, 'v');
+  assert.deepEqual(queries, [{ where: { id: 'v', chapterId: 'c',
+    chapter: { is: { projectId: 'p', deletedAt: null, status: { not: 'archived' } } } } }]);
+});
+
 test('B4 current-version batch uses bounded parameterized owner SQL and empty input costs zero reads', async () => {
   const queries: Array<{ sql: string; values: unknown[] }> = [];
   const service = new ChaptersService({ $queryRaw: async (query: any) => {

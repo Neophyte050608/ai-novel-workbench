@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
+import { ScenesService } from '../scenes/scenes.service';
 import { SceneWritingGenerationService } from '../generation/scene-writing-generation.service';
 import { PlanningGenerationService } from '../generation/planning-generation.service';
 import { parseChapterScenesOutput } from '../generation/scene-writing-output';
@@ -183,6 +184,7 @@ function contractFixture(selectedDrafts?: Row[]) {
     findActiveVolume: async () => scopedVolume, findChapterPlanForContext: async () => plan,
     findChapterPlanningProfile: async () => ({ volume: scopedVolume, chapterPlan: plan }) };
   const scenes = { getScene: async () => scene, findPlanForContext: async () => plan,
+    tailTextForContext: ScenesService.prototype.tailTextForContext,
     findCurrentVersionForContext: async () => version, listChapterSceneProfilesForContext: async () => profiles,
     findNextSceneInChapter: async () => ({ ...scene, id: 's-3', title: '下一场的定位' }) };
   const drafts = { listForContext: async () => selectedDrafts ?? richContext().selectedDrafts,

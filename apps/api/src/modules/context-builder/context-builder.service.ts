@@ -350,9 +350,9 @@ export class ContextBuilderService {
     return reads.summaries.get(key)!;
   }
 
-  private async sceneProfilesForRecaps(project: ContextProject, chapterId: string) {
+  private async sceneProfilesForRecaps(project: ContextProject, chapterId: string, omitVersionSceneId?: string) {
     const reads = this.recapReads.get(project)!;
-    return reads.scenes ??= await this.scenes.listChapterSceneProfilesForContext(project.id, chapterId, true);
+    return reads.scenes ??= await this.scenes.listChapterSceneProfilesForContext(project.id, chapterId, true, omitVersionSceneId);
   }
 
   private async canReusePreview(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>, built: BuiltContext) {
@@ -1035,6 +1035,7 @@ export class ContextBuilderService {
     if (!summarizing) {
       await this.attachFocusedWritingAssets(project, dto, payload, refs);
       await this.attachWritingContinuity(project, payload, refs, chapter, volume);
+      await this.attachPreviousTail(project, payload, refs, chapter);
       payload.relationships = await this.findWritingRelationships(project, payload);
       this.addRelationshipRefs(refs, payload.relationships);
     }
@@ -1061,7 +1062,7 @@ export class ContextBuilderService {
       summarizing ? null : this.planning.findChapterPlanForContext(project.id, chapter.id),
       this.scenes.findPlanForContext(project.id, scene),
       summarizing ? recapVersion : dto.purpose === 'generate_scene' ? this.scenes.findCurrentVersionForContext(project.id, scene) : null,
-      this.sceneProfilesForRecaps(project, chapter.id),
+      this.sceneProfilesForRecaps(project, chapter.id, dto.purpose === 'generate_scene_plan' ? scene.id : undefined),
       summarizing ? [] : this.previousSummaries(project, chapter, dto.previousChapterCount),
       scene.povCharacterId ? this.characters.findConfirmedForContext(project.id, scene.povCharacterId) : null,
       scene.primaryLocationId ? this.locations.findConfirmedForContext(project.id, scene.primaryLocationId) : null,
@@ -1113,6 +1114,7 @@ export class ContextBuilderService {
     if (!summarizing) {
       await this.attachFocusedWritingAssets(project, dto, payload, refs);
       await this.attachWritingContinuity(project, payload, refs, chapter, volume);
+      await this.attachPreviousTail(project, payload, refs, chapter, scene, previousScenes);
       payload.relationships = await this.findWritingRelationships(project, payload);
       this.addRelationshipRefs(refs, payload.relationships);
     }
@@ -1297,6 +1299,61 @@ export class ContextBuilderService {
     for (const character of characters) {
       const state = byCharacter.get(character.id);
       if (state) character.stateAsOfChapter = state;
+    }
+  }
+
+  private async attachPreviousTail(project: ContextProject, payload: JsonRecord, refs: SourceRef[], chapter: AnyRecord,
+    scene?: AnyRecord, profile?: Awaited<ReturnType<ScenesService['listChapterSceneProfilesForContext']>>) {
+    const continuity: JsonRecord = { ...payload.continuity };
+    delete continuity.previousSceneTailText;
+    delete continuity.previousSceneTailSource;
+    delete continuity.previousSceneTailMissing;
+    delete continuity.crossChapterHandoff;
+    payload.continuity = continuity;
+    if (scene && profile) {
+      const position = profile.scenes.findIndex((item) => item.id === scene.id);
+      if (position > 0) {
+        const previous = profile.scenes[position - 1];
+        const version = profile.versions.get(previous.id);
+        const tail = this.scenes.tailTextForContext(version?.content);
+        if (tail !== null && version) {
+          continuity.previousSceneTailText = tail;
+          continuity.previousSceneTailSource = { chapterId: chapter.id, sceneId: previous.id, sceneVersionId: version.id, crossChapter: false };
+          addSourceRef(refs, 'scene_version', version.id, version.changeSummary ?? `上一场 ${previous.title ?? previous.id} 正文`);
+        } else continuity.previousSceneTailMissing = true;
+        return;
+      }
+      if (position < 0) {
+        continuity.previousSceneTailMissing = true;
+        return;
+      }
+    }
+    continuity.crossChapterHandoff = [];
+    const validBoundary = chapter.projectId === project.id && chapter.deletedAt === null && chapter.status !== 'archived'
+      && typeof chapter.id === 'string' && chapter.id.trim() && Number.isSafeInteger(chapter.orderIndex) && chapter.orderIndex >= 0
+      && chapter.createdAt instanceof Date && Number.isFinite(chapter.createdAt.getTime());
+    const previous = validBoundary ? await this.chapters.findPreviousChapterForContext(project.id, chapter as any) : null;
+    if (!previous) {
+      continuity.previousSceneTailMissing = true;
+      return;
+    }
+    const last = await this.scenes.findLastSceneTailForContext(project.id, previous.id);
+    if (last?.tailText !== null && last?.tailText !== undefined && last.sceneVersionId) {
+      continuity.previousSceneTailText = last.tailText;
+      continuity.previousSceneTailSource = { chapterId: previous.id, sceneId: last.sceneId, sceneVersionId: last.sceneVersionId, crossChapter: true };
+      addSourceRef(refs, 'scene_version', last.sceneVersionId, `上一章末场 ${last.sceneId} 正文`);
+    } else {
+      const version = await this.chapters.findCurrentVersionForContext(project.id, previous);
+      const tail = this.scenes.tailTextForContext(version?.content);
+      if (tail !== null && version) {
+        continuity.previousSceneTailText = tail;
+        continuity.previousSceneTailSource = { chapterId: previous.id, chapterVersionId: version.id, crossChapter: true };
+        addSourceRef(refs, 'chapter_version', version.id, version.changeSummary ?? `上一章 ${previous.title ?? previous.id} 正文`);
+      } else continuity.previousSceneTailMissing = true;
+    }
+    if (last?.handoff) {
+      continuity.crossChapterHandoff = [pickSceneHandoff(last.handoff)];
+      addSourceRef(refs, 'scene_handoff', last.handoff.id, `上一章末场 ${last.sceneId} 交接`, last.handoff.stale);
     }
   }
 

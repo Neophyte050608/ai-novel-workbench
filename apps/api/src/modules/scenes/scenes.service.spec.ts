@@ -8,6 +8,121 @@ import { ScenesService } from './scenes.service';
 
 type AnyRecord = Record<string, any>;
 
+test('MEM-1.1 Unicode tail keeps raw short text and aligns inside a fixed 500 codepoint window', () => {
+  const service = new ScenesService({} as any);
+  for (const content of ['', ' \n\t']) assert.equal(service.tailTextForContext(content), null);
+  for (const content of [' 原文😀\n', '中'.repeat(500), '😀'.repeat(500)]) assert.equal(service.tailTextForContext(content), content);
+  assert.equal(service.tailTextForContext('中'.repeat(3000)), '中'.repeat(500));
+  assert.equal(service.tailTextForContext('😀'.repeat(501)), '😀'.repeat(500));
+  assert.equal(service.tailTextForContext('前'.repeat(600) + '\n' + '尾'.repeat(400)), '尾'.repeat(400));
+  assert.equal(service.tailTextForContext('前'.repeat(600) + '\n'), '前'.repeat(499) + '\n');
+  assert.equal(service.tailTextForContext('前'.repeat(500) + '\n' + '尾'.repeat(499)), '尾'.repeat(499));
+});
+
+test('MEM-1.1 last scene reads only its active scoped version and latest confirmed handoff with stale identity', async () => {
+  const queries: Array<[string, AnyRecord]> = [];
+  let version: AnyRecord | null = { id: 'active', content: '中'.repeat(3000), createdAt: new Date(2) };
+  let handoff: AnyRecord | null = { id: 'h', chapterId: 'c', sceneId: 'last', sceneVersionId: 'old', canonStatus: 'confirmed',
+    nextSceneMust: ['接住'], updatedAt: new Date(3) };
+  const service = new ScenesService({
+    scene: { findMany: async (q: any) => { queries.push(['scene', structuredClone(q)]); return [{ id: 'last', currentVersionId: 'active' }]; } },
+    sceneVersion: { findFirst: async (q: any) => { queries.push(['version', structuredClone(q)]); return version; } },
+    sceneHandoff: { findMany: async (q: any) => { queries.push(['handoff', structuredClone(q)]); return handoff ? [handoff] : []; } },
+  } as any);
+  const result = await service.findLastSceneTailForContext('p', 'c');
+  assert.equal(result?.tailText, '中'.repeat(500));
+  assert.equal(result?.sceneVersionId, 'active');
+  assert.equal(result?.handoff?.stale, true);
+  assert.equal(Object.hasOwn(result!, 'content'), false);
+  assert.deepEqual(queries[0], ['scene', { where: { projectId: 'p', chapterId: 'c', deletedAt: null, canonStatus: { not: 'archived' },
+    chapter: { is: { id: 'c', projectId: 'p', deletedAt: null, status: { not: 'archived' } } } },
+    orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { id: true, currentVersionId: true } }]);
+  assert.deepEqual(queries[1][1].where, { projectId: 'p', chapterId: 'c', sceneId: 'last', id: 'active', deletedAt: null });
+  assert.deepEqual(queries[2][1], { where: { projectId: 'p', chapterId: 'c', sceneId: 'last', canonStatus: 'confirmed', deletedAt: null },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 });
+  version = null;
+  assert.equal((await service.findLastSceneTailForContext('p', 'c'))?.tailText, null);
+  assert.equal((await service.findLastSceneTailForContext('p', 'c'))?.handoff?.id, 'h');
+  handoff = { ...handoff, sceneVersionId: 'active' };
+  version = { id: 'active', content: '短正文', createdAt: new Date(2) };
+  assert.equal((await service.findLastSceneTailForContext('p', 'c'))?.handoff?.stale, false);
+  handoff.updatedAt = new Date(1);
+  handoff.sceneVersionId = null;
+  assert.equal((await service.findLastSceneTailForContext('p', 'c'))?.handoff?.stale, true);
+  const before = queries.length;
+  await assert.rejects(service.findLastSceneTailForContext('', 'c'), BadRequestException);
+  await assert.rejects(service.findLastSceneTailForContext('p', ''), BadRequestException);
+  assert.equal(queries.length, before);
+});
+
+test('MEM-1.1 real owner query excludes lifecycle and scope violations without substituting inactive history', async () => {
+  const { prisma, data } = createPrismaStub();
+  const base = { projectId: 'project-1', chapterId: 'chapter-1', canonStatus: 'confirmed', deletedAt: null, createdAt: new Date(1) };
+  data.scenes.push({ ...base, id: 'a', orderIndex: 1, currentVersionId: 'a-v' },
+    { ...base, id: 'z', orderIndex: 1, currentVersionId: 'z-v' },
+    { ...base, id: 'archived', orderIndex: 9, canonStatus: 'archived' },
+    { ...base, id: 'deleted', orderIndex: 9, deletedAt: new Date(1) },
+    { ...base, id: 'foreign', orderIndex: 9, projectId: 'other' },
+    { ...base, id: 'other-chapter', orderIndex: 9, chapterId: 'chapter-2' });
+  data.sceneVersions.push({ ...base, id: 'a-v', sceneId: 'a', content: '前场' },
+    { ...base, id: 'z-v', sceneId: 'z', content: '真正末场' },
+    { ...base, id: 'inactive', sceneId: 'z', content: '未激活历史', createdAt: new Date(9) });
+  const handoff = { ...base, id: 'h', sceneId: 'z', sceneVersionId: 'z-v', updatedAt: new Date(2) };
+  data.sceneHandoffs.push(handoff,
+    { ...handoff, id: 'draft', canonStatus: 'draft', createdAt: new Date(9) },
+    { ...handoff, id: 'archived-h', canonStatus: 'archived', createdAt: new Date(9) },
+    { ...handoff, id: 'deleted-h', deletedAt: new Date(1), createdAt: new Date(9) },
+    { ...handoff, id: 'foreign-h', projectId: 'other', createdAt: new Date(9) },
+    { ...handoff, id: 'wrong-chapter-h', chapterId: 'chapter-2', createdAt: new Date(9) },
+    { ...handoff, id: 'wrong-scene-h', sceneId: 'a', createdAt: new Date(9) });
+  const queries: Array<[string, AnyRecord]> = [];
+  for (const model of ['scene', 'sceneVersion', 'sceneHandoff'] as const) {
+    for (const method of ['findFirst', 'findMany'] as const) {
+      const original = prisma[model][method];
+      (prisma[model] as AnyRecord)[method] = async (q: any) => { queries.push([`${model}.${method}`, structuredClone(q)]); return original(q); };
+    }
+  }
+  const service = new ScenesService(prisma as any);
+  const first = await service.findLastSceneTailForContext('project-1', 'chapter-1');
+  assert.equal(first?.sceneId, 'z');
+  assert.equal(first?.tailText, '真正末场');
+  assert.equal(first?.handoff?.id, 'h');
+  assert.equal(queries.length, 3);
+  assert.equal(queries[0][1].take, 1);
+  assert.equal(queries[2][1].take, 1);
+  assert.deepEqual(queries[1][1].select, { id: true, content: true, createdAt: true });
+  assert.ok(!queries.some(([method]) => method === 'sceneVersion.findMany'));
+  for (const changes of [{ deletedAt: new Date(1) }, { deletedAt: null, projectId: 'other' },
+    { projectId: 'project-1', chapterId: 'chapter-2' }, { chapterId: 'chapter-1', sceneId: 'a' }]) {
+    Object.assign(data.sceneVersions[1], changes);
+    const result = await service.findLastSceneTailForContext('project-1', 'chapter-1');
+    assert.equal(result?.tailText, null);
+    assert.equal(result?.sceneVersionId, null);
+    assert.equal(result?.handoff?.id, 'h');
+  }
+  assert.equal(first?.tailText, '真正末场', 'returned minimal tail is detached from edits');
+  data.scenes[1].currentVersionId = null;
+  queries.splice(0);
+  assert.equal((await service.findLastSceneTailForContext('project-1', 'chapter-1'))?.tailText, null);
+  assert.equal(queries.length, 2);
+  assert.equal(await service.findLastSceneTailForContext('project-1', 'no-scenes'), null);
+});
+
+test('MEM-1.1 scene plan aggregate excludes current body with parameterized scope and retains previous active version', async () => {
+  const queries: any[] = [];
+  const service = new ScenesService({ $queryRaw: async (q: any) => { queries.push(q); return []; } } as any);
+  await service.listChapterSceneProfilesForContext('p', 'c', true, "current' --");
+  assert.equal(queries.length, 1);
+  assert.match(queries[0].sql, /AND s.id <> \?/);
+  assert.ok(queries[0].values.includes("current' --"));
+  assert.ok(!queries[0].sql.includes("current' --"));
+  assert.match(queries[0].sql, /v.id = s."currentVersionId"/);
+  assert.match(queries[0].sql, /v."deletedAt" IS NULL/);
+  queries.splice(0);
+  await service.listChapterSceneProfilesForContext('p', 'c', false);
+  assert.ok(!queries[0].sql.includes('FROM "SceneVersion"'));
+});
+
 function createPrismaStub() {
   const now = new Date();
   const projects: AnyRecord[] = [{ id: 'project-1', deletedAt: null }];
@@ -27,6 +142,8 @@ function createPrismaStub() {
 
   const matches = (row: AnyRecord, where: AnyRecord): boolean =>
     Object.entries(where ?? {}).every(([key, value]) => {
+      if (value && typeof value === 'object' && 'is' in value) return row[key] != null && matches(row[key], value.is);
+      if (value instanceof Date) return row[key] instanceof Date && row[key].getTime() === value.getTime();
       if (key === 'OR' && Array.isArray(value)) return value.some((branch: AnyRecord) => matches(row, branch));
       if (value && typeof value === 'object' && 'in' in value) return value.in.includes(row[key]);
       if (value && typeof value === 'object' && 'lt' in value) return row[key] < value.lt;
@@ -63,16 +180,17 @@ function createPrismaStub() {
   };
 
   const makeModel = (rows: AnyRecord[], prefix: string) => ({
-    findFirst: async ({ where, orderBy, select }: AnyRecord) => selectRow(orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null, select),
-    findMany: async ({ where, orderBy, select, distinct }: AnyRecord) => {
+    findFirst: async ({ where, orderBy, select }: AnyRecord) => structuredClone(selectRow(orderRows(rows.filter((row) => matches(row, where)), orderBy)[0] ?? null, select)),
+    findMany: async ({ where, orderBy, select, distinct, take }: AnyRecord) => {
       const seen = new Set<string>();
-      return orderRows(rows.filter((row) => matches(row, where)), orderBy).filter(row => {
+      return structuredClone(orderRows(rows.filter((row) => matches(prefix === 'scene'
+        ? { ...row, chapter: chapters.find((chapter) => chapter.id === row.chapterId) } : row, where)), orderBy).filter(row => {
         if (!distinct) return true;
         const key = JSON.stringify(distinct.map((field: string) => row[field]));
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
-      }).map(row => selectRow(row, select));
+      }).slice(0, take ?? rows.length).map(row => selectRow(row, select)));
     },
     create: async ({ data }: AnyRecord) => {
       const row = { id: `${prefix}-${idCounter++}`, createdAt: now, updatedAt: now, deletedAt: null, ...data };

@@ -299,8 +299,30 @@ export class ChaptersService {
     if (!chapter.currentVersionId) return null;
     await this.ensureProject(projectId);
     return this.prisma.chapterVersion.findFirst({
-      where: { id: chapter.currentVersionId, chapterId: chapter.id },
+      where: { id: chapter.currentVersionId, chapterId: chapter.id,
+        chapter: { is: { projectId, deletedAt: null, status: { not: 'archived' } } } },
     });
+  }
+
+  async findPreviousChapterForContext(projectId: string, current: { orderIndex: number; createdAt: Date; id: string }) {
+    if (typeof projectId !== 'string' || !projectId.trim() || !current
+      || typeof current.id !== 'string' || !current.id.trim()
+      || !Number.isSafeInteger(current.orderIndex) || current.orderIndex < 0
+      || !(current.createdAt instanceof Date) || !Number.isFinite(current.createdAt.getTime())) {
+      throw new BadRequestException('A valid project and current chapter ordering boundary are required');
+    }
+    const rows = await this.prisma.chapter.findMany({
+      where: {
+        projectId, deletedAt: null, status: { not: 'archived' },
+        OR: [
+          { orderIndex: { lt: current.orderIndex } },
+          { orderIndex: current.orderIndex, createdAt: { lt: current.createdAt } },
+          { orderIndex: current.orderIndex, createdAt: current.createdAt, id: { lt: current.id } },
+        ],
+      },
+      orderBy: [{ orderIndex: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], take: 1,
+    });
+    return rows[0] ?? null;
   }
 
   async listCurrentVersionsForContext(projectId: string, chapterIds: string[]) {
