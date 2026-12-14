@@ -1259,7 +1259,17 @@ export class ContextBuilderService {
       const actualScenes: AnyRecord[] = scene ? [scene]
         : (payload.scenes ?? payload.existingScenes ?? []).map((context: AnyRecord) => context.scene);
       if (payload.linkedChapter) {
-        actualScenes.push(...(await this.sceneProfilesForRecaps(project, payload.linkedChapter.id)).scenes);
+        const linked = await this.sceneProfilesForRecaps(project, payload.linkedChapter.id);
+        actualScenes.push(...linked.scenes);
+        linked.scenes.forEach(actual => { collect(actual.title); collect(actual.goal); });
+        for (const plan of linked.plans.values()) {
+          const scanned = pickScenePlan(plan)!;
+          ['title', 'goal', 'outline', 'conflict', 'choice', 'consequence'].forEach(field => collect(scanned[field]));
+          collect(scanned.constraints?.beats);
+        }
+        this.latestPerScene(linked.handoffs).map(pickSceneHandoff).forEach(handoff =>
+          ['readerKnows', 'actualChanges', 'openQuestions', 'promisesOpened', 'promisesClosed',
+            'nextSceneMust', 'riskNotes'].forEach(field => collect(handoff[field])));
       }
       for (const actual of actualScenes) {
         for (const [entityType, id] of [['character', actual.povCharacterId], ['location', actual.primaryLocationId]]) {

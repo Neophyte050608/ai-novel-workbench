@@ -53,6 +53,122 @@ function addMemory(data: ReturnType<typeof createPrismaStub>['data'], id: string
   return row;
 }
 
+test('MEM-3.2 repair linked current ScenePlan alone recalls confirmed memory and retains writing boundaries', async () => {
+  const { prisma, data, calls } = createPrismaStub();
+  data.factions.push({ id: 'linked-only', projectId: 'project-1', name: '乌灯会', aliases: ['旧灯客'],
+    importance: -1, canonStatus: 'confirmed', deletedAt: null });
+  data.scenePlans[0].outline = '旧灯客在门后等候';
+  const links = [{ entityType: 'faction', entityId: 'linked-only' }];
+  for (const type of ['fact', 'thread', 'secret']) {
+    addMemory(data, `linked-${type}`, { type, originChapterOrder: 1 }, links);
+  }
+  addMemory(data, 'linked-future', { originChapterOrder: 2, trustState: 'pinned' }, links);
+  addMemory(data, 'linked-excluded', { trustState: 'pinned' }, links);
+  const builder = new ContextBuilderService(prisma as any);
+  const dto = { purpose: 'generate_chapter_plan' as const, planId: 'chapter-plan-confirmed',
+    excludedMemoryIds: [' linked-excluded '] };
+  const check = async (factionReads = 3) => {
+    const before = { ...calls };
+    const hot = await builder.preview('project-1', dto);
+    assert.equal(calls['scenes.aggregate'] - (before['scenes.aggregate'] ?? 0), 1, 'reuse the linked profile already loaded by Q2');
+    assert.equal(calls['memory.findMany'] - (before['memory.findMany'] ?? 0), 7, 'one real retrieval with mentioned entities');
+    assert.equal(calls['faction.findMany'] - (before['faction.findMany'] ?? 0), factionReads,
+      'one directory, Q2 selected, top; memory reuses confirmed selected rows');
+    const cold = await new ContextBuilderService(prisma as any).preview('project-1', dto);
+    const snapshot = await builder.createSnapshot('project-1', dto);
+    assert.deepEqual(hot, cold);
+    assert.deepEqual(snapshot.payload, cold.payload);
+    assert.deepEqual(snapshot.sourceRefs, cold.sourceRefs);
+    assert.equal(snapshot.tokenEstimate, cold.tokenEstimate);
+    return hot;
+  };
+  let result = await check();
+  assert.ok(result.payload.assets.factions.some((row: AnyRecord) => row.id === 'linked-only'));
+  assert.deepEqual(result.payload.memory.facts.map((row: AnyRecord) => row.id), ['linked-fact']);
+  assert.deepEqual(result.payload.memory.threads.map((row: AnyRecord) => row.id), ['linked-thread']);
+  assert.deepEqual(result.payload.memory.secrets.povKnown, []);
+  assert.deepEqual(result.payload.memory.secrets.povUnawareGuard.map((row: AnyRecord) => row.id), ['linked-secret']);
+  assert.deepEqual(result.sourceRefs.filter(ref => ref.type === 'memory_record'), result.payload.memory.sourceRefs);
+  const brief = formatPlanningContextBrief(result.payload);
+  for (const id of ['linked-fact', 'linked-thread', 'linked-secret']) assert.ok(brief.includes(`内容${id}`));
+  assert.ok(brief.includes('禁止在心理活动或台词中泄露'));
+  assert.ok(!brief.includes('内容linked-future') && !brief.includes('内容linked-excluded'));
+  for (const canonStatus of ['draft', 'archived', 'confirmed']) {
+    data.factions.at(-1)!.canonStatus = canonStatus;
+    result = await check();
+    assert.equal(result.payload.memory.facts.length, canonStatus === 'confirmed' ? 1 : 0);
+    assert.equal(result.payload.memory.secrets.povUnawareGuard.length, canonStatus === 'confirmed' ? 1 : 0);
+  }
+  data.scenePlans[0].outline = '没有出场势力的同ID修改';
+  result = await check(2);
+  assert.deepEqual(result.payload.memory.sourceRefs, []);
+  data.scenePlans[0].outline = '旧灯客再次等候';
+  result = await check();
+  assert.equal(result.payload.memory.facts[0].id, 'linked-fact');
+  data.chapterPlans[1].chapterId = null;
+  const before = calls['memory.findMany'];
+  assert.deepEqual((await builder.preview('project-1', dto)).payload.memory, emptyMemory());
+  assert.equal(calls['memory.findMany'], before, 'unlinked plan cannot invent chapter order');
+});
+
+test('MEM-3.2 repair linked positioning and latest confirmed handoff refresh memory with plan switches and no extra reads', async () => {
+  const { prisma, data, calls } = createPrismaStub();
+  for (const [id, name, alias] of [
+    ['position-only', '青石会', '石阶客'], ['handoff-only', '雨中盟', '墨伞客'], ['plan-only', '暮灯会', '暮灯客'],
+  ]) {
+    data.factions.push({ id, projectId: 'project-1', name, aliases: [alias], importance: -1,
+      canonStatus: 'confirmed', deletedAt: null });
+    addMemory(data, `memory-${id}`, { originChapterOrder: 1 }, [{ entityType: 'faction', entityId: id }]);
+  }
+  data.scenes[0].title = '石阶客登门';
+  data.sceneHandoffs[0].nextSceneMust = ['墨伞客留下新的承诺'];
+  data.sceneHandoffs[0].createdAt = new Date(2);
+  data.sceneHandoffs.push({ ...data.sceneHandoffs[0], id: 'older-handoff', nextSceneMust: ['暮灯客旧承诺'],
+    createdAt: new Date(1) }, { ...data.sceneHandoffs[0], id: 'draft-handoff', canonStatus: 'draft',
+    nextSceneMust: ['暮灯客未经确认的承诺'], createdAt: new Date(3) });
+  const builder = new ContextBuilderService(prisma as any);
+  const dto = { purpose: 'generate_chapter_plan' as const, planId: 'chapter-plan-confirmed' };
+  const check = async (expected: string[]) => {
+    const before = { ...calls };
+    const hot = await builder.preview('project-1', dto);
+    assert.equal(calls['scenes.aggregate'] - (before['scenes.aggregate'] ?? 0), 1);
+    assert.equal(calls['memory.findMany'] - (before['memory.findMany'] ?? 0), 7);
+    assert.equal(calls['faction.findMany'] - (before['faction.findMany'] ?? 0), expected.length ? 3 : 2,
+      'empty Q2 selected IDs skip the owner delegate; directory and top still execute');
+    assert.deepEqual(hot.payload.memory.facts.map((row: AnyRecord) => row.id).sort(), expected.sort());
+    assert.deepEqual(hot.sourceRefs.filter(ref => ref.type === 'memory_record'), hot.payload.memory.sourceRefs);
+    for (const id of expected) assert.ok(formatPlanningContextBrief(hot.payload).includes(`内容${id}`));
+    const cold = await new ContextBuilderService(prisma as any).preview('project-1', dto);
+    const snapshot = await builder.createSnapshot('project-1', dto);
+    assert.deepEqual(hot, cold);
+    assert.deepEqual(snapshot.payload, cold.payload);
+    assert.deepEqual(snapshot.sourceRefs, cold.sourceRefs);
+    assert.equal(snapshot.tokenEstimate, cold.tokenEstimate);
+  };
+  await check(['memory-position-only', 'memory-handoff-only']);
+  data.scenes[0].title = '同ID定位改成无客登门';
+  await check(['memory-handoff-only']);
+  data.sceneHandoffs[0].nextSceneMust = ['暮灯客替换了同ID承诺'];
+  await check(['memory-plan-only']);
+  data.sceneHandoffs[0].canonStatus = 'draft';
+  await check(['memory-plan-only']); // The older confirmed handoff is now the actual latest source.
+  data.sceneHandoffs.find(row => row.id === 'older-handoff')!.canonStatus = 'archived';
+  await check([]);
+  data.scenePlans.push({ ...data.scenePlans[0], id: 'switched-plan', outline: '暮灯客改走当前计划',
+    canonStatus: 'confirmed', createdAt: new Date(4) });
+  data.scenes[0].currentPlanId = 'switched-plan';
+  await check(['memory-plan-only']);
+  data.scenePlans.at(-1)!.outline = '同ID计划改为无客';
+  await check([]);
+  data.scenePlans[0].outline = '石阶客恢复原计划';
+  data.scenePlans.at(-1)!.canonStatus = 'archived';
+  await check(['memory-position-only']); // The archived current pointer falls back to the confirmed original plan.
+  data.scenePlans.at(-1)!.canonStatus = 'confirmed';
+  await check([]);
+  data.scenes[0].currentPlanId = data.scenePlans[0].id;
+  await check(['memory-position-only']);
+});
+
 for (const dto of [
   { purpose: 'generate_chapter_plan', planId: 'chapter-plan-confirmed' },
   { purpose: 'generate_chapter_scenes', chapterId: 'chapter-1' },
