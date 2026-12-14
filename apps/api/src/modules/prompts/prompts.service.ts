@@ -7,6 +7,7 @@ import { storyEntityMessages, storyEntityPromptVersion } from './story-entity.pr
 import { storyEntityKinds } from '@ai-novel/shared-types';
 import { sceneWritingPromptVersions, type SceneWritingPromptIntent } from './scene-writing.prompts';
 import { planningPromptVersions, type PlanningPromptIntent } from './planning.prompts';
+import { memoryPromptVersions, type MemoryPromptIntent } from './memory.prompts';
 
 @Injectable()
 export class PromptsService {
@@ -120,6 +121,19 @@ export class PromptsService {
       systemPrompt,
       userPrompt,
       'Planning',
+      client,
+    );
+  }
+
+  getMemoryVersion(intent: MemoryPromptIntent, systemPrompt: string, userPrompt: string, client: Prisma.TransactionClient) {
+    return this.getBuiltinVersion(
+      'builtin:memory:extract_memory',
+      'memory-extract',
+      'extractFacts',
+      memoryPromptVersions[intent],
+      systemPrompt,
+      userPrompt,
+      'Memory extraction',
       client,
     );
   }

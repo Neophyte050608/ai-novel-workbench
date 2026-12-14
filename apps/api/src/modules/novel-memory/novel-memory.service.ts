@@ -370,6 +370,23 @@ export class NovelMemoryService {
     return { items, total, page, pageSize };
   }
 
+  /** Extraction compares all trust states, but never sees future or inactive memory. */
+  async listForExtractionContext(projectId: string, currentChapterOrder: number) {
+    const id = requiredText(projectId, 'projectId');
+    chapterOrder(currentChapterOrder, 'currentChapterOrder');
+    if (currentChapterOrder == null) throw new BadRequestException('currentChapterOrder is required');
+    await this.ensureProject(id);
+    return this.prisma.memoryEntry.findMany({
+      where: {
+        projectId: id, deletedAt: null, status: 'active',
+        OR: [{ originChapterOrder: null }, { originChapterOrder: { lte: currentChapterOrder } }],
+      },
+      take: 60,
+      orderBy: listOrder,
+      select: { id: true, type: true, title: true, content: true, trustState: true, payoffHintChapterOrder: true },
+    });
+  }
+
   async overview(projectId: string) {
     await this.ensureProject(projectId);
     const active: Prisma.MemoryEntryWhereInput = { projectId, deletedAt: null, status: 'active' };

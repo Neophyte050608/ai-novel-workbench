@@ -38,6 +38,7 @@ function fixture() {
         if ('in' in value) return value.in.includes(row[key]);
         if ('not' in value) return row[key] !== value.not;
         if ('contains' in value) return String(row[key]).toLowerCase().includes(value.contains.toLowerCase());
+        if ('lte' in value) return row[key] !== null && row[key] <= value.lte;
       }
       return row[key] === value;
     });
@@ -51,6 +52,7 @@ function fixture() {
       }
       function result(row: Row | undefined, args: Row) {
         if (!row) return null;
+        if (args.select) return Object.fromEntries(Object.keys(args.select).map(key => [key, row[key]]));
         return args.include ? { ...row, entityLinks: rows.memoryEntityLink.filter(link => link.memoryEntryId === row.id) } : row;
       }
       out[model] = {
@@ -100,6 +102,49 @@ function fixture() {
   return { rows, calls, prisma, tx, service: new NovelMemoryService(prisma), fail: (value: string) => { fail = value; } };
 }
 const input = { type: 'fact', title: '  约定  ', content: '  必须兑现  ' };
+
+test('MEM-4.1 extraction read rejects invalid scope before reads and unknown/deleted project before memory', async () => {
+  const { service, calls, rows } = fixture();
+  for (const projectId of ['', ' ', null, 7]) {
+    await assert.rejects(() => service.listForExtractionContext(projectId as any, 0), BadRequestException);
+  }
+  for (const order of [undefined, null, '0', -1, 0.5, NaN, Infinity, 2147483648, Number.MAX_SAFE_INTEGER]) {
+    await assert.rejects(() => service.listForExtractionContext('p', order as any), BadRequestException);
+  }
+  assert.equal(calls.length, 0);
+  rows.project.push({ id: 'deleted', deletedAt: new Date() });
+  for (const id of ['missing', 'deleted']) {
+    await assert.rejects(() => service.listForExtractionContext(id, 0), NotFoundException);
+  }
+  assert.equal(calls.filter(call => call.model === 'memoryEntry').length, 0);
+});
+
+test('MEM-4.1 extraction reads one stable active 60 projection including auto and pinned with no future bypass or writes', async () => {
+  const { service, calls, rows } = fixture();
+  const base = { projectId: 'p', type: 'fact', title: '原题', content: ' 原文 ', trustState: 'auto',
+    status: 'active', deletedAt: null, importance: 3, originChapterOrder: null, payoffHintChapterOrder: null };
+  for (let i = 65; i >= 0; i--) rows.memoryEntry.push({ ...base, id: `m${String(i).padStart(3, '0')}`,
+    trustState: ['auto', 'confirmed', 'pinned'][i % 3], originChapterOrder: i % 2 ? 0 : null });
+  for (const patch of [{ id: 'future', trustState: 'pinned', originChapterOrder: 1 },
+    { id: 'foreign', projectId: 'q' }, { id: 'deleted', deletedAt: new Date() },
+    { id: 'closed', status: 'closed' }]) rows.memoryEntry.push({ ...base, importance: 5, ...patch });
+  const before = structuredClone(rows);
+  const result = await service.listForExtractionContext('p', 0);
+  assert.deepEqual(result.map(row => row.id), Array.from({ length: 60 }, (_, i) => `m${String(i).padStart(3, '0')}`));
+  assert.deepEqual(new Set(result.map(row => row.trustState)), new Set(['auto', 'confirmed', 'pinned']));
+  assert.deepEqual(calls.map(call => `${call.model}.${call.method}`), ['project.findFirst', 'memoryEntry.findMany']);
+  assert.deepEqual(calls[1].args, {
+    where: { projectId: 'p', deletedAt: null, status: 'active', OR: [
+      { originChapterOrder: null }, { originChapterOrder: { lte: 0 } },
+    ] },
+    take: 60, orderBy: [{ importance: 'desc' }, { id: 'asc' }],
+    select: { id: true, type: true, title: true, content: true, trustState: true, payoffHintChapterOrder: true },
+  });
+  assert.deepEqual(rows, before);
+  rows.memoryEntry.find(row => row.id === 'm065')!.importance = 5;
+  assert.equal((await service.listForExtractionContext('p', 2147483647))[0].id, 'future');
+  assert.equal((await service.listForExtractionContext('p', 0))[0].id, 'm065');
+});
 
 test('manual CRUD validates scalars, flags, enums and required text without Prisma operation objects', async () => {
   const { service } = fixture();

@@ -18,6 +18,7 @@ import { StoryItemsService } from '../story-items/story-items.service';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { RelationshipsService } from '../relationships/relationships.service';
 import { MemoryRetrievalService, type RetrievedMemoryBundle } from '../novel-memory/memory-retrieval.service';
+import { NovelMemoryService } from '../novel-memory/novel-memory.service';
 import { normalizeWritingCraftConfig } from '@ai-novel/shared-types';
 import { matchMentionedEntities, type EntityDirectoryEntry } from '../../common/context/entity-mention-matcher';
 import { characterRelationshipOptions, characterRoleOptions, isDerivedRecordStale, missingStoryFields, storyCharacterFields, storyLocationFields, storyEntityKinds, storyEntityRegistry, storyEntityDisplayName, type StoryEntityKind } from '@ai-novel/shared-types';
@@ -264,6 +265,7 @@ export class ContextBuilderService {
     generate_scene_plan: (project, dto) => this.buildSceneContext(project, dto, false),
     generate_scene: (project, dto) => this.buildSceneContext(project, dto, false),
     summarize_scene: (project, dto) => this.buildSceneContext(project, dto, true),
+    extract_memory: (project, dto) => this.buildExtractMemory(project, dto),
     generate_characters: (project, dto) => this.buildGenerateStoryEntities(project, dto, 'characters'),
     generate_locations: (project, dto) => this.buildGenerateStoryEntities(project, dto, 'locations'),
     ...Object.fromEntries(worldEntityKinds.map((kind) => [storyEntityRegistry[kind].purpose,
@@ -287,6 +289,7 @@ export class ContextBuilderService {
     private readonly abilities: AbilitiesService = new AbilitiesService(prisma),
     private readonly relationships: RelationshipsService = new RelationshipsService(prisma),
     private readonly memoryRetrieval: MemoryRetrievalService = new MemoryRetrievalService(prisma),
+    private readonly novelMemory: NovelMemoryService = new NovelMemoryService(prisma),
   ) {}
 
   async preview(projectId: string, dto: BuildContextDto): Promise<BuiltContext> {
@@ -318,7 +321,12 @@ export class ContextBuilderService {
         built.tokenEstimate = Math.ceil(estimateJsonChars(built.payload) / 4);
       }
       for (const [entryKey, entry] of this.previewCache) if (entry.expiresAt <= Date.now()) this.previewCache.delete(entryKey);
-      this.previewCache.set(key, { built: structuredClone(built), expiresAt: Date.now() + 10_000 });
+      // Extraction freezes full source text and the entire confirmed directory.
+      // Rebuild only this purpose on every request, including snapshot creation,
+      // so same-ID edits cannot reuse stale extraction inputs.
+      if (normalized.purpose !== 'extract_memory') {
+        this.previewCache.set(key, { built: structuredClone(built), expiresAt: Date.now() + 10_000 });
+      }
       if (this.previewCache.size > 50) this.previewCache.delete(this.previewCache.keys().next().value!);
       return built;
     } finally {
@@ -362,6 +370,7 @@ export class ContextBuilderService {
   }
 
   private async canReusePreview(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>, built: BuiltContext) {
+    if (dto.purpose === 'extract_memory') return false;
     if (relationshipPurposes.has(dto.purpose)) {
       // Full owner reads validate directory identities/lifecycle, ranking, details and scan
       // sources together. A miss consumes this same request build, never a second batch.
@@ -631,6 +640,7 @@ export class ContextBuilderService {
     if (!dto || typeof dto !== 'object') throw new BadRequestException('request body is required');
     const purpose = dto.purpose;
     if (!knownPurposes.has(purpose)) throw new BadRequestException(`purpose must be one of: ${contextPurposes.join(', ')}`);
+    if (purpose === 'extract_memory' && !trimId(dto.chapterId)) throw new BadRequestException('chapterId is required for extract_memory');
     const selectedDraftIds = Array.isArray(dto.selectedDraftIds) ? [...new Set(dto.selectedDraftIds.map((id) => trimId(id)).filter(Boolean) as string[])] : [];
     const count = dto.count === undefined ? undefined : positiveCount(dto.count, 1, 12);
     return {
@@ -642,8 +652,10 @@ export class ContextBuilderService {
       includeDrafts: dto.includeDrafts === true,
       selectedDraftIds,
       previousChapterCount: positiveCount(dto.previousChapterCount, 3, 3),
-      userInput: typeof dto.userInput === 'string' && dto.userInput.trim().length > 0 ? dto.userInput.trim() : undefined,
-      userGuidance: typeof dto.userGuidance === 'string' && dto.userGuidance.trim().length > 0 ? dto.userGuidance.trim() : undefined,
+      userInput: typeof dto.userInput === 'string' && dto.userInput.trim().length > 0
+        ? purpose === 'extract_memory' ? dto.userInput : dto.userInput.trim() : undefined,
+      userGuidance: typeof dto.userGuidance === 'string' && dto.userGuidance.trim().length > 0
+        ? purpose === 'extract_memory' ? dto.userGuidance : dto.userGuidance.trim() : undefined,
       count,
       selectedCharacterIds: [...new Set(dto.selectedCharacterIds ?? [])],
       selectedLocationIds: [...new Set(dto.selectedLocationIds ?? [])],
@@ -1129,6 +1141,79 @@ export class ContextBuilderService {
       this.addRelationshipRefs(refs, payload.relationships);
     }
     return this.completeBuild(project.id, dto.purpose, 'scene', scene.id, chapter.id, scene.id, payload, refs, dto);
+  }
+
+  private async buildExtractMemory(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
+    const chapter = await this.ensureChapter(project.id, dto.chapterId!);
+    if (!Number.isSafeInteger(chapter.orderIndex) || chapter.orderIndex < 0 || chapter.orderIndex > 2147483647) {
+      throw new BadRequestException('extract_memory requires a valid non-negative chapter order');
+    }
+    const scene = dto.sceneId ? await this.scenes.getScene(project.id, dto.sceneId) : null;
+    if (scene && (scene.canonStatus === 'archived' || scene.status === 'archived')) {
+      throw new NotFoundException(`Scene ${scene.id} not found in project ${project.id}`);
+    }
+    if (scene && scene.chapterId !== chapter.id) throw new BadRequestException('scene does not belong to the supplied chapterId');
+    const [version, summary] = await Promise.all([
+      scene ? this.scenes.findCurrentVersionForContext(project.id, scene)
+        : this.chapters.findCurrentVersionForContext(project.id, chapter),
+      scene ? this.scenes.findConfirmedSummary(project.id, chapter.id, scene.id)
+        : this.chapters.findConfirmedSummary(project.id, chapter.id),
+    ]);
+    const hasText = (record: AnyRecord | null, field: string) =>
+      typeof record?.[field] === 'string' && record[field].trim().length > 0;
+    const currentVersion = hasText(version, 'content') ? version : null;
+    const confirmedSummary = hasText(summary, 'summary') ? summary : null;
+    if (!currentVersion && !confirmedSummary) {
+      throw new BadRequestException('目标章/场尚无非空激活正文或确认摘要，无法提炼记忆');
+    }
+    const sourceType = currentVersion ? scene ? 'scene_version' : 'chapter_version'
+      : scene ? 'scene_summary' : 'chapter_summary';
+    const source = currentVersion ?? confirmedSummary!;
+    const [existingMemories, entityDirectory] = await Promise.all([
+      this.novelMemory.listForExtractionContext(project.id, chapter.orderIndex),
+      this.findExtractionDirectory(project),
+    ]);
+    const refs: SourceRef[] = [];
+    addSourceRef(refs, 'project', project.id, project.title);
+    addSourceRef(refs, 'chapter', chapter.id, chapter.title);
+    if (scene) addSourceRef(refs, 'scene', scene.id, scene.title);
+    addSourceRef(refs, sourceType, source.id);
+    if (confirmedSummary) addSourceRef(refs, scene ? 'scene_summary' : 'chapter_summary', confirmedSummary.id);
+    existingMemories.forEach(memory => addSourceRef(refs, 'memory_record', memory.id, memory.title));
+    // All directory rows are supplied to the model and recorded, without writing caps.
+    entityDirectory.forEach(entity => addSourceRef(refs, entity.entityType, entity.id, entity.name));
+    const payload: JsonRecord = {
+      project: pickProject(project),
+      chapterId: chapter.id, chapterOrder: chapter.orderIndex,
+      sceneId: scene?.id ?? null, sourceVersionId: currentVersion?.id ?? null,
+      chapter: pickFields(chapter, ['id', 'title', 'orderIndex', 'status']),
+      scene: scene ? pickScene(scene) : null,
+      source: { sourceType, id: source.id, content: currentVersion ? currentVersion.content : confirmedSummary!.summary },
+      currentVersion: currentVersion ? pickFields(currentVersion, ['id', 'content', 'wordCount', 'source', 'changeSummary']) : null,
+      confirmedSummary: confirmedSummary ? scene ? pickSceneSummary(confirmedSummary) : pickChapterSummary(confirmedSummary) : null,
+      existingMemories, entityDirectory,
+    };
+    return this.completeBuild(project.id, dto.purpose, scene ? 'scene' : 'chapter', scene?.id ?? chapter.id,
+      chapter.id, scene?.id, payload, refs, dto);
+  }
+
+  private async findExtractionDirectory(project: ContextProject) {
+    const { directory } = await this.findWritingDirectory(project);
+    const selected = this.writingSelectedAssets.get(project)!;
+    await Promise.all(Object.entries(this.writingAssetOwners()).map(async ([kind, owner]) => {
+      const entityType = writingAssetTypes[kind as keyof typeof writingAssetTypes];
+      if (entityType === 'character' || entityType === 'location') return;
+      const ids = directory.filter(entry => entry.entityType === entityType
+        && !selected.has(`${entityType}:${entry.id}`)).map(entry => entry.id);
+      if (!ids.length) return;
+      const rows = await owner.listSelectedForContext(project.id, ids);
+      rows.forEach(row => selected.set(`${entityType}:${row.id}`, row));
+    }));
+    return directory.filter(entry => {
+      if (entry.entityType === 'character' || entry.entityType === 'location') return true;
+      const row = selected.get(`${entry.entityType}:${entry.id}`);
+      return row?.canonStatus === 'confirmed' && row.projectId === project.id && !row.deletedAt;
+    });
   }
 
   private async findWritingRelationships(project: ContextProject, payload: JsonRecord) {
