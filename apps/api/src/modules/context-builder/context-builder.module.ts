@@ -15,12 +15,13 @@ import { WorldItemsModule } from '../world-items/world-items.module';
 import { StoryItemsModule } from '../story-items/story-items.module';
 import { AbilitiesModule } from '../abilities/abilities.module';
 import { RelationshipsModule } from '../relationships/relationships.module';
+import { NovelMemoryModule } from '../novel-memory/novel-memory.module';
 
 @Module({
   imports: [
     ProjectsModule, PlanningModule, ChaptersModule, ScenesModule, AiDraftsModule,
     CharactersModule, LocationsModule, FactionsModule, SpeciesModule, WorldRulesModule,
-    WorldItemsModule, StoryItemsModule, AbilitiesModule, RelationshipsModule,
+    WorldItemsModule, StoryItemsModule, AbilitiesModule, RelationshipsModule, NovelMemoryModule,
   ],
   controllers: [ContextBuilderController],
   providers: [ContextBuilderService],

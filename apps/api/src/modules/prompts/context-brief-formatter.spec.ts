@@ -15,6 +15,21 @@ import {
 import { chapterPlanMessages, chapterPlansMessages, planningUserTemplates, volumesMessages } from './planning.prompts';
 
 type Row = Record<string, any>;
+
+test('MEM-3.2 unknown secrets alone render the concrete user guard and retain reader knowledge values', () => {
+  const secret = { id: 's', title: '隐秘', content: '王座早已空置', readerKnows: true };
+  const brief = formatWritingContextBrief({ memory: { secrets: { povKnown: [], povUnawareGuard: [secret] } } });
+  assert.match(brief, /POV 未知秘密护栏（不得写成视角人物已知）/);
+  assert.match(brief, /当前视角人物尚不知道以下秘密，禁止在心理活动或台词中泄露/);
+  assert.match(brief, /读者已知：true/);
+  for (const secrets of [{ povKnown: [secret], povUnawareGuard: [] }, { povKnown: [], povUnawareGuard: [] }]) {
+    const known = formatWritingContextBrief({ memory: { secrets } });
+    assert.doesNotMatch(known, /禁止在心理活动或台词中泄露/);
+  }
+  const known = formatPlanningContextBrief({ memory: { secrets: { povKnown: [{ ...secret, readerKnows: false }], povUnawareGuard: [] } } });
+  assert.match(known, /POV 已知秘密/);
+  assert.match(known, /读者已知：false/);
+});
 const body = '  林眠说：“$& ${literal}，别走。”\n\n门外的雨落在𠮷字招牌上。🪶\n尾句保留。  ';
 const feedback = '保留“别走”。\n只改第二段，$& 不作替换。';
 const sections = [
@@ -165,7 +180,8 @@ function contractFixture(selectedDrafts?: Row[]) {
   const assets = richContext().assets;
   const owner = (key: string) => ({ listForContext: async () => assets[key],
     listSelectedForContext: async (_projectId: string, ids: string[]) => assets[key].filter((row: Row) => ids.includes(row.id)),
-    listNameDirectoryForContext: async () => assets[key], findConfirmedForContext: async () => assets[key][0],
+    listNameDirectoryForContext: async () => assets[key].map((row: Row) => ({ ...row, name: row.name ?? row.title })),
+    findConfirmedForContext: async () => assets[key][0],
     listLatestStatesAsOfChapterForContext: async () => [] });
   const chapters = {
     verifyProjectForChapterContext: async () => structuredClone({ ...project, metadata: { writingCraft: richContext().writingCraft } }),
@@ -189,7 +205,17 @@ function contractFixture(selectedDrafts?: Row[]) {
     findNextSceneInChapter: async () => ({ ...scene, id: 's-3', title: '下一场的定位' }) };
   const drafts = { listForContext: async () => selectedDrafts ?? richContext().selectedDrafts,
     getSourceDraftsBatch: async (_projectId: string, ids: string[]) => (selectedDrafts ?? []).filter((draft) => ids.includes(draft.id)) };
-  const context = new ContextBuilderService({} as any,
+  const context = new ContextBuilderService({
+    project: { findFirst: async (args: Row) => {
+      assert.deepEqual(args, { where: { id: project.id, deletedAt: null }, select: { id: true } });
+      return { id: project.id };
+    } },
+    memoryEntry: { findMany: async (args: Row) => {
+      assert.ok(args.where.AND && args.take <= 12);
+      assert.deepEqual(args.include.entityLinks.where, { projectId: project.id });
+      return [];
+    } },
+  } as any,
     { getContextTaxonomy: async () => ({ genres: [{ name: '科幻' }], tags: [{ name: '废土' }] }) } as any,
     planning as any, chapters as any, scenes as any, drafts as any,
     ...(['characters', 'locations', 'factions', 'species', 'worldRules', 'worldItems', 'storyItems', 'abilities'].map(owner) as [any, any, any, any, any, any, any, any]),

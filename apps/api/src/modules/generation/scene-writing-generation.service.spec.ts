@@ -13,6 +13,69 @@ import { ScenesService } from '../scenes/scenes.service';
 
 type AnyRecord = Record<string, any>;
 
+for (const [generate, preview, target] of [
+  ['generateChapterScenes', 'previewChapterScenes', { chapterId: 'ch-1' }],
+  ['generateScenePlan', 'previewScenePlan', { sceneId: 'scene-1' }],
+  ['generateSceneVersion', 'previewSceneVersion', { sceneId: 'scene-1' }],
+  ['generateChapterVersion', 'previewChapterVersion', { chapterId: 'ch-1', mode: 'draft' }],
+] as const) {
+  test(`MEM-3.2 ${generate} excludes through sync stream preview and rejects changed replay fingerprint`, async () => {
+    const f = createFixture('');
+    f.execution.execute = async (input: AnyRecord) => { f.execution.inputs.push(input); return input; };
+    const dto = { ...target, excludedMemoryIds: [' z ', 'a', 'z'] };
+    const original = structuredClone(dto);
+    await (f.service as any)[generate]('proj-1', dto);
+    await (f.service as any)[preview]('proj-1', dto);
+    let fingerprint: string | undefined;
+    let completed = false;
+    f.execution.findReplay = async (_p, _t, _k, hash) => {
+      if (fingerprint && hash !== fingerprint) throw new ConflictException('changed fingerprint');
+      fingerprint = hash;
+      return completed ? { taskId: 'completed', created: false } : undefined;
+    };
+    await (f.service as any)[generate]('proj-1', { ...dto, requestKey: 'key' }, true);
+    completed = true;
+    const before = f.contextBuilder.previewCalls.length;
+    const replay = await (f.service as any)[generate]('proj-1', { ...target, requestKey: 'key', excludedMemoryIds: ['a', 'z'] }, true);
+    assert.equal(replay.created, false);
+    assert.equal(f.contextBuilder.previewCalls.length, before, 'completed replay performs no context or memory retrieval');
+    await assert.rejects(() => (f.service as any)[generate]('proj-1', { ...target, requestKey: 'key', excludedMemoryIds: ['a'] }, true), ConflictException);
+    for (const call of f.contextBuilder.previewCalls) assert.deepEqual(call.dto.excludedMemoryIds, ['a', 'z']);
+    assert.deepEqual(dto, original);
+    for (const value of [null, [''], [1], {}, Array.from({ length: 101 }, (_, i) => `${i}`)]) {
+      await assert.rejects(() => (f.service as any)[generate]('proj-1', { ...target, excludedMemoryIds: value }), BadRequestException);
+    }
+  });
+}
+
+test('MEM-3.2 partial exclusions normalize before four-mode fingerprint and completed replay avoids prepare', async () => {
+  const f = createFixture(partialProse, undefined, { id: 'base', content: '开门之前' });
+  const hashes: string[] = [];
+  f.execution.findReplay = async (_p, _t, _k, hash) => { hashes.push(hash); return undefined; };
+  for (const mode of ['continue', 'rewrite_selection', 'expand_selection', 'condense_selection']) {
+    const dto = { ...partialInput('开门之前', mode, 0, mode === 'continue' ? 0 : 2),
+      requestKey: 'key', excludedMemoryIds: [' b ', 'a', 'b'] };
+    const original = structuredClone(dto);
+    await f.service.partialEditSceneVersion('proj-1', dto as any, true);
+    await f.service.partialEditSceneVersion('proj-1', { ...dto, excludedMemoryIds: ['a', 'b'] } as any, true);
+    assert.equal(hashes.at(-1), hashes.at(-2));
+    assert.deepEqual(dto, original);
+    assert.deepEqual(f.contextBuilder.previewCalls.at(-1)!.dto.excludedMemoryIds, ['a', 'b']);
+  }
+  assert.equal(new Set(hashes).size, 4);
+  const before = f.contextBuilder.previewCalls.length;
+  f.execution.findReplay = async () => ({ taskId: 'completed', created: false });
+  await f.service.partialEditSceneVersion('proj-1', {
+    ...partialInput('开门之前'), requestKey: 'key', excludedMemoryIds: ['a'],
+  } as any, true);
+  assert.equal(f.contextBuilder.previewCalls.length, before);
+  for (const value of [null, [''], [1], {}]) {
+    await assert.rejects(() => f.service.partialEditSceneVersion('proj-1', {
+      ...partialInput('开门之前'), excludedMemoryIds: value,
+    } as any), BadRequestException);
+  }
+});
+
 const partialProse = '林砚按住门把，仔细听清楼梯上渐近的脚步声，随后退入阴影。';
 const partialInput = (content: string, mode = 'rewrite_selection', startOffset = 2, endOffset = 6) => ({
   sceneId: 'scene-1', mode,
@@ -532,6 +595,57 @@ function createPublicationFixture(text: string) {
   const execution = new TracedGenerationExecutionService(prisma as any, context as any, drafts, provider as any, prompts, undefined, progress);
   const service = new SceneWritingGenerationService(context as any, drafts, execution);
   return { tables, service, progress, bus, providerCalls, contextBuilder, drafts, prisma };
+}
+
+for (const streaming of [false, true]) {
+  test(`MEM-3.2 real traced ${streaming ? 'stream' : 'sync'} freezes memory and enforces exclusions on replay`, { timeout: 5000 }, async (t) => {
+    const f = createPublicationFixture('林砚走近窗边，先核对灯下的货单，再合上门。');
+    t.after(() => f.bus.onModuleDestroy());
+    const preview = f.contextBuilder.preview.bind(f.contextBuilder);
+    f.contextBuilder.preview = async (projectId, dto) => {
+      const context = await preview(projectId, dto);
+      const sourceRefs = [{ type: 'memory_record', id: 'secret', label: '隐秘' }];
+      const memory = { matchedEntities: [], facts: [], threads: [],
+        secrets: { povKnown: [], povUnawareGuard: [
+          { id: 'secret', title: '隐秘', content: '货单背面藏着暗号', readerKnows: false, reason: 'POV 尚未知晓（禁止泄密）' },
+        ] }, sourceRefs };
+      return { ...context, payload: { ...context.payload, memory }, sourceRefs: [...context.sourceRefs, ...sourceRefs] } as any;
+    };
+    const dto = { sceneId: 'scene-1', excludedMemoryIds: [' b ', 'a', 'b'], requestKey: 'memory-real' };
+    let taskId: string;
+    if (streaming) {
+      const started = await f.service.generateSceneVersion('proj-1', dto, true);
+      taskId = started.taskId;
+      const stream = await f.progress.stream('proj-1', taskId);
+      await new Promise<void>((resolve, reject) => stream.subscribe({
+        next(state) {
+          if (state.status === 'succeeded') resolve();
+          if (state.status === 'failed') reject(new Error(state.error));
+        }, error: reject,
+      }));
+      const before = f.contextBuilder.previewCalls.length;
+      assert.deepEqual(await f.service.generateSceneVersion('proj-1', {
+        ...dto, excludedMemoryIds: ['a', 'b'],
+      }, true), { taskId, created: false });
+      assert.equal(f.contextBuilder.previewCalls.length, before);
+      await assert.rejects(() => f.service.generateSceneVersion('proj-1', {
+        ...dto, excludedMemoryIds: ['a'],
+      }, true), BadRequestException);
+      assert.equal(f.providerCalls.length, 1);
+    } else {
+      const draft = await f.service.generateSceneVersion('proj-1', dto) as AnyRecord;
+      taskId = draft.sourceTaskId;
+    }
+    assert.ok(taskId);
+    assert.deepEqual(f.contextBuilder.previewCalls[0].dto.excludedMemoryIds, ['a', 'b']);
+    const snapshot = f.tables.contextSnapshot[0];
+    assert.deepEqual(snapshot.sourceRefs.filter((ref: AnyRecord) => ref.type === 'memory_record'), snapshot.payload.memory.sourceRefs);
+    assert.equal(snapshot.payload.memory.secrets.povUnawareGuard[0].readerKnows, false);
+    const render = f.tables.promptRender[0];
+    assert.match(render.renderedUser, /禁止在心理活动或台词中泄露/);
+    assert.doesNotMatch(render.renderedSystem, /货单背面藏着暗号/);
+    assert.equal(f.tables.promptVersion[0].version, sceneWritingPromptVersions.scene_version);
+  });
 }
 
 for (const streaming of [false, true]) {

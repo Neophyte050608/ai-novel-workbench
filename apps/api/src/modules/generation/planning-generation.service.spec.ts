@@ -5,6 +5,40 @@ import { PlanningGenerationService } from './planning-generation.service';
 
 type AnyRecord = Record<string, any>;
 
+for (const [generate, preview, target] of [
+  ['generateVolumes', 'previewVolumes', { count: 2 }],
+  ['generateChapterPlans', 'previewChapterPlans', { volumeId: 'vol-1' }],
+  ['generateChapterPlan', 'previewChapterPlan', { planId: 'plan-1' }],
+] as const) {
+  test(`MEM-3.2 ${generate} legal exclusions normalize through every path and fingerprint replay`, async () => {
+    const f = createFixture('');
+    f.execution.execute = async (input: AnyRecord) => { f.execution.inputs.push(input); return input; };
+    const dto = { ...target, excludedMemoryIds: [' b ', 'a', 'b'] };
+    const original = structuredClone(dto);
+    await (f.service as any)[generate]('proj-1', dto);
+    const context = await (f.service as any)[preview]('proj-1', dto);
+    if (generate === 'generateVolumes') assert.equal(Object.hasOwn(context.payload, 'memory'), false);
+    let fingerprint: string | undefined;
+    let completed = false;
+    f.execution.findReplay = async (_p, _t, _k, hash) => {
+      if (fingerprint && hash !== fingerprint) throw new ConflictException('changed fingerprint');
+      fingerprint = hash;
+      return completed ? { taskId: 'completed', created: false } : undefined;
+    };
+    await (f.service as any)[generate]('proj-1', { ...dto, requestKey: 'key' }, true);
+    completed = true;
+    const before = f.contextBuilder.previewCalls.length;
+    assert.equal((await (f.service as any)[generate]('proj-1', { ...target, requestKey: 'key', excludedMemoryIds: ['a', 'b'] }, true)).created, false);
+    assert.equal(f.contextBuilder.previewCalls.length, before);
+    await assert.rejects(() => (f.service as any)[generate]('proj-1', { ...target, requestKey: 'key', excludedMemoryIds: ['a'] }, true), ConflictException);
+    for (const call of f.contextBuilder.previewCalls) assert.deepEqual(call.dto.excludedMemoryIds, ['a', 'b']);
+    assert.deepEqual(dto, original);
+    for (const value of [null, [''], [1], {}, Array.from({ length: 101 }, (_, i) => `${i}`)]) {
+      await assert.rejects(() => (f.service as any)[generate]('proj-1', { ...target, excludedMemoryIds: value }), BadRequestException);
+    }
+  });
+}
+
 function createFixture(providerText: string, sourceDraft?: AnyRecord) {
   const contextBuilder = {
     previewCalls: [] as AnyRecord[],

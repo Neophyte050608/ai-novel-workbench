@@ -1,3 +1,16 @@
+import { BadRequestException } from '@nestjs/common';
+
+/** Shared by context and its writing callers; never modifies the caller's array. */
+export function normalizeExcludedMemoryIds(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || Array.from(value).some(id => typeof id !== 'string' || !id.trim())) {
+    throw new BadRequestException('excludedMemoryIds must contain non-empty string IDs');
+  }
+  const ids = [...new Set(value.map(id => id.trim()))].sort();
+  if (ids.length > 100) throw new BadRequestException('excludedMemoryIds must contain at most 100 unique IDs');
+  return ids;
+}
+
 export const contextPurposes = [
   'generate_project_profile',
   'generate_characters',
@@ -34,4 +47,5 @@ export class BuildContextDto {
   count?: number;
   selectedCharacterIds?: string[];
   selectedLocationIds?: string[];
+  excludedMemoryIds?: string[];
 }

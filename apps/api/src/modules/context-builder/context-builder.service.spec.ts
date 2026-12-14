@@ -16,8 +16,315 @@ import { ProjectsService } from '../projects/projects.service';
 import { storyEntityRegistry } from '@ai-novel/shared-types';
 import { ANTI_AI_CLICHE_RULES } from '../prompts/writing-craft.rules';
 import { formatPlanningContextBrief } from '../prompts/context-brief-formatter';
+import { PlanningGenerationService } from '../generation/planning-generation.service';
+import { scenePartialEditMessages } from '../prompts/scene-writing.prompts';
 
 type AnyRecord = Record<string, any>;
+
+const emptyMemory = () => ({
+  matchedEntities: [], facts: [], threads: [], secrets: { povKnown: [], povUnawareGuard: [] }, sourceRefs: [],
+});
+
+test('MEM-3.2 exclusions validate normalize and preserve the input while five purposes carry memory', async () => {
+  const { prisma } = createPrismaStub();
+  const builder = new ContextBuilderService(prisma as any);
+  const dto = { purpose: 'generate_scene' as const, sceneId: 'scene-2', excludedMemoryIds: [' b ', 'a', 'b'] };
+  const original = structuredClone(dto);
+  const result = await builder.preview('project-1', dto);
+  assert.deepEqual(result.payload.memory, { ...emptyMemory(), matchedEntities: [
+    { entityType: 'character', id: 'character-1', name: '林眠', matchedBy: 'explicit' },
+    { entityType: 'location', id: 'location-1', name: '无光遗迹', matchedBy: 'explicit' },
+  ] });
+  assert.deepEqual(dto, original);
+  for (const excludedMemoryIds of [null, {}, 'a', [null], [1], [''], ['  '], Array.from({ length: 101 }, (_, i) => `${i}`)]) {
+    await assert.rejects(() => builder.preview('project-1', { ...dto, excludedMemoryIds } as any), BadRequestException);
+  }
+  await builder.preview('project-1', { ...dto, excludedMemoryIds: Array.from({ length: 100 }, (_, i) => `${i}`) });
+});
+
+function addMemory(data: ReturnType<typeof createPrismaStub>['data'], id: string, patch: AnyRecord = {},
+  links: Array<{ entityType?: string; entityId: string; role?: string; projectId?: string }> = []) {
+  const row = { id, projectId: 'project-1', type: 'fact', title: `记忆${id}`, content: `内容${id}`,
+    trustState: 'confirmed', status: 'active', importance: 3, deletedAt: null,
+    originChapterOrder: null, payoffHintChapterOrder: null, readerKnows: false, ...patch };
+  data.memories.push(row);
+  data.memoryLinks.push(...links.map(link => ({ memoryEntryId: id, projectId: 'project-1',
+    entityType: 'character', role: 'about', ...link })));
+  return row;
+}
+
+for (const dto of [
+  { purpose: 'generate_chapter_plan', planId: 'chapter-plan-confirmed' },
+  { purpose: 'generate_chapter_scenes', chapterId: 'chapter-1' },
+  { purpose: 'generate_chapter', chapterId: 'chapter-1' },
+  { purpose: 'generate_scene_plan', sceneId: 'scene-2' },
+  { purpose: 'generate_scene', sceneId: 'scene-2' },
+] as const) {
+  test(`MEM-3.2 ${dto.purpose} real retrieval rejects unsafe rows and keeps caps selected refs and typed aliases`, async () => {
+    const { prisma, data, calls } = createPrismaStub();
+    data.characters.push({ id: 'low', projectId: 'project-1', name: '隐客', aliases: ['灰衣人'],
+      importance: 0, canonStatus: 'confirmed', deletedAt: null });
+    for (let i = 0; i < 15; i++) data.characters.push({ id: `top${i}`, projectId: 'project-1',
+      name: `无关人物${i}`, importance: 20, canonStatus: 'confirmed', deletedAt: null });
+    data.locations.push({ id: 'low', projectId: 'project-1', name: '隐巷', aliases: ['暮巷'],
+      importance: 0, canonStatus: 'confirmed', deletedAt: null });
+    data.characters.push({ id: 'draft-name', projectId: 'project-1', name: '假先知',
+      aliases: ['假面'], importance: 100, canonStatus: 'draft', deletedAt: null });
+    const aboutHero = [{ entityId: 'character-1' }];
+    addMemory(data, 'alias-fact', {}, [{ entityId: 'low' }]);
+    addMemory(data, 'location-fact', {}, [{ entityType: 'location', entityId: 'low' }]);
+    addMemory(data, 'draft-secret', { type: 'secret' }, [{ entityId: 'draft-name' }]);
+    addMemory(data, 'foreign-link', {}, [{ entityId: 'low', projectId: 'project-2' }]);
+    addMemory(data, 'secret', { type: 'secret', readerKnows: true }, [
+      ...aboutHero, { entityId: 'villain', role: 'knows' },
+    ]);
+    addMemory(data, 'due', { type: 'thread', payoffHintChapterOrder: 3 });
+    addMemory(data, 'far', { type: 'thread', payoffHintChapterOrder: 4 });
+    for (const [id, patch] of [
+      ['future', { originChapterOrder: 2 }], ['auto', { trustState: 'auto' }],
+      ['closed', { status: 'closed' }], ['foreign', { projectId: 'project-2' }],
+      ['deleted', { deletedAt: new Date(1) }],
+    ] as const) addMemory(data, id, { trustState: 'pinned', ...patch }, aboutHero);
+    addMemory(data, 'excluded-pinned', { trustState: 'pinned' });
+    const built = await new ContextBuilderService(prisma as any).preview('project-1', {
+      ...dto, userGuidance: '灰衣人在暮巷等待，假面必须出现', excludedMemoryIds: [' excluded-pinned '],
+    });
+    assert.deepEqual(built.payload.memory.facts.map((row: AnyRecord) => row.id), ['alias-fact', 'location-fact']);
+    assert.deepEqual(built.payload.memory.threads.map((row: AnyRecord) => row.id), ['due']);
+    assert.deepEqual(built.payload.memory.secrets.povKnown, []);
+    assert.deepEqual(built.payload.memory.secrets.povUnawareGuard.map((row: AnyRecord) => row.id), ['secret']);
+    assert.deepEqual(built.payload.memory.matchedEntities.filter((row: AnyRecord) => row.id === 'low')
+      .map((row: AnyRecord) => [row.entityType, row.matchedBy]), [['character', 'alias'], ['location', 'alias']]);
+    assert.ok(!built.payload.memory.matchedEntities.some((row: AnyRecord) => row.id === 'draft-name'));
+    assert.deepEqual(built.sourceRefs.filter(ref => ref.type === 'memory_record'), built.payload.memory.sourceRefs);
+    assert.equal(new Set(built.sourceRefs.map(ref => `${ref.type}:${ref.id}`)).size, built.sourceRefs.length);
+    for (const query of data.memoryQueries) {
+      assert.deepEqual(query.where.AND[0].id, { notIn: ['excluded-pinned'] });
+      assert.deepEqual(query.where.AND[0].OR, [{ originChapterOrder: null }, { originChapterOrder: { lte: 1 } }]);
+    }
+    for (const model of ['character', 'location', 'faction', 'species', 'world-rule', 'ability', 'story-item']) {
+      assert.ok(calls[`${model}.findMany`] <= 3, `${model} uses one directory plus bounded details`);
+    }
+    assert.ok(calls['memory.findMany'] >= 7 && calls['memory.findMany'] <= 10);
+  });
+}
+
+test('MEM-3.2 same secret is known only to real scene POV while chapter and invalid bindings stay unaware', async () => {
+  const { prisma, data } = createPrismaStub();
+  data.characters.push({ id: 'villain', projectId: 'project-1', name: '夜王',
+    canonStatus: 'confirmed', deletedAt: null, importance: 1 });
+  addMemory(data, 'secret', { type: 'secret', trustState: 'pinned' }, [{ entityId: 'villain', role: 'knows' }]);
+  const builder = new ContextBuilderService(prisma as any);
+  const dto = { purpose: 'generate_scene' as const, sceneId: 'scene-2' };
+  assert.equal((await builder.preview('project-1', dto)).payload.memory.secrets.povUnawareGuard[0].id, 'secret');
+  data.scenes[1].povCharacterId = 'villain';
+  const known = await builder.preview('project-1', dto);
+  assert.equal(known.payload.memory.secrets.povKnown[0].id, 'secret');
+  assert.deepEqual(known.payload.memory.secrets.povUnawareGuard, []);
+  const chapter = await builder.preview('project-1', { purpose: 'generate_chapter', chapterId: 'chapter-1' });
+  assert.deepEqual(chapter.payload.memory.secrets.povKnown, []);
+  assert.equal(chapter.payload.memory.secrets.povUnawareGuard[0].id, 'secret');
+  data.characters.at(-1)!.canonStatus = 'draft';
+  const draft = await builder.preview('project-1', dto);
+  assert.deepEqual(draft.payload.memory.secrets.povKnown, []);
+  assert.equal(draft.payload.memory.secrets.povUnawareGuard[0].id, 'secret');
+});
+
+for (const [kind, entityType] of [
+  ['factions', 'faction'], ['species', 'species'], ['worldRules', 'world_rule'],
+  ['abilities', 'ability'], ['storyItems', 'story_item'],
+] as const) {
+  test(`MEM-3.2 ${kind} actual directory rejects draft archived deleted foreign secret names below asset caps`, async () => {
+    const { prisma, data } = createPrismaStub();
+    const rows = data[kind];
+    for (const [id, patch] of [
+      ['safe', { canonStatus: 'confirmed' }], ['draft', { canonStatus: 'draft' }],
+      ['archived', { canonStatus: 'archived' }], ['deleted', { canonStatus: 'confirmed', deletedAt: new Date(1) }],
+      ['foreign', { canonStatus: 'confirmed', projectId: 'project-2' }],
+    ] as const) {
+      rows.push({ id, projectId: 'project-1', name: `目录${id}`, title: `目录${id}`, aliases: [`别名${id}`],
+        importance: 0, deletedAt: null, ...patch });
+      addMemory(data, `${kind}-${id}`, { type: 'secret' }, [{ entityType, entityId: id }]);
+    }
+    for (let i = 0; i < 20; i++) rows.push({ id: `top-${i}`, projectId: 'project-1', name: `未点名${i}`,
+      title: `未点名${i}`, importance: 100, canonStatus: 'confirmed', deletedAt: null });
+    const result = await new ContextBuilderService(prisma as any).preview('project-1', {
+      purpose: 'generate_scene', sceneId: 'scene-2', userGuidance: '目录safe 目录draft 目录archived 目录deleted 目录foreign',
+    });
+    assert.deepEqual(result.payload.memory.secrets.povUnawareGuard.map((row: AnyRecord) => row.id), [`${kind}-safe`]);
+    assert.deepEqual(result.payload.memory.matchedEntities.filter((row: AnyRecord) => row.entityType === entityType)
+      .map((row: AnyRecord) => row.id), ['safe']);
+  });
+}
+
+test('MEM-3.2 confirmed aliases omitted by Q2 caps and aliases appearing only in continuity remain recallable', async () => {
+  const { prisma, data, calls } = createPrismaStub();
+  for (let i = 0; i < 12; i++) {
+    data.factions.push({ id: `f-${i}`, projectId: 'project-1', name: `势力${i}`, aliases: [`盟${i}`],
+      importance: i, canonStatus: 'confirmed', deletedAt: null });
+  }
+  data.factions.find(row => row.id === 'f-8')!.importance = -1;
+  addMemory(data, 'below-cap', {}, [{ entityType: 'faction', entityId: 'f-9' }]);
+  addMemory(data, 'tail-only', {}, [{ entityType: 'faction', entityId: 'f-8' }]);
+  data.scenes[0].currentVersionId = 'tail';
+  data.sceneVersions.push({ id: 'tail', projectId: 'project-1', chapterId: 'chapter-1',
+    sceneId: 'scene-1', content: '盟8已封锁退路', deletedAt: null });
+  const result = await new ContextBuilderService(prisma as any).preview('project-1', {
+    purpose: 'generate_scene', sceneId: 'scene-2', userGuidance: Array.from({ length: 8 }, (_, i) => `盟${i}`).join(' ') + ' 盟9',
+  });
+  assert.ok(!result.payload.assets.factions.some((row: AnyRecord) => row.id === 'f-9'));
+  assert.deepEqual(result.payload.memory.facts.map((row: AnyRecord) => row.id), ['below-cap', 'tail-only']);
+  assert.equal(calls['faction.findMany'], 4, 'one directory, Q2 selected and top, one continuity-only verification');
+});
+
+test('MEM-3.2 missing or invalid actual chapter order yields the exact empty bundle with zero memory reads', async () => {
+  for (const orderIndex of [undefined, null, -1, 1.1, Number.MAX_SAFE_INTEGER, 2147483648]) {
+    const { prisma, data, calls } = createPrismaStub();
+    data.chapters[1].orderIndex = orderIndex;
+    addMemory(data, 'pinned', { trustState: 'pinned' });
+    for (const dto of [
+      { purpose: 'generate_chapter_plan', planId: 'chapter-plan-confirmed' },
+      { purpose: 'generate_chapter_scenes', chapterId: 'chapter-1' },
+      { purpose: 'generate_chapter', chapterId: 'chapter-1' },
+      { purpose: 'generate_scene_plan', sceneId: 'scene-2' }, { purpose: 'generate_scene', sceneId: 'scene-2' },
+    ] as const) assert.deepEqual((await new ContextBuilderService(prisma as any).preview('project-1', dto)).payload.memory, emptyMemory());
+    assert.equal(calls['memory.findMany'] ?? 0, 0);
+  }
+  for (const change of [{ chapterId: null }, { chapterId: 'missing' }]) {
+    const { prisma, data, calls } = createPrismaStub();
+    Object.assign(data.chapterPlans[1], change);
+    const result = await new ContextBuilderService(prisma as any).preview('project-1', {
+      purpose: 'generate_chapter_plan', planId: 'chapter-plan-confirmed',
+    });
+    assert.deepEqual(result.payload.memory, emptyMemory());
+    assert.equal(calls['memory.findMany'] ?? 0, 0);
+  }
+});
+
+test('MEM-3.2 same-ID lifecycle links origin and exclusions invalidate hot preview once and match cold snapshot', async () => {
+  const { prisma, data, calls } = createPrismaStub();
+  const builder = new ContextBuilderService(prisma as any);
+  const dto = { purpose: 'generate_scene' as const, sceneId: 'scene-2', excludedMemoryIds: ['b', ' a '] };
+  const check = async () => {
+    const before = calls['memory.findMany'] ?? 0;
+    const hot = await builder.preview('project-1', dto);
+    const reads = (calls['memory.findMany'] ?? 0) - before;
+    assert.equal(reads, 7, 'one retrieval per request, including cache misses');
+    const cold = await new ContextBuilderService(prisma as any).preview('project-1', dto);
+    const snapshot = await builder.createSnapshot('project-1', dto);
+    assert.deepEqual(hot, cold);
+    assert.deepEqual(snapshot.payload, cold.payload);
+    assert.deepEqual(snapshot.sourceRefs, cold.sourceRefs);
+    assert.equal(snapshot.tokenEstimate, cold.tokenEstimate);
+    return hot;
+  };
+  assert.deepEqual((await check()).payload.memory.facts, []);
+  const row = addMemory(data, 'new', { originChapterOrder: 1 }, [{ entityId: 'character-1' }]);
+  assert.equal((await check()).payload.memory.facts[0].id, 'new');
+  row.content = '同ID改写';
+  assert.equal((await check()).payload.memory.facts[0].content, '同ID改写');
+  row.trustState = 'pinned';
+  assert.equal((await check()).payload.memory.facts[0].reason, '作者铁律');
+  row.status = 'closed';
+  assert.deepEqual((await check()).payload.memory.facts, []);
+  row.status = 'active'; row.type = 'secret';
+  assert.equal((await check()).payload.memory.secrets.povUnawareGuard[0].id, 'new');
+  data.memoryLinks.push({ memoryEntryId: 'new', projectId: 'project-1', entityType: 'character', entityId: 'character-1', role: 'knows' });
+  assert.equal((await check()).payload.memory.secrets.povKnown[0].id, 'new');
+  data.chapters[1].orderIndex = 0;
+  assert.deepEqual((await check()).payload.memory.secrets.povKnown, []);
+  data.chapters[1].orderIndex = 1;
+  row.status = 'superseded';
+  assert.deepEqual((await check()).payload.memory.secrets.povKnown, []);
+  row.status = 'active';
+  dto.excludedMemoryIds = ['new'];
+  assert.deepEqual((await check()).payload.memory.sourceRefs, []);
+  await builder.preview('project-1', dto);
+  const keyCount = (builder as any).previewCache.size;
+  await builder.preview('project-1', { ...dto, excludedMemoryIds: [' new ', 'new'] });
+  assert.equal((builder as any).previewCache.size, keyCount, 'sorted deduplicated exclusions share a cache entry');
+  await builder.preview('project-1', { ...dto, excludedMemoryIds: [] });
+  assert.equal((builder as any).previewCache.size, keyCount + 1);
+});
+
+test('MEM-3.2 1 10 100 scenes keep owner and retrieval reads bounded with fixed output caps', async () => {
+  const totals: AnyRecord[] = [];
+  for (const count of [1, 10, 100]) {
+    const { prisma, data, calls } = createPrismaStub();
+    data.scenes.splice(0, data.scenes.length, ...Array.from({ length: count }, (_, i) => ({
+      id: `s-${i}`, projectId: 'project-1', chapterId: 'chapter-1', orderIndex: i,
+      title: '林眠进入遗迹', povCharacterId: 'character-1', primaryLocationId: 'location-1',
+      canonStatus: 'confirmed', deletedAt: null,
+    })));
+    for (const type of ['fact', 'thread', 'secret']) for (let i = 0; i < 30; i++) {
+      addMemory(data, `${type}-${i}`, { type, trustState: 'pinned' });
+    }
+    const result = await new ContextBuilderService(prisma as any).preview('project-1', { purpose: 'generate_chapter', chapterId: 'chapter-1' });
+    assert.equal(result.payload.memory.facts.length, 12);
+    assert.equal(result.payload.memory.threads.length, 8);
+    assert.equal(result.payload.memory.secrets.povKnown.length + result.payload.memory.secrets.povUnawareGuard.length, 8);
+    assert.equal(result.payload.memory.sourceRefs.length, 28);
+    totals.push({ count, calls, total: Object.values(calls).reduce((a, b) => a + b, 0) });
+  }
+  assert.deepEqual(totals[0].calls, totals[1].calls);
+  assert.deepEqual(totals[1].calls, totals[2].calls);
+  console.log('MEM-3.2 actual Prisma budgets', JSON.stringify(totals));
+});
+
+test('MEM-3.2 real Context and generation prepare preserve memory refs and user guard across writing planning and partial edits', async () => {
+  const { prisma, data } = createPrismaStub();
+  addMemory(data, 'secret', { type: 'secret', trustState: 'pinned', readerKnows: true });
+  addMemory(data, 'excluded', { trustState: 'pinned' });
+  data.scenes[1].currentVersionId = 'body';
+  data.sceneVersions.push({ id: 'body', projectId: 'project-1', chapterId: 'chapter-1', sceneId: 'scene-2',
+    content: '开门之前先听脚步', deletedAt: null });
+  const builder = new ContextBuilderService(prisma as any);
+  const inputs: AnyRecord[] = [];
+  const execution = {
+    execute: async (input: AnyRecord) => { inputs.push(input); return input; },
+    start: async (input: AnyRecord) => { inputs.push(input); return { taskId: 'task', created: true }; },
+  };
+  const writing = new SceneWritingGenerationService(builder, new AiDraftsService(prisma as any), execution as any);
+  const planning = new PlanningGenerationService(builder, new AiDraftsService(prisma as any), execution as any);
+  for (const streaming of [false, true]) {
+    await writing.generateChapterScenes('project-1', { chapterId: 'chapter-1', excludedMemoryIds: [' excluded '] }, streaming as true);
+    await writing.generateScenePlan('project-1', { sceneId: 'scene-2', excludedMemoryIds: ['excluded'] }, streaming as true);
+    await writing.generateSceneVersion('project-1', { sceneId: 'scene-2', excludedMemoryIds: ['excluded'] }, streaming as true);
+    await writing.generateChapterVersion('project-1', { chapterId: 'chapter-1', mode: 'draft', excludedMemoryIds: ['excluded'] }, streaming as true);
+    await planning.generateChapterPlan('project-1', { planId: 'chapter-plan-confirmed', excludedMemoryIds: ['excluded'] }, streaming as true);
+    for (const mode of ['continue', 'rewrite_selection', 'expand_selection', 'condense_selection'] as const) {
+      await writing.partialEditSceneVersion('project-1', {
+        sceneId: 'scene-2', excludedMemoryIds: [' excluded ', 'excluded'], mode,
+        selection: { baseVersionId: 'body', startOffset: 0, endOffset: mode === 'continue' ? 0 : 2,
+          selectedText: mode === 'continue' ? '' : '开门' },
+      }, streaming as true);
+    }
+  }
+  const previews = await Promise.all([
+    writing.previewChapterScenes('project-1', { chapterId: 'chapter-1', excludedMemoryIds: ['excluded'] }),
+    writing.previewScenePlan('project-1', { sceneId: 'scene-2', excludedMemoryIds: ['excluded'] }),
+    writing.previewSceneVersion('project-1', { sceneId: 'scene-2', excludedMemoryIds: ['excluded'] }),
+    writing.previewChapterVersion('project-1', { chapterId: 'chapter-1', mode: 'draft', excludedMemoryIds: ['excluded'] }),
+    planning.previewChapterPlan('project-1', { planId: 'chapter-plan-confirmed', excludedMemoryIds: ['excluded'] }),
+  ]);
+  for (const context of [...previews, ...inputs.map(input => input.context)]) {
+    assert.deepEqual(context.payload.memory.facts, []);
+    assert.equal(context.payload.memory.secrets.povUnawareGuard[0].id, 'secret');
+    assert.deepEqual(context.sourceRefs.filter((ref: AnyRecord) => ref.type === 'memory_record'),
+      context.payload.memory.sourceRefs);
+    assert.equal(context.tokenEstimate, Math.ceil(JSON.stringify(context.payload).length / 4));
+  }
+  const identities = new Map<string, string>();
+  for (const input of inputs) {
+    assert.deepEqual(input.payload.memory, input.context.payload.memory);
+    assert.match(input.messages[1].content, /当前视角人物尚不知道以下秘密，禁止在心理活动或台词中泄露/);
+    assert.match(input.messages[1].content, /POV 未知秘密护栏（不得写成视角人物已知）/);
+    assert.doesNotMatch(input.messages[0].content, /记忆secret|内容secret/);
+    if (identities.has(input.intent)) assert.equal(input.messages[0].content, identities.get(input.intent));
+    identities.set(input.intent, input.messages[0].content);
+    if (input.intent === 'scene_partial_edit') assert.equal(input.messages[0].content, scenePartialEditMessages({})[0].content);
+  }
+});
 
 for (const purpose of ['generate_scene', 'generate_scene_plan'] as const) {
   test(`MEM-1.1 ${purpose} uses adjacent scene active tail and preserves early volume continuity`, async () => {
@@ -608,6 +915,9 @@ function createPrismaStub() {
   const relationships: AnyRecord[] = [];
   const sceneVersions: AnyRecord[] = [];
   const chapterVersions: AnyRecord[] = [];
+  const memories: AnyRecord[] = [];
+  const memoryLinks: AnyRecord[] = [];
+  const memoryQueries: AnyRecord[] = [];
   const calls: Record<string, number> = {};
   let idCounter = 1;
 
@@ -748,10 +1058,59 @@ function createPrismaStub() {
     generatedDraft: makeModel(generatedDrafts, 'draft'),
     contextSnapshot: makeModel(contextSnapshots, 'snapshot'),
     relationship: makeModel(relationships, 'relationship'),
+    memoryEntry: {
+      async findMany(args: AnyRecord) {
+        calls['memory.findMany'] = (calls['memory.findMany'] ?? 0) + 1;
+        memoryQueries.push(structuredClone(args));
+        const matchesMemory = (row: AnyRecord, where: AnyRecord): boolean => Object.entries(where).every(([key, value]) => {
+          if (['AND', 'OR', 'NOT'].includes(key)) {
+            const parts = Array.isArray(value) ? value : [value];
+            if (key === 'AND') return parts.every(part => matchesMemory(row, part));
+            if (key === 'OR') return parts.some(part => matchesMemory(row, part));
+            return parts.every(part => !matchesMemory(row, part));
+          }
+          if (key === 'entityLinks') {
+            assert.deepEqual(Object.keys(value), ['some']);
+            return memoryLinks.some(link => link.memoryEntryId === row.id && matchesMemory(link, value.some));
+          }
+          assert.ok(Object.hasOwn(row, key), `unknown memory predicate ${key}`);
+          if (value !== null && typeof value === 'object') {
+            return Object.entries(value).every(([operator, operand]: [string, any]) => {
+              if (operator === 'in') return operand.includes(row[key]);
+              if (operator === 'notIn') return !operand.includes(row[key]);
+              if (operator === 'not') return row[key] !== operand;
+              if (operator === 'lte') return row[key] !== null && row[key] <= operand;
+              assert.fail(`unsupported memory operator ${operator}`);
+            });
+          }
+          return row[key] === value;
+        });
+        const selected = memories.filter(row => matchesMemory(row, args.where)).sort((a, b) => {
+          for (const clause of args.orderBy) for (const [key, direction] of Object.entries(clause)) {
+            assert.ok(Object.hasOwn(a, key), `unknown memory ordering ${key}`);
+            if (a[key] === b[key]) continue;
+            const options = (typeof direction === 'object' ? direction : { sort: direction }) as AnyRecord;
+            assert.ok(['asc', 'desc'].includes(options.sort));
+            if (a[key] === null || b[key] === null) {
+              assert.equal(options.nulls, 'last');
+              return a[key] === null ? 1 : -1;
+            }
+            return (a[key] < b[key] ? -1 : 1) * (options.sort === 'asc' ? 1 : -1);
+          }
+          return 0;
+        }).slice(0, args.take);
+        assert.ok(Number.isSafeInteger(args.take) && args.take <= 12);
+        assert.deepEqual(args.include.entityLinks.select, { entityType: true, entityId: true, role: true });
+        return structuredClone(selected.map(row => ({ ...row,
+          entityLinks: memoryLinks.filter(link => link.memoryEntryId === row.id
+            && matchesMemory(link, args.include.entityLinks.where)).map(({ entityType, entityId, role }) => ({ entityType, entityId, role })),
+        })));
+      },
+    },
   };
 
   return { data: { volumes, characterStates, contextSnapshots, scenes, scenePlans, sceneVersions, sceneSummaries, sceneHandoffs, projects, chapters, chapterSummaries, chapterVersions, generatedDrafts, chapterPlans,
-    characters, locations, factions, species, worldRules, abilities, storyItems, relationships }, prisma, calls };
+    characters, locations, factions, species, worldRules, abilities, storyItems, relationships, memories, memoryLinks, memoryQueries }, prisma, calls };
 }
 
 const writingRelationshipCases = [
@@ -1677,6 +2036,14 @@ test('all planning, story and writing paths preserve complete ordered outputs', 
     const result = await builder.preview('project-1', { ...dto, selectedDraftIds: ['draft-1'], userGuidance: '指导' } as any);
     // Compare the entire legacy context unchanged after removing the approved additive contract.
     if (writingRelationshipCases.some((writing) => writing.purpose === dto.purpose)) {
+      const scoped = !['generate_chapter_plan'].includes(dto.purpose) || 'planId' in dto;
+      assert.deepEqual(result.payload.memory, { ...emptyMemory(), matchedEntities: scoped ? [
+        { entityType: 'character', id: 'character-1', name: '林眠',
+          matchedBy: dto.purpose.startsWith('generate_scene') ? 'explicit' : 'name' },
+        { entityType: 'location', id: 'location-1', name: '无光遗迹',
+          matchedBy: dto.purpose.startsWith('generate_scene') ? 'explicit' : 'name' },
+      ] : [] });
+      delete result.payload.memory;
       assert.deepEqual(result.payload.writingCraft, { styleExemplars: [], forbiddenPhrases: [], antiAiClicheEnabled: true, stylePreset: 'none' });
       if (['generate_scene', 'generate_scene_plan', 'generate_chapter', 'generate_chapter_scenes'].includes(dto.purpose)) {
         assert.equal(result.payload.continuity.previousSceneTailMissing, true);
@@ -1733,13 +2100,14 @@ test('ten scenes use only batch assembly and preserve ordered source references'
     assert.equal(calls['chapter.currentVersions'], 1, 'one additional owner batch for included previous chapter summaries');
     assert.equal(calls['relationship.findMany'] ?? 0, purpose === 'summarize_chapter' ? 0 : 1, 'unbound scenes fall back to one core relationship query');
     if (purpose !== 'summarize_chapter') {
-      assert.equal(calls['project.findFirst'], 6, 'preview scope and the five Track C directory scopes');
+      assert.equal(calls['project.findFirst'], 7, 'preview scope, five Track C directory scopes and one retrieval scope');
+      assert.equal(calls['memory.findMany'], 7, 'chapter plan names are scanned without inventing a chapter POV');
       for (const model of ['character', 'location', 'faction', 'species', 'world-rule', 'ability', 'story-item']) {
         assert.equal(calls[`${model}.findMany`], 2, 'one complete directory and one bounded top batch, no mentions in this fixture');
       }
     }
     assert.equal(calls['character-state.findMany'] ?? 0, purpose === 'summarize_chapter' ? 0 : 1, 'one new state batch; first volume has zero summary reads');
-    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter_scenes' ? 29 : purpose === 'summarize_chapter' ? 13 : 27);
+    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter_scenes' ? 37 : purpose === 'summarize_chapter' ? 13 : 35);
     console.log('T03 full Prisma reads', purpose, calls, 'total', Object.values(calls).reduce((sum, count) => sum + count, 0));
   }
 });
@@ -1885,7 +2253,7 @@ test('minimum chapter reads still include all eight domains and boundaries', asy
     await new ContextBuilderService(prisma as any).preview('project-1', { purpose, chapterId: 'chapter-1', previousChapterCount: 0 });
     assert.equal(calls['relationship.findMany'] ?? 0, purpose === 'generate_chapter' ? 2 : 0, 'explicit scene bindings use two disjoint buckets');
     assert.equal(calls['character-state.findMany'] ?? 0, purpose === 'generate_chapter' ? 1 : 0, 'one additional batched state read, no volume read without a boundary');
-    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter' ? 31 : 12);
+    assert.equal(Object.values(calls).reduce((sum, count) => sum + count, 0), purpose === 'generate_chapter' ? 39 : 12);
     console.log('T03 minimum Prisma reads', purpose, calls);
   }
 });

@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import type { Prisma, GeneratedDraft } from '@prisma/client';
-import { BuildContextDto, contextPurposes, ContextPurpose } from './dto/build-context.dto';
+import { BuildContextDto, contextPurposes, ContextPurpose, normalizeExcludedMemoryIds } from './dto/build-context.dto';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { ProjectsService } from '../projects/projects.service';
 import { PlanningService } from '../planning/planning.service';
@@ -17,6 +17,7 @@ import { WorldItemsService } from '../world-items/world-items.service';
 import { StoryItemsService } from '../story-items/story-items.service';
 import { AbilitiesService } from '../abilities/abilities.service';
 import { RelationshipsService } from '../relationships/relationships.service';
+import { MemoryRetrievalService, type RetrievedMemoryBundle } from '../novel-memory/memory-retrieval.service';
 import { normalizeWritingCraftConfig } from '@ai-novel/shared-types';
 import { matchMentionedEntities, type EntityDirectoryEntry } from '../../common/context/entity-mention-matcher';
 import { characterRelationshipOptions, characterRoleOptions, isDerivedRecordStale, missingStoryFields, storyCharacterFields, storyLocationFields, storyEntityKinds, storyEntityRegistry, storyEntityDisplayName, type StoryEntityKind } from '@ai-novel/shared-types';
@@ -240,6 +241,7 @@ export class ContextBuilderService {
     directory: EntityDirectoryEntry[]; characters: AnyRecord[]; locations: AnyRecord[];
   }>>();
   private readonly writingEntityIds = new WeakMap<object, string[]>();
+  private readonly writingSelectedAssets = new WeakMap<object, Map<string, AnyRecord>>();
   private readonly relationshipReads = new WeakMap<object, Map<string, Promise<AnyRecord[]>>>();
   private readonly previewDrafts = new WeakMap<object, GeneratedDraft[]>();
   private readonly chapterProfiles = new WeakMap<object, NonNullable<Awaited<ReturnType<ChaptersService['findChapterContextProfile']>>>>();
@@ -284,6 +286,7 @@ export class ContextBuilderService {
     private readonly storyItems: StoryItemsService = new StoryItemsService(prisma),
     private readonly abilities: AbilitiesService = new AbilitiesService(prisma),
     private readonly relationships: RelationshipsService = new RelationshipsService(prisma),
+    private readonly memoryRetrieval: MemoryRetrievalService = new MemoryRetrievalService(prisma),
   ) {}
 
   async preview(projectId: string, dto: BuildContextDto): Promise<BuiltContext> {
@@ -298,12 +301,14 @@ export class ContextBuilderService {
     const project = await this.ensureProject(projectId, this.prisma, selection);
     this.recapReads.set(project, { summaries: new Map() });
     this.relationshipReads.set(project, new Map());
+    this.writingSelectedAssets.set(project, new Map());
     if ('generatedDrafts' in project) {
       this.previewDrafts.set(project, project.generatedDrafts as GeneratedDraft[]);
       delete project.generatedDrafts;
     }
     try {
       if (cached && cached.expiresAt > Date.now() && await this.canReusePreview(project, normalized, cached.built)) {
+        if (relationshipPurposes.has(normalized.purpose)) this.previewCache.set(key, cached);
         return structuredClone(cached.built);
       }
       const built = this.writingPreviewBuilds.get(project) ?? await buildContext(project, normalized);
@@ -325,6 +330,7 @@ export class ContextBuilderService {
       this.writingPreviewBuilds.delete(project);
       this.writingDirectories.delete(project);
       this.writingEntityIds.delete(project);
+      this.writingSelectedAssets.delete(project);
     }
   }
 
@@ -620,7 +626,7 @@ export class ContextBuilderService {
     return snapshot;
   }
 
-  private normalizeDto(dto: BuildContextDto): Required<Pick<BuildContextDto, 'purpose' | 'includeDrafts' | 'selectedDraftIds' | 'previousChapterCount'>> & Pick<BuildContextDto, 'volumeId' | 'planId' | 'chapterId' | 'sceneId' | 'userInput' | 'userGuidance' | 'count' | 'selectedCharacterIds' | 'selectedLocationIds'> {
+  private normalizeDto(dto: BuildContextDto): Required<Pick<BuildContextDto, 'purpose' | 'includeDrafts' | 'selectedDraftIds' | 'previousChapterCount' | 'excludedMemoryIds'>> & Pick<BuildContextDto, 'volumeId' | 'planId' | 'chapterId' | 'sceneId' | 'userInput' | 'userGuidance' | 'count' | 'selectedCharacterIds' | 'selectedLocationIds'> {
     validateWrite(dto, writeSchemas.context);
     if (!dto || typeof dto !== 'object') throw new BadRequestException('request body is required');
     const purpose = dto.purpose;
@@ -641,6 +647,7 @@ export class ContextBuilderService {
       count,
       selectedCharacterIds: [...new Set(dto.selectedCharacterIds ?? [])],
       selectedLocationIds: [...new Set(dto.selectedLocationIds ?? [])],
+      excludedMemoryIds: normalizeExcludedMemoryIds(dto.excludedMemoryIds),
     };
   }
 
@@ -927,6 +934,7 @@ export class ContextBuilderService {
 
     await this.attachFocusedWritingAssets(project, dto, payload, refs);
     await this.attachWritingContinuity(project, payload, refs, linkedChapter, volume);
+    await this.attachWritingMemory(project, dto, payload, refs, linkedChapter);
     payload.relationships = await this.findWritingRelationships(project, payload);
     this.addRelationshipRefs(refs, payload.relationships);
     return this.completeBuild(project.id, dto.purpose, targetPlan ? 'chapter_plan' : volume ? 'volume' : 'project', targetId, linkedChapter?.id, undefined, payload, refs, dto);
@@ -1036,6 +1044,7 @@ export class ContextBuilderService {
       await this.attachFocusedWritingAssets(project, dto, payload, refs);
       await this.attachWritingContinuity(project, payload, refs, chapter, volume);
       await this.attachPreviousTail(project, payload, refs, chapter);
+      await this.attachWritingMemory(project, dto, payload, refs, chapter);
       payload.relationships = await this.findWritingRelationships(project, payload);
       this.addRelationshipRefs(refs, payload.relationships);
     }
@@ -1115,6 +1124,7 @@ export class ContextBuilderService {
       await this.attachFocusedWritingAssets(project, dto, payload, refs);
       await this.attachWritingContinuity(project, payload, refs, chapter, volume);
       await this.attachPreviousTail(project, payload, refs, chapter, scene, previousScenes);
+      await this.attachWritingMemory(project, dto, payload, refs, chapter, scene);
       payload.relationships = await this.findWritingRelationships(project, payload);
       this.addRelationshipRefs(refs, payload.relationships);
     }
@@ -1216,6 +1226,78 @@ export class ContextBuilderService {
   private writingAssetOwners() {
     return { characters: this.characters, locations: this.locations, factions: this.factions,
       species: this.species, worldRules: this.worldRules, storyItems: this.storyItems, abilities: this.abilities };
+  }
+
+  private async attachWritingMemory(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>,
+    payload: JsonRecord, refs: SourceRef[], chapter: AnyRecord | null, scene?: AnyRecord) {
+    if (!relationshipPurposes.has(dto.purpose)) return;
+    // A volume or an unlinked plan proves no writing-time chapter boundary.
+    // Chapter-wide generation intentionally has no implicit POV or primary location:
+    // its several scenes may have different viewpoints, so secrets stay unknown.
+    const hasChapterOrder = chapter && chapter.projectId === project.id && !chapter.deletedAt
+      && chapter.status !== 'archived' && Number.isSafeInteger(chapter.orderIndex)
+      && chapter.orderIndex >= 0 && chapter.orderIndex <= 2147483647;
+    let memory: RetrievedMemoryBundle = {
+      matchedEntities: [], facts: [], threads: [], secrets: { povKnown: [], povUnawareGuard: [] }, sourceRefs: [],
+    };
+    if (hasChapterOrder) {
+      const { directory } = await this.findWritingDirectory(project);
+      const scanTexts: string[] = [];
+      const collect = (value: unknown) => {
+        if (typeof value === 'string') scanTexts.push(value);
+        else if (Array.isArray(value)) value.forEach(collect);
+        else if (value && typeof value === 'object') Object.values(value).forEach(collect);
+      };
+      // Scan material actually loaded for this request, never the fallback top-asset
+      // names or entire directory (which would turn unrelated entities into hits).
+      ['chapter', 'linkedChapter', 'targetPlan', 'chapterPlan', 'scene', 'scenePlan', 'scenes',
+        'existingScenes', 'chapterScenes', 'existingPlans', 'currentVersion', 'previousHandoff',
+        'previousSceneHandoffs', 'previousSceneSummaries', 'previousChapterSummaries',
+        'currentChapterSummary', 'continuity', 'selectedDrafts', 'request'].forEach(key => collect(payload[key]));
+      collect(dto.userInput);
+      collect(dto.userGuidance);
+      const actualScenes: AnyRecord[] = scene ? [scene]
+        : (payload.scenes ?? payload.existingScenes ?? []).map((context: AnyRecord) => context.scene);
+      if (payload.linkedChapter) {
+        actualScenes.push(...(await this.sceneProfilesForRecaps(project, payload.linkedChapter.id)).scenes);
+      }
+      for (const actual of actualScenes) {
+        for (const [entityType, id] of [['character', actual.povCharacterId], ['location', actual.primaryLocationId]]) {
+          const entry = directory.find(item => item.entityType === entityType && item.id === id);
+          if (entry) scanTexts.push(entry.name);
+        }
+      }
+      const confirmedId = (entityType: EntityDirectoryEntry['entityType'], id: unknown) =>
+        typeof id === 'string' && directory.some(entry => entry.entityType === entityType && entry.id === id) ? id : undefined;
+      // Track C name directories deliberately include unconfirmed candidates. Verify
+      // every actual memory hit through its owner, including hits below asset caps.
+      // The Q2 selected batch is reused; continuity-only hits need one batch per type.
+      const hits = matchMentionedEntities({ texts: scanTexts, directory });
+      const selected = this.writingSelectedAssets.get(project)!;
+      await Promise.all(Object.entries(this.writingAssetOwners()).map(async ([kind, owner]) => {
+        const entityType = writingAssetTypes[kind as keyof typeof writingAssetTypes];
+        if (entityType === 'character' || entityType === 'location') return;
+        const ids = hits.filter(hit => hit.entityType === entityType
+          && !selected.has(`${entityType}:${hit.id}`)).map(hit => hit.id);
+        if (!ids.length) return;
+        const rows = await owner.listSelectedForContext(project.id, ids);
+        rows.forEach(row => selected.set(`${entityType}:${row.id}`, row));
+      }));
+      const entityDirectory = directory.filter(entry => {
+        // These two directories already require confirmed, project scoped rows.
+        if (entry.entityType === 'character' || entry.entityType === 'location') return true;
+        const row = selected.get(`${entry.entityType}:${entry.id}`);
+        return row?.canonStatus === 'confirmed' && row.projectId === project.id && !row.deletedAt;
+      });
+      memory = await this.memoryRetrieval.retrieveForWriting({
+        projectId: project.id, currentChapterOrder: chapter.orderIndex,
+        povCharacterId: confirmedId('character', scene?.povCharacterId),
+        primaryLocationId: confirmedId('location', scene?.primaryLocationId),
+        scanTexts, entityDirectory, excludedMemoryIds: dto.excludedMemoryIds,
+      });
+    }
+    payload.memory = memory;
+    memory.sourceRefs.forEach(ref => addSourceRef(refs, ref.type, ref.id, ref.label));
   }
 
   private findWritingDirectory(project: ContextProject) {
@@ -1369,6 +1451,8 @@ export class ContextBuilderService {
         owner.listSelectedForContext(project.id, kindHits.map((hit) => hit.id)),
         owner.listForContext(project.id, cap),
       ]);
+      selected.forEach(row => this.writingSelectedAssets.get(project)!.set(`${writingAssetTypes[key]}:${row.id}`, row));
+      top.forEach(row => this.writingSelectedAssets.get(project)!.set(`${writingAssetTypes[key]}:${row.id}`, row));
       // Track C selected batches include draft/archived rows. All owners enforce
       // project/deletedAt scope; confirmation is an additional writing-only gate.
       const confirmed = selected.filter((row) => row.canonStatus === 'confirmed');

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable } from '@nestjs/comm
 import type { ScenePartialEditMode, SceneTextSelectionAnchor } from '@ai-novel/shared-types';
 import { fields, validateWrite } from '../../common/validation/write-input';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
+import { normalizeExcludedMemoryIds } from '../context-builder/dto/build-context.dto';
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import {
   chapterScenesMessages, chapterSummaryMessages, chapterVersionMessages,
@@ -20,21 +21,25 @@ import {
 } from './scene-writing-output';
 
 export class GenerateChapterScenesDto extends SourceGenerationInputDto {
+  excludedMemoryIds?: string[];
   chapterId!: string;
   count?: number;
 }
 export class GenerateScenePlanDto extends SourceGenerationInputDto {
+  excludedMemoryIds?: string[];
   chapterId?: string;
   sceneId!: string;
 }
 export type SceneVersionGenerationMode = 'draft' | 'polish' | 'rewrite';
 export class GenerateSceneVersionDto extends SourceGenerationInputDto {
+  excludedMemoryIds?: string[];
   chapterId?: string;
   sceneId!: string;
   mode?: SceneVersionGenerationMode;
   targetWordCount?: number;
 }
 export class PartialEditSceneVersionDto extends BaseGenerationInputDto {
+  excludedMemoryIds?: string[];
   chapterId?: string;
   sceneId!: string;
   mode!: ScenePartialEditMode;
@@ -50,6 +55,7 @@ export class GenerateSceneRecapDto extends BaseGenerationInputDto {
   sourceDraftIds?: string[];
 }
 export class GenerateChapterVersionDto extends SourceGenerationInputDto {
+  excludedMemoryIds?: string[];
   chapterId!: string;
   mode?: ChapterVersionGenerationMode;
   targetWordCount?: number;
@@ -63,6 +69,7 @@ type WritingInput = BaseGenerationInputDto & {
   chapterId?: string; sceneId?: string; count?: number; mode?: ChapterVersionGenerationMode;
   scope?: SceneRecapScope; sourceDraftId?: string; sourceDraftIds?: string[];
   previousChapterCount?: number; targetWordCount?: number;
+  excludedMemoryIds?: string[];
 };
 const writingTasks = {
   chapterScenes: {
@@ -138,7 +145,9 @@ export class SceneWritingGenerationService {
     validateCommonGenerationInput(dto, {
       chapterId: 'string', sceneId: 'nonNullString', mode: 'nonNullString', selection: 'object',
       targetWordCount: 'integer', previousChapterCount: 'integer',
+      excludedMemoryIds: 'strings',
     }, { previous: true });
+    dto = { ...dto, excludedMemoryIds: normalizeExcludedMemoryIds(dto.excludedMemoryIds) };
     if (!trim(dto.sceneId)) throw new BadRequestException('sceneId is required');
     if (!['continue', 'rewrite_selection', 'expand_selection', 'condense_selection'].includes(dto.mode)) {
       throw new BadRequestException('mode must be continue, rewrite_selection, expand_selection, or condense_selection');
@@ -161,12 +170,14 @@ export class SceneWritingGenerationService {
       mode: dto.mode, selection: { baseVersionId: baseVersionId.trim(), startOffset, endOffset, selectedText },
       targetWordCount: dto.targetWordCount ?? null, previousChapterCount: dto.previousChapterCount ?? 2,
       temperature: dto.temperature ?? 0.78,
+      excludedMemoryIds: dto.excludedMemoryIds,
     });
     return runGenerationPipeline(this.execution, projectId, 'generateScene', dto, streaming, fingerprint, async () => {
       const context = await this.contextBuilder.preview(projectId, {
         purpose: 'generate_scene', chapterId: trim(dto.chapterId), sceneId: dto.sceneId.trim(),
         previousChapterCount: dto.previousChapterCount ?? 2,
         userGuidance: trim(dto.instruction), selectedDraftIds: dto.selectedDraftIds ?? [],
+        excludedMemoryIds: dto.excludedMemoryIds,
       });
       const version = context.payload.currentVersion as { id?: string; content?: string } | null;
       if (!version || version.id !== baseVersionId.trim() || typeof version.content !== 'string'
@@ -222,6 +233,8 @@ export class SceneWritingGenerationService {
   private runSceneWritingTask(task: WritingTask, projectId: string, dto: WritingInput, streaming: boolean): ReturnType<TracedGenerationExecutionService['execute']> | ReturnType<TracedGenerationExecutionService['start']>;
   private runSceneWritingTask(task: WritingTask, projectId: string, dto: WritingInput, streaming: boolean | 'preview') {
     this.validateInput(task, dto);
+    const consumesMemory = !['sceneRecap', 'chapterSummary'].includes(task);
+    if (consumesMemory) dto = { ...dto, excludedMemoryIds: normalizeExcludedMemoryIds(dto.excludedMemoryIds) };
     const spec = writingTasks[task];
     const mode = dto.mode ?? (task === 'chapterVersion' ? 'transition' : 'draft');
     const taskType = task === 'chapterVersion' ? chapterModes[mode] : spec.taskType;
@@ -229,6 +242,7 @@ export class SceneWritingGenerationService {
       chapterId: trim(dto.chapterId) ?? null,
       sourceDraftId: trim(dto.sourceDraftId) ?? null,
       temperature: dto.temperature ?? spec.temperature,
+      ...(consumesMemory ? { excludedMemoryIds: dto.excludedMemoryIds } : {}),
     };
     if (task.startsWith('scene')) fingerprintFields.sceneId = trim(dto.sceneId) ?? null;
     if (task === 'sceneRecap') Object.assign(fingerprintFields, { scope: dto.scope ?? 'both', sourceDraftIds: dto.sourceDraftIds ?? [] });
@@ -247,6 +261,7 @@ export class SceneWritingGenerationService {
     const sceneTask = task.startsWith('scene');
     const extra = {
       sourceDraftId: 'string',
+      ...(!['sceneRecap', 'chapterSummary'].includes(task) ? { excludedMemoryIds: 'strings' } : {}),
       chapterId: sceneTask ? 'string' : 'nonNullString',
       ...(sceneTask ? { sceneId: 'nonNullString' } : {}),
       ...(task === 'sceneRecap' ? { scope: 'string', sourceDraftIds: 'strings' } : { previousChapterCount: 'integer' }),
@@ -278,6 +293,7 @@ export class SceneWritingGenerationService {
     });
     const count = dto.count ?? 3;
     const context = await this.contextBuilder.preview(projectId, {
+      ...(!['sceneRecap', 'chapterSummary'].includes(task) ? { excludedMemoryIds: dto.excludedMemoryIds } : {}),
       purpose: spec.purpose, chapterId, ...(sceneId ? { sceneId } : {}),
       ...(task === 'chapterScenes' ? { count } : {}),
       ...(task !== 'sceneRecap' ? { previousChapterCount: dto.previousChapterCount ?? 2 } : {}),

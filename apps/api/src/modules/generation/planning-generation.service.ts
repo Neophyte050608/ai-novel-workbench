@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
+import { normalizeExcludedMemoryIds } from '../context-builder/dto/build-context.dto';
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import { chapterPlanMessages, chapterPlansMessages, volumesMessages } from '../prompts/planning.prompts';
 import { TracedGenerationExecutionService, type TracedExecution } from './traced-generation-execution.service';
@@ -11,12 +12,14 @@ import {
 import { parseChapterPlanOutput, parseChapterPlansOutput, parseVolumesOutput } from './planning-output';
 
 export class GenerateVolumesDto extends SourceGenerationInputDto {
+  excludedMemoryIds?: string[];
   count?: number;
 }
 export class GenerateChapterPlansDto extends GenerateVolumesDto {
   volumeId?: string | null;
 }
 export class GenerateChapterPlanDto extends SourceGenerationInputDto {
+  excludedMemoryIds?: string[];
   planId!: string;
 }
 type PlanningTask = 'volumes' | 'chapterPlans' | 'chapterPlan';
@@ -75,15 +78,19 @@ export class PlanningGenerationService {
     const spec = planningTasks[task];
     validateCommonGenerationInput(dto, {
       sourceDraftId: 'string', previousChapterCount: 'integer',
+      excludedMemoryIds: 'strings',
       ...(task === 'chapterPlan' ? { planId: 'string' } : { count: 'integer' }),
       ...(task === 'chapterPlans' ? { volumeId: 'string' } : {}),
     }, { strict: false, feedbackSource: true });
+    // Volumes accept and fingerprint this legal input but their context consumes no memory.
+    dto = { ...dto, excludedMemoryIds: normalizeExcludedMemoryIds(dto.excludedMemoryIds) };
     if (task === 'chapterPlan' && !trim(dto.planId)) throw new BadRequestException('planId is required');
     const count = dto.count ?? spec.count;
     if (task !== 'chapterPlan' && (count < 1 || count > spec.limit)) throw new BadRequestException(`count must be between 1 and ${spec.limit}`);
     const fingerprint = generationFingerprint(dto, {
       intent: spec.intent, sourceDraftId: trim(dto.sourceDraftId) ?? null,
       previousChapterCount: dto.previousChapterCount ?? 3,
+      excludedMemoryIds: dto.excludedMemoryIds,
       ...(task === 'chapterPlan' ? { planId: trim(dto.planId) } : { count }),
       ...(task === 'chapterPlans' ? { volumeId: trim(dto.volumeId) ?? null } : {}),
     }, true);
@@ -105,6 +112,7 @@ export class PlanningGenerationService {
       count, ...(task === 'chapterPlans' ? { volumeId } : {}),
     };
     const context = await this.contextBuilder.preview(projectId, {
+      excludedMemoryIds: dto.excludedMemoryIds,
       purpose: spec.purpose, ...target,
       userGuidance: trim(dto.instruction), previousChapterCount: dto.previousChapterCount ?? 3,
       selectedDraftIds: [...new Set([...(dto.selectedDraftIds ?? []), ...sources.map((source) => source.id)])],

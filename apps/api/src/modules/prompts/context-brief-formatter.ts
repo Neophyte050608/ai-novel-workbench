@@ -189,6 +189,8 @@ function formatContext(context: Row): string {
     block('活跃伏笔', list(memory.threads, (item) => record(item, memoryFields))),
     block('POV 已知秘密', list(secrets.povKnown, (item) => record(item, memoryFields))),
     block('POV 未知秘密护栏（不得写成视角人物已知）', list(secrets.povUnawareGuard, (item) => record(item, memoryFields))),
+    Array.isArray(secrets.povUnawareGuard) && secrets.povUnawareGuard.length
+      ? '当前视角人物尚不知道以下秘密，禁止在心理活动或台词中泄露' : '',
   ]);
   const instructions = join([
     block('当前正文（原文）', fields(context.currentVersion, 'id chapterId sceneId source wordCount changeSummary content')),
