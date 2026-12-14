@@ -103,6 +103,39 @@ function fixture() {
 }
 const input = { type: 'fact', title: '  约定  ', content: '  必须兑现  ' };
 
+test('MEM43 clear review locks ordered current live entries and preserves metadata pinned and other scopes', async () => {
+  const { service, rows, calls, tx } = fixture();
+  rows.chapter.push({ id: 'old', projectId: 'p', deletedAt: null, status: 'draft', orderIndex: 1 });
+  const base = { projectId: 'p', type: 'fact', title: '铁律', content: '原文', trustState: 'pinned', originChapterId: 'c', deletedAt: null,
+    metadata: { needsReview: true, keep: 7, reviewChapterVersionId: 'v' } };
+  rows.memoryEntry.push({ ...base, id: 'z' }, { ...base, id: 'a' }, { ...base, id: 'other', originChapterId: 'old' },
+    { ...base, id: 'foreign', projectId: 'q' }, { ...base, id: 'deleted', deletedAt: new Date() });
+  const before = structuredClone(rows.memoryEntry);
+  await service.withClient(tx).clearChapterEntriesReview('p', 'c');
+  assert.equal(calls.filter(call => call.method === 'transaction').length, 0);
+  assert.deepEqual(calls.filter(call => call.model === 'memoryEntry' && call.method === 'update').map(call => call.args.where.id), ['a', 'z']);
+  for (const entry of rows.memoryEntry) {
+    const old = before.find(row => row.id === entry.id)!;
+    assert.deepEqual(entry, ['a', 'z'].includes(entry.id) ? { ...old, metadata: { ...old.metadata, needsReview: false } } : old);
+  }
+  const locks = calls.filter(call => call.method === 'lock').map(call => call.sql.sql);
+  assert.match(locks[0], /pg_advisory_xact_lock/);
+  assert.match(locks.at(-1), /ORDER BY id FOR UPDATE/);
+});
+
+test('MEM43 clear review rejects invalid deleted foreign archived scope and rolls late metadata failure back', async () => {
+  const { service, rows, fail } = fixture();
+  rows.chapter.push({ id: 'archived', projectId: 'p', deletedAt: null, status: 'archived', orderIndex: 5 });
+  rows.memoryEntry.push({ id: 'm', projectId: 'p', originChapterId: 'c', deletedAt: null, metadata: { needsReview: true, keep: 1 } });
+  for (const [projectId, chapterId] of [['', 'c'], ['p', ''], ['q', 'c'], ['p', 'd'], ['p', 'archived'], ['missing', 'c']]) {
+    await assert.rejects(service.clearChapterEntriesReview(projectId, chapterId));
+  }
+  const before = structuredClone(rows);
+  fail('memoryEntry.update');
+  await assert.rejects(service.clearChapterEntriesReview('p', 'c'), /injected failure/);
+  assert.deepEqual(rows, before);
+});
+
 test('MEM-4.1 extraction read rejects invalid scope before reads and unknown/deleted project before memory', async () => {
   const { service, calls, rows } = fixture();
   for (const projectId of ['', ' ', null, 7]) {

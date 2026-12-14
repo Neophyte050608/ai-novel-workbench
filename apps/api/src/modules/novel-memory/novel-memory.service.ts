@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { MemoryEntryStatus, MemoryEntryType, MemoryTrustState, Prisma } from '@prisma/client';
 import type { MemoryEntry } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
-import { lockChapterOrder, lockProject } from '../../infrastructure/prisma/row-lock';
+import { lockChapter, lockChapterOrder, lockProject } from '../../infrastructure/prisma/row-lock';
 import { fields, toPrismaNullableJson, validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { CreateMemoryEntryDto, MemoryEntityLinkDto } from './dto/create-memory-entry.dto';
 import { MemoryEntryActionDto, UpdateMemoryEntryDto } from './dto/update-memory-entry.dto';
@@ -424,6 +424,29 @@ export class NovelMemoryService {
         await service.prisma.memoryEntry.updateMany({
           where: { projectId, originChapterId: row.id, deletedAt: null }, data: { originChapterOrder: chapter.orderIndex },
         });
+      }
+    });
+  }
+
+  async clearChapterEntriesReview(projectId: string, chapterId: string) {
+    requiredText(projectId, 'projectId');
+    requiredText(chapterId, 'chapterId');
+    return this.transaction(async service => {
+      await lockChapterOrder(service.prisma, projectId);
+      await service.lockScope(projectId);
+      await lockChapter(service.prisma, projectId, chapterId, true);
+      const chapter = await service.chapter(projectId, chapterId);
+      if (chapter.status === 'archived') throw new BadRequestException('target_unavailable');
+      await service.prisma.$queryRaw(Prisma.sql`
+        SELECT id FROM "MemoryEntry"
+        WHERE "projectId" = ${projectId} AND "originChapterId" = ${chapterId} AND "deletedAt" IS NULL
+        ORDER BY id FOR UPDATE
+      `);
+      const entries = await service.prisma.memoryEntry.findMany({ where: { projectId, originChapterId: chapterId, deletedAt: null }, orderBy: { id: 'asc' } });
+      for (const entry of entries) {
+        const metadata = metadataObject(entry.metadata);
+        if (metadata.needsReview === undefined || metadata.needsReview === false) continue;
+        await service.prisma.memoryEntry.update({ where: { id: entry.id }, data: { metadata: { ...metadata, needsReview: false } } });
       }
     });
   }

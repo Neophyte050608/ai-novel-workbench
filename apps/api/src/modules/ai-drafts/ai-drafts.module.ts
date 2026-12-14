@@ -10,9 +10,10 @@ import { CharactersModule } from '../characters/characters.module';
 import { LocationsModule } from '../locations/locations.module';
 import { RelationshipsModule } from '../relationships/relationships.module';
 import { PlanningModule } from '../planning/planning.module';
+import { NovelMemoryModule } from '../novel-memory/novel-memory.module';
 
 @Module({
-  imports: [PrismaModule, ChaptersModule, ScenesModule, PlanningModule, GenerationReferencesModule, ProjectsModule, CharactersModule, LocationsModule, RelationshipsModule],
+  imports: [PrismaModule, ChaptersModule, ScenesModule, PlanningModule, GenerationReferencesModule, ProjectsModule, CharactersModule, LocationsModule, RelationshipsModule, NovelMemoryModule],
   controllers: [AiDraftsController, NewProjectCandidateController],
   providers: [AiDraftsService],
   exports: [AiDraftsService],

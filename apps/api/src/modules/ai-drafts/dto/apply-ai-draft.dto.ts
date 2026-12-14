@@ -3,4 +3,5 @@ export class ApplyAiDraftDto {
   endpointMap?: Record<string, string>;
   existingCharacterId?: string;
   selectedIndexes?: number[];
+  allowPinnedOverride?: boolean;
 }

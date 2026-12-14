@@ -9,7 +9,7 @@ import { RegenerateAiDraftDto } from './dto/regenerate-ai-draft.dto';
 import { UpdateAiDraftDto } from './dto/update-ai-draft.dto';
 import { buildProjectProfileProjectUpdatePayload, sanitizeProjectProfilePayload } from './project-profile-payload';
 import { fields, validateWrite, writeSchemas } from '../../common/validation/write-input';
-import { lockChapter, lockChapterPlan, lockDraft, lockProject, lockScene } from '../../infrastructure/prisma/row-lock';
+import { lockChapter, lockChapterOrder, lockChapterPlan, lockDraft, lockProject, lockScene } from '../../infrastructure/prisma/row-lock';
 import { GenerationReferencesService } from '../generation-references/generation-references.service';
 import { sceneTaskTargets, standardGenerationTaskTypes, type GenerationOutput, type SceneTaskType } from '../generation-references/generation.contracts';
 import { ProjectsService } from '../projects/projects.service';
@@ -20,6 +20,8 @@ import { LocationsService } from '../locations/locations.service';
 import { RelationshipsService } from '../relationships/relationships.service';
 import { PlanningService } from '../planning/planning.service';
 import { storyAliases } from '../../common/validation/story-dossier';
+import { NovelMemoryService } from '../novel-memory/novel-memory.service';
+import type { CreateMemoryEntryDto } from '../novel-memory/dto/create-memory-entry.dto';
 
 type DraftListQuery = { targetType?: string; targetId?: string; status?: string };
 type JsonRecord = Record<string, unknown>;
@@ -56,7 +58,7 @@ type StoryWorldDelegate = {
 function isStoryWorldTarget(target: string): target is StoryWorldTarget {
   return Object.prototype.hasOwnProperty.call(storyWorldTargets, target);
 }
-const supportedApplyTargets = new Set(['volumes', 'chapter_plans', 'chapter_plan', 'chapter_version', 'chapter_scenes', 'scene_version', 'scene_plan', 'scene_summary', 'scene_handoff', 'chapter_summary', 'project_profile', 'story_character', 'story_location', 'story_relationship', ...Object.keys(storyWorldTargets)]);
+const supportedApplyTargets = new Set(['memory_proposal', 'volumes', 'chapter_plans', 'chapter_plan', 'chapter_version', 'chapter_scenes', 'scene_version', 'scene_plan', 'scene_summary', 'scene_handoff', 'chapter_summary', 'project_profile', 'story_character', 'story_location', 'story_relationship', ...Object.keys(storyWorldTargets)]);
 
 function assertNonEmptyBody(dto: object | undefined) {
   if (!dto || Object.keys(dto).length === 0) throw new BadRequestException('request body cannot be empty');
@@ -101,6 +103,7 @@ export class AiDraftsService {
     private readonly locations: LocationsService = new LocationsService(prisma),
     private readonly relationships: RelationshipsService = new RelationshipsService(prisma),
     private readonly planningService: PlanningService = new PlanningService(prisma),
+    private readonly novelMemoryService: NovelMemoryService = new NovelMemoryService(prisma),
   ) {}
 
   listTaskDrafts(projectId: string | null, taskId: string, options: { activeOnly?: boolean } = {}) {
@@ -276,12 +279,17 @@ export class AiDraftsService {
   }
 
   async applyDraft(projectId: string, draftId: string, dto: ApplyAiDraftDto = {}) {
-    validateWrite(dto, fields('existingCharacterId', { activate: 'boolean', endpointMap: 'object', selectedIndexes: 'json' }));
+    validateWrite(dto, fields('existingCharacterId', { activate: 'boolean', endpointMap: 'object', selectedIndexes: 'json', allowPinnedOverride: 'boolean' }));
     return this.changePendingDraft(projectId, draftId, async (client, draft) => {
+      // Memory replay returns the stored result even if the original target was later withdrawn.
+      if (draft.targetType === 'memory_proposal' && draft.status === 'applied') return draft;
+      if (draft.targetType === 'memory_proposal' && !draft.sourceAttemptId) {
+        await this.generationReferences.withClient(client).validateDraftSource(projectId, draft);
+      }
       if (draft.sourceAttemptId) {
         const references = this.generationReferences.withClient(client);
         await references.validateDraftSource(projectId, draft);
-        if (['chapter_scenes', 'chapter_version', 'chapter_summary'].includes(draft.targetType)) {
+        if (['memory_proposal', 'chapter_scenes', 'chapter_version', 'chapter_summary'].includes(draft.targetType)) {
           const task = await references.task(projectId, draft.sourceTaskId!);
           await references.chapterTarget(projectId, task.chapterId!);
         } else if (draft.targetType === 'volumes') {
@@ -353,6 +361,9 @@ export class AiDraftsService {
     return this.prisma.$transaction(async (tx) => {
       const scoped = new AiDraftsService(tx as unknown as PrismaService);
       const first = await scoped.getDraft(projectId, normalizedId);
+      // Memory owners and chapter reorder take chapter-order before project/row locks.
+      // Only this target joins that protocol; existing draft targets retain their lock order.
+      if (first.targetType === 'memory_proposal') await lockChapterOrder(tx, projectId);
       await lockProject(tx, projectId, first.targetType === 'project_profile' || first.targetType.startsWith('story_') || first.targetType === 'volumes' || first.targetType === 'chapter_plans');
       if (first.targetId && ['scene_plan', 'scene_version', 'scene_summary', 'scene_handoff'].includes(first.targetType)) {
         const scene = await this.scenesService.withClient(tx).getHistoricalScene(projectId, first.targetId);
@@ -360,15 +371,19 @@ export class AiDraftsService {
           await lockChapter(tx, projectId, scene.chapterId);
           await lockScene(tx, projectId, scene.id);
         }
-      } else if (first.targetId && ['chapter_version', 'chapter_summary', 'chapter_scenes'].includes(first.targetType)) {
+      } else if (first.targetId && ['memory_proposal', 'chapter_version', 'chapter_summary', 'chapter_scenes'].includes(first.targetType)) {
         await lockChapter(tx, projectId, first.targetId, true);
       } else if (first.targetId && first.targetType === 'chapter_plan') {
         await lockChapterPlan(tx, projectId, first.targetId);
       }
       await lockDraft(tx, projectId, normalizedId);
       const draft = await scoped.getDraft(projectId, normalizedId);
+      if (first.targetType === 'memory_proposal' && (draft.targetType !== first.targetType || draft.targetId !== first.targetId)) {
+        throw new ConflictException('memory proposal target changed while acquiring locks');
+      }
       if (draft.status !== 'pending' && !(replayPartialApply && draft.status === 'applied'
-        && draft.targetType === 'scene_version' && draft.appliedTargetId && jsonObject(draft.payload).partialEdit === true)) {
+        && ((draft.targetType === 'memory_proposal' && draft.appliedTargetId)
+          || (draft.targetType === 'scene_version' && draft.appliedTargetId && jsonObject(draft.payload).partialEdit === true)))) {
         throw new BadRequestException(`GeneratedDraft ${normalizedId} is ${draft.status}; only pending drafts can be changed`);
       }
       return change(tx, draft);
@@ -446,6 +461,7 @@ export class AiDraftsService {
   }
 
   private async applyToTarget(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto): Promise<{ type: string; id: string; metadata?: Record<string, unknown> }> {
+    if (draft.targetType === 'memory_proposal') return this.applyMemoryProposal(client, draft, dto);
     if (draft.targetType === 'volumes') return this.applyVolumes(client, draft, dto);
     if (draft.targetType === 'chapter_plans') return this.applyChapterPlans(client, draft, dto);
     if (draft.targetType === 'chapter_plan') return this.applyChapterPlan(client, draft);
@@ -462,6 +478,94 @@ export class AiDraftsService {
     if (draft.targetType === 'story_relationship') return this.applyStoryRelationship(client, draft, dto);
     if (isStoryWorldTarget(draft.targetType)) return this.applyStoryWorldEntity(client, draft);
     throw new BadRequestException(`Applying targetType ${draft.targetType} is not supported in AI Draft P1`);
+  }
+
+  private async applyMemoryProposal(client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>, dto: ApplyAiDraftDto) {
+    const projectId = draft.projectId!;
+    const payload = jsonObject(draft.payload);
+    validateWrite(payload, fields('chapterId sceneId sourceVersionId', { chapterOrder: 'integer', operations: 'json' }));
+    if (draft.draftType !== 'extractFacts') throw new BadRequestException('memory proposal requires extractFacts draftType');
+    const chapter = await this.ensureChapterBoundary(client, projectId, draft.targetId, 'chapterId');
+    if (payload.chapterId !== chapter.id || payload.chapterOrder !== chapter.orderIndex) {
+      throw new BadRequestException('memory proposal chapterId/chapterOrder must match the current target chapter');
+    }
+    const sceneId = payload.sceneId == null ? null : requiredTrimmed(payload.sceneId, 'sceneId');
+    if (sceneId) {
+      await lockScene(client, projectId, sceneId);
+      const scene = await this.ensureSceneBoundary(client, projectId, sceneId, 'sceneId');
+      if (scene.chapterId !== chapter.id) throw new BadRequestException('sceneId must belong to the target chapter');
+    }
+    if (payload.sourceVersionId != null) {
+      const versionId = requiredTrimmed(payload.sourceVersionId, 'sourceVersionId');
+      if (sceneId) {
+        const version = await this.scenesService.withClient(client).getVersion(projectId, versionId);
+        if (version.sceneId !== sceneId || version.chapterId !== chapter.id) throw new BadRequestException('sourceVersionId must belong to the proposal scene/chapter');
+      } else {
+        const version = await this.chaptersService.withClient(client).getVersion(projectId, versionId);
+        if (version.chapterId !== chapter.id) throw new BadRequestException('sourceVersionId must belong to the proposal chapter');
+      }
+    }
+    if (!Array.isArray(payload.operations)) throw new BadRequestException('operations must be an array');
+    const operations = payload.operations.map(value => {
+      const operation = jsonObject(value, 'operation');
+      validateWrite(operation, fields('targetMemoryId evidenceSummary conflictReason', {
+        action: 'nonNullString', type: 'nonNullString', title: 'nonNullString', content: 'nonNullString',
+        importance: 'integer', readerKnows: 'json', payoffHintChapterOrder: 'nullableInteger',
+        entityLinks: 'json', touchesPinned: 'boolean',
+      }));
+      if (!['create', 'update', 'close', 'supersede', 'conflict'].includes(String(operation.action))) throw new BadRequestException('operation action is invalid');
+      if (!['fact', 'thread', 'secret'].includes(String(operation.type))) throw new BadRequestException('operation type is invalid');
+      requiredTrimmed(operation.title, 'title');
+      requiredTrimmed(operation.content, 'content');
+      if (operation.action === 'create') {
+        if (operation.targetMemoryId != null) throw new BadRequestException('create cannot target existing memory');
+      } else requiredTrimmed(operation.targetMemoryId, 'targetMemoryId');
+      if (operation.importance !== undefined && (Number(operation.importance) < 1 || Number(operation.importance) > 5)) throw new BadRequestException('importance must be between 1 and 5');
+      if (operation.readerKnows != null && (operation.type !== 'secret' || typeof operation.readerKnows !== 'boolean')) throw new BadRequestException('readerKnows is only valid for secret');
+      if (operation.payoffHintChapterOrder != null && (operation.type !== 'thread' || Number(operation.payoffHintChapterOrder) < 0)) throw new BadRequestException('payoffHintChapterOrder is only valid for thread');
+      if (operation.entityLinks !== undefined) {
+        if (!Array.isArray(operation.entityLinks)) throw new BadRequestException('entityLinks must be an array');
+        for (const value of operation.entityLinks) {
+          const link = jsonObject(value, 'entityLink');
+          validateWrite(link, fields('', { entityType: 'nonNullString', entityId: 'nonNullString', role: 'nonNullString' }));
+          requiredTrimmed(link.entityId, 'entityId');
+          if (!['character', 'location', 'faction', 'species', 'world_rule', 'ability', 'story_item'].includes(String(link.entityType))
+            || !['about', 'knows'].includes(String(link.role))
+            || (link.role === 'knows' && operation.type !== 'secret')) throw new BadRequestException('entityLink type/role is invalid');
+        }
+      }
+      return operation;
+    });
+    const selectedIndexes = this.resolveSelectedIndexes(operations.length, dto.selectedIndexes)
+      .filter(index => dto.selectedIndexes !== undefined || operations[index].action !== 'conflict');
+    const memory = this.novelMemoryService.withClient(client);
+    const appliedMemoryIds: string[] = [];
+    for (const index of selectedIndexes) {
+      const operation = operations[index];
+      if (operation.action === 'conflict') continue;
+      const data = Object.fromEntries(['type', 'title', 'content', 'importance', 'readerKnows', 'payoffHintChapterOrder', 'evidenceSummary', 'entityLinks']
+        .filter(key => operation[key] !== undefined).map(key => [key, operation[key]])) as unknown as CreateMemoryEntryDto;
+      const generated = {
+        ...data, status: 'active', trustState: 'confirmed', sourceType: 'generated_draft', sourceId: draft.id,
+        originChapterId: chapter.id, originChapterOrder: chapter.orderIndex, originSceneId: sceneId,
+      };
+      let result;
+      if (operation.action === 'create') result = await memory.createEntry(projectId, generated);
+      else {
+        const targetId = requiredTrimmed(operation.targetMemoryId, 'targetMemoryId');
+        const target = await memory.getEntry(projectId, targetId);
+        if (target.supersededById) throw new ConflictException('Memory has already been superseded');
+        if (operation.action === 'update') result = await memory.updateEntry(projectId, targetId, { ...data, allowPinnedOverride: dto.allowPinnedOverride });
+        else if (operation.action === 'close') result = await memory.closeEntry(projectId, targetId, { allowPinnedOverride: dto.allowPinnedOverride });
+        else result = await memory.supersedeEntry(projectId, targetId, { ...generated, allowPinnedOverride: dto.allowPinnedOverride });
+      }
+      appliedMemoryIds.push(result.id);
+    }
+    await memory.clearChapterEntriesReview(projectId, chapter.id);
+    return { type: 'memory_proposal', id: chapter.id, metadata: {
+      selectedIndexes, selectedCount: selectedIndexes.length, appliedCount: appliedMemoryIds.length,
+      conflictCount: operations.filter(operation => operation.action === 'conflict').length, appliedMemoryIds,
+    } };
   }
 
   private resolveSelectedIndexes(total: number, selectedIndexes?: number[]): number[] {
