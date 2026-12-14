@@ -15,6 +15,7 @@ import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import { ProjectsService } from '../projects/projects.service';
 import { storyEntityRegistry } from '@ai-novel/shared-types';
 import { ANTI_AI_CLICHE_RULES } from '../prompts/writing-craft.rules';
+import { formatPlanningContextBrief } from '../prompts/context-brief-formatter';
 
 type AnyRecord = Record<string, any>;
 
@@ -501,6 +502,132 @@ const writingRelationshipCases = [
   { purpose: 'generate_scene_plan', sceneId: 'scene-2' },
   { purpose: 'generate_scene', sceneId: 'scene-2' },
 ] as const;
+
+test('MEM-1.2 repair explicit volume chapter plans exclude future summaries from complete payload and actual brief', async () => {
+  const { prisma, data, calls } = createPrismaStub();
+  data.volumes[0].summary = '  前卷原文\n完整保留  ';
+  data.volumes.push(
+    { id: 'volume-2', projectId: 'project-1', orderIndex: 1, title: '第二卷', goal: '当前卷目标', summary: 'CURRENT_SUMMARY', deletedAt: null },
+    { id: 'volume-3', projectId: 'project-1', orderIndex: 2, title: '第三卷', goal: '未来卷定位', summary: 'FUTURE_SENTINEL', deletedAt: null },
+  );
+  const builder = new ContextBuilderService(prisma as any);
+  const current = async (volumeId = 'volume-2') => {
+    const dto = { purpose: 'generate_chapter_plan' as const, volumeId };
+    const before = calls['volume.findMany'] ?? 0;
+    const hot = await builder.preview('project-1', dto);
+    assert.equal((calls['volume.findMany'] ?? 0) - before, volumeId === 'volume-1' ? 1 : 2,
+      'projection adds no reads to the directory and earlier summary batches');
+    const cold = await new ContextBuilderService(prisma as any).preview('project-1', dto);
+    assert.deepEqual(hot, cold);
+    const snapshot = await builder.createSnapshot('project-1', dto);
+    assert.deepEqual(snapshot.payload, cold.payload);
+    assert.deepEqual(snapshot.sourceRefs, cold.sourceRefs);
+    assert.equal(snapshot.tokenEstimate, cold.tokenEstimate);
+    return hot;
+  };
+  let result = await current();
+  assert.ok(!JSON.stringify(result.payload).includes('FUTURE_SENTINEL'));
+  assert.ok(!formatPlanningContextBrief(result.payload).includes('FUTURE_SENTINEL'));
+  assert.deepEqual(result.payload.allVolumes[2], { id: 'volume-3', orderIndex: 2, title: '第三卷', goal: '未来卷定位' });
+  assert.ok(formatPlanningContextBrief(result.payload).includes('未来卷定位'));
+  assert.equal(result.payload.allVolumes[0].summary, data.volumes[0].summary);
+  assert.equal(result.payload.allVolumes[1].summary, 'CURRENT_SUMMARY');
+  assert.equal(result.payload.volume.summary, 'CURRENT_SUMMARY');
+  assert.equal(result.payload.volume.goal, '当前卷目标');
+  assert.deepEqual(result.payload.continuity.earlierVolumeSummaries.map((row: AnyRecord) => row.id), ['volume-1']);
+  assert.ok(hasSourceRef(result, 'volume', 'volume-3'), 'future volume positioning keeps its original ref');
+  data.volumes[2].summary = 'FUTURE_SENTINEL_EDITED';
+  assert.deepEqual(await current(), result, 'same-ID future summary edits cannot change the complete context');
+  data.volumes[2].orderIndex = 1;
+  result = await current();
+  assert.equal(result.payload.allVolumes[2].summary, 'FUTURE_SENTINEL_EDITED', 'equal-order active volume keeps existing positioning summary semantics');
+  data.volumes[2].orderIndex = 2;
+  result = await current('volume-3');
+  assert.equal(result.payload.allVolumes[1].summary, 'CURRENT_SUMMARY');
+  assert.equal(result.payload.volume.summary, 'FUTURE_SENTINEL_EDITED', 'current volume retains its own summary');
+  result = await current('volume-1');
+  assert.ok(!JSON.stringify(result.payload).includes('CURRENT_SUMMARY'));
+  assert.ok(!JSON.stringify(result.payload).includes('FUTURE_SENTINEL'));
+  assert.deepEqual(result.payload.continuity.earlierVolumeSummaries, []);
+});
+
+test('MEM-1.2 repair reliable volume boundary removes invalid directory summaries while preserving positioning and refs', async () => {
+  const { prisma, data } = createPrismaStub();
+  data.volumes.push({ id: 'volume-2', projectId: 'project-1', orderIndex: 1, title: '第二卷', summary: '当前摘要', deletedAt: null });
+  const invalid = [
+    { id: 'foreign', projectId: 'project-2' }, { id: 'deleted', deletedAt: new Date(1) }, { id: 'archived', status: 'archived' },
+    ...[undefined, null, -1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1].map((orderIndex, index) => ({ id: `invalid-order-${index}`, orderIndex })),
+  ].map((row) => ({ projectId: 'project-1', orderIndex: 0, title: `定位${row.id}`, goal: `目标${row.id}`,
+    summary: `INVALID_SENTINEL_${row.id}`, deletedAt: null, ...row }));
+  const makeBuilder = () => {
+    const service = new ContextBuilderService(prisma as any);
+    (service as any).planning.listVolumesForContext = async () => [...data.volumes, ...invalid];
+    return service;
+  };
+  const builder = makeBuilder();
+  const current = async () => {
+    const dto = { purpose: 'generate_chapter_plan' as const, volumeId: 'volume-2' };
+    const hot = await builder.preview('project-1', dto);
+    const cold = await makeBuilder().preview('project-1', dto);
+    assert.deepEqual(hot, cold);
+    const snapshot = await builder.createSnapshot('project-1', dto);
+    assert.deepEqual(snapshot.payload, cold.payload);
+    assert.deepEqual(snapshot.sourceRefs, cold.sourceRefs);
+    assert.equal(snapshot.tokenEstimate, cold.tokenEstimate);
+    return hot;
+  };
+  let result = await current();
+  assert.ok(!JSON.stringify(result.payload).includes('INVALID_SENTINEL'));
+  assert.ok(!formatPlanningContextBrief(result.payload).includes('INVALID_SENTINEL'));
+  for (const row of invalid) {
+    const positioned = result.payload.allVolumes.find((item: AnyRecord) => item.id === row.id);
+    assert.equal(positioned.title, row.title);
+    assert.equal(positioned.goal, row.goal);
+    assert.equal(Object.hasOwn(positioned, 'summary'), false);
+    assert.ok(hasSourceRef(result, 'volume', row.id));
+  }
+  assert.equal(result.payload.allVolumes[0].summary, '启程');
+  assert.equal(result.payload.allVolumes[1].summary, '当前摘要');
+  for (const changes of [{ status: 'archived' }, { status: null, deletedAt: new Date(1) },
+    { deletedAt: null, projectId: 'project-2' }]) {
+    Object.assign(data.volumes[0], changes);
+    result = await current();
+    assert.equal(Object.hasOwn(result.payload.allVolumes.find((row: AnyRecord) => row.id === 'volume-1'), 'summary'), false);
+    assert.deepEqual(result.payload.continuity.earlierVolumeSummaries, []);
+    assert.ok(hasSourceRef(result, 'volume', 'volume-1'));
+  }
+});
+
+test('MEM-1.2 repair missing reliable current volume boundary retains existing directory strategy and target-plan projection', async () => {
+  const { prisma, data } = createPrismaStub();
+  data.volumes.push(
+    { id: 'volume-2', projectId: 'project-1', orderIndex: 1, title: '第二卷', summary: 'CURRENT_SUMMARY', deletedAt: null },
+    { id: 'volume-3', projectId: 'project-1', orderIndex: 2, title: '第三卷', summary: 'FUTURE_SENTINEL', deletedAt: null },
+  );
+  const builder = new ContextBuilderService(prisma as any);
+  const assertLegacy = async (volumeId?: string) => {
+    const dto = { purpose: 'generate_chapter_plan' as const, volumeId };
+    const hot = await builder.preview('project-1', dto);
+    const cold = await new ContextBuilderService(prisma as any).preview('project-1', dto);
+    assert.deepEqual(hot, cold);
+    const snapshot = await builder.createSnapshot('project-1', dto);
+    assert.deepEqual(snapshot.payload, cold.payload);
+    assert.deepEqual(snapshot.sourceRefs, cold.sourceRefs);
+    assert.equal(hot.payload.allVolumes.find((row: AnyRecord) => row.id === 'volume-3').summary, 'FUTURE_SENTINEL',
+      'unknown boundary preserves the legacy all-book directory');
+    assert.deepEqual(hot.payload.continuity.earlierVolumeSummaries, []);
+  };
+  await assertLegacy();
+  await builder.preview('project-1', { purpose: 'generate_chapter_plan', volumeId: 'volume-2' });
+  for (const order of [undefined, null, -1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    data.volumes[1].orderIndex = order;
+    await assertLegacy('volume-2');
+  }
+  data.volumes[1].orderIndex = 1;
+  data.chapterPlans[1].volumeId = 'volume-2';
+  const target = await builder.preview('project-1', { purpose: 'generate_chapter_plan', planId: 'chapter-plan-confirmed' });
+  assert.ok(target.payload.allVolumes.every((row: AnyRecord) => !Object.hasOwn(row, 'summary')));
+});
 
 for (const dto of writingRelationshipCases) {
   test(`MEM-1.2 ${dto.purpose} uses actual volume and chapter boundaries with hot/snapshot/cold equality`, async () => {

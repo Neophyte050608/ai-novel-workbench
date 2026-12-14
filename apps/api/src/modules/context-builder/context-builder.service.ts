@@ -889,6 +889,17 @@ export class ContextBuilderService {
       .slice(0, 24)
       .map((plan) => compactRecord({ id: plan.id, volumeId: plan.volumeId, orderIndex: plan.orderIndex, title: plan.title, goal: plan.goal }));
 
+    const currentVolumeOrder = volume && volume.projectId === project.id && !volume.deletedAt
+      && volume.status !== 'archived' && Number.isSafeInteger(volume.orderIndex) && volume.orderIndex >= 0
+      ? volume.orderIndex as number : null;
+    const volumeDirectory = allVolumes.map((item) => {
+      // Keep the legacy whole-book directory when no current boundary is known.
+      const includeSummary = !targetPlan && (currentVolumeOrder === null
+        || (item.projectId === project.id && !item.deletedAt && item.status !== 'archived'
+          && Number.isSafeInteger(item.orderIndex) && item.orderIndex >= 0 && item.orderIndex <= currentVolumeOrder));
+      return pickFields(item, ['id', 'orderIndex', 'title', 'goal', ...(includeSummary ? ['summary'] : [])]);
+    });
+
     const payload: JsonRecord = compactRecord({
       project: pickProject(project),
       genres: genres.map(pickGenre),
@@ -898,7 +909,7 @@ export class ContextBuilderService {
         userGuidance: dto.userGuidance ?? dto.userInput ?? null,
       }),
       volume: pickVolume(volume),
-      allVolumes: allVolumes.map((item) => pickFields(item, targetPlan ? ['id', 'orderIndex', 'title', 'goal'] : ['id', 'orderIndex', 'title', 'goal', 'summary'])),
+      allVolumes: volumeDirectory,
       ...(targetPlan ? {
         targetPlan: pickChapterPlan(targetPlan),
         linkedChapter: linkedChapter ? pickChapter(linkedChapter) : null,
