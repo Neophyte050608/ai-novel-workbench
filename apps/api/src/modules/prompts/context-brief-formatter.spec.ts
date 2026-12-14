@@ -155,6 +155,8 @@ test('Q1-2 null-heavy real-shaped input is materially smaller than pretty JSON w
 
 // Domain owners are in-memory doubles; the real ContextBuilder pickers and generation pipelines run.
 function contractFixture(selectedDrafts?: Row[]) {
+  const scopedChapter = { ...chapter, projectId: project.id, deletedAt: null };
+  const scopedVolume = { ...volume, projectId: project.id, deletedAt: null };
   const previous = { ...scene, id: 's-1', orderIndex: 0, title: '抵达遗迹' };
   const version = { id: 'v1', content: body, wordCount: 40, source: 'user' };
   const profiles = { scenes: [previous, scene], plans: new Map([['s-1', plan], ['s-2', plan]]),
@@ -162,22 +164,24 @@ function contractFixture(selectedDrafts?: Row[]) {
   const assets = richContext().assets;
   const owner = (key: string) => ({ listForContext: async () => assets[key],
     listSelectedForContext: async (_projectId: string, ids: string[]) => assets[key].filter((row: Row) => ids.includes(row.id)),
-    listNameDirectoryForContext: async () => assets[key], findConfirmedForContext: async () => assets[key][0] });
+    listNameDirectoryForContext: async () => assets[key], findConfirmedForContext: async () => assets[key][0],
+    listLatestStatesAsOfChapterForContext: async () => [] });
   const chapters = {
     verifyProjectForChapterContext: async () => structuredClone({ ...project, metadata: { writingCraft: richContext().writingCraft } }),
     listCurrentVersionsForContext: async () => new Map(), listRecentConfirmedSummaries: async () => [summary],
-    listPreviousConfirmedSummaries: async () => [summary], getChapter: async () => chapter,
-    findChapterContextProfile: async () => ({ chapter, currentVersion: version, previousChapterSummaries: [summary], currentChapterSummary: summary }),
+    listPreviousConfirmedSummaries: async () => [summary], getChapter: async () => scopedChapter,
+    findChapterContextProfile: async () => ({ chapter: scopedChapter, currentVersion: version, previousChapterSummaries: [summary], currentChapterSummary: summary }),
   };
   const sibling = { id: 'sibling-1', volumeId: 'vol-1', title: '同卷下一章', goal: '继续追问' };
   const other = { id: 'other-plan', volumeId: 'vol-2', title: '其他卷章纲', goal: '第二卷回收旧约' };
-  const planning = { listVolumesForContext: async () => [volume, { id: 'vol-2', title: '第二卷', goal: '寻找失踪者', orderIndex: 1 }],
+  const planning = { listVolumesForContext: async () => [scopedVolume, { id: 'vol-2', projectId: project.id, deletedAt: null, title: '第二卷', goal: '寻找失踪者', orderIndex: 1 }],
+    listEarlierVolumeSummariesForContext: async () => [],
     listChapterPlansForContext: async (_projectId: string, options: Row) => [
       { ...plan, volumeId: 'vol-1', chapterId: 'ch-1' }, sibling, ...(options.limit ? [other] : []),
     ],
     findActiveChapterPlan: async () => ({ ...plan, volumeId: 'vol-1', chapterId: 'ch-1' }),
-    findActiveVolume: async () => volume, findChapterPlanForContext: async () => plan,
-    findChapterPlanningProfile: async () => ({ volume, chapterPlan: plan }) };
+    findActiveVolume: async () => scopedVolume, findChapterPlanForContext: async () => plan,
+    findChapterPlanningProfile: async () => ({ volume: scopedVolume, chapterPlan: plan }) };
   const scenes = { getScene: async () => scene, findPlanForContext: async () => plan,
     findCurrentVersionForContext: async () => version, listChapterSceneProfilesForContext: async () => profiles,
     findNextSceneInChapter: async () => ({ ...scene, id: 's-3', title: '下一场的定位' }) };
