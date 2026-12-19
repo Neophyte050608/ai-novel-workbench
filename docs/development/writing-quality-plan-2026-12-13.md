@@ -1,5 +1,7 @@
-# 主流程写作质量与共创升级开发计划与任务单（M2.5，2026-12-13 审查定稿）
+# 主流程写作质量与共创升级开发计划与任务单（M2.5，已完成 · 2026-12-20 同步）
 
+> **完成状态（2026-12-20 核验）**：全部 **8/8 个可执行 Task**（`Q1-1`～`Q1-3`、`Q2-1`～`Q2-2`、`Q3-1`、`Q4-1`、`Q4-3`）均已实现并合入 `main`（零 Prisma 迁移）。§7「v8 原型前端交接清单」（`Q3-3`、`Q4-2`、`Q4-4`）按约定继续延后至 `book-spirit-v8-desk` 前端落地阶段。
+>
 > 定位：面向「直接拉高小说成文质量与局部人机合写」的可执行计划（阶段代号 **M2.5**，位于已合入主分支的 Track A/B/C 之后，与 M3 长期记忆无缝衔接）。
 > **策略定型（2026-12-13 已确认）**：
 > 1. **后端先行，前端重交互延后至 v8 定稿**：仅保留极小的 `Q1-3`（纯正文流式预览适配，避免旧工作台损坏）；`Q3-3`（文风/红线 UI）、`Q4-2`（节拍编辑条 UI）、`Q4-4`（划词改写/Diff UI）统一归入 §7「v8 原型前端交接清单」，不在此阶段改动旧界面。
@@ -45,24 +47,24 @@
 【P0 · 立刻拉高成文质量（零迁移，可与 M3-1 并行）】
 
 Track Q1（正文去 JSON 化 + 叙事简报输入）
-  [ ] Q1-1  scene_version / chapter_version 纯正文流式输出协议（零旧 JSON 兼容）
-       └──▶ [ ] Q1-3  前端流式预览适配纯文本正文（仅更新 sceneGenerationModel + 单测）
-  [ ] Q1-2  高信噪比叙事简报格式化器（替代写作/规划 Prompt 中的原始 JSON.stringify）
+  [x] Q1-1  scene_version / chapter_version 纯正文流式输出协议（零旧 JSON 兼容）
+       └──▶ [x] Q1-3  前端流式预览适配纯文本正文（仅更新 sceneGenerationModel + 单测）
+  [x] Q1-2  高信噪比叙事简报格式化器（替代写作/规划 Prompt 中的原始 JSON.stringify）
 
 Track Q2（上下文补齐关系网 + 别名优先召回与固定分类上限）
-  [ ] Q2-1  RelationshipsService 实体关联查询 + 写作/规划上下文注入确认态 Relationship
-  [ ] Q2-2  通用实体别名匹配器（common/context）+ 写作上下文「显式绑定 + 别名优先 + 固定上限」召回
+  [x] Q2-1  RelationshipsService 实体关联查询 + 写作/规划上下文注入确认态 Relationship
+  [x] Q2-2  通用实体别名匹配器（common/context）+ 写作上下文「显式绑定 + 别名优先 + 固定上限」召回
 
 Track Q3（文风范文 + 去 AI 味红线 + 静态内置风格预设）
-  [ ] Q3-1  shared-types WritingCraftConfig + 静态内置风格预设 + Project.metadata 校验与上下文注入
+  [x] Q3-1  shared-types WritingCraftConfig + 静态内置风格预设 + Project.metadata 校验与上下文注入
   (已裁剪 Q3-2：不做用户级 PromptTemplate/PromptVersion CRUD API)
   (已延后 Q3-3：前端配置区交由 v8 原型定稿后统一落地)
 
 【P1 · 节奏控场与局部合写后端（零迁移，依赖 Q1 协议）】
 
 Track Q4（Scene Beats 场景节拍 + 光标续写与局部划词改写后端）
-  [ ] Q4-1  ScenePlan.constraints.beats 结构化节拍契约 + 节拍生成与按拍执笔 Prompt
-  [ ] Q4-3  后端「光标续写 + 局部选区改写/扩写/精简」执行与选区锚点事务应用
+  [x] Q4-1  ScenePlan.constraints.beats 结构化节拍契约 + 节拍生成与按拍执笔 Prompt
+  [x] Q4-3  后端「光标续写 + 局部选区改写/扩写/精简」执行与选区锚点事务应用
   (已延后 Q4-2 / Q4-4：前端节拍条与划词改写/Diff 交由 v8 原型定稿后统一落地)
 ```
 

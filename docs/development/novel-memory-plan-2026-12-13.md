@@ -1,5 +1,7 @@
-# M3 长期记忆与上下文连贯性开发计划与任务单（2026-12-13 审查定稿）
+# M3 长期记忆与上下文连贯性开发计划与任务单（后端已完成 · 2026-12-20 同步）
 
+> **完成状态（2026-12-20 核验）**：全部 **9/9 个后端可执行 Task**（`MEM-1.1`～`MEM-4.3`）均已实现并合入 `main`（单次迁移 `20261213161707_add_novel_memory_and_remove_legacy_fact` 已落库，完成 `MemoryEntry` / `MemoryEntityLink` 建表、删除空壳 `Fact` / `FactType` 与预增 `GenerationTaskType.reviewWriting`）。§5 `MEM-4.4` 保持暂缓，§6「v8 原型前端交接清单」（`M3-5`）继续延后至 `book-spirit-v8-desk` 前端落地阶段。
+>
 > 对应权威模块规格：[Novel Memory 模块文档](../modules/novel-memory.md)。
 > **策略定型（2026-12-13 已确认）**：
 > 1. **后端先行，前端重交互延后至 v8 定稿**：本计划聚焦 **9 个后端可执行 Task（M3-1 ～ M3-4）**；原 `M3-5`（写入页内联简报、收工单、记忆册 UI）归入 §6「v8 原型前端交接清单」，等待 `book-spirit-v8-desk` 原型定稿后统一落地。
@@ -54,21 +56,21 @@
 
 ```text
 【M3-1 · L1 贴身接续 + L2 卷压缩与按章切片（零迁移，可与 M2.5 并行立即启动）】
-  [ ] MEM-1.1  L1 同章/跨章尾段原文 + 跨章 SceneHandoff 接续
-  [ ] MEM-1.2  L2 历史分卷摘要压缩 + CharacterState 按章序防倒灌切片
+  [x] MEM-1.1  L1 同章/跨章尾段原文 + 跨章 SceneHandoff 接续
+  [x] MEM-1.2  L2 历史分卷摘要压缩 + CharacterState 按章序防倒灌切片
 
 【M3-2 · L3 极简 2 表地基与领域服务（全仓唯一一次 Schema 迁移）】
-  [ ] MEM-2.1  Prisma Schema + 单次 Migration（+MemoryEntry/+MemoryEntityLink/+reviewWriting, -Fact/-FactType）
-       └──▶ [ ] MEM-2.2  NovelMemoryModule CRUD、pinned 保护、取代链与章节重排同步
+  [x] MEM-2.1  Prisma Schema + 单次 Migration（+MemoryEntry/+MemoryEntityLink/+reviewWriting, -Fact/-FactType）
+       └──▶ [x] MEM-2.2  NovelMemoryModule CRUD、pinned 保护、取代链与章节重排同步
 
 【M3-3 · 别名自动触发召回与写作上下文注入】
-  [ ] MEM-3.1  MemoryRetrievalService（章序防倒灌 + 别名扫描 + POV 秘密护栏 + reason）
-       └──▶ [ ] MEM-3.2  ContextBuilderService 接入 payload.memory + excludedMemoryIds 单次排除
+  [x] MEM-3.1  MemoryRetrievalService（章序防倒灌 + 别名扫描 + POV 秘密护栏 + reason）
+       └──▶ [x] MEM-3.2  ContextBuilderService 接入 payload.memory + excludedMemoryIds 单次排除
 
 【M3-4 · 半自动记忆提炼与「本章收工单」事务闭环】
-  [ ] MEM-4.1  extract_memory 上下文构建 + memory.prompts.ts + 严格输出解析器
-       └──▶ [ ] MEM-4.2  MemoryExtractionService（激活 extractFacts + 路由 + 确认后异步触发）
-       └──▶ [ ] MEM-4.3  AiDraftsService 批量事务应用 memory_proposal 与 pinned 铁律保护
+  [x] MEM-4.1  extract_memory 上下文构建 + memory.prompts.ts + 严格输出解析器
+       └──▶ [x] MEM-4.2  MemoryExtractionService（激活 extractFacts + 路由 + 确认后异步触发）
+       └──▶ [x] MEM-4.3  AiDraftsService 批量事务应用 memory_proposal 与 pinned 铁律保护
 
 (已延后 MEM-4.4：跨三域反哺 CharacterState / Relationship 延后至 M3 之后)
 (已延后 M3-5：写作页简报、收工单、记忆册 UI 归入 §6 v8 原型前端交接清单)
