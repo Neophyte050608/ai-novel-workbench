@@ -8,6 +8,7 @@ import { storyEntityKinds } from '@ai-novel/shared-types';
 import { sceneWritingPromptVersions, type SceneWritingPromptIntent } from './scene-writing.prompts';
 import { planningPromptVersions, type PlanningPromptIntent } from './planning.prompts';
 import { memoryPromptVersions, type MemoryPromptIntent } from './memory.prompts';
+import { writingReviewPromptVersions, type WritingReviewPromptIntent } from './writing-review.prompts';
 
 @Injectable()
 export class PromptsService {
@@ -139,6 +140,26 @@ export class PromptsService {
       systemPrompt,
       userPrompt,
       'Memory extraction',
+      client,
+      undefined,
+      true,
+    );
+  }
+
+  getWritingReviewVersion(
+    intent: WritingReviewPromptIntent,
+    systemPrompt: string,
+    userPrompt: string,
+    client: Prisma.TransactionClient,
+  ) {
+    return this.getBuiltinVersion(
+      'builtin:writing-review:review_writing',
+      'writing-review',
+      'reviewWriting',
+      writingReviewPromptVersions[intent],
+      systemPrompt,
+      userPrompt,
+      'Writing review',
       client,
       undefined,
       true,

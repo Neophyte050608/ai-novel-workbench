@@ -29,6 +29,7 @@ export const contextPurposes = [
   'generate_chapter',
   'summarize_chapter',
   'extract_memory',
+  'review_writing',
 ] as const;
 
 export type ContextPurpose = (typeof contextPurposes)[number];

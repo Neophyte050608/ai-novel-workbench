@@ -20,6 +20,7 @@ import { PlanningGenerationService } from '../generation/planning-generation.ser
 import { scenePartialEditMessages } from '../prompts/scene-writing.prompts';
 import { extractMemoryMessages } from '../prompts/memory.prompts';
 import { parseMemoryExtractionOutput } from '../generation/memory-extraction-output';
+import { writingReviewMessages, writingReviewPromptVersions } from '../prompts/writing-review.prompts';
 
 type AnyRecord = Record<string, any>;
 
@@ -1490,6 +1491,298 @@ test('MEM-4.1 extraction has all seven confirmed typed directories without caps 
     ['同ID别名修改']);
   data.factions[1].canonStatus = 'draft';
   assert.ok(!(await check()).payload.entityDirectory.some((row: AnyRecord) => row.entityType === 'faction' && row.id === 'low-0'));
+  assert.equal((builder as any).previewCache.size, 0);
+});
+
+test('CRIT-1.2 review_writing validates chapter, scene, and non-empty activated manuscript', async () => {
+  const { prisma, data } = createPrismaStub();
+  const builder = new ContextBuilderService(prisma as any);
+
+  for (const chapterId of [undefined, '', '   ']) {
+    await assert.rejects(
+      () => builder.preview('project-1', { purpose: 'review_writing', chapterId }),
+      BadRequestException,
+    );
+  }
+  for (const chapterId of ['missing', 'chapter-other']) {
+    await assert.rejects(
+      () => builder.preview('project-1', { purpose: 'review_writing', chapterId }),
+      NotFoundException,
+    );
+  }
+
+  data.chapters[1].status = 'archived';
+  await assert.rejects(
+    () => builder.preview('project-1', { purpose: 'review_writing', chapterId: 'chapter-1' }),
+    NotFoundException,
+  );
+  data.chapters[1].status = 'draft';
+
+  data.scenes.push(
+    { ...data.scenes[0], id: 'foreign-scene', projectId: 'project-2' },
+    { ...data.scenes[0], id: 'wrong-chapter', chapterId: 'chapter-0' },
+  );
+  for (const sceneId of ['foreign-scene', 'scene-archived', 'missing']) {
+    await assert.rejects(
+      () => builder.preview('project-1', { purpose: 'review_writing', chapterId: 'chapter-1', sceneId }),
+      NotFoundException,
+    );
+  }
+  await assert.rejects(
+    () => builder.preview('project-1', { purpose: 'review_writing', chapterId: 'chapter-1', sceneId: 'wrong-chapter' }),
+    BadRequestException,
+  );
+
+  // Even though confirmed chapterSummary exists, missing active version must throw 400 with exact message
+  await assert.rejects(
+    () => builder.preview('project-1', { purpose: 'review_writing', chapterId: 'chapter-1' }),
+    (err: unknown) => err instanceof BadRequestException && err.message === '目标章/场尚无非空激活正文，无法进行审稿',
+  );
+
+  // Whitespace-only active scene version must also throw 400
+  data.sceneVersions.push({
+    id: 'sv-blank',
+    projectId: 'project-1',
+    chapterId: 'chapter-1',
+    sceneId: 'scene-2',
+    content: '  \n\t  ',
+    deletedAt: null,
+  });
+  data.scenes[1].currentVersionId = 'sv-blank';
+  await assert.rejects(
+    () => builder.preview('project-1', { purpose: 'review_writing', chapterId: 'chapter-1', sceneId: 'scene-2' }),
+    (err: unknown) => err instanceof BadRequestException && err.message === '目标章/场尚无非空激活正文，无法进行审稿',
+  );
+});
+
+test('CRIT-1.2 review_writing scene context injects hard rules, povUnawareGuard, relationships, static system prompt, and bypasses preview cache', async () => {
+  const { prisma, data } = createPrismaStub();
+  data.projects[0].writingCraft = {
+    stylePreset: 'restrained',
+    antiAiClicheEnabled: true,
+    forbiddenPhrases: ['冷声说'],
+  };
+  data.scenePlans[1].constraints = {
+    beats: [{ summary: '林眠尝试开启星门', emotionShift: '紧张' }],
+  };
+  data.sceneVersions.push({
+    id: 'sv-active',
+    projectId: 'project-1',
+    chapterId: 'chapter-1',
+    sceneId: 'scene-2',
+    content: '林眠推开星门，未付出任何代价。\n\n灰衣人在门后注视着她。',
+    deletedAt: null,
+  });
+  data.scenes[1].currentVersionId = 'sv-active';
+
+  // Characters & 1-hop relationship
+  data.characters.push({
+    id: 'character-2',
+    projectId: 'project-1',
+    name: '沈川',
+    aliases: ['灰衣人'],
+    role: 'supporting',
+    summary: '守门人',
+    importance: 5,
+    canonStatus: 'confirmed',
+    deletedAt: null,
+  });
+  data.relationships.push(
+    {
+      id: 'rel-confirmed',
+      projectId: 'project-1',
+      sourceType: 'character',
+      sourceId: 'character-1',
+      targetType: 'character',
+      targetId: 'character-2',
+      relationType: 'rival',
+      label: '宿敌',
+      description: '彼此猜忌',
+      canonStatus: 'confirmed',
+      isCurrent: true,
+      importance: 5,
+      deletedAt: null,
+    },
+    {
+      id: 'rel-draft',
+      projectId: 'project-1',
+      sourceType: 'character',
+      sourceId: 'character-1',
+      targetType: 'character',
+      targetId: 'character-2',
+      relationType: 'ally',
+      label: '草稿关系',
+      canonStatus: 'draft',
+      isCurrent: true,
+      importance: 10,
+      deletedAt: null,
+    },
+  );
+
+  // WorldRules: 1 hard confirmed (low importance), 15 soft confirmed (high importance), 1 hard draft
+  data.worldRules.push(
+    {
+      id: 'rule-hard-confirmed',
+      projectId: 'project-1',
+      title: '星门记忆铁律',
+      summary: '开启星门必失记忆',
+      cost: '随机丧失一段重要记忆',
+      isHardRule: true,
+      importance: -50,
+      canonStatus: 'confirmed',
+      deletedAt: null,
+    },
+    {
+      id: 'rule-hard-draft',
+      projectId: 'project-1',
+      title: '未确认草稿硬规则',
+      isHardRule: true,
+      importance: 999,
+      canonStatus: 'draft',
+      deletedAt: null,
+    },
+  );
+  for (let i = 0; i < 15; i += 1) {
+    data.worldRules.push({
+      id: `rule-soft-${i}`,
+      projectId: 'project-1',
+      title: `软规则${i}`,
+      isHardRule: false,
+      importance: 100 - i,
+      canonStatus: 'confirmed',
+      deletedAt: null,
+    });
+  }
+
+  // Memory: past fact, future fact (must NOT leak), excluded fact, povUnawareGuard secret
+  addMemory(data, 'mem-past-fact', {
+    type: 'fact',
+    title: '星门旧闻',
+    content: '林眠曾在序章见过星门残片',
+    originChapterOrder: 0,
+  }, [{ entityType: 'character', entityId: 'character-1', role: 'about' }]);
+  addMemory(data, 'mem-future-fact', {
+    type: 'fact',
+    title: '未来剧透',
+    content: '第三章才会揭示的真相',
+    originChapterOrder: 2,
+    trustState: 'pinned',
+  }, [{ entityType: 'character', entityId: 'character-1', role: 'about' }]);
+  addMemory(data, 'mem-excluded', {
+    type: 'fact',
+    title: '被排除记忆',
+    content: '用户主动排除',
+    originChapterOrder: 1,
+    trustState: 'pinned',
+  }, [{ entityType: 'character', entityId: 'character-1', role: 'about' }]);
+  addMemory(data, 'mem-pov-secret', {
+    type: 'secret',
+    title: '钟楼密钥真相',
+    content: '沈川早已拿走真密钥',
+    originChapterOrder: 1,
+    readerKnows: true,
+  }, [
+    { entityType: 'character', entityId: 'character-1', role: 'about' },
+    { entityType: 'character', entityId: 'character-2', role: 'knows' },
+  ]);
+
+  const builder = new ContextBuilderService(prisma as any);
+  const dto = {
+    purpose: 'review_writing' as const,
+    chapterId: 'chapter-1',
+    sceneId: 'scene-2',
+    excludedMemoryIds: ['mem-excluded'],
+  };
+
+  const hot = await builder.preview('project-1', dto);
+  assert.equal((builder as any).previewCache.size, 0);
+  assert.equal(hot.payload.targetKind, 'scene');
+  assert.equal(hot.payload.chapterId, 'chapter-1');
+  assert.equal(hot.payload.chapterOrder, 1);
+  assert.equal(hot.payload.sceneId, 'scene-2');
+  assert.equal(hot.payload.baseVersionId, 'sv-active');
+  assert.equal(hot.payload.manuscript.versionId, 'sv-active');
+  assert.equal(hot.payload.manuscript.numberedParagraphs.length, 2);
+  assert.equal(hot.payload.manuscript.numberedParagraphs[0].label, '[P1]');
+  assert.equal(hot.payload.manuscript.numberedParagraphs[1].label, '[P2]');
+  assert.equal(hot.payload.scenePlan.id, 'scene-plan-2');
+  assert.equal(hot.payload.previousHandoff.id, 'scene-handoff-1');
+
+  // Hard confirmed world rule must be prioritized despite low importance; cap is 12; draft excluded
+  assert.equal(hot.payload.worldRules.length, 12);
+  assert.equal(hot.payload.worldRules[0].id, 'rule-hard-confirmed');
+  assert.equal(hot.payload.worldRules.some((r: AnyRecord) => r.id === 'rule-hard-draft'), false);
+
+  // Confirmed 1-hop relationship included, draft excluded
+  assert.deepEqual(
+    hot.payload.relationships.map((r: AnyRecord) => r.id),
+    ['rel-confirmed'],
+  );
+
+  // Memory boundaries: past fact & povUnawareGuard included; future & excluded absent
+  assert.ok(hot.payload.memory.facts.some((m: AnyRecord) => m.id === 'mem-past-fact'));
+  assert.equal(hot.payload.memory.facts.some((m: AnyRecord) => m.id === 'mem-future-fact'), false);
+  assert.equal(hot.payload.memory.facts.some((m: AnyRecord) => m.id === 'mem-excluded'), false);
+  assert.ok(hot.payload.memory.secrets.povUnawareGuard.some((m: AnyRecord) => m.id === 'mem-pov-secret'));
+
+  // Source refs cover manuscript, plan, handoff, world_rule, character, relationship, memory_record
+  assert.ok(hasSourceRef(hot, 'scene_version', 'sv-active'));
+  assert.ok(hasSourceRef(hot, 'scene_plan', 'scene-plan-2'));
+  assert.ok(hasSourceRef(hot, 'scene_handoff', 'scene-handoff-1'));
+  assert.ok(hasSourceRef(hot, 'world_rule', 'rule-hard-confirmed'));
+  assert.ok(hasSourceRef(hot, 'character', 'character-1'));
+  assert.ok(hasSourceRef(hot, 'relationship', 'rel-confirmed'));
+  assert.ok(hasSourceRef(hot, 'memory_record', 'mem-pov-secret'));
+
+  // Prompt messages: static systemPrompt + grounded user briefing
+  assert.equal(writingReviewPromptVersions.review_writing, 'novel.reviewWriting.v1.0.0');
+  const messages1 = writingReviewMessages(hot.payload);
+  assert.ok(messages1[1].content.includes('[P1] 林眠推开星门，未付出任何代价。'));
+  assert.ok(messages1[1].content.includes('[id:rule-hard-confirmed] [硬规则] 星门记忆铁律'));
+  assert.ok(messages1[1].content.includes('[id:mem-pov-secret]'));
+  assert.ok(messages1[1].content.includes('[id:rel-confirmed]'));
+
+  // Mutate same-ID active manuscript and verify zero stale preview cache
+  data.sceneVersions[0].content = '林眠推开星门，骤然忘却了母亲的容貌。\n\n灰衣人沉默点头。';
+  const updated = await builder.preview('project-1', dto);
+  const cold = await new ContextBuilderService(prisma as any).preview('project-1', dto);
+  const snapshot = await builder.createSnapshot('project-1', dto);
+  assert.deepEqual(updated, cold);
+  assert.deepEqual(snapshot.payload, cold.payload);
+  assert.deepEqual(snapshot.sourceRefs, cold.sourceRefs);
+  assert.equal(updated.payload.manuscript.content, data.sceneVersions[0].content);
+  assert.equal((builder as any).previewCache.size, 0);
+
+  const messages2 = writingReviewMessages(updated.payload);
+  assert.equal(messages1[0].content, messages2[0].content, 'systemPrompt must remain strictly static');
+});
+
+test('CRIT-1.2 review_writing chapter context sets sceneId null and includes chapterPlan and scenes summary', async () => {
+  const { prisma, data } = createPrismaStub();
+  data.chapterVersions.push({
+    id: 'cv-active',
+    projectId: 'project-1',
+    chapterId: 'chapter-1',
+    content: '第一段：星门在夜色下微微震颤。\n\n第二段：林眠踏入无光遗迹。',
+    deletedAt: null,
+  });
+  data.chapters[1].currentVersionId = 'cv-active';
+
+  const builder = new ContextBuilderService(prisma as any);
+  const result = await builder.preview('project-1', {
+    purpose: 'review_writing',
+    chapterId: 'chapter-1',
+  });
+
+  assert.equal(result.payload.targetKind, 'chapter');
+  assert.equal(result.payload.chapterId, 'chapter-1');
+  assert.equal(result.payload.sceneId, null);
+  assert.equal(result.payload.baseVersionId, 'cv-active');
+  assert.equal(result.payload.chapterPlan.id, 'chapter-plan-confirmed');
+  assert.ok(Array.isArray(result.payload.scenes) && result.payload.scenes.length === 2);
+  assert.equal(result.payload.manuscript.numberedParagraphs.length, 2);
+  assert.ok(hasSourceRef(result, 'chapter_version', 'cv-active'));
+  assert.ok(hasSourceRef(result, 'chapter_plan', 'chapter-plan-confirmed'));
   assert.equal((builder as any).previewCache.size, 0);
 });
 

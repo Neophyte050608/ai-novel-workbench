@@ -21,6 +21,7 @@ import { MemoryRetrievalService, type RetrievedMemoryBundle } from '../novel-mem
 import { NovelMemoryService } from '../novel-memory/novel-memory.service';
 import { normalizeWritingCraftConfig } from '@ai-novel/shared-types';
 import { matchMentionedEntities, type EntityDirectoryEntry } from '../../common/context/entity-mention-matcher';
+import { splitReviewParagraphs } from '../../common/context/writing-review-text';
 import { characterRelationshipOptions, characterRoleOptions, isDerivedRecordStale, missingStoryFields, storyCharacterFields, storyLocationFields, storyEntityKinds, storyEntityRegistry, storyEntityDisplayName, type StoryEntityKind } from '@ai-novel/shared-types';
 
 type SourceRef = { type: string; id: string; label?: string; stale?: boolean };
@@ -46,6 +47,7 @@ const builderVersion = 'context-builder-p1';
 const knownPurposes = new Set<ContextPurpose>(contextPurposes);
 const topAssetLimit = 12;
 const writingAssetCaps = { characters: 8, locations: 5, worldRules: 8, factions: 4, storyItems: 6, abilities: 6, species: 3, worldItems: 4 } as const;
+const reviewAssetCaps = { characters: 12, locations: 8, worldRules: 12 } as const;
 const writingAssetTypes = { characters: 'character', locations: 'location', factions: 'faction', species: 'species',
   worldRules: 'world_rule', storyItems: 'story_item', abilities: 'ability' } as const;
 const relationshipPurposes = new Set<ContextPurpose>([
@@ -266,6 +268,7 @@ export class ContextBuilderService {
     generate_scene: (project, dto) => this.buildSceneContext(project, dto, false),
     summarize_scene: (project, dto) => this.buildSceneContext(project, dto, true),
     extract_memory: (project, dto) => this.buildExtractMemory(project, dto),
+    review_writing: (project, dto) => this.buildReviewWriting(project, dto),
     generate_characters: (project, dto) => this.buildGenerateStoryEntities(project, dto, 'characters'),
     generate_locations: (project, dto) => this.buildGenerateStoryEntities(project, dto, 'locations'),
     ...Object.fromEntries(worldEntityKinds.map((kind) => [storyEntityRegistry[kind].purpose,
@@ -321,10 +324,10 @@ export class ContextBuilderService {
         built.tokenEstimate = Math.ceil(estimateJsonChars(built.payload) / 4);
       }
       for (const [entryKey, entry] of this.previewCache) if (entry.expiresAt <= Date.now()) this.previewCache.delete(entryKey);
-      // Extraction freezes full source text and the entire confirmed directory.
-      // Rebuild only this purpose on every request, including snapshot creation,
-      // so same-ID edits cannot reuse stale extraction inputs.
-      if (normalized.purpose !== 'extract_memory') {
+      // Extraction and writing review freeze full active text and confirmed rules/memory.
+      // Rebuild these purposes on every request, including snapshot creation,
+      // so same-ID edits cannot reuse stale inputs.
+      if (normalized.purpose !== 'extract_memory' && normalized.purpose !== 'review_writing') {
         this.previewCache.set(key, { built: structuredClone(built), expiresAt: Date.now() + 10_000 });
       }
       if (this.previewCache.size > 50) this.previewCache.delete(this.previewCache.keys().next().value!);
@@ -370,7 +373,7 @@ export class ContextBuilderService {
   }
 
   private async canReusePreview(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>, built: BuiltContext) {
-    if (dto.purpose === 'extract_memory') return false;
+    if (dto.purpose === 'extract_memory' || dto.purpose === 'review_writing') return false;
     if (relationshipPurposes.has(dto.purpose)) {
       // Full owner reads validate directory identities/lifecycle, ranking, details and scan
       // sources together. A miss consumes this same request build, never a second batch.
@@ -640,7 +643,9 @@ export class ContextBuilderService {
     if (!dto || typeof dto !== 'object') throw new BadRequestException('request body is required');
     const purpose = dto.purpose;
     if (!knownPurposes.has(purpose)) throw new BadRequestException(`purpose must be one of: ${contextPurposes.join(', ')}`);
-    if (purpose === 'extract_memory' && !trimId(dto.chapterId)) throw new BadRequestException('chapterId is required for extract_memory');
+    if ((purpose === 'extract_memory' || purpose === 'review_writing') && !trimId(dto.chapterId)) {
+      throw new BadRequestException(`chapterId is required for ${purpose}`);
+    }
     const selectedDraftIds = Array.isArray(dto.selectedDraftIds) ? [...new Set(dto.selectedDraftIds.map((id) => trimId(id)).filter(Boolean) as string[])] : [];
     const count = dto.count === undefined ? undefined : positiveCount(dto.count, 1, 12);
     return {
@@ -1202,6 +1207,310 @@ export class ContextBuilderService {
     };
     return this.completeBuild(project.id, dto.purpose, scene ? 'scene' : 'chapter', scene?.id ?? chapter.id,
       chapter.id, scene?.id, payload, refs, dto);
+  }
+
+  private async buildReviewWriting(project: ContextProject, dto: ReturnType<ContextBuilderService['normalizeDto']>): Promise<BuiltContext> {
+    const chapter = await this.ensureChapter(project.id, dto.chapterId!);
+    if (!Number.isSafeInteger(chapter.orderIndex) || chapter.orderIndex < 0 || chapter.orderIndex > 2147483647) {
+      throw new BadRequestException('review_writing requires a valid non-negative chapter order');
+    }
+    const scene = dto.sceneId ? await this.scenes.getScene(project.id, dto.sceneId) : null;
+    if (scene && (scene.canonStatus === 'archived' || scene.status === 'archived')) {
+      throw new NotFoundException(`Scene ${scene.id} not found in project ${project.id}`);
+    }
+    if (scene && scene.chapterId !== chapter.id) {
+      throw new BadRequestException('scene does not belong to the supplied chapterId');
+    }
+    const version = scene
+      ? await this.scenes.findCurrentVersionForContext(project.id, scene)
+      : await this.chapters.findCurrentVersionForContext(project.id, chapter);
+    if (!version || typeof version.content !== 'string' || version.content.trim().length === 0) {
+      throw new BadRequestException('目标章/场尚无非空激活正文，无法进行审稿');
+    }
+
+    const refs: SourceRef[] = [];
+    addSourceRef(refs, 'project', project.id, project.title);
+    addSourceRef(refs, 'chapter', chapter.id, chapter.title);
+
+    const [
+      { directory },
+      sceneProfiles,
+      scenePlan,
+      povCharacter,
+      primaryLocation,
+      chapterPlanning,
+    ] = await Promise.all([
+      this.findWritingDirectory(project),
+      this.sceneProfilesForRecaps(project, chapter.id),
+      scene ? this.scenes.findPlanForContext(project.id, scene) : Promise.resolve(null),
+      scene?.povCharacterId ? this.characters.findConfirmedForContext(project.id, scene.povCharacterId) : Promise.resolve(null),
+      scene?.primaryLocationId ? this.locations.findConfirmedForContext(project.id, scene.primaryLocationId) : Promise.resolve(null),
+      scene ? Promise.resolve(null) : this.planning.findChapterPlanningProfile(project.id, chapter.id, chapter.volumeId),
+    ]);
+
+    const content = version.content;
+    const paragraphs = splitReviewParagraphs(content);
+    const rawWordCount = 'wordCount' in version ? version.wordCount : null;
+    const wordCount = typeof rawWordCount === 'number' && Number.isFinite(rawWordCount) && rawWordCount > 0
+      ? rawWordCount
+      : Array.from(content.replace(/\s/g, '')).length;
+    const manuscript = {
+      versionId: version.id,
+      wordCount,
+      content,
+      numberedParagraphs: paragraphs.map((paragraph) => ({
+        index: paragraph.index,
+        label: `[P${paragraph.index + 1}]`,
+        text: paragraph.text,
+      })),
+    };
+
+    const previousHandoff = scene ? this.priorSceneRecaps(sceneProfiles, scene, false).previousHandoff : null;
+    const chapterPlan = chapterPlanning?.chapterPlan ?? null;
+    let chapterScenes: AnyRecord[] = [];
+
+    if (scene) {
+      addSourceRef(refs, 'scene', scene.id, scene.title);
+      addSourceRef(refs, 'scene_version', version.id, version.changeSummary ?? undefined);
+      if (scenePlan) addSourceRef(refs, 'scene_plan', scenePlan.id, scenePlan.title);
+      if (previousHandoff) addSourceRef(refs, 'scene_handoff', previousHandoff.id, undefined, previousHandoff.stale);
+      if (povCharacter) addSourceRef(refs, 'character', povCharacter.id, povCharacter.name);
+      if (primaryLocation) addSourceRef(refs, 'location', primaryLocation.id, primaryLocation.name);
+    } else {
+      addSourceRef(refs, 'chapter_version', version.id, version.changeSummary ?? undefined);
+      if (chapterPlan) addSourceRef(refs, 'chapter_plan', chapterPlan.id, chapterPlan.title);
+      chapterScenes = this.buildChapterSceneContexts(sceneProfiles, false, refs).sceneContexts;
+    }
+
+    const scanTexts: string[] = [];
+    const collect = (value: unknown) => {
+      if (typeof value === 'string') {
+        if (value.trim()) scanTexts.push(value);
+      } else if (Array.isArray(value)) {
+        value.forEach(collect);
+      } else if (value && typeof value === 'object') {
+        Object.values(value).forEach(collect);
+      }
+    };
+    collect(content);
+    collect(pickChapter(chapter));
+    if (scene) {
+      collect(pickScene(scene));
+      if (scenePlan) collect(pickScenePlan(scenePlan));
+      if (previousHandoff) collect(pickSceneHandoff(previousHandoff));
+    } else {
+      if (chapterPlan) collect(pickChapterPlan(chapterPlan));
+      collect(chapterScenes);
+    }
+    collect(dto.userInput);
+    collect(dto.userGuidance);
+
+    const confirmedId = (entityType: EntityDirectoryEntry['entityType'], id: unknown) =>
+      typeof id === 'string' && directory.some((entry) => entry.entityType === entityType && entry.id === id) ? id : undefined;
+
+    const explicitRefs: Array<{ entityType: EntityDirectoryEntry['entityType']; id: string }> = [];
+    const addExplicit = (entityType: EntityDirectoryEntry['entityType'], id: unknown) => {
+      const validId = confirmedId(entityType, id);
+      if (!validId) return;
+      if (!explicitRefs.some((ref) => ref.entityType === entityType && ref.id === validId)) {
+        explicitRefs.push({ entityType, id: validId });
+      }
+      const entry = directory.find((item) => item.entityType === entityType && item.id === validId);
+      if (entry) scanTexts.push(entry.name);
+    };
+    const targetScenes = scene ? [scene] : sceneProfiles.scenes;
+    for (const item of targetScenes) {
+      addExplicit('character', item.povCharacterId);
+      addExplicit('location', item.primaryLocationId);
+    }
+
+    const hits = matchMentionedEntities({ texts: scanTexts, directory, explicitRefs });
+    const selected = this.writingSelectedAssets.get(project)!;
+    const isConfirmedRow = (row: AnyRecord | undefined) =>
+      Boolean(row && row.canonStatus === 'confirmed' && row.projectId === project.id && !row.deletedAt);
+
+    const charHits = hits.filter((hit) => hit.entityType === 'character');
+    const locHits = hits.filter((hit) => hit.entityType === 'location');
+    const worldRuleHits = hits.filter((hit) => hit.entityType === 'world_rule');
+    const allWorldRuleIds = directory.filter((entry) => entry.entityType === 'world_rule').map((entry) => entry.id);
+
+    const otherKinds = ['factions', 'species', 'storyItems', 'abilities'] as const;
+    const owners = this.writingAssetOwners();
+
+    const [
+      selectedCharacters,
+      topCharacters,
+      selectedLocations,
+      topLocations,
+      allWorldRules,
+      topWorldRules,
+      ...otherSelectedBatches
+    ] = await Promise.all([
+      this.characters.listSelectedForContext(project.id, charHits.map((hit) => hit.id)),
+      this.characters.listForContext(project.id, reviewAssetCaps.characters),
+      this.locations.listSelectedForContext(project.id, locHits.map((hit) => hit.id)),
+      this.locations.listForContext(project.id, reviewAssetCaps.locations),
+      this.worldRules.listSelectedForContext(project.id, allWorldRuleIds),
+      this.worldRules.listForContext(project.id, reviewAssetCaps.worldRules),
+      ...otherKinds.map((kind) => {
+        const entityType = writingAssetTypes[kind];
+        const hitIds = hits.filter((hit) => hit.entityType === entityType).map((hit) => hit.id);
+        return hitIds.length ? owners[kind].listSelectedForContext(project.id, hitIds) : Promise.resolve([]);
+      }),
+    ]);
+
+    selectedCharacters.forEach((row) => selected.set(`character:${row.id}`, row));
+    topCharacters.forEach((row) => selected.set(`character:${row.id}`, row));
+    selectedLocations.forEach((row) => selected.set(`location:${row.id}`, row));
+    topLocations.forEach((row) => selected.set(`location:${row.id}`, row));
+    allWorldRules.forEach((row) => selected.set(`world_rule:${row.id}`, row));
+    topWorldRules.forEach((row) => selected.set(`world_rule:${row.id}`, row));
+    otherKinds.forEach((kind, index) => {
+      const entityType = writingAssetTypes[kind];
+      otherSelectedBatches[index].forEach((row: AnyRecord) => selected.set(`${entityType}:${row.id}`, row));
+    });
+
+    const pickConfirmedRanked = (
+      selectedRows: AnyRecord[],
+      topRows: AnyRecord[],
+      kindHits: typeof hits,
+      cap: number,
+    ) => {
+      const confirmedSelected = selectedRows.filter(isConfirmedRow);
+      const byId = new Map(confirmedSelected.map((row) => [row.id, row]));
+      const prioritized = kindHits.flatMap((hit) => byId.has(hit.id) ? [byId.get(hit.id)!] : []);
+      const seen = new Set<string>();
+      return [...prioritized, ...topRows].filter((row) => {
+        if (!isConfirmedRow(row) || seen.has(row.id)) return false;
+        seen.add(row.id);
+        return true;
+      }).slice(0, cap);
+    };
+
+    const characters = pickConfirmedRanked(selectedCharacters, topCharacters, charHits, reviewAssetCaps.characters);
+    const locations = pickConfirmedRanked(selectedLocations, topLocations, locHits, reviewAssetCaps.locations);
+
+    const worldRuleHitSet = new Set(worldRuleHits.map((hit) => hit.id));
+    const seenWorldRules = new Set<string>();
+    const confirmedWorldRules = [...allWorldRules, ...topWorldRules].filter((row) => {
+      if (!isConfirmedRow(row) || seenWorldRules.has(row.id)) return false;
+      seenWorldRules.add(row.id);
+      return true;
+    });
+    const worldRuleRank = (row: AnyRecord) => {
+      const mentioned = worldRuleHitSet.has(row.id);
+      if (row.isHardRule && mentioned) return 0;
+      if (row.isHardRule) return 1;
+      if (mentioned) return 2;
+      return 3;
+    };
+    const timestamp = (value: unknown) => (value ? new Date(value as string | number | Date).getTime() || 0 : 0);
+    confirmedWorldRules.sort((a, b) =>
+      worldRuleRank(a) - worldRuleRank(b)
+      || Number(b.importance ?? 0) - Number(a.importance ?? 0)
+      || timestamp(b.updatedAt) - timestamp(a.updatedAt)
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const worldRules = confirmedWorldRules.slice(0, reviewAssetCaps.worldRules);
+
+    const confirmedEntityDirectory = directory.filter((entry) => {
+      if (entry.entityType === 'character' || entry.entityType === 'location') return true;
+      return isConfirmedRow(selected.get(`${entry.entityType}:${entry.id}`));
+    });
+
+    const confirmedOtherHitIds = otherKinds.flatMap((kind, index) =>
+      otherSelectedBatches[index].filter(isConfirmedRow).map((row: AnyRecord) => row.id));
+    const relationshipEntityIds = [...new Set([
+      ...characters.map((row) => row.id),
+      ...locations.map((row) => row.id),
+      ...worldRules.map((row) => row.id),
+      ...confirmedOtherHitIds,
+    ])].sort();
+
+    const [characterStates, relationships, memory] = await Promise.all([
+      characters.length
+        ? this.characters.listLatestStatesAsOfChapterForContext(project.id, characters.map((row) => row.id), chapter.orderIndex)
+        : Promise.resolve([]),
+      this.findRelationshipsForWritingEntities(project, relationshipEntityIds),
+      this.memoryRetrieval.retrieveForWriting({
+        projectId: project.id,
+        currentChapterOrder: chapter.orderIndex,
+        povCharacterId: scene ? confirmedId('character', scene.povCharacterId) ?? null : null,
+        primaryLocationId: scene ? confirmedId('location', scene.primaryLocationId) ?? null : null,
+        scanTexts,
+        entityDirectory: confirmedEntityDirectory,
+        excludedMemoryIds: dto.excludedMemoryIds,
+      }),
+    ]);
+
+    const statesByCharacter = new Map(characterStates.map((state) => [state.characterId, state]));
+    const pickedCharacters = characters.map((row) => {
+      const picked = pickNamedAsset(row);
+      const state = statesByCharacter.get(row.id);
+      return state ? { ...picked, stateAsOfChapter: state } : picked;
+    });
+    const pickedLocations = locations.map(pickNamedAsset);
+    const pickedWorldRules = worldRules.map(pickNamedAsset);
+
+    characters.forEach((row) => addSourceRef(refs, 'character', row.id, row.name));
+    locations.forEach((row) => addSourceRef(refs, 'location', row.id, row.name));
+    worldRules.forEach((row) => addSourceRef(refs, 'world_rule', row.id, row.title));
+    this.addRelationshipRefs(refs, relationships);
+    memory.sourceRefs.forEach((ref) => addSourceRef(refs, ref.type, ref.id, ref.label));
+
+    const writingCraft = pickWritingCraft(project);
+    const relatedPovCharacter = povCharacter ? (() => {
+      const picked = pickNamedAsset(povCharacter);
+      const state = statesByCharacter.get(povCharacter.id);
+      return state ? { ...picked, stateAsOfChapter: state } : picked;
+    })() : null;
+    const relatedPrimaryLocation = primaryLocation ? pickNamedAsset(primaryLocation) : null;
+
+    const payload: JsonRecord = {
+      targetKind: scene ? 'scene' : 'chapter',
+      chapterId: chapter.id,
+      chapterOrder: chapter.orderIndex,
+      sceneId: scene?.id ?? null,
+      baseVersionId: version.id,
+      project: pickProject(project),
+      ...(writingCraft ? { writingCraft } : {}),
+      chapter: pickChapter(chapter),
+      manuscript,
+      ...(scene
+        ? {
+            scene: pickScene(scene),
+            scenePlan: pickScenePlan(scenePlan),
+            previousHandoff: previousHandoff ? pickSceneHandoff(previousHandoff) : null,
+            ...(relatedPovCharacter || relatedPrimaryLocation
+              ? {
+                  related: compactRecord({
+                    povCharacter: relatedPovCharacter,
+                    primaryLocation: relatedPrimaryLocation,
+                  }),
+                }
+              : {}),
+          }
+        : {
+            chapterPlan: pickChapterPlan(chapterPlan),
+            scenes: chapterScenes,
+          }),
+      characters: pickedCharacters,
+      locations: pickedLocations,
+      worldRules: pickedWorldRules,
+      relationships,
+      memory,
+    };
+
+    return this.completeBuild(
+      project.id,
+      dto.purpose,
+      scene ? 'scene' : 'chapter',
+      scene?.id ?? chapter.id,
+      chapter.id,
+      scene?.id,
+      payload,
+      refs,
+      dto,
+    );
   }
 
   private async findExtractionDirectory(project: ContextProject) {
