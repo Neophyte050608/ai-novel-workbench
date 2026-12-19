@@ -23,7 +23,12 @@ export { GENERATION_TASK_TYPES } from './generation';
 export { isDerivedRecordStale, normalizeSceneBeats, validateSceneBeats } from './writing';
 export { WRITING_STYLE_PRESET_KEYS, WRITING_STYLE_PRESETS, DEFAULT_WRITING_CRAFT_CONFIG,
   normalizeWritingCraftConfig, validateWritingCraftConfig } from './writing-craft';
+export { WRITING_REVIEW_CATEGORIES, WRITING_REVIEW_SEVERITIES,
+  WRITING_REVIEW_ITEM_STATUSES, WRITING_REVIEW_EVIDENCE_SOURCE_TYPES } from './writing-review';
 export type { WritingStylePresetKey, WritingStyleExemplar, WritingCraftConfig } from './writing-craft';
+export type { WritingReviewCategory, WritingReviewSeverity, WritingReviewItemStatus,
+  WritingReviewEvidenceSourceType, WritingReviewEvidenceRef, WritingReviewIssue,
+  WritingReviewDraftPayload, WritingReviewDraftMetadata } from './writing-review';
 export type {
   CanonStatus, JsonValue, JsonObject, RecordDates, SourceRecord, SubResourceBase,
   EntityBaseRecord, EntityBase, EntityStateRecord, EntityRuleLinkRecord, EntityInput,
@@ -50,7 +55,8 @@ export type {
   GenerateStoryEntitiesInput, GenerateChapterScenesInput, GenerateScenePlanInput,
   GenerateSceneVersionInput, GenerateSceneRecapInput, GenerateChapterVersionInput,
   GenerateChapterSummaryInput, GenerateVolumesInput, GenerateChapterPlansInput,
-  GenerateChapterPlanInput, VolumeDraftItem, VolumesDraftPayload, ChapterPlanDraftItem,
+  GenerateChapterPlanInput, GenerateWritingReviewInput, UpdateWritingReviewItemStatusInput,
+  VolumeDraftItem, VolumesDraftPayload, ChapterPlanDraftItem,
   ChapterPlansDraftPayload, ChapterPlanDraftPayload, ChapterSceneDraftItem,
   ChapterScenesDraftPayload, ScenePlanDraftPayload, SceneVersionDraftPayload,
   ChapterVersionDraftPayload, ChapterSummaryDraftPayload, SceneSummaryDraftPayload,

@@ -1,5 +1,6 @@
 import type { OptionalText, RecordDates } from './common';
 import type { ChapterVersionAiMode, GenerationInput, SceneRecapScope, SceneVersionAiMode, SourceGenerationInput } from './generation';
+import type { WritingReviewItemStatus } from './writing-review';
 
 export type GeneratedDraftStatus = 'pending' | 'applied' | 'discarded' | 'superseded' | string;
 export type DraftStatus = GeneratedDraftStatus;
@@ -24,6 +25,7 @@ export interface GeneratedDraft<TDate = string> extends RecordDates<TDate> {
   supersededAt?: TDate | null;
   deletedAt?: TDate | null;
   generationMetadata?: unknown;
+  isStale?: boolean;
 }
 export interface AiDraftListQuery { targetType?: string; targetId?: string; status?: GeneratedDraftStatus }
 export type CreateAiDraftInput = Pick<GeneratedDraft, 'targetType' | 'targetId' | 'draftType' | 'payload' | 'textPreview' | 'sourceTaskId' | 'feedback' | 'previousDraftId'>;
@@ -86,6 +88,13 @@ export interface GenerateChapterSummaryInput extends SourceGenerationInput { cha
 export interface GenerateVolumesInput extends SourceGenerationInput { count?: number }
 export interface GenerateChapterPlansInput extends GenerateVolumesInput { volumeId?: string | null }
 export interface GenerateChapterPlanInput extends SourceGenerationInput { planId: string }
+export interface GenerateWritingReviewInput extends GenerationInput {
+  chapterId: string;
+  sceneId?: string;
+  excludedMemoryIds?: string[];
+  targetWordCount?: number;
+}
+export interface UpdateWritingReviewItemStatusInput { status: WritingReviewItemStatus }
 
 export type VolumeDraftItem = OptionalText<'goal' | 'summary'> & { title: string };
 export interface VolumesDraftPayload { volumes: VolumeDraftItem[] }

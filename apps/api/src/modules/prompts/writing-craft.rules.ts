@@ -10,3 +10,13 @@ export const ANTI_AI_CLICHE_RULES = Object.freeze([
   '禁止连续堆砌空泛比喻、形容词和程度副词；保留能改变读者判断的具体细节。',
   '禁止用“殊不知”“命运的齿轮开始转动”等旁白预告未来，保持当前视角与信息边界。',
 ]);
+
+export const ANTI_AI_CLICHE_PHRASES = Object.freeze([
+  '眼中闪过一丝不易察觉的',
+  '空气仿佛凝固',
+  '深吸一口气',
+  '嘴角勾起一抹弧度',
+  '心中涌起一股莫名的',
+  '殊不知',
+  '命运的齿轮开始转动',
+] as const);
