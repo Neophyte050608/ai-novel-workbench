@@ -16,6 +16,7 @@ export const GENERATION_TASK_TYPES = [
   'rewriteChapter',
   'summarizeChapter',
   'extractFacts',
+  'reviewWriting',
 ] as const;
 export type GenerationTaskType = (typeof GENERATION_TASK_TYPES)[number];
 export type SceneRecapScope = 'both' | 'summary' | 'handoff';

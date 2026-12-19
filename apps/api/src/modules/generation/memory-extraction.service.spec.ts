@@ -180,9 +180,9 @@ function fixture(text = raw) {
     setHook(value: () => Promise<void>) { hook = value; } };
 }
 
-test('MEM4.2 activates exactly fourteen tasks and chapter memory output with previous provenance', () => {
-  assert.equal(GENERATION_TASK_TYPES.length, 14);
-  assert.equal(standardGenerationTaskTypes.length, 14);
+test('MEM4.2 activates chapter memory output in the active task registry with previous provenance', () => {
+  assert.equal(GENERATION_TASK_TYPES.length, 15);
+  assert.equal(standardGenerationTaskTypes.length, 15);
   assert.deepEqual([...standardGenerationTaskTypes].sort(), [...GENERATION_TASK_TYPES].sort());
   assert.deepEqual(GENERATION_OUTPUT_RULES.extractFacts, {
     targetType: 'memory_proposal', targetId: GENERATION_OUTPUT_RULES.generateChapter.targetId,

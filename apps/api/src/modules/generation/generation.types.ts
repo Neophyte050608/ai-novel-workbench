@@ -93,6 +93,7 @@ export const GENERATION_OUTPUT_RULES: Record<GenerationTaskType, DraftOutputRule
   rewriteChapter: { targetType: 'chapter_version', targetId: chapterTarget, draftType: 'rewriteChapter', previous: true },
   summarizeChapter: { targetType: 'chapter_summary', targetId: chapterTarget, draftType: 'summarizeChapter', previous: true },
   extractFacts: { targetType: 'memory_proposal', targetId: chapterTarget, draftType: 'extractFacts', previous: true },
+  reviewWriting: { targetType: 'writing_review', targetId: (scope) => scope.sceneId ?? scope.chapterId!, draftType: 'reviewWriting', previous: true },
 };
 
 export function generationDraftRecords(type: GenerationTaskType, scope: GenerationOutputScope, output: GenerationDraftOutput | GenerationDraftOutput[]) {

@@ -14,6 +14,7 @@ import { GenerationService } from './generation.service';
 import { GenerationReferencesService } from '../generation-references/generation-references.service';
 import { storyEntityMessages } from '../prompts/story-entity.prompts';
 import { extractMemoryMessages } from '../prompts/memory.prompts';
+import { writingReviewMessages } from '../prompts/writing-review.prompts';
 
 const schema = readFileSync(resolve(__dirname, '../../../prisma/schema.prisma'), 'utf8');
 test('scene generation stores indexed business references without new Prisma relations', () => {
@@ -34,7 +35,7 @@ test('scene generation stores indexed business references without new Prisma rel
 import { GENERATION_TASK_TYPES, GENERATION_OUTPUT_RULES, generationDraftRecords, type GenerationTaskType } from './generation.types';
 import { GENERATION_TASK_TYPES as SHARED_TASK_TYPES } from '@ai-novel/shared-types';
 
-test('active registry exhausts fourteen task targets, metadata and return shapes', () => {
+test('active registry exhausts fifteen task targets, metadata and return shapes', () => {
   assert.equal(GENERATION_TASK_TYPES, SHARED_TASK_TYPES);
   const scope = { projectId: 'p', taskId: 't', volumeId: 'v', planId: 'plan', chapterId: 'ch', sceneId: 's', sourceDraftId: 'old' };
   const output = { payload: { content: 'text' }, textPreview: 'text', metadata: { preserved: true } };
@@ -53,8 +54,9 @@ test('active registry exhausts fourteen task targets, metadata and return shapes
     ['chapter_version', 'ch', 'rewriteChapter', false],
     ['chapter_summary', 'ch', 'summarizeChapter', false],
     ['memory_proposal', 'ch', 'extractFacts', false],
+    ['writing_review', 's', 'reviewWriting', false],
   ];
-  assert.equal(GENERATION_TASK_TYPES.length, 14);
+  assert.equal(GENERATION_TASK_TYPES.length, 15);
   assert.deepEqual(Object.keys(GENERATION_OUTPUT_RULES), [...GENERATION_TASK_TYPES]);
   for (const [index, type] of GENERATION_TASK_TYPES.entries()) {
     const [targetType, targetId, draftType, array] = expected[index];
@@ -72,6 +74,7 @@ test('active registry exhausts fourteen task targets, metadata and return shapes
   }
   assert.equal(generationDraftRecords('generateProjectProfile', { ...scope, projectId: null }, output)[0].draftType, 'create');
   assert.equal(generationDraftRecords('generateChapterPlans', { ...scope, volumeId: undefined }, output)[0].targetId, 'p');
+  assert.equal(generationDraftRecords('reviewWriting', { ...scope, sceneId: undefined }, output)[0].targetId, 'ch');
   for (const [kind, target] of [['characters', 'story_character'], ['locations', 'story_location'], ['cast', 'story_cast']]) {
     assert.equal(generationDraftRecords('generateStoryEntities', scope, [{ ...output, metadata: { kind, targetId: 'entity' } }])[0].targetType, target);
   }
@@ -96,7 +99,7 @@ test('active registry exhausts fourteen task targets, metadata and return shapes
 });
 
 if (process.env.T07_TEST_DATABASE_URL) {
-  test('PostgreSQL fourteen traced task returns retain source, pending drafts and the complete trace', async (t) => {
+  test('PostgreSQL fifteen traced task returns retain source, pending drafts and the complete trace', async (t) => {
     const prisma = new PrismaClient({ datasources: { db: { url: process.env.T07_TEST_DATABASE_URL } } });
     const client = prisma as unknown as PrismaService;
     const project = await prisma.project.create({ data: { title: 'T07 isolated test' } });
@@ -184,6 +187,7 @@ if (process.env.T07_TEST_DATABASE_URL) {
       generateChapterScenes: 'chapter_scenes', generateScenePlan: 'scene_plan', generateScene: 'scene_version',
       summarizeScene: 'scene_recap', generateChapter: 'chapter_version', polishChapter: 'chapter_version',
       rewriteChapter: 'chapter_version', summarizeChapter: 'chapter_summary', extractFacts: 'extract_memory',
+      reviewWriting: 'review_writing',
     };
     for (const type of GENERATION_TASK_TYPES) {
       await t.test(type, async () => {
@@ -199,7 +203,7 @@ if (process.env.T07_TEST_DATABASE_URL) {
           projectId: project.id, targetType: records[0].targetType, targetId: records[0].targetId,
           draftType: records[0].draftType, payload: { original: true },
         } });
-        const sceneTask = ['generateScenePlan', 'generateScene', 'summarizeScene'].includes(type);
+        const sceneTask = ['generateScenePlan', 'generateScene', 'summarizeScene', 'reviewWriting'].includes(type);
         const chapterTask = sceneTask || ['generateChapterScenes', 'generateChapter', 'polishChapter', 'rewriteChapter', 'summarizeChapter', 'extractFacts'].includes(type);
         const payload: Prisma.InputJsonObject = { request: { volumeId: volume.id, planId: plan.id } };
         const input: TracedExecution = {
@@ -213,7 +217,8 @@ if (process.env.T07_TEST_DATABASE_URL) {
           },
           messages: type === 'generateStoryEntities' ? storyEntityMessages(payload)
             : type === 'extractFacts' ? extractMemoryMessages(payload)
-              : [{ role: 'system', content: 'T07 isolated system' }, { role: 'user', content: 'T07 isolated user' }],
+              : type === 'reviewWriting' ? writingReviewMessages(payload)
+                : [{ role: 'system', content: 'T07 isolated system' }, { role: 'user', content: 'T07 isolated user' }],
           temperature: 0.7, maxTokens: 100, parse: () => outputs,
         };
         const result = await execution.execute(input);

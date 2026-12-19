@@ -3,25 +3,29 @@ import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const require = createRequire(import.meta.url);
+const toPath = (url) => fileURLToPath(url).replace(/\\/g, '/');
 function compileFixture(file, fixture, frozen = new Map()) {
+  const normalizedFile = file.replace(/^\/([A-Za-z]:\/)/, '$1');
+  const normalizedFrozen = new Map([...frozen.entries()].map(([k, v]) => [k.replace(/^\/([A-Za-z]:\/)/, '$1'), v]));
   const options = {
     strict: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
   };
   const host = ts.createCompilerHost(options);
   const fileExists = host.fileExists.bind(host);
-  host.fileExists = (name) => frozen.has(name) || fileExists(name);
+  host.fileExists = (name) => normalizedFrozen.has(name) || fileExists(name);
   const readFile = host.readFile.bind(host);
-  host.readFile = (name) => frozen.get(name) ?? readFile(name);
+  host.readFile = (name) => normalizedFrozen.get(name) ?? readFile(name);
   const getSourceFile = host.getSourceFile.bind(host);
-  host.getSourceFile = (name, ...args) => name === file
-    ? ts.createSourceFile(file, fixture, options.target, true)
-    : frozen.has(name) ? ts.createSourceFile(name, frozen.get(name), options.target, true)
+  host.getSourceFile = (name, ...args) => name === normalizedFile
+    ? ts.createSourceFile(normalizedFile, fixture, options.target, true)
+    : normalizedFrozen.has(name) ? ts.createSourceFile(name, normalizedFrozen.get(name), options.target, true)
       : getSourceFile(name, ...args);
-  const program = ts.createProgram([file, new URL('../../../apps/web/node_modules/vite/client.d.ts', import.meta.url).pathname], options, host);
+  const program = ts.createProgram([normalizedFile, toPath(new URL('../../../apps/web/node_modules/vite/client.d.ts', import.meta.url))], options, host);
   const diagnostics = ts.getPreEmitDiagnostics(program);
   assert.equal(diagnostics.length, 0, ts.formatDiagnosticsWithColorAndContext(diagnostics, {
     getCurrentDirectory: () => process.cwd(), getCanonicalFileName: (name) => name, getNewLine: () => '\n',
@@ -32,6 +36,7 @@ const expected = [
   'generateChapterPlans', 'generateChapterPlan', 'generateChapterScenes',
   'generateScenePlan', 'generateScene', 'summarizeScene', 'generateChapter',
   'polishChapter', 'rewriteChapter', 'summarizeChapter', 'extractFacts',
+  'reviewWriting',
 ];
 
 const craftKeys = ['none', 'restrained_cold', 'delicate_sketch', 'fast_webnovel', 'dialogue_driven'];
@@ -193,11 +198,11 @@ test('CJS and native Node ESM expose the active registry and existing named expo
   assert.equal(esm.characterRoleOptions[0].value, 'protagonist');
   // Static named-import syntax uses Node's CJS analysis, independent of Vite/tsx.
   const result = spawnSync(process.execPath, ['--input-type=module', '-e',
-    "import { GENERATION_TASK_TYPES, storyFieldIssues, characterRoleOptions } from './dist/index.js'; if (GENERATION_TASK_TYPES.length !== 14 || typeof storyFieldIssues !== 'function' || characterRoleOptions.length !== 4) process.exit(1);",
+    "import { GENERATION_TASK_TYPES, storyFieldIssues, characterRoleOptions } from './dist/index.js'; if (GENERATION_TASK_TYPES.length !== 15 || typeof storyFieldIssues !== 'function' || characterRoleOptions.length !== 4) process.exit(1);",
   ], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const packageImport = spawnSync(process.execPath, ['--input-type=module', '-e',
-    "import { GENERATION_TASK_TYPES, characterRelationshipCategory } from '@ai-novel/shared-types'; if (GENERATION_TASK_TYPES.length !== 14 || characterRelationshipCategory('friend') !== 'friend') process.exit(1);",
+    "import { GENERATION_TASK_TYPES, characterRelationshipCategory } from '@ai-novel/shared-types'; if (GENERATION_TASK_TYPES.length !== 15 || characterRelationshipCategory('friend') !== 'friend') process.exit(1);",
   ], { cwd: new URL('../../../apps/web/', import.meta.url), encoding: 'utf8' });
   assert.equal(packageImport.status, 0, packageImport.stderr);
 });
@@ -206,7 +211,7 @@ test('HTTP/internal dates, null scope, unknown JSON and consumer compatibility c
   const result = spawnSync('pnpm', ['exec', 'tsc', '--noEmit', '--strict',
     '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler',
     '--skipLibCheck', '../../apps/web/node_modules/vite/client.d.ts', 'test/contracts.ts',
-  ], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
+  ], { cwd: new URL('..', import.meta.url), encoding: 'utf8', shell: process.platform === 'win32' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
@@ -236,11 +241,11 @@ test('every existing feature type export stays compatible with the shared transp
       cwd: new URL('../../..', import.meta.url), encoding: 'utf8',
     });
     assert.equal(before.status, 0, before.stderr);
-    const originalPath = new URL(source, root).pathname;
-    const frozenPath = new URL(`frozen-${index}.ts`, import.meta.url).pathname;
+    const originalUrl = new URL(source, root);
+    const frozenPath = toPath(new URL(`frozen-${index}.ts`, import.meta.url));
     const original = before.stdout
-      .replace(/from '(\.[^']+)'/g, (_, value) => `from '${new URL(value, `file://${originalPath}`).pathname}'`)
-      .replace(/import\('@ai-novel\/shared-types'\)/g, `import('${new URL('../src', import.meta.url).pathname}')`);
+      .replace(/from '(\.[^']+)'/g, (_, value) => `from '${toPath(new URL(value, originalUrl))}'`)
+      .replace(/import\('@ai-novel\/shared-types'\)/g, `import('${toPath(new URL('../src', import.meta.url))}')`);
     frozen.set(frozenPath, original);
     fixture += `import type * as Frozen${index} from '${frozenPath}';\n`;
     for (const name of names) {
@@ -295,11 +300,11 @@ test('actual Prisma results assign to internal Date contracts without assertions
   `);
 });
 
-test('historical database tasks stay separate from the 14 active tasks', () => {
+test('historical database tasks stay separate from the 15 active tasks', () => {
   const schema = readFileSync(new URL('../../../apps/api/prisma/schema.prisma', import.meta.url), 'utf8');
   const values = schema.match(/enum GenerationTaskType \{([^}]+)\}/)[1].trim().split(/\s+/);
   assert.equal(values.length, 16);
-  assert.deepEqual(values.filter((value) => !expected.includes(value)), ['continueChapter', 'reviewWriting']);
+  assert.deepEqual(values.filter((value) => !expected.includes(value)), ['continueChapter']);
 });
 
 test('novel memory schema has exactly the two ledger models and four enums without legacy Fact', () => {
@@ -576,5 +581,88 @@ test('story generation requests accept exactly the seven shared kinds', () => {
     // @ts-expect-error Legacy request fields remain constrained.
     const wrongMode: GenerateStoryEntitiesInput = {kind: 'factions', mode: 'unknown'};
     void [kinds, legacy, wrong, wrongMode];
+  `);
+});
+
+test('writing review constants expose frozen CJS and native Node ESM named exports and public types', async () => {
+  const cjs = require('../dist/index.js');
+  const esm = await import('../dist/index.js');
+  const expectedReview = {
+    WRITING_REVIEW_CATEGORIES: ['canon_conflict', 'world_rule', 'pov_leak', 'ooc', 'beat_drift', 'pacing_cliche'],
+    WRITING_REVIEW_SEVERITIES: ['blocker', 'warning', 'suggestion'],
+    WRITING_REVIEW_ITEM_STATUSES: ['open', 'ignored', 'resolved'],
+    WRITING_REVIEW_EVIDENCE_SOURCE_TYPES: [
+      'world_rule', 'memory_record', 'character', 'relationship', 'scene_handoff', 'scene_plan', 'writing_craft',
+    ],
+  };
+  for (const [name, values] of Object.entries(expectedReview)) {
+    assert.deepEqual(cjs[name], values, `${name} CJS`);
+    assert.equal(Object.isFrozen(cjs[name]), true, `${name} frozen`);
+    assert.equal(esm[name], cjs[name], `${name} ESM`);
+  }
+  const source = readFileSync(new URL('../src/writing-review.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /from ['"](?:@prisma\/client|@nestjs\/[^'"]+|react)['"]/);
+  assert.doesNotMatch(source, /export\s+\*|as unknown as|@ts-ignore/);
+
+  const names = Object.keys(expectedReview).join(', ');
+  const code = `
+    import { ${names} } from '@ai-novel/shared-types';
+    if (WRITING_REVIEW_CATEGORIES.length !== 6 || WRITING_REVIEW_SEVERITIES.length !== 3
+      || WRITING_REVIEW_ITEM_STATUSES.length !== 3 || WRITING_REVIEW_EVIDENCE_SOURCE_TYPES.length !== 7) process.exit(1);
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: new URL('../../../apps/web/', import.meta.url), encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+
+  compileFixture(new URL('writing-review-types.ts', import.meta.url).pathname, `
+    import type {
+      GeneratedDraft,
+      GenerateWritingReviewInput,
+      UpdateWritingReviewItemStatusInput,
+      WritingReviewCategory,
+      WritingReviewSeverity,
+      WritingReviewItemStatus,
+      WritingReviewEvidenceSourceType,
+      WritingReviewEvidenceRef,
+      WritingReviewIssue,
+      WritingReviewDraftPayload,
+      WritingReviewDraftMetadata,
+    } from '../src';
+    const category: WritingReviewCategory = 'pov_leak';
+    const severity: WritingReviewSeverity = 'blocker';
+    const status: WritingReviewItemStatus = 'resolved';
+    const sourceType: WritingReviewEvidenceSourceType = 'memory_record';
+    const ref: WritingReviewEvidenceRef = { sourceType, sourceId: 'mem-1', label: '秘密条目' };
+    const issue: WritingReviewIssue = {
+      id: 'det_cliche_1', category, severity, title: '标题', quote: '原句',
+      paragraphIndex: 0, startOffset: 0, endOffset: 2, reason: '原因',
+      evidenceRef: ref, suggestion: '建议', origin: 'deterministic',
+    };
+    const payload: WritingReviewDraftPayload = {
+      targetKind: 'scene', chapterId: 'ch-1', sceneId: 'sc-1', baseVersionId: 'ver-1',
+      summary: '总结', issues: [issue],
+    };
+    const metadata: WritingReviewDraftMetadata = {
+      intent: 'review_writing', schemaVersion: 1, targetKind: 'scene',
+      chapterId: 'ch-1', sceneId: 'sc-1', baseVersionId: 'ver-1',
+      deterministicCount: 1, llmCount: 0, totalCount: 1, itemStatuses: { [issue.id]: status },
+    };
+    const reviewInput: GenerateWritingReviewInput = {
+      chapterId: 'ch-1', sceneId: 'sc-1', excludedMemoryIds: ['mem-1'], targetWordCount: 1500, temperature: 0.25,
+    };
+    const statusInput: UpdateWritingReviewItemStatusInput = { status: 'ignored' };
+    const staleFlag: GeneratedDraft['isStale'] = true;
+    // @ts-expect-error Invalid review category.
+    const badCategory: WritingReviewCategory = 'grammar';
+    // @ts-expect-error Invalid review severity.
+    const badSeverity: WritingReviewSeverity = 'info';
+    // @ts-expect-error Invalid review status.
+    const badStatus: WritingReviewItemStatus = 'closed';
+    // @ts-expect-error Invalid evidence source type.
+    const badSource: WritingReviewEvidenceSourceType = 'chapter';
+    // @ts-expect-error chapterId is required.
+    const badReviewInput: GenerateWritingReviewInput = { sceneId: 'sc-1' };
+    void [payload, metadata, reviewInput, statusInput, staleFlag, badCategory, badSeverity, badStatus, badSource, badReviewInput];
   `);
 });

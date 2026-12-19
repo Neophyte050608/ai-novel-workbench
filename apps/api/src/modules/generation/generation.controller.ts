@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, Param, Post, Query, Sse, ty
 import { distinctUntilChanged, from, map, mergeAll, type Observable } from 'rxjs';
 import { GenerationProgressService } from './generation-progress.service';
 import { MemoryExtractionDto, MemoryExtractionService } from './memory-extraction.service';
+import { GenerateWritingReviewDto, WritingReviewGenerationService } from './writing-review-generation.service';
 import { GenerationService } from './generation.service';
 import { ReviseProjectProfileDto } from '../ai-drafts/dto/revise-project-profile.dto';
 import { ProjectProfileDraftGenerationService } from './project-profile-draft-generation.service';
@@ -41,6 +42,26 @@ export class MemoryExtractionGenerationController {
   @Post('memory-extraction/context')
   preview(@Param('projectId') projectId: string, @Body() dto: MemoryExtractionDto) {
     return this.memory.preview(projectId, dto);
+  }
+}
+
+@Controller('projects/:projectId/ai-drafts/generation')
+export class WritingReviewGenerationController {
+  constructor(private readonly writingReview: WritingReviewGenerationService) {}
+
+  @Post('writing-review')
+  review(@Param('projectId') projectId: string, @Body() dto: GenerateWritingReviewDto) {
+    return this.writingReview.review(projectId, dto);
+  }
+
+  @Post('writing-review/stream')
+  stream(@Param('projectId') projectId: string, @Body() dto: GenerateWritingReviewDto) {
+    return this.writingReview.review(projectId, dto, true);
+  }
+
+  @Post('writing-review/context')
+  preview(@Param('projectId') projectId: string, @Body() dto: GenerateWritingReviewDto) {
+    return this.writingReview.preview(projectId, dto);
   }
 }
 

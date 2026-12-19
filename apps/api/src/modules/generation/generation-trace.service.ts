@@ -47,7 +47,7 @@ export class GenerationTraceService {
         || !chapter || chapter.deletedAt || chapter.status === 'archived') {
         warnings.push({ code: 'target_unavailable', id: task.sceneId });
       }
-    } else if (projectId && ['generateChapterScenes', 'generateChapter', 'polishChapter', 'rewriteChapter', 'summarizeChapter', 'extractFacts'].includes(task.type) && task.chapterId) {
+    } else if (projectId && ['generateChapterScenes', 'generateChapter', 'polishChapter', 'rewriteChapter', 'summarizeChapter', 'extractFacts', 'reviewWriting'].includes(task.type) && task.chapterId) {
       const chapter = await this.references.historyChapter(projectId, task.chapterId);
       if (!chapter || chapter.deletedAt || chapter.status === 'archived') {
         warnings.push({ code: 'target_unavailable', id: task.chapterId });
@@ -98,6 +98,7 @@ export class GenerationTraceService {
           'rewriteChapter',
           'summarizeChapter',
           'extractFacts',
+          'reviewWriting',
         ] satisfies GenerationTaskType[]).includes(task.type as GenerationTaskType) ? task.error : undefined,
       },
       target,
@@ -132,6 +133,22 @@ export class GenerationTraceService {
           if (!chapter || draft.targetType !== 'memory_proposal' || draft.targetId !== task.chapterId || draft.draftType !== 'extractFacts') {
             issues.push({ code: 'target_mismatch', id: draft.id });
           }
+        } else if (task.type === 'reviewWriting') {
+          const chapter = task.chapterId?.trim() ? await this.references.historyChapter(projectId, task.chapterId) : null;
+          const sceneId = task.sceneId;
+          const hasScene = sceneId !== null && sceneId !== undefined;
+          const scene = hasScene && sceneId.trim() ? await this.references.historyScene(projectId, sceneId) : null;
+          const expectedTargetId = sceneId ?? task.chapterId;
+          if (
+            !chapter
+            || (hasScene && (!scene || scene.chapterId !== task.chapterId))
+            || !expectedTargetId
+            || draft.targetType !== 'writing_review'
+            || draft.targetId !== expectedTargetId
+            || draft.draftType !== 'reviewWriting'
+          ) {
+            issues.push({ code: 'target_mismatch', id: draft.id });
+          }
         } else if (task.sceneId && task.sceneId !== draft.targetId) issues.push({ code: 'target_mismatch', id: draft.id });
         if (draft.sourceAttemptId) {
           const attempt = await this.prisma.generationTaskAttempt.findUnique({ where: { id: draft.sourceAttemptId } });
@@ -164,6 +181,22 @@ export class GenerationTraceService {
             if (task.type === 'extractFacts') {
               const chapter = task.chapterId?.trim() ? await this.references.historyChapter(projectId, task.chapterId) : null;
               if (!chapter || source.targetType !== 'memory_proposal' || source.targetId !== task.chapterId || source.draftType !== 'extractFacts') {
+                issues.push({ code: 'target_mismatch', id: task.id, field: 'sourceDraftId' });
+              }
+            } else if (task.type === 'reviewWriting') {
+              const chapter = task.chapterId?.trim() ? await this.references.historyChapter(projectId, task.chapterId) : null;
+              const sceneId = task.sceneId;
+              const hasScene = sceneId !== null && sceneId !== undefined;
+              const scene = hasScene && sceneId.trim() ? await this.references.historyScene(projectId, sceneId) : null;
+              const expectedTargetId = sceneId ?? task.chapterId;
+              if (
+                !chapter
+                || (hasScene && (!scene || scene.chapterId !== task.chapterId))
+                || !expectedTargetId
+                || source.targetType !== 'writing_review'
+                || source.targetId !== expectedTargetId
+                || source.draftType !== 'reviewWriting'
+              ) {
                 issues.push({ code: 'target_mismatch', id: task.id, field: 'sourceDraftId' });
               }
             } else {

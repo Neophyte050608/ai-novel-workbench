@@ -41,6 +41,7 @@ export const standardGenerationTaskTypes = [
   'generateScenePlan',
   'generateScene',
   'extractFacts',
+  'reviewWriting',
 ] as const;
 
 export type CreateSceneTaskInput = {

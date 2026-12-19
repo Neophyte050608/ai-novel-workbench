@@ -115,6 +115,17 @@ export class GenerationReferencesService {
       else await this.chapterTarget(projectId, task.chapterId);
       return;
     }
+    if (task.type === 'reviewWriting') {
+      const expectedTargetId = task.sceneId ?? task.chapterId;
+      if (!projectId || !task.inputFrozenAt || task.status !== (completing ? 'running' : 'succeeded')
+        || !task.chapterId || !expectedTargetId || draft.targetType !== 'writing_review'
+        || draft.targetId !== expectedTargetId || draft.outputIndex !== 0) {
+        throw new BadRequestException('draft target does not match writing review generation task');
+      }
+      if (task.sceneId) await this.target(projectId, task.chapterId, task.sceneId);
+      else await this.chapterTarget(projectId, task.chapterId);
+      return;
+    }
     if (task.type === 'generateProjectProfile') {
       if (!task.inputFrozenAt || task.status !== (completing ? 'running' : 'succeeded')
         || draft.targetType !== 'project_profile' || draft.targetId !== projectId || draft.outputIndex !== 0) {
