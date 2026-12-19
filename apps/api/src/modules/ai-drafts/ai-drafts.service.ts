@@ -7,6 +7,7 @@ import { ApplyAiDraftDto } from './dto/apply-ai-draft.dto';
 import { CreateAiDraftDto } from './dto/create-ai-draft.dto';
 import { RegenerateAiDraftDto } from './dto/regenerate-ai-draft.dto';
 import { UpdateAiDraftDto } from './dto/update-ai-draft.dto';
+import { UpdateWritingReviewItemStatusDto } from './dto/update-writing-review-item-status.dto';
 import { buildProjectProfileProjectUpdatePayload, sanitizeProjectProfilePayload } from './project-profile-payload';
 import { fields, validateWrite, writeSchemas } from '../../common/validation/write-input';
 import { lockChapter, lockChapterOrder, lockChapterPlan, lockDraft, lockProject, lockScene } from '../../infrastructure/prisma/row-lock';
@@ -14,7 +15,14 @@ import { GenerationReferencesService } from '../generation-references/generation
 import { sceneTaskTargets, standardGenerationTaskTypes, type GenerationOutput, type SceneTaskType } from '../generation-references/generation.contracts';
 import { ProjectsService } from '../projects/projects.service';
 import { CreateProjectDto } from '../projects/dto/create-project.dto';
-import { characterRoleOptions, storyEntitySpecByTargetType, storyFieldIssues } from '@ai-novel/shared-types';
+import {
+  characterRoleOptions,
+  isDerivedRecordStale,
+  storyEntitySpecByTargetType,
+  storyFieldIssues,
+  WRITING_REVIEW_ITEM_STATUSES,
+  type WritingReviewItemStatus,
+} from '@ai-novel/shared-types';
 import { CharactersService } from '../characters/characters.service';
 import { LocationsService } from '../locations/locations.service';
 import { RelationshipsService } from '../relationships/relationships.service';
@@ -26,6 +34,12 @@ import type { CreateMemoryEntryDto } from '../novel-memory/dto/create-memory-ent
 type DraftListQuery = { targetType?: string; targetId?: string; status?: string };
 type JsonRecord = Record<string, unknown>;
 type TxClient = Prisma.TransactionClient;
+type DraftWithDerivedFields<T extends { targetType: string }> = T & { isStale?: boolean };
+type ChangePendingDraftOptions = {
+  replayPartialApply?: boolean;
+  requiredTargetType?: string;
+  nonPendingConflict?: boolean;
+};
 
 export type DraftOutputRecordInput = {
   targetType: string;
@@ -79,6 +93,10 @@ function requiredTrimmed(value: unknown, field: string) {
 function jsonObject(value: unknown, field = 'payload'): JsonRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException(`${field} must be an object`);
   return value as JsonRecord;
+}
+
+function jsonObjectSafe(value: unknown): JsonRecord {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonRecord) : {};
 }
 
 function optionalStringFromPayload(payload: JsonRecord, field: string) {
@@ -156,7 +174,7 @@ export class AiDraftsService {
   async listDrafts(projectId: string, query: DraftListQuery = {}) {
     await this.ensureProject(projectId);
     const status = query.status ? this.normalizeStatus(query.status) : undefined;
-    return this.prisma.generatedDraft.findMany({
+    const drafts = await this.prisma.generatedDraft.findMany({
       where: {
         projectId,
         deletedAt: null,
@@ -166,6 +184,7 @@ export class AiDraftsService {
       },
       orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
     });
+    return this.attachWritingReviewDerivedFieldsBatch(projectId, drafts);
   }
 
   async createDraft(projectId: string, dto: CreateAiDraftDto, generationMetadata?: Prisma.InputJsonObject) {
@@ -197,11 +216,16 @@ export class AiDraftsService {
     });
   }
 
-  async getDraft(projectId: string, draftId: string) {
+  private async getDraftRow(projectId: string, draftId: string) {
     await this.ensureProject(projectId);
     const draft = await this.prisma.generatedDraft.findFirst({ where: { id: draftId.trim(), projectId, deletedAt: null } });
     if (!draft || draft.projectId !== projectId || draft.projectId === null) throw new NotFoundException(`GeneratedDraft ${draftId} not found in project ${projectId}`);
     return { ...draft, projectId: draft.projectId };
+  }
+
+  async getDraft(projectId: string, draftId: string) {
+    const draft = await this.getDraftRow(projectId, draftId);
+    return this.attachWritingReviewDerivedFields(projectId, draft);
   }
 
   async getSourceDraftsBatch(projectId: string, ids: string[]) {
@@ -271,6 +295,31 @@ export class AiDraftsService {
     });
   }
 
+  async updateWritingReviewItemStatus(projectId: string, draftId: string, issueId: string, dto: UpdateWritingReviewItemStatusDto) {
+    validateWrite(dto, writeSchemas.writingReviewItemStatus);
+    assertNonEmptyBody(dto);
+    const status = requiredTrimmed(dto.status, 'status');
+    if (!(WRITING_REVIEW_ITEM_STATUSES as readonly string[]).includes(status)) {
+      throw new BadRequestException(`status must be one of: ${WRITING_REVIEW_ITEM_STATUSES.join(', ')}`);
+    }
+    const normalizedIssueId = requiredTrimmed(issueId, 'issueId');
+    return this.changePendingDraft(projectId, draftId, async (client, draft) => {
+      const payload = jsonObjectSafe(draft.payload);
+      const issueIds = this.extractWritingReviewIssueIds(payload);
+      if (!issueIds.includes(normalizedIssueId)) {
+        throw new NotFoundException(`WritingReview issue ${normalizedIssueId} not found in draft ${draft.id}`);
+      }
+      const metadata = jsonObjectSafe(draft.generationMetadata);
+      const itemStatuses = this.normalizeWritingReviewItemStatuses(payload, metadata);
+      itemStatuses[normalizedIssueId] = status as WritingReviewItemStatus;
+      const updated = await client.generatedDraft.update({
+        where: { id: draft.id },
+        data: { generationMetadata: { ...metadata, itemStatuses } as Prisma.InputJsonObject },
+      });
+      return this.attachWritingReviewDerivedFields(projectId, { ...updated, projectId }, client);
+    }, { requiredTargetType: 'writing_review', nonPendingConflict: true });
+  }
+
   async discardDraft(projectId: string, draftId: string) {
     return this.changePendingDraft(projectId, draftId, (client, draft) => client.generatedDraft.update({
       where: { id: draft.id },
@@ -281,6 +330,9 @@ export class AiDraftsService {
   async applyDraft(projectId: string, draftId: string, dto: ApplyAiDraftDto = {}) {
     validateWrite(dto, fields('existingCharacterId', { activate: 'boolean', endpointMap: 'object', selectedIndexes: 'json', allowPinnedOverride: 'boolean' }));
     return this.changePendingDraft(projectId, draftId, async (client, draft) => {
+      if (draft.targetType === 'writing_review') {
+        throw new BadRequestException('Applying targetType writing_review is not supported: 审稿报告仅用于诊断，请基于建议编辑或局部改写正文');
+      }
       // Memory replay returns the stored result even if the original target was later withdrawn.
       if (draft.targetType === 'memory_proposal' && draft.status === 'applied') return draft;
       if (draft.targetType === 'memory_proposal' && !draft.sourceAttemptId) {
@@ -356,11 +408,17 @@ export class AiDraftsService {
     });
   }
 
-  private async changePendingDraft<T>(projectId: string, draftId: string, change: (client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraft']>>) => Promise<T>, replayPartialApply = false): Promise<T> {
+  private async changePendingDraft<T>(
+    projectId: string,
+    draftId: string,
+    change: (client: TxClient, draft: Awaited<ReturnType<AiDraftsService['getDraftRow']>>) => Promise<T>,
+    options: boolean | ChangePendingDraftOptions = false,
+  ): Promise<T> {
+    const resolved: ChangePendingDraftOptions = typeof options === 'boolean' ? { replayPartialApply: options } : options;
     const normalizedId = requiredTrimmed(draftId, 'draftId');
     return this.prisma.$transaction(async (tx) => {
       const scoped = new AiDraftsService(tx as unknown as PrismaService);
-      const first = await scoped.getDraft(projectId, normalizedId);
+      const first = await scoped.getDraftRow(projectId, normalizedId);
       // Memory owners and chapter reorder take chapter-order before project/row locks.
       // Only this target joins that protocol; existing draft targets retain their lock order.
       if (first.targetType === 'memory_proposal') await lockChapterOrder(tx, projectId);
@@ -377,16 +435,124 @@ export class AiDraftsService {
         await lockChapterPlan(tx, projectId, first.targetId);
       }
       await lockDraft(tx, projectId, normalizedId);
-      const draft = await scoped.getDraft(projectId, normalizedId);
+      const draft = await scoped.getDraftRow(projectId, normalizedId);
       if (first.targetType === 'memory_proposal' && (draft.targetType !== first.targetType || draft.targetId !== first.targetId)) {
         throw new ConflictException('memory proposal target changed while acquiring locks');
       }
-      if (draft.status !== 'pending' && !(replayPartialApply && draft.status === 'applied'
+      if (resolved.requiredTargetType && draft.targetType !== resolved.requiredTargetType) {
+        throw new BadRequestException(`GeneratedDraft ${normalizedId} is ${draft.targetType}; only ${resolved.requiredTargetType} drafts support this operation`);
+      }
+      if (draft.status !== 'pending' && !(resolved.replayPartialApply && draft.status === 'applied'
         && ((draft.targetType === 'memory_proposal' && draft.appliedTargetId)
           || (draft.targetType === 'scene_version' && draft.appliedTargetId && jsonObject(draft.payload).partialEdit === true)))) {
-        throw new BadRequestException(`GeneratedDraft ${normalizedId} is ${draft.status}; only pending drafts can be changed`);
+        const message = `GeneratedDraft ${normalizedId} is ${draft.status}; only pending drafts can be changed`;
+        throw resolved.nonPendingConflict ? new ConflictException(message) : new BadRequestException(message);
       }
       return change(tx, draft);
+    });
+  }
+
+  private extractWritingReviewIssueIds(payload: JsonRecord): string[] {
+    if (!Array.isArray(payload.issues)) return [];
+    const ids: string[] = [];
+    for (const raw of payload.issues) {
+      const issue = jsonObjectSafe(raw);
+      const id = optionalStringFromPayload(issue, 'id');
+      if (id && !ids.includes(id)) ids.push(id);
+    }
+    return ids;
+  }
+
+  private normalizeWritingReviewItemStatuses(payload: JsonRecord, metadata: JsonRecord): Record<string, WritingReviewItemStatus> {
+    const existing = jsonObjectSafe(metadata.itemStatuses);
+    const statuses: Record<string, WritingReviewItemStatus> = {};
+    for (const id of this.extractWritingReviewIssueIds(payload)) {
+      const raw = existing[id];
+      statuses[id] = typeof raw === 'string' && (WRITING_REVIEW_ITEM_STATUSES as readonly string[]).includes(raw)
+        ? (raw as WritingReviewItemStatus)
+        : 'open';
+    }
+    return statuses;
+  }
+
+  private resolveWritingReviewTarget(draft: { targetId?: string | null; payload: unknown; generationMetadata?: unknown }) {
+    const metadata = jsonObjectSafe(draft.generationMetadata);
+    const payload = jsonObjectSafe(draft.payload);
+    const baseVersionId = optionalStringFromPayload(metadata, 'baseVersionId')
+      ?? optionalStringFromPayload(payload, 'baseVersionId')
+      ?? null;
+    const rawKind = optionalStringFromPayload(metadata, 'targetKind')
+      ?? optionalStringFromPayload(payload, 'targetKind')
+      ?? null;
+    const rawSceneId = optionalStringFromPayload(metadata, 'sceneId')
+      ?? optionalStringFromPayload(payload, 'sceneId')
+      ?? null;
+    const rawChapterId = optionalStringFromPayload(metadata, 'chapterId')
+      ?? optionalStringFromPayload(payload, 'chapterId')
+      ?? null;
+    const targetKind: 'scene' | 'chapter' | null = rawKind === 'scene' || rawKind === 'chapter'
+      ? rawKind
+      : rawSceneId ? 'scene' : rawChapterId ? 'chapter' : null;
+    const fallbackTargetId = typeof draft.targetId === 'string' && draft.targetId.trim() ? draft.targetId.trim() : null;
+    const sceneId = targetKind === 'scene' ? (rawSceneId ?? fallbackTargetId) : null;
+    const chapterId = targetKind === 'chapter' ? (rawChapterId ?? fallbackTargetId) : rawChapterId;
+    return { metadata, payload, targetKind, sceneId, chapterId, baseVersionId };
+  }
+
+  private async attachWritingReviewDerivedFields<
+    T extends { targetType: string; targetId?: string | null; payload: unknown; generationMetadata?: unknown; updatedAt: Date },
+  >(projectId: string, draft: T, client?: TxClient): Promise<DraftWithDerivedFields<T>> {
+    const [enriched] = await this.attachWritingReviewDerivedFieldsBatch(projectId, [draft], client);
+    return enriched;
+  }
+
+  private async attachWritingReviewDerivedFieldsBatch<
+    T extends { targetType: string; targetId?: string | null; payload: unknown; generationMetadata?: unknown; updatedAt: Date },
+  >(projectId: string, drafts: T[], client?: TxClient): Promise<Array<DraftWithDerivedFields<T>>> {
+    if (!drafts.some((draft) => draft.targetType === 'writing_review')) return drafts;
+
+    const resolvedByIndex = new Map<number, ReturnType<AiDraftsService['resolveWritingReviewTarget']>>();
+    const sceneIds: string[] = [];
+    const chapterIds: string[] = [];
+
+    drafts.forEach((draft, index) => {
+      if (draft.targetType !== 'writing_review') return;
+      const resolved = this.resolveWritingReviewTarget(draft);
+      resolvedByIndex.set(index, resolved);
+      if (resolved.targetKind === 'scene' && resolved.sceneId) sceneIds.push(resolved.sceneId);
+      else if (resolved.targetKind === 'chapter' && resolved.chapterId) chapterIds.push(resolved.chapterId);
+    });
+
+    const scenesReader = client && typeof this.scenesService.withClient === 'function'
+      ? this.scenesService.withClient(client)
+      : this.scenesService;
+    const chaptersReader = client && typeof this.chaptersService.withClient === 'function'
+      ? this.chaptersService.withClient(client)
+      : this.chaptersService;
+
+    const [sceneVersions, chapterVersions] = await Promise.all([
+      sceneIds.length ? scenesReader.findCurrentVersionIdsForDrafts(projectId, sceneIds) : Promise.resolve(new Map<string, string | null>()),
+      chapterIds.length ? chaptersReader.findCurrentVersionIdsForDrafts(projectId, chapterIds) : Promise.resolve(new Map<string, string | null>()),
+    ]);
+
+    return drafts.map((draft, index) => {
+      const resolved = resolvedByIndex.get(index);
+      if (!resolved) return draft;
+      let isStale = true;
+      if (resolved.targetKind === 'scene' && resolved.sceneId && sceneVersions.has(resolved.sceneId)) {
+        const currentVersionId = sceneVersions.get(resolved.sceneId) ?? null;
+        isStale = currentVersionId
+          ? isDerivedRecordStale({ versionId: resolved.baseVersionId, updatedAt: draft.updatedAt }, { id: currentVersionId })
+          : Boolean(resolved.baseVersionId);
+      } else if (resolved.targetKind === 'chapter' && resolved.chapterId && chapterVersions.has(resolved.chapterId)) {
+        const currentVersionId = chapterVersions.get(resolved.chapterId) ?? null;
+        isStale = currentVersionId
+          ? isDerivedRecordStale({ versionId: resolved.baseVersionId, updatedAt: draft.updatedAt }, { id: currentVersionId })
+          : Boolean(resolved.baseVersionId);
+      }
+      const itemStatuses = this.normalizeWritingReviewItemStatuses(resolved.payload, resolved.metadata);
+      const generationMetadata = { ...resolved.metadata, itemStatuses };
+      return { ...draft, generationMetadata, isStale };
     });
   }
 

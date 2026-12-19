@@ -4,6 +4,7 @@ import { ApplyAiDraftDto } from './dto/apply-ai-draft.dto';
 import { CreateAiDraftDto } from './dto/create-ai-draft.dto';
 import { RegenerateAiDraftDto } from './dto/regenerate-ai-draft.dto';
 import { UpdateAiDraftDto } from './dto/update-ai-draft.dto';
+import { UpdateWritingReviewItemStatusDto } from './dto/update-writing-review-item-status.dto';
 import { CreateProjectDto } from '../projects/dto/create-project.dto';
 
 @Controller('ai-drafts/project-profile')
@@ -38,6 +39,16 @@ export class AiDraftsController {
   @Patch(':draftId')
   updateDraft(@Param('projectId') projectId: string, @Param('draftId') draftId: string, @Body() dto: UpdateAiDraftDto) {
     return this.drafts.updateDraft(projectId, draftId, dto);
+  }
+
+  @Patch(':draftId/review-items/:issueId')
+  updateWritingReviewItemStatus(
+    @Param('projectId') projectId: string,
+    @Param('draftId') draftId: string,
+    @Param('issueId') issueId: string,
+    @Body() dto: UpdateWritingReviewItemStatusDto,
+  ) {
+    return this.drafts.updateWritingReviewItemStatus(projectId, draftId, issueId, dto);
   }
 
   @Post(':draftId/discard')

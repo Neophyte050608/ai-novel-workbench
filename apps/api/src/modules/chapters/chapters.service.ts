@@ -340,6 +340,16 @@ export class ChaptersService {
     return new Map(rows.map(({ chapterId, id, createdAt }) => [chapterId, { id, createdAt }]));
   }
 
+  async findCurrentVersionIdsForDrafts(projectId: string, chapterIds: string[]) {
+    const ids = [...new Set(chapterIds.map((id) => id.trim()).filter(Boolean))];
+    if (!ids.length) return new Map<string, string | null>();
+    const rows = await this.prisma.chapter.findMany({
+      where: { projectId, id: { in: ids }, deletedAt: null, status: { not: ChapterStatus.archived } },
+      select: { id: true, currentVersionId: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.currentVersionId ?? null]));
+  }
+
   async listPreviousConfirmedSummaries(projectId: string, current: { orderIndex: number; createdAt: Date; id: string }, take: number) {
     if (take === 0) return [];
     const chapters = await this.prisma.chapter.findMany({

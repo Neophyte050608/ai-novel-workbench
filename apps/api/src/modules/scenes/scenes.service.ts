@@ -96,6 +96,16 @@ export class ScenesService {
     return this.prisma.scene.findFirst({ where: { id: sceneId, projectId } });
   }
 
+  async findCurrentVersionIdsForDrafts(projectId: string, sceneIds: string[]) {
+    const ids = [...new Set(sceneIds.map((id) => id.trim()).filter(Boolean))];
+    if (!ids.length) return new Map<string, string | null>();
+    const rows = await this.prisma.scene.findMany({
+      where: { projectId, id: { in: ids }, deletedAt: null, canonStatus: { not: 'archived' } },
+      select: { id: true, currentVersionId: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.currentVersionId ?? null]));
+  }
+
   getHistoricalResult(projectId: string, type: 'scene_plan' | 'scene_version', id: string) {
     return type === 'scene_plan'
       ? this.prisma.scenePlan.findFirst({ where: { id, projectId } })
