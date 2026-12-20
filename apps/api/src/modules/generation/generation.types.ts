@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { DraftOutputRecordInput } from '../ai-drafts/ai-drafts.service';
-import { storyEntityKinds, storyEntityRegistry, type GenerationTaskType, type StoryEntityKind } from '@ai-novel/shared-types';
+import { storyEntityKinds, storyEntityRegistry, type AiToolMode, type GenerationTaskType, type StoryEntityKind } from '@ai-novel/shared-types';
 
 export { GENERATION_TASK_TYPES } from '@ai-novel/shared-types';
 export type { GenerationTaskType, GenerationSseEvent, StoryEntityKind } from '@ai-novel/shared-types';
@@ -14,6 +14,7 @@ export class BaseGenerationInputDto {
   model?: string;
   temperature?: number;
   requestKey?: string;
+  toolMode?: AiToolMode;
 }
 
 /** Shared only by planning and non-recap writing inputs; validation stays task-specific. */

@@ -5,12 +5,19 @@ import {
   codeFromStatus,
   extractTimeoutMs,
   LlmModelInfo,
+  mapToolsNotSupportedError,
   normalizeRequestError,
   readSseEvents,
   requestJson,
   requestRaw,
   toProviderError,
 } from './http-transport';
+import {
+  buildOpenAiToolFields,
+  extractOpenAiToolCalls,
+  OpenAiStreamToolCallAccumulator,
+  serializeOpenAiMessages,
+} from './openai-tools';
 import {
   GenerateTextInput,
   GenerateTextResult,
@@ -28,36 +35,47 @@ export class MagpieAdapter implements LlmProviderAdapter {
   readonly type = LLMProviderType.magpie;
 
   async generateText(input: GenerateTextInput): Promise<GenerateTextResult> {
-    const response = await requestJson({
-      baseUrl: input.provider.baseUrl,
-      path: '/chat/completions',
-      providerLabel: PROVIDER_LABEL,
-      headers: this.authHeaders(input.provider.gatewayKey),
-      body: {
-        model: input.provider.model,
-        messages: input.messages,
-        temperature: input.temperature,
-        max_tokens: input.maxTokens,
-        stream: false,
-      },
-      signal: input.abortSignal,
-      timeoutMs: extractTimeoutMs(input.provider.config),
-    });
+    const toolsRequested = Boolean(input.tools && input.tools.length > 0);
+    let response: unknown;
+    try {
+      response = await requestJson({
+        baseUrl: input.provider.baseUrl,
+        path: '/chat/completions',
+        providerLabel: PROVIDER_LABEL,
+        headers: this.authHeaders(input.provider.gatewayKey),
+        body: {
+          model: input.provider.model,
+          messages: serializeOpenAiMessages(input.messages),
+          temperature: input.temperature,
+          max_tokens: input.maxTokens,
+          ...buildOpenAiToolFields(input.tools, input.toolChoice),
+          stream: false,
+        },
+        signal: input.abortSignal,
+        timeoutMs: extractTimeoutMs(input.provider.config),
+      });
+    } catch (error) {
+      throw mapToolsNotSupportedError(error, toolsRequested);
+    }
 
     const text = this.extractText(response);
+    const toolCalls = extractOpenAiToolCalls(response);
     return {
       text,
       finishReason: this.extractFinishReason(response),
       tokenUsage: this.extractTokenUsage(response),
+      ...(toolCalls ? { toolCalls } : {}),
       raw: response,
     };
   }
 
   async *streamText(input: StreamTextInput): AsyncIterable<LlmStreamEvent> {
+    const toolsRequested = Boolean(input.tools && input.tools.length > 0);
     try {
       yield* this.readStream(input);
     } catch (error) {
-      yield { type: 'error', error: toProviderError(normalizeRequestError(error, input.abortSignal, PROVIDER_LABEL), PROVIDER_LABEL) };
+      const normalized = mapToolsNotSupportedError(normalizeRequestError(error, input.abortSignal, PROVIDER_LABEL), toolsRequested);
+      yield { type: 'error', error: toProviderError(normalized, PROVIDER_LABEL) };
     }
   }
 
@@ -76,9 +94,10 @@ export class MagpieAdapter implements LlmProviderAdapter {
         method: 'POST',
         body: JSON.stringify({
           model: input.provider.model,
-          messages: input.messages,
+          messages: serializeOpenAiMessages(input.messages),
           temperature: input.temperature,
           max_tokens: input.maxTokens,
+          ...buildOpenAiToolFields(input.tools, input.toolChoice),
           stream: true,
         }),
       },
@@ -87,9 +106,13 @@ export class MagpieAdapter implements LlmProviderAdapter {
     });
 
     let finishReason: string | undefined;
+    const toolAccumulator = new OpenAiStreamToolCallAccumulator();
 
     for await (const sse of readSseEvents(response, { signal: input.abortSignal, providerLabel: PROVIDER_LABEL })) {
       if (sse.data === '[DONE]') {
+        for (const call of toolAccumulator.flush()) {
+          yield { type: 'tool_call', call };
+        }
         yield { type: 'done', finishReason: finishReason ?? 'stop' };
         return;
       }
@@ -107,14 +130,15 @@ export class MagpieAdapter implements LlmProviderAdapter {
             : typeof json.error?.statusCode === 'number'
               ? json.error.statusCode
               : undefined;
+          const mapped = mapToolsNotSupportedError({
+            code: statusCode ? codeFromStatus(statusCode) : 'PROVIDER_ERROR',
+            message,
+            retryable: statusCode ? statusCode === 429 || statusCode >= 500 : true,
+            ...(statusCode ? { statusCode } : {}),
+          }, Boolean(input.tools && input.tools.length > 0));
           yield {
             type: 'error',
-            error: {
-              code: statusCode ? codeFromStatus(statusCode) : 'PROVIDER_ERROR',
-              message,
-              retryable: statusCode ? statusCode === 429 || statusCode >= 500 : true,
-              ...(statusCode ? { statusCode } : {}),
-            },
+            error: toProviderError(mapped, PROVIDER_LABEL),
           };
           return;
         }
@@ -122,6 +146,7 @@ export class MagpieAdapter implements LlmProviderAdapter {
         if (typeof delta === 'string' && delta.length > 0) {
           yield { type: 'delta', text: delta };
         }
+        toolAccumulator.pushDelta(json?.choices?.[0]?.delta?.tool_calls);
         const usage = this.extractTokenUsage(json);
         if (usage) {
           yield { type: 'usage', tokenUsage: usage };
@@ -134,8 +159,12 @@ export class MagpieAdapter implements LlmProviderAdapter {
       }
     }
 
-    if (finishReason) yield { type: 'done', finishReason };
-    else yield { type: 'error', error: { code: 'PROVIDER_ERROR', message: '模型连接中断，输出未完整返回。请重新生成。', retryable: true } };
+    if (finishReason) {
+      for (const call of toolAccumulator.flush()) {
+        yield { type: 'tool_call', call };
+      }
+      yield { type: 'done', finishReason };
+    } else yield { type: 'error', error: { code: 'PROVIDER_ERROR', message: '模型连接中断，输出未完整返回。请重新生成。', retryable: true } };
   }
 
   async testConnection(input: TestConnectionInput): Promise<TestConnectionResult> {

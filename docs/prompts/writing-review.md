@@ -1,6 +1,6 @@
 # 独立连续性审稿官 Prompt
 
-版本：`novel.reviewWriting.v1.0.0`。实现位于 `apps/api/src/modules/prompts/writing-review.prompts.ts`，内置模板 ID 为 `builtin:writing-review:review_writing`，版本 ID 为 `builtin:novel.reviewWriting.v1.0.0`，注册入口为 `PromptsService.getWritingReviewVersion`。
+版本：`novel.reviewWriting.v1.0.1`。实现位于 `apps/api/src/modules/prompts/writing-review.prompts.ts`，内置模板 ID 为 `builtin:writing-review:review_writing`，版本 ID 为 `builtin:novel.reviewWriting.v1.0.1`，注册入口为 `PromptsService.getWritingReviewVersion`。
 
 目标是以独立 Critic 视角对目标场景或章节的非空激活正文执行连续性与设定审查，只输出结构化诊断 JSON，绝不自动重写、改写或续写正文。若未发现真实穿帮、规则违背或明确质量问题，直接输出 `{"summary":"未发现明显连续性或设定问题","issues":[]}`，严禁凑数编造。
 
@@ -64,4 +64,5 @@
 
 ## 变更记录
 
+- `v1.0.1`（2026-12-20，TOOL-5）：在固定 `systemPrompt` 中追加只读/校验工具按需调用指引（对应 `writing.review` Profile），不改变 JSON 诊断契约。
 - `v1.0.0`：首次定义独立连续性审稿官固定 `systemPrompt`、单模板 `{{writingReviewInput}}` 中文审稿简报、6 类审查维度、硬伤红线与严格 JSON 输出契约。

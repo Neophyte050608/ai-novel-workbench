@@ -5,7 +5,7 @@ import { storyEntityMessages } from '../prompts/story-entity.prompts';
 import { TracedGenerationExecutionService, type TracedExecution } from './traced-generation-execution.service';
 import { parseStoryPreparationOutput } from './story-preparation-output';
 import { GenerateStoryEntitiesDto } from './generation.types';
-import { storyPreparationFingerprint, prepareGenerationExecution, runGenerationPipeline, trimGenerationText as trim, validateCommonGenerationInput } from './generation-pipeline.helper';
+import { extractNarrativeAnchor, storyPreparationFingerprint, prepareGenerationExecution, runGenerationPipeline, trimGenerationText as trim, validateCommonGenerationInput } from './generation-pipeline.helper';
 export { GenerateStoryEntitiesDto, type StoryEntityKind } from './generation.types';
 
 @Injectable()
@@ -107,6 +107,10 @@ export class StoryPreparationGenerationService {
       maxTokens: Math.min(12000, Math.max(6000, itemCount * 1600)),
       messages: storyEntityMessages(payload),
       parse: (text) => parseStoryPreparationOutput(text, payload),
+      toolExecution: {
+        profileKey: mode === 'extract' ? 'story_entities.extract' : 'story_entities.build',
+        ...extractNarrativeAnchor(payload),
+      },
     }, 0.8, [
       ...sources.map((source) => ({ id: source.id, updatedAt: source.updatedAt })),
       ...(details.catalogSource ? [{ id: details.catalogSource.id, updatedAt: new Date(details.catalogSource.updatedAt), supersede: false }] : []),

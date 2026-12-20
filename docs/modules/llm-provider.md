@@ -56,8 +56,9 @@ LLM Provider 只承担模型调用适配层。
 2. **OpenAI Compatible（`openai_compatible`）**：默认 `https://api.openai.com/v1`，`Authorization: Bearer <apiKey>` 鉴权，支持 `/chat/completions`（含 `stream_options: { include_usage: true }`，兼容缺省 usage 的网关）与 `/models`；覆盖 OpenAI、DeepSeek、Moonshot、硅基流动、OpenRouter 以及本地 Ollama / vLLM `/v1` 接口。
 3. **Anthropic Native（`anthropic`）**：默认 `https://api.anthropic.com`（自动兼容是否带 `/v1` 后缀），使用 `x-api-key` 与 `anthropic-version: 2023-06-01` 请求头，支持 `/v1/messages`（非流式 + 原生 SSE `message_start` / `content_block_delta` / `message_delta` / `message_stop` / `error`）与 `/v1/models`；多条 `system` 消息按 `\n\n` 合并。
 4. **Google Gemini Native（`gemini`）**：默认 `https://generativelanguage.googleapis.com/v1beta`（自动兼容 `/v1beta` / `/v1` 前缀），**仅通过 `x-goog-api-key` 请求头鉴权，严禁将密钥拼入 URL query**；支持 `:generateContent`、`:streamGenerateContent?alt=sse` 与 `/models`（自动剥离 `models/` 前缀并编码模型名）。
-5. **Mock（`mock`）**：仅限后端自动化测试使用，用户创建接口拒绝 `mock`。
-6. **密钥与预览安全**：支持 `apiKey` / `clearApiKey` 与既有 `gatewayKey` / `clearGatewayKey` 别名互通；响应同时返回 `hasApiKey` 与 `hasGatewayKey`；预览测连/拉模型在修改 `baseUrl` 或 `type` 时禁止复用已保存密钥，防止跨端点泄露。
+5. **Mock（`mock`）**：仅限后端自动化测试使用，用户创建接口拒绝 `mock`；支持脚本化返回单轮/多轮 `toolCalls` 与模拟 `TOOLS_NOT_SUPPORTED`，便于工具循环端到端测试。
+6. **统一 Tool Calling 协议适配与 `maxTokens` 安全钳制（TOOL-1 / TOOL-2）**：`GenerateTextInput` / `StreamTextInput` 支持可选 `tools`、`toolChoice`、`role: 'tool'` 与 `assistant.toolCalls`，全适配器（`magpie`、`openai_compatible`、`anthropic`、`gemini`、`mock`）统一透传并解析流式/非流式工具调用，对上游不支持工具调用的错误映射为 `TOOLS_NOT_SUPPORTED` 供 `AiTools` 自动降级；`LlmProviderService` 解析运行时参数时，若配置了 `config.defaultMaxTokens` 则对请求 `maxTokens` 执行安全上限钳制。
+7. **密钥与预览安全**：支持 `apiKey` / `clearApiKey` 与既有 `gatewayKey` / `clearGatewayKey` 别名互通；响应同时返回 `hasApiKey` 与 `hasGatewayKey`；预览测连/拉模型在修改 `baseUrl` 或 `type` 时禁止复用已保存密钥，防止跨端点泄露。
 
 ### 延后（本阶段不做）
 
@@ -251,6 +252,7 @@ export type ResolvedLLMProvider = {
 export type LlmStreamEvent =
   | { type: 'start'; providerId: string; model: string }
   | { type: 'delta'; text: string }
+  | { type: 'tool_call'; call: LlmToolCall }
   | { type: 'usage'; tokenUsage: TokenUsage }
   | { type: 'done'; finishReason?: string }
   | { type: 'error'; error: LlmProviderError }
@@ -316,6 +318,7 @@ type LlmProviderErrorCode =
   | 'INVALID_BASE_URL'
   | 'AUTH_FAILED'
   | 'MODEL_NOT_FOUND'
+  | 'TOOLS_NOT_SUPPORTED'
   | 'RATE_LIMITED'
   | 'TIMEOUT'
   | 'ABORTED'

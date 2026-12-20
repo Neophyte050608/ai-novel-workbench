@@ -104,12 +104,12 @@ test('structured writing tasks still require JSON', () => {
 
 test('scene plan and scene prose versions advance for beats while chapter prose and other versions stay fixed', () => {
   assert.deepEqual(sceneWritingPromptVersions, {
-    chapter_scenes: 'novel.generateChapterScenes.v1.0.0',
-    scene_plan: 'novel.generateScenePlan.v1.1.0',
-    scene_version: 'novel.generateSceneVersion.v1.2.0',
-    scene_partial_edit: 'novel.partialEditScene.v1.0.0',
+    chapter_scenes: 'novel.generateChapterScenes.v1.0.1',
+    scene_plan: 'novel.generateScenePlan.v1.1.1',
+    scene_version: 'novel.generateSceneVersion.v1.2.1',
+    scene_partial_edit: 'novel.partialEditScene.v1.0.1',
     scene_recap: 'novel.summarizeScene.v1.0.0',
-    chapter_version: 'novel.generateChapterVersion.v1.1.0',
+    chapter_version: 'novel.generateChapterVersion.v1.1.1',
     chapter_summary: 'novel.summarizeChapter.v1.0.0',
   });
   assert.equal(sceneWritingUserTemplates.scene_version, '{{sceneVersionInput}}');

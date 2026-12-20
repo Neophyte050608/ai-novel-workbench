@@ -6,7 +6,7 @@ import { chapterPlanMessages, chapterPlansMessages, volumesMessages } from '../p
 import { TracedGenerationExecutionService, type TracedExecution } from './traced-generation-execution.service';
 import { SourceGenerationInputDto } from './generation.types';
 import {
-  generationFingerprint, prepareGenerationExecution, resolveSourceDraftsBatch,
+  extractNarrativeAnchor, generationFingerprint, prepareGenerationExecution, resolveSourceDraftsBatch,
   runGenerationPipeline, trimGenerationText as trim, validateCommonGenerationInput,
 } from './generation-pipeline.helper';
 import { parseChapterPlanOutput, parseChapterPlansOutput, parseVolumesOutput } from './planning-output';
@@ -135,6 +135,10 @@ export class PlanningGenerationService {
       taskType: spec.taskType, intent: spec.intent, volumeId, planId,
       maxTokens: tokenLimits[task], messages: spec.messages(payload),
       parse: (text) => spec.parse(text, payload),
+      toolExecution: {
+        profileKey: 'planning.structure',
+        ...extractNarrativeAnchor(context.payload),
+      },
     }, spec.temperature, sources.map((source) => ({ id: source.id, updatedAt: source.updatedAt, supersede: true })));
   }
 }

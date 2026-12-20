@@ -6,18 +6,23 @@ import {
   extractConfigNumber,
   extractTimeoutMs,
   LlmModelInfo,
+  mapToolsNotSupportedError,
   normalizeRequestError,
   readSseEvents,
   requestJson,
   requestRaw,
   toProviderError,
 } from './http-transport';
+import { safeParseToolArgumentsObject } from './openai-tools';
 import {
   GenerateTextInput,
   GenerateTextResult,
   LlmMessage,
   LlmProviderError,
   LlmStreamEvent,
+  LlmToolCall,
+  LlmToolChoice,
+  LlmToolDefinition,
   StreamTextInput,
   TestConnectionInput,
   TestConnectionResult,
@@ -36,32 +41,45 @@ export class GeminiAdapter implements LlmProviderAdapter {
     const baseUrl = input.provider.baseUrl?.trim() || DEFAULT_GEMINI_BASE_URL;
     const modelId = this.normalizeModelPathSegment(input.provider.model);
     const payload = this.buildPayload(input);
+    const toolsRequested = Boolean(input.tools && input.tools.length > 0);
 
-    const response = await requestJson({
-      baseUrl,
-      path: `${this.resolvePrefix(baseUrl)}/models/${modelId}:generateContent`,
-      providerLabel: PROVIDER_LABEL,
-      headers: this.authHeaders(apiKey),
-      body: payload,
-      signal: input.abortSignal,
-      timeoutMs: extractTimeoutMs(input.provider.config),
-    });
+    let response: unknown;
+    try {
+      response = await requestJson({
+        baseUrl,
+        path: `${this.resolvePrefix(baseUrl)}/models/${modelId}:generateContent`,
+        providerLabel: PROVIDER_LABEL,
+        headers: this.authHeaders(apiKey),
+        body: payload,
+        signal: input.abortSignal,
+        timeoutMs: extractTimeoutMs(input.provider.config),
+      });
+    } catch (error) {
+      throw mapToolsNotSupportedError(error, toolsRequested);
+    }
 
+    const toolCalls = this.extractToolCalls(response);
     return {
       text: this.extractText(response),
       finishReason: this.extractFinishReason(response),
       tokenUsage: this.extractTokenUsage(response),
+      ...(toolCalls ? { toolCalls } : {}),
       raw: response,
     };
   }
 
   async *streamText(input: StreamTextInput): AsyncIterable<LlmStreamEvent> {
+    const toolsRequested = Boolean(input.tools && input.tools.length > 0);
     try {
       yield* this.readStream(input);
     } catch (error) {
+      const normalized = mapToolsNotSupportedError(
+        normalizeRequestError(error, input.abortSignal, PROVIDER_LABEL),
+        toolsRequested,
+      );
       yield {
         type: 'error',
-        error: toProviderError(normalizeRequestError(error, input.abortSignal, PROVIDER_LABEL), PROVIDER_LABEL),
+        error: toProviderError(normalized, PROVIDER_LABEL),
       };
     }
   }
@@ -73,6 +91,7 @@ export class GeminiAdapter implements LlmProviderAdapter {
     const baseUrl = input.provider.baseUrl?.trim() || DEFAULT_GEMINI_BASE_URL;
     const modelId = this.normalizeModelPathSegment(input.provider.model);
     const payload = this.buildPayload(input);
+    const toolsRequested = Boolean(input.tools && input.tools.length > 0);
 
     const response = await requestRaw({
       baseUrl,
@@ -92,6 +111,7 @@ export class GeminiAdapter implements LlmProviderAdapter {
 
     let finishReason: string | undefined;
     let latestUsage: TokenUsage | undefined;
+    let toolCallCounter = 0;
 
     for await (const sse of readSseEvents(response, { signal: input.abortSignal, providerLabel: PROVIDER_LABEL })) {
       let json: Record<string, unknown>;
@@ -113,14 +133,15 @@ export class GeminiAdapter implements LlmProviderAdapter {
             ? errorObj.message.trim()
             : 'Gemini stream returned an error';
         const statusCode = typeof errorObj?.code === 'number' ? errorObj.code : undefined;
+        const mapped = mapToolsNotSupportedError({
+          code: statusCode ? codeFromStatus(statusCode) : 'PROVIDER_ERROR',
+          message,
+          retryable: statusCode ? statusCode === 429 || statusCode >= 500 : true,
+          ...(statusCode ? { statusCode } : {}),
+        }, toolsRequested);
         yield {
           type: 'error',
-          error: {
-            code: statusCode ? codeFromStatus(statusCode) : 'PROVIDER_ERROR',
-            message,
-            retryable: statusCode ? statusCode === 429 || statusCode >= 500 : true,
-            ...(statusCode ? { statusCode } : {}),
-          },
+          error: toProviderError(mapped, PROVIDER_LABEL),
         };
         return;
       }
@@ -128,6 +149,14 @@ export class GeminiAdapter implements LlmProviderAdapter {
       const text = this.extractText(json);
       if (text.length > 0) {
         yield { type: 'delta', text };
+      }
+
+      const toolCalls = this.extractToolCalls(json, toolCallCounter);
+      if (toolCalls) {
+        toolCallCounter += toolCalls.length;
+        for (const call of toolCalls) {
+          yield { type: 'tool_call', call };
+        }
       }
 
       const usage = this.extractTokenUsage(json);
@@ -251,6 +280,7 @@ export class GeminiAdapter implements LlmProviderAdapter {
     const { systemInstruction, contents } = this.convertMessages(input.messages);
     const temperature = input.temperature ?? extractConfigNumber(input.provider.config, 'defaultTemperature');
     const maxOutputTokens = input.maxTokens ?? extractConfigNumber(input.provider.config, 'defaultMaxTokens');
+    const toolFields = this.buildToolFields(input.tools, input.toolChoice);
 
     const generationConfig: Record<string, number> = {};
     if (temperature !== undefined) generationConfig.temperature = temperature;
@@ -259,28 +289,112 @@ export class GeminiAdapter implements LlmProviderAdapter {
     return {
       ...(systemInstruction ? { systemInstruction } : {}),
       contents,
+      ...toolFields,
       ...(Object.keys(generationConfig).length > 0 ? { generationConfig } : {}),
     };
   }
 
+  private buildToolFields(
+    tools?: LlmToolDefinition[],
+    toolChoice?: LlmToolChoice,
+  ): Record<string, unknown> {
+    if (!tools || tools.length === 0) {
+      return {};
+    }
+    const functionDeclarations = tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      parameters: this.sanitizeSchemaForGemini(tool.parameters),
+    }));
+    const result: Record<string, unknown> = {
+      tools: [{ functionDeclarations }],
+    };
+    if (toolChoice) {
+      if (toolChoice === 'auto') {
+        result.toolConfig = { functionCallingConfig: { mode: 'AUTO' } };
+      } else if (toolChoice === 'none') {
+        result.toolConfig = { functionCallingConfig: { mode: 'NONE' } };
+      } else {
+        result.toolConfig = {
+          functionCallingConfig: {
+            mode: 'ANY',
+            allowedFunctionNames: [toolChoice.name],
+          },
+        };
+      }
+    }
+    return result;
+  }
+
+  private sanitizeSchemaForGemini(value: unknown): unknown {
+    if (Array.isArray(value)) {
+      return value.map((item) => this.sanitizeSchemaForGemini(item));
+    }
+    if (!value || typeof value !== 'object') {
+      return value;
+    }
+    const result: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      if (key === 'additionalProperties' || key === '$schema') {
+        continue;
+      }
+      result[key] = this.sanitizeSchemaForGemini(nested);
+    }
+    return result;
+  }
+
   private convertMessages(inputMessages: LlmMessage[]): {
     systemInstruction?: { parts: Array<{ text: string }> };
-    contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }>;
+    contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }>;
   } {
     const systemParts: string[] = [];
-    const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+    const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [];
 
     for (const message of inputMessages) {
       if (message.role === 'system') {
         if (message.content.length > 0) {
           systemParts.push(message.content);
         }
-      } else {
-        contents.push({
-          role: message.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: message.content }],
-        });
+        continue;
       }
+
+      if (message.role === 'assistant' && message.toolCalls && message.toolCalls.length > 0) {
+        const parts: Array<Record<string, unknown>> = [];
+        if (message.content.length > 0) {
+          parts.push({ text: message.content });
+        }
+        for (const call of message.toolCalls) {
+          parts.push({
+            functionCall: {
+              name: call.name,
+              args: safeParseToolArgumentsObject(call.argumentsJson),
+            },
+          });
+        }
+        contents.push({ role: 'model', parts });
+        continue;
+      }
+
+      if (message.role === 'tool') {
+        const responsePart: Record<string, unknown> = {
+          functionResponse: {
+            name: message.toolName || 'tool',
+            response: { content: message.content },
+          },
+        };
+        const previous = contents[contents.length - 1];
+        if (previous && previous.role === 'user' && previous.parts.every((part) => 'functionResponse' in part)) {
+          previous.parts.push(responsePart);
+        } else {
+          contents.push({ role: 'user', parts: [responsePart] });
+        }
+        continue;
+      }
+
+      contents.push({
+        role: message.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: message.content }],
+      });
     }
 
     if (contents.length === 0) {
@@ -291,6 +405,33 @@ export class GeminiAdapter implements LlmProviderAdapter {
       systemInstruction: systemParts.length > 0 ? { parts: [{ text: systemParts.join('\n\n') }] } : undefined,
       contents,
     };
+  }
+
+  private extractToolCalls(response: unknown, startIndex = 0): LlmToolCall[] | undefined {
+    if (!response || typeof response !== 'object') return undefined;
+    const candidates = (response as { candidates?: Array<{ content?: { parts?: unknown } }> }).candidates;
+    const parts = candidates?.[0]?.content?.parts;
+    if (!Array.isArray(parts)) return undefined;
+
+    const calls: LlmToolCall[] = [];
+    parts.forEach((part) => {
+      if (!part || typeof part !== 'object') return;
+      const functionCall = (part as { functionCall?: { id?: unknown; name?: unknown; args?: unknown } }).functionCall;
+      if (!functionCall || typeof functionCall !== 'object') return;
+      const name = typeof functionCall.name === 'string' ? functionCall.name.trim() : '';
+      if (!name) return;
+      const id = typeof functionCall.id === 'string' && functionCall.id.trim().length > 0
+        ? functionCall.id.trim()
+        : `gemini_call_${startIndex + calls.length}`;
+      const argumentsJson = functionCall.args && typeof functionCall.args === 'object'
+        ? JSON.stringify(functionCall.args)
+        : typeof functionCall.args === 'string'
+          ? functionCall.args
+          : '{}';
+      calls.push({ id, name, argumentsJson });
+    });
+
+    return calls.length > 0 ? calls : undefined;
   }
 
   private extractText(response: unknown): string {

@@ -1,6 +1,6 @@
 # 故事准备 Prompt
 
-当前版本为 `novel.generateStoryEntities.v2.3.0`，源码位于 `apps/api/src/modules/prompts/story-entity.prompts.ts`。
+当前版本为 `novel.generateStoryEntities.v2.3.1`，源码位于 `apps/api/src/modules/prompts/story-entity.prompts.ts`。
 
 业务动作包含故事角色识别、根据目录建档、新增资料、补全缺失字段、整理旧关系分类及从创作材料提取。人物定位、关系类型和完整字段由 `packages/shared-types/src/story-preparation.ts` 统一定义。核心字段有内容，条件字段缺少依据时以 `fieldStatus` 记录待定或不适用原因。完整建档保持目录姓名、别名和定位，材料提取保留逐字证据。
 
@@ -52,11 +52,12 @@ AI 内容先发布为 pending GeneratedDraft，保留 `sourceTaskId / sourceAtte
 
 ## Prompt 持久化身份
 
-所有类别的 `PromptVersion.version` 都是 `novel.generateStoryEntities.v2.3.0`。人物、地点继续共用 `builtin:story-entity:generate` 模板和 `builtin:novel.generateStoryEntities.v2.3.0` 版本 ID。每个新类别使用 `builtin:story-entity:generate:<kind>` 模板和 `builtin:novel.generateStoryEntities.v2.3.0:<kind>` 版本 ID，防止不同固定 system 复用同一不可变版本。
+所有类别的 `PromptVersion.version` 都是 `novel.generateStoryEntities.v2.3.1`。人物、地点继续共用 `builtin:story-entity:generate` 模板和 `builtin:novel.generateStoryEntities.v2.3.1` 版本 ID。每个新类别使用 `builtin:story-entity:generate:<kind>` 模板和 `builtin:novel.generateStoryEntities.v2.3.1:<kind>` 版本 ID，防止不同固定 system 复用同一不可变版本。
 
 PromptsService 通过与 `storyEntityMessages({request:{kind}})` 固定 system 全文严格相等识别类别。未知或修改后的 system 直接失败，不能动态创建版本或修改已有内容；同类别固定版本内容被篡改仍触发原不可变校验。每次真实渲染分别保存 PromptRender，其他生成任务的默认版本身份保持原行为。
 
 ## 版本变更记录
 
+- v2.3.1（2026-12-20，TOOL-5）：人物/地点与五类世界资产固定 system 均追加简短只读工具核查指引（对应 `story_entities.build` / `story_entities.extract` Profile），不改变输入/输出 JSON 契约。
 - v2.3.0（2026-12-13）：新增五类单类别 Prompt 与独立模板/版本身份；扩展严格输出解析、补全范围与逐字抽取证据合同；保留人物地点消息字节和原业务模式。
 - v2.2.0：人物地点支持作者反馈、身份保护、关系证据与材料抽取。

@@ -16,6 +16,11 @@ export { WRITING_REVIEW_CATEGORIES, WRITING_REVIEW_SEVERITIES,
 export { MANUSCRIPT_CONTENT_SOURCES, MANUSCRIPT_READINESS_SEVERITIES,
   MANUSCRIPT_READINESS_ISSUE_TYPES } from './manuscript';
 export { SEARCH_SCOPES, SEARCH_HIT_TYPES } from './search';
+export { AI_TOOL_NAMES, AI_TOOL_MODES, AI_TOOL_KINDS, AI_TOOL_ACTIVITY_PHASES } from './ai-tools';
+export type {
+  AiToolName, AiToolMode, AiToolKind, AiToolActivityPhase,
+  AiToolSourceRef, AiToolError, AiToolCallTraceItem, AiToolActivityEvent,
+} from './ai-tools';
 export type { WritingStylePresetKey, WritingStyleExemplar, WritingCraftConfig } from './writing-craft';
 export type { WritingReviewCategory, WritingReviewSeverity, WritingReviewItemStatus,
   WritingReviewEvidenceSourceType, WritingReviewEvidenceRef, WritingReviewIssue,

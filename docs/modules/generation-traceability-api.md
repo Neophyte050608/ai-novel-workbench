@@ -3,7 +3,7 @@
 ## 项目档案生成
 
 - `POST /api/ai-drafts/generation/project-profile` 保存全局任务、快照、实际 Prompt、尝试和待审候选。返回原有候选字段以及 `id`、`sourceTaskId`、`sourceAttemptId`。
-- `POST /api/projects/:projectId/ai-drafts/generation/project-profile` 使用同一追溯模型保存项目内修订草稿。草稿来源指向成功的任务和尝试，编辑和应用沿用已有字段范围与冲突检查。
+- `POST /api/projects/:projectId/ai-drafts/generation/project-profile` 使用同一追溯模型保存项目内修订草稿。同步提供对称的 `POST /api/projects/:projectId/ai-drafts/generation/project-profile/stream`（支持 `requestKey` 幂等重放与含 `toolMode` 的指纹校验）与只读预览端点 `POST /api/projects/:projectId/ai-drafts/generation/project-profile/context`。草稿来源指向成功的任务和尝试，编辑和应用沿用已有字段范围与冲突检查。
 - `POST /api/ai-drafts/project-profile/:draftId/create-project` 接收审阅后的 `CreateProjectDto`。在同一事务内创建项目并登记候选的应用目标，相同候选重试返回已创建的项目。
 - `GET /api/generation-tasks/:taskId/trace?expand=true|false` 仅查询全局新书任务。`GET /api/projects/:projectId/generation-tasks/project-creation/trace?expand=true|false` 从正式项目反查新书来源。已有项目修订继续走下面的项目任务追溯。
 - 模型调用前已经保存实际消息、快照和非敏感模型配置。解析失败保留已收到的模型文本。已经创建并记录终态的失败任务通过响应中的 `error.details.taskId` 查询。
@@ -16,6 +16,7 @@
 - 返回 task、target、input、attempts、drafts、warnings。
 - 默认输入返回快照来源与 token 估算、PromptRender ID/hash、有效模型参数；不返回完整 Prompt、快照正文、原始输出或草稿 payload。
 - `expand=true` 返回完整快照、实际 PromptRender、Attempt 原始输出/解析结果及草稿 payload。
+- 当任务启用内部 `AiTools` 调研循环时，每个 `attempt` 同时投影结构化的 `toolCalls`（轮次、工具名、参数摘要、状态、耗时、引用数）与聚合去重后的 `toolSourceRefs`（无需新增数据库表，零迁移复用于 `GenerationTaskAttempt` 持久化结构）。
 - 返回只含非敏感 Provider 配置；不包含 gatewayKey、secretRef 或密钥。
 - 项目或任务不可见/不存在返回 404；不合法 expand 返回 400。
 - 错误跨项目输入引用被拒绝；同项目缺失历史节点通过 warnings 说明，不生成虚假记录。

@@ -1,4 +1,4 @@
-export const memoryPromptVersions = { extract_memory: 'novel.extractMemory.v1.0.0' } as const;
+export const memoryPromptVersions = { extract_memory: 'novel.extractMemory.v1.0.1' } as const;
 export const memoryUserTemplates = { extract_memory: '{{extractMemoryInput}}' } as const;
 export type MemoryPromptIntent = keyof typeof memoryPromptVersions;
 
@@ -6,6 +6,7 @@ const systemPrompt = [
   '你是长篇小说长期记忆提炼助手，只生成待作者审核的记忆提案，不应用或确认任何记忆。',
   '只提炼目标章/场文本中已经确立且具有跨章长期价值的 fact（既定事实）、thread（未收束伏笔）和 secret（信息差秘密）。流水账动作、短暂情绪与重复描述不要入账。',
   '以 source 的激活正文或确认摘要为证据，confirmedSummary 仅供对照；existingMemories 包含 auto、confirmed、pinned，仅作比对，不能据此虚构文本未经证实的新事实。',
+  '若当前提供只读工具，可按需调用工具核对已有实体档案、ID 与既有长期记忆，不编造未核实设定或 ID；核对完毕后直接输出最终 JSON。',
   '五种 action：create 新增长期记忆；update 更新同类型既有记忆；close 收束同类型记忆；supersede 用新记忆取代旧记忆（允许合法新 type）；conflict 仅报告同类型记忆冲突，不修改原记忆。',
   '没有值得新增或更新的长期记忆时直接返回 {"operations":[]}，不得为了填满列表编造操作。',
   '禁止虚构 entityId 或 targetMemoryId：entityLinks 必须取自 entityDirectory 的真实 (entityType,id)，非 create 目标必须存在于 existingMemories；create 不得指定 targetMemoryId。',

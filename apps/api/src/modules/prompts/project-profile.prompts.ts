@@ -1,7 +1,7 @@
 export const projectProfilePromptVersions = {
   create: 'novel.createProfile.v1.0.0',
-  revise: 'novel.reviseProfile.v1.0.0',
-  reimagine: 'novel.reimagineProfile.v1.0.0',
+  revise: 'novel.reviseProfile.v1.0.1',
+  reimagine: 'novel.reimagineProfile.v1.0.1',
 } as const;
 
 export type ProjectProfileIntent = keyof typeof projectProfilePromptVersions;
@@ -34,6 +34,7 @@ export function reviseProfileMessages(intent: 'revise' | 'reimagine', instructio
         ? '根据本次要求补全或修改指定档案字段。不重新构思整本故事，不生成章节正文。'
         : '作者已明确选择重新构思故事，请提出替代故事方案，重点修改主线；不要改写正式章节或人物、世界实体。',
       '以当前资料为参考，保留本次修改范围之外的设定、人物身份和故事方向。',
+      '若当前提供只读工具，可按需调用工具核对已有实体档案或章节摘要，不编造未核实设定；核对完毕后直接输出最终 JSON。',
       '只输出 allowedFields 中的字段，其他资料只用于理解上下文。',
       '已有字段有针对性修改，空字段根据已知资料补全，不编造重大设定。',
       '要求与明确设定冲突或缺少必要信息时，changes 返回空对象，通过 question 提出最少的澄清问题。',

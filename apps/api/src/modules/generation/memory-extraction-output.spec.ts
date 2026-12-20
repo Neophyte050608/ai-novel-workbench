@@ -131,7 +131,7 @@ test('MEM-4.1 missing or invalid trusted scope, existing memory or entity direct
 });
 
 test('MEM-4.1 fixed prompt defines schema and long-term no-op rule, dynamic input preserves source bytes only in user', () => {
-  assert.deepEqual(memoryPromptVersions, { extract_memory: 'novel.extractMemory.v1.0.0' });
+  assert.deepEqual(memoryPromptVersions, { extract_memory: 'novel.extractMemory.v1.0.1' });
   assert.deepEqual(memoryUserTemplates, { extract_memory: '{{extractMemoryInput}}' });
   const a = { ...context(), source: { sourceType: 'scene_version', id: 'version', content: ' \n正文\r\n  ' }, userGuidance: '作者动态要求' };
   const b = { ...a, chapterOrder: 7, userGuidance: '另一个指令', source: { ...a.source, content: '另一段正文' } };
@@ -166,7 +166,7 @@ test('MEM-4.1 immutable builtin memory prompt identity rejects contaminated save
   assert.equal(calls[0].create.id, 'builtin:memory:extract_memory');
   assert.equal(calls[0].create.name, 'memory-extract');
   assert.equal(calls[0].create.task, 'extractFacts');
-  assert.equal(first.id, 'builtin:novel.extractMemory.v1.0.0');
+  assert.equal(first.id, 'builtin:novel.extractMemory.v1.0.1');
   for (const key of ['systemPrompt', 'userPrompt', 'promptTemplateId'] as const) {
     const original = first[key];
     first[key] = 'contaminated';
@@ -213,7 +213,7 @@ test('MEM-4.1 repair memory identity and content are immutable while different u
   const f = memoryIdentityFixture();
   const first = await f.get();
   assert.deepEqual(f.templates[0], { id: 'builtin:memory:extract_memory', name: 'memory-extract', domain: 'novel', task: 'extractFacts' });
-  assert.equal(first.version, 'novel.extractMemory.v1.0.0');
+  assert.equal(first.version, 'novel.extractMemory.v1.0.1');
   assert.deepEqual(await f.get({ ...context(), chapterOrder: 7 }), first);
   assert.equal(f.templates.length, 1);
   assert.equal(f.versions.length, 1);

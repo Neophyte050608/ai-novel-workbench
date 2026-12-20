@@ -4,9 +4,9 @@
 
 | 模板 ID | 当前版本 | 目标与输出 |
 | --- | --- | --- |
-| `builtin:planning:volumes` | `novel.generateVolumes.v1.0.0` | 顺着已有分卷规划后续故事单元；`{volumes:[{title,goal,summary}]}` |
-| `builtin:planning:chapter_plans` | `novel.generateChapterPlans.v1.0.0` | 将当前卷或未分卷故事段落拆成章节序列；`{plans:[{title,goal,outline,pov,constraints}]}` |
-| `builtin:planning:chapter_plan` | `novel.generateChapterPlan.v1.0.0` | 细化当前单章计划，保持同卷承前启后位置；`{title,goal,outline,pov,constraints}` |
+| `builtin:planning:volumes` | `novel.generateVolumes.v1.0.1` | 顺着已有分卷规划后续故事单元；`{volumes:[{title,goal,summary}]}` |
+| `builtin:planning:chapter_plans` | `novel.generateChapterPlans.v1.0.1` | 将当前卷或未分卷故事段落拆成章节序列；`{plans:[{title,goal,outline,pov,constraints}]}` |
+| `builtin:planning:chapter_plan` | `novel.generateChapterPlan.v1.0.1` | 细化当前单章计划，保持同卷承前启后位置；`{title,goal,outline,pov,constraints}` |
 
 ## 输入变量与约束
 
@@ -48,5 +48,6 @@ ID：vol-1
 
 ## 变更记录
 
+- 2026-12-20（v1.0.1，TOOL-5）：三个规划模板在固定 system 中追加只读工具按需核查指引（对应 `planning.structure` Profile），不改变输入/输出 JSON 契约。
 - 2026-12-14（Q1-2）：三个 user 运行期变量改为中文叙事简报，覆盖实际 ContextBuilder 的分卷、分章与单章数据。system、占位符、语义版本及 JSON 输出协议未改；真实 PromptsService 测试验证同版本在不同项目配置下保持不可变身份。本次为独立待审交付，尚未主集成或部署。
 - 2026-12-06（v1.0.0）：分卷规划、批量章纲与单章细化内置 Prompt。

@@ -1,10 +1,13 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { AI_TOOL_MODES, type AiToolMode } from '@ai-novel/shared-types';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
 import { projectProfileAllowedFields, sanitizeProjectProfilePayload, type ProjectProfilePayload } from '../ai-drafts/project-profile-payload';
 import { fields, validateWrite } from '../../common/validation/write-input';
 import { ReviseProjectProfileDto } from '../ai-drafts/dto/revise-project-profile.dto';
 import { createProfileMessages, reviseProfileMessages, projectProfilePromptVersions } from '../prompts/project-profile.prompts';
-import { TracedGenerationExecutionService } from './traced-generation-execution.service';
+import { generationRequestHash } from './generation-input';
+import { runGenerationPipeline } from './generation-pipeline.helper';
+import { TracedGenerationExecutionService, type TracedExecution } from './traced-generation-execution.service';
 import type { GeneratedDraft, Prisma } from '@prisma/client';
 
 type CreateProjectProfileDraftDto = {
@@ -16,6 +19,7 @@ type CreateProjectProfileDraftDto = {
   model?: string;
   temperature?: number;
   requestKey?: string;
+  toolMode?: AiToolMode;
 };
 
 const maxTokens = 8000;
@@ -56,6 +60,10 @@ export class ProjectProfileDraftGenerationService {
       temperature: typeof dto?.temperature === 'number' ? dto.temperature : 0.7,
       maxTokens: newProjectMaxTokens,
       messages: createProfileMessages(payload),
+      toolExecution: {
+        profileKey: 'project_profile.create' as const,
+        toolMode: dto?.toolMode,
+      },
       parse: (text: string) => {
         const candidate = sanitizeProjectProfilePayload(this.parseJsonObject(text), { requireWritableField: true });
         return { payload: candidate, textPreview: this.buildPreview(candidate) };
@@ -75,8 +83,32 @@ export class ProjectProfileDraftGenerationService {
     };
   }
 
-  async createProjectProfileDraft(projectId: string, dto: ReviseProjectProfileDto) {
-    validateWrite(dto, fields('intent instruction providerId model', { fieldKeys: 'strings', candidate: 'object', temperature: 'number' }));
+  async createProjectProfileDraft(projectId: string, dto: ReviseProjectProfileDto, streaming?: false): Promise<GeneratedDraft>;
+  async createProjectProfileDraft(projectId: string, dto: ReviseProjectProfileDto, streaming: true): Promise<{ taskId: string; created: boolean }>;
+  async createProjectProfileDraft(projectId: string, dto: ReviseProjectProfileDto, streaming = false) {
+    return this.runProjectProfileRevision(projectId, dto, streaming);
+  }
+
+  previewProjectProfileDraft(projectId: string, dto: ReviseProjectProfileDto): Promise<TracedExecution['context']> {
+    return this.runProjectProfileRevision(projectId, dto, 'preview');
+  }
+
+  private runProjectProfileRevision(projectId: string, dto: ReviseProjectProfileDto, streaming: 'preview'): Promise<TracedExecution['context']>;
+  private runProjectProfileRevision(projectId: string, dto: ReviseProjectProfileDto, streaming: boolean): Promise<GeneratedDraft | { taskId: string; created: boolean }>;
+  private runProjectProfileRevision(projectId: string, dto: ReviseProjectProfileDto, streaming: boolean | 'preview') {
+    validateWrite(dto, fields('intent instruction providerId model', {
+      fieldKeys: 'strings',
+      candidate: 'object',
+      temperature: 'number',
+      requestKey: 'nonNullString',
+      toolMode: 'string',
+    }));
+    if (dto.toolMode !== undefined && !AI_TOOL_MODES.includes(dto.toolMode)) {
+      throw new BadRequestException(`toolMode must be one of: ${AI_TOOL_MODES.join(', ')}`);
+    }
+    if (dto.requestKey !== undefined && (!this.trim(dto.requestKey) || dto.requestKey.length > 200)) {
+      throw new BadRequestException('requestKey must be a non-empty string of at most 200 characters');
+    }
     const intent = dto.intent ?? 'revise';
     if (!['revise', 'reimagine'].includes(intent)) throw new BadRequestException('intent must be revise or reimagine');
     const instruction = this.trim(dto.instruction);
@@ -88,20 +120,43 @@ export class ProjectProfileDraftGenerationService {
     if (dto.temperature !== undefined && (dto.temperature < 0 || dto.temperature > 2)) throw new BadRequestException('temperature must be between 0 and 2');
     const fieldKeys = [...new Set(dto.fieldKeys)];
     const candidate = dto.candidate ? this.selectedChanges(dto.candidate, fieldKeys, true) : undefined;
-    const context = await this.contextBuilder.preview(projectId, {
-      purpose: 'generate_project_profile',
-      userGuidance: instruction,
+    const temperature = typeof dto?.temperature === 'number' ? dto.temperature : 0.7;
+    const fingerprint = generationRequestHash({
+      intent,
+      instruction,
+      fieldKeys: [...fieldKeys].sort(),
+      candidate: candidate ?? null,
+      providerId: this.trim(dto.providerId) ?? null,
+      model: this.trim(dto.model) ?? null,
+      temperature,
+      ...(dto.toolMode !== undefined ? { toolMode: dto.toolMode } : {}),
     });
-    return this.execution.execute({
-      context, payload: context.payload as Prisma.InputJsonObject, intent,
-      taskType: 'generateProjectProfile',
-      providerId: this.trim(dto?.providerId),
-      model: this.trim(dto?.model),
-      temperature: typeof dto?.temperature === 'number' ? dto.temperature : 0.7,
-      maxTokens,
-      messages: reviseProfileMessages(intent, instruction, fieldKeys, context.payload, candidate),
-      parse: (text) => this.parseRevision(text, intent, instruction, fieldKeys, context.payload.project),
-    }) as Promise<GeneratedDraft>;
+    const prepare = async (): Promise<TracedExecution> => {
+      const context = await this.contextBuilder.preview(projectId, {
+        purpose: 'generate_project_profile',
+        userGuidance: instruction,
+      });
+      return {
+        context,
+        payload: context.payload as Prisma.InputJsonObject,
+        intent,
+        taskType: 'generateProjectProfile',
+        providerId: this.trim(dto?.providerId),
+        model: this.trim(dto?.model),
+        temperature,
+        maxTokens,
+        messages: reviseProfileMessages(intent, instruction, fieldKeys, context.payload, candidate),
+        toolExecution: {
+          profileKey: 'project_profile.revise',
+          toolMode: dto.toolMode,
+        },
+        parse: (text) => this.parseRevision(text, intent, instruction, fieldKeys, context.payload.project),
+      };
+    };
+    if (streaming === 'preview') {
+      return runGenerationPipeline(this.execution, projectId, 'generateProjectProfile', dto, streaming, fingerprint, prepare);
+    }
+    return runGenerationPipeline(this.execution, projectId, 'generateProjectProfile', dto, streaming, fingerprint, prepare) as Promise<GeneratedDraft | { taskId: string; created: boolean }>;
   }
 
   private parseRevision(text: string, intent: 'revise' | 'reimagine', instruction: string, fieldKeys: string[], current: Record<string, unknown>) {
@@ -172,7 +227,10 @@ export class ProjectProfileDraftGenerationService {
   }
 
   private validateInput(dto: CreateProjectProfileDraftDto) {
-    validateWrite(dto, fields('idea userGuidance providerId model', { selectedDraftIds: 'strings', includeDrafts: 'boolean', temperature: 'number', requestKey: 'nonNullString' }));
+    validateWrite(dto, fields('idea userGuidance providerId model', { selectedDraftIds: 'strings', includeDrafts: 'boolean', temperature: 'number', requestKey: 'nonNullString', toolMode: 'string' }));
+    if (dto.toolMode !== undefined && !AI_TOOL_MODES.includes(dto.toolMode)) {
+      throw new BadRequestException(`toolMode must be one of: ${AI_TOOL_MODES.join(', ')}`);
+    }
     if (dto.temperature !== undefined && (dto.temperature < 0 || dto.temperature > 2)) {
       throw new BadRequestException('temperature must be between 0 and 2');
     }

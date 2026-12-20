@@ -5,12 +5,14 @@ import {
   extractConfigNumber,
   extractTimeoutMs,
   LlmModelInfo,
+  mapToolsNotSupportedError,
   normalizeRequestError,
   readSseEvents,
   requestJson,
   requestRaw,
   toProviderError,
 } from './http-transport';
+import { safeParseToolArgumentsObject } from './openai-tools';
 import {
   GenerateTextInput,
   GenerateTextResult,
@@ -18,6 +20,9 @@ import {
   LlmProviderError,
   LlmProviderErrorCode,
   LlmStreamEvent,
+  LlmToolCall,
+  LlmToolChoice,
+  LlmToolDefinition,
   StreamTextInput,
   TestConnectionInput,
   TestConnectionResult,
@@ -37,32 +42,45 @@ export class AnthropicAdapter implements LlmProviderAdapter {
     const apiKey = this.requireApiKey(input.provider.gatewayKey);
     const baseUrl = input.provider.baseUrl?.trim() || DEFAULT_ANTHROPIC_BASE_URL;
     const payload = this.buildPayload(input, false);
+    const toolsRequested = Boolean(input.tools && input.tools.length > 0);
 
-    const response = await requestJson({
-      baseUrl,
-      path: this.resolvePath(baseUrl, 'messages'),
-      providerLabel: PROVIDER_LABEL,
-      headers: this.authHeaders(apiKey),
-      body: payload,
-      signal: input.abortSignal,
-      timeoutMs: extractTimeoutMs(input.provider.config),
-    });
+    let response: unknown;
+    try {
+      response = await requestJson({
+        baseUrl,
+        path: this.resolvePath(baseUrl, 'messages'),
+        providerLabel: PROVIDER_LABEL,
+        headers: this.authHeaders(apiKey),
+        body: payload,
+        signal: input.abortSignal,
+        timeoutMs: extractTimeoutMs(input.provider.config),
+      });
+    } catch (error) {
+      throw mapToolsNotSupportedError(error, toolsRequested);
+    }
 
+    const toolCalls = this.extractToolCalls(response);
     return {
       text: this.extractText(response),
       finishReason: this.extractFinishReason(response),
       tokenUsage: this.extractTokenUsage(response),
+      ...(toolCalls ? { toolCalls } : {}),
       raw: response,
     };
   }
 
   async *streamText(input: StreamTextInput): AsyncIterable<LlmStreamEvent> {
+    const toolsRequested = Boolean(input.tools && input.tools.length > 0);
     try {
       yield* this.readStream(input);
     } catch (error) {
+      const normalized = mapToolsNotSupportedError(
+        normalizeRequestError(error, input.abortSignal, PROVIDER_LABEL),
+        toolsRequested,
+      );
       yield {
         type: 'error',
-        error: toProviderError(normalizeRequestError(error, input.abortSignal, PROVIDER_LABEL), PROVIDER_LABEL),
+        error: toProviderError(normalized, PROVIDER_LABEL),
       };
     }
   }
@@ -73,6 +91,7 @@ export class AnthropicAdapter implements LlmProviderAdapter {
     const apiKey = this.requireApiKey(input.provider.gatewayKey);
     const baseUrl = input.provider.baseUrl?.trim() || DEFAULT_ANTHROPIC_BASE_URL;
     const payload = this.buildPayload(input, true);
+    const toolsRequested = Boolean(input.tools && input.tools.length > 0);
 
     const response = await requestRaw({
       baseUrl,
@@ -93,6 +112,7 @@ export class AnthropicAdapter implements LlmProviderAdapter {
     let inputTokens: number | undefined;
     let outputTokens: number | undefined;
     let finishReason: string | undefined;
+    const pendingToolBlocks = new Map<number, { id: string; name: string; inputJson: string }>();
 
     for await (const sse of readSseEvents(response, { signal: input.abortSignal, providerLabel: PROVIDER_LABEL })) {
       let json: Record<string, unknown>;
@@ -108,7 +128,8 @@ export class AnthropicAdapter implements LlmProviderAdapter {
 
       const eventType = typeof json.type === 'string' ? json.type : sse.event;
       if (eventType === 'error' || json.error) {
-        yield { type: 'error', error: this.mapStreamError(json.error) };
+        const mapped = mapToolsNotSupportedError(this.mapStreamError(json.error), toolsRequested);
+        yield { type: 'error', error: toProviderError(mapped, PROVIDER_LABEL) };
         return;
       }
 
@@ -119,10 +140,49 @@ export class AnthropicAdapter implements LlmProviderAdapter {
         continue;
       }
 
+      if (eventType === 'content_block_start') {
+        const index = typeof json.index === 'number' ? json.index : pendingToolBlocks.size;
+        const block = json.content_block as { type?: unknown; id?: unknown; name?: unknown; input?: unknown } | undefined;
+        if (block?.type === 'tool_use' && typeof block.name === 'string' && block.name.trim().length > 0) {
+          const initialInput = block.input && typeof block.input === 'object' && Object.keys(block.input as Record<string, unknown>).length > 0
+            ? JSON.stringify(block.input)
+            : '';
+          pendingToolBlocks.set(index, {
+            id: typeof block.id === 'string' && block.id.trim().length > 0 ? block.id.trim() : `toolu_${index}`,
+            name: block.name.trim(),
+            inputJson: initialInput,
+          });
+        }
+        continue;
+      }
+
       if (eventType === 'content_block_delta') {
-        const delta = json.delta as { type?: unknown; text?: unknown } | undefined;
+        const delta = json.delta as { type?: unknown; text?: unknown; partial_json?: unknown } | undefined;
         if (delta?.type === 'text_delta' && typeof delta.text === 'string' && delta.text.length > 0) {
           yield { type: 'delta', text: delta.text };
+        } else if (delta?.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
+          const index = typeof json.index === 'number' ? json.index : 0;
+          const pending = pendingToolBlocks.get(index);
+          if (pending) {
+            pending.inputJson += delta.partial_json;
+          }
+        }
+        continue;
+      }
+
+      if (eventType === 'content_block_stop') {
+        const index = typeof json.index === 'number' ? json.index : -1;
+        const pending = pendingToolBlocks.get(index);
+        if (pending) {
+          pendingToolBlocks.delete(index);
+          yield {
+            type: 'tool_call',
+            call: {
+              id: pending.id,
+              name: pending.name,
+              argumentsJson: pending.inputJson.length > 0 ? pending.inputJson : '{}',
+            },
+          };
         }
         continue;
       }
@@ -139,6 +199,17 @@ export class AnthropicAdapter implements LlmProviderAdapter {
       }
 
       if (eventType === 'message_stop') {
+        for (const pending of pendingToolBlocks.values()) {
+          yield {
+            type: 'tool_call',
+            call: {
+              id: pending.id,
+              name: pending.name,
+              argumentsJson: pending.inputJson.length > 0 ? pending.inputJson : '{}',
+            },
+          };
+        }
+        pendingToolBlocks.clear();
         const tokenUsage = this.buildTokenUsage(inputTokens, outputTokens);
         if (tokenUsage) {
           yield { type: 'usage', tokenUsage };
@@ -149,6 +220,17 @@ export class AnthropicAdapter implements LlmProviderAdapter {
     }
 
     if (finishReason) {
+      for (const pending of pendingToolBlocks.values()) {
+        yield {
+          type: 'tool_call',
+          call: {
+            id: pending.id,
+            name: pending.name,
+            argumentsJson: pending.inputJson.length > 0 ? pending.inputJson : '{}',
+          },
+        };
+      }
+      pendingToolBlocks.clear();
       const tokenUsage = this.buildTokenUsage(inputTokens, outputTokens);
       if (tokenUsage) {
         yield { type: 'usage', tokenUsage };
@@ -253,6 +335,7 @@ export class AnthropicAdapter implements LlmProviderAdapter {
       ?? extractConfigNumber(input.provider.config, 'defaultMaxTokens')
       ?? DEFAULT_ANTHROPIC_MAX_TOKENS;
     const temperature = input.temperature ?? extractConfigNumber(input.provider.config, 'defaultTemperature');
+    const toolFields = this.buildToolFields(input.tools, input.toolChoice);
 
     return {
       model: input.provider.model,
@@ -260,28 +343,88 @@ export class AnthropicAdapter implements LlmProviderAdapter {
       messages,
       max_tokens: maxTokens,
       ...(temperature !== undefined ? { temperature } : {}),
+      ...toolFields,
       stream,
+    };
+  }
+
+  private buildToolFields(
+    tools?: LlmToolDefinition[],
+    toolChoice?: LlmToolChoice,
+  ): Record<string, unknown> {
+    if (!tools || tools.length === 0) {
+      return {};
+    }
+    const serializedTools = tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      input_schema: tool.parameters,
+    }));
+    if (!toolChoice) {
+      return { tools: serializedTools };
+    }
+    const serializedChoice = toolChoice === 'auto'
+      ? { type: 'auto' }
+      : toolChoice === 'none'
+        ? { type: 'none' }
+        : { type: 'tool', name: toolChoice.name };
+    return {
+      tools: serializedTools,
+      tool_choice: serializedChoice,
     };
   }
 
   private convertMessages(inputMessages: LlmMessage[]): {
     system?: string;
-    messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+    messages: Array<{ role: 'user' | 'assistant'; content: string | Array<Record<string, unknown>> }>;
   } {
     const systemParts: string[] = [];
-    const messages: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+    const messages: Array<{ role: 'user' | 'assistant'; content: string | Array<Record<string, unknown>> }> = [];
 
     for (const message of inputMessages) {
       if (message.role === 'system') {
         if (message.content.length > 0) {
           systemParts.push(message.content);
         }
-      } else {
-        messages.push({
-          role: message.role === 'assistant' ? 'assistant' : 'user',
-          content: message.content,
-        });
+        continue;
       }
+
+      if (message.role === 'assistant' && message.toolCalls && message.toolCalls.length > 0) {
+        const blocks: Array<Record<string, unknown>> = [];
+        if (message.content.length > 0) {
+          blocks.push({ type: 'text', text: message.content });
+        }
+        for (const call of message.toolCalls) {
+          blocks.push({
+            type: 'tool_use',
+            id: call.id,
+            name: call.name,
+            input: safeParseToolArgumentsObject(call.argumentsJson),
+          });
+        }
+        messages.push({ role: 'assistant', content: blocks });
+        continue;
+      }
+
+      if (message.role === 'tool') {
+        const toolResultBlock: Record<string, unknown> = {
+          type: 'tool_result',
+          tool_use_id: message.toolCallId ?? '',
+          content: message.content,
+        };
+        const previous = messages[messages.length - 1];
+        if (previous && previous.role === 'user' && Array.isArray(previous.content)) {
+          previous.content.push(toolResultBlock);
+        } else {
+          messages.push({ role: 'user', content: [toolResultBlock] });
+        }
+        continue;
+      }
+
+      messages.push({
+        role: message.role === 'assistant' ? 'assistant' : 'user',
+        content: message.content,
+      });
     }
 
     if (messages.length === 0) {
@@ -292,6 +435,30 @@ export class AnthropicAdapter implements LlmProviderAdapter {
       system: systemParts.length > 0 ? systemParts.join('\n\n') : undefined,
       messages,
     };
+  }
+
+  private extractToolCalls(response: unknown): LlmToolCall[] | undefined {
+    if (!response || typeof response !== 'object') return undefined;
+    const content = (response as { content?: unknown }).content;
+    if (!Array.isArray(content)) return undefined;
+
+    const calls: LlmToolCall[] = [];
+    content.forEach((block, index) => {
+      if (!block || typeof block !== 'object') return;
+      const item = block as { type?: unknown; id?: unknown; name?: unknown; input?: unknown };
+      if (item.type !== 'tool_use') return;
+      const name = typeof item.name === 'string' ? item.name.trim() : '';
+      if (!name) return;
+      const id = typeof item.id === 'string' && item.id.trim().length > 0 ? item.id.trim() : `toolu_${index}`;
+      const argumentsJson = item.input && typeof item.input === 'object'
+        ? JSON.stringify(item.input)
+        : typeof item.input === 'string'
+          ? item.input
+          : '{}';
+      calls.push({ id, name, argumentsJson });
+    });
+
+    return calls.length > 0 ? calls : undefined;
   }
 
   private extractText(response: unknown): string {

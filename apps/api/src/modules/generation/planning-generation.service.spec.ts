@@ -220,4 +220,7 @@ test('planning tasks scale maxTokens with count while keeping a generous floor a
   }));
   await planFixture.service.generateChapterPlan('proj-1', { planId: 'plan-1' });
   assert.equal(planFixture.execution.inputs[0].maxTokens, 6000);
+  assert.equal(volumesFixture.execution.inputs[0].toolExecution?.profileKey, 'planning.structure');
+  assert.equal(plansFixture.execution.inputs[0].toolExecution?.profileKey, 'planning.structure');
+  assert.equal(planFixture.execution.inputs[0].toolExecution?.profileKey, 'planning.structure');
 });

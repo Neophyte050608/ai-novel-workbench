@@ -5,7 +5,7 @@ import { ChaptersService } from '../chapters/chapters.service';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
 import { extractMemoryMessages } from '../prompts/memory.prompts';
 import { generationRequestHash } from './generation-input';
-import { generationFingerprint, prepareGenerationExecution, runGenerationPipeline, trimGenerationText, validateCommonGenerationInput } from './generation-pipeline.helper';
+import { extractNarrativeAnchor, generationFingerprint, prepareGenerationExecution, runGenerationPipeline, trimGenerationText, validateCommonGenerationInput } from './generation-pipeline.helper';
 import { BaseGenerationInputDto } from './generation.types';
 import { parseMemoryExtractionOutput } from './memory-extraction-output';
 import { TracedGenerationExecutionService, type TracedExecution } from './traced-generation-execution.service';
@@ -168,6 +168,10 @@ export class MemoryExtractionService implements OnModuleInit, OnModuleDestroy {
     return prepareGenerationExecution(dto, context, payload, {
       taskType: 'extractFacts', intent: 'extract_memory', chapterId: dto.chapterId, sceneId: dto.sceneId,
       maxTokens: 4500, messages: extractMemoryMessages(payload),
+      toolExecution: {
+        profileKey: 'memory.extract',
+        ...extractNarrativeAnchor(context.payload),
+      },
       parse: text => {
         const output = parseMemoryExtractionOutput(text, payload);
         return { ...output, metadata: {

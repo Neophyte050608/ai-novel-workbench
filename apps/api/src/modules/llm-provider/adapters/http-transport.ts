@@ -78,6 +78,32 @@ export function joinBaseUrl(baseUrl: string | null | undefined, path: string, pr
   }
 }
 
+const TOOLS_NOT_SUPPORTED_PATTERNS = [
+  /\b(?:tool[s_ -]?(?:use|call|calling|choice)?|function[s_ -]?(?:call|calling)?)\b.{0,48}\b(?:not supported|unsupported|not available|disallowed|unrecognized|unknown|not enabled|disabled)\b/i,
+  /\b(?:does not support|doesn't support|do not support|not support|unsupported)\b.{0,48}\b(?:tool|tools|tool_choice|function|functions|function_call)\b/i,
+  /\bunknown field\b.{0,24}\b(?:tools|tool_choice|toolConfig|functionDeclarations)\b/i,
+];
+
+export function isToolsNotSupportedMessage(message: string): boolean {
+  return TOOLS_NOT_SUPPORTED_PATTERNS.some((pattern) => pattern.test(message));
+}
+
+export function mapToolsNotSupportedError(error: unknown, toolsRequested: boolean): unknown {
+  if (!toolsRequested || !isProviderError(error)) {
+    return error;
+  }
+  const status = error.statusCode;
+  const eligibleStatus = status === undefined || status === 400 || status === 422 || status === 501;
+  if (eligibleStatus && isToolsNotSupportedMessage(error.message)) {
+    return {
+      ...error,
+      code: 'TOOLS_NOT_SUPPORTED',
+      retryable: false,
+    } satisfies LlmProviderError;
+  }
+  return error;
+}
+
 export function codeFromStatus(status: number): LlmProviderErrorCode {
   if (status === 401 || status === 403) return 'AUTH_FAILED';
   if (status === 404) return 'MODEL_NOT_FOUND';

@@ -182,14 +182,17 @@ function worldContext(kind: StoryEntityKind, mode = 'add', count = 1): AnyRecord
   };
 }
 
-test('characters and locations retain every old message byte under the new version', () => {
-  assert.equal(storyEntityPromptVersion, 'novel.generateStoryEntities.v2.3.0');
+test('characters and locations share a deterministic static prompt with tool guidance under v2.3.1', () => {
+  assert.equal(storyEntityPromptVersion, 'novel.generateStoryEntities.v2.3.1');
+  const hashes = new Set<string>();
   for (const kind of ['characters', 'locations']) {
     const context = { request: { kind }, project: { title: '雾港' } };
     const messages = storyEntityMessages(context);
-    assert.equal(createHash('sha256').update(messages[0].content).digest('hex'), 'ee46bb9b7628b68797b424774077b07511dbefe1843c77203e7423244ddd6785');
+    hashes.add(createHash('sha256').update(messages[0].content).digest('hex'));
+    assert.ok(messages[0].content.includes('若当前提供只读工具'));
     assert.equal(messages[1].content, JSON.stringify(context, null, 2));
   }
+  assert.equal(hashes.size, 1);
 });
 
 for (const [index, kind] of worldKinds.entries()) {
@@ -210,6 +213,7 @@ for (const [index, kind] of worldKinds.entries()) {
       assert.equal(fixture.contextBuilder.previewCalls[0].dto.purpose, spec.purpose);
       assert.equal(execution.temperature, 0.8);
       assert.equal(execution.maxTokens, 6000);
+      assert.equal(execution.toolExecution?.profileKey, mode === 'extract' ? 'story_entities.extract' : 'story_entities.build');
       assert.deepEqual(output[0].metadata.sourceRefs, execution.context.sourceRefs);
       assert.deepEqual(fixture.execution.inputs[1].parse(JSON.stringify({ [spec.payloadKey]: [item] })), output);
       assert.equal(output[0].metadata.kind, kind);
@@ -401,7 +405,7 @@ test('fixed category prompts can persist consecutively without sharing a version
   for (const [index, system] of systems.entries()) {
     const version = await f.prompts.getStoryEntityVersion(system, '{{storyEntityInput}}', f.prisma as any);
     assert.equal(version.systemPrompt, system);
-    assert.equal(version.version, 'novel.generateStoryEntities.v2.3.0');
+    assert.equal(version.version, 'novel.generateStoryEntities.v2.3.1');
     if (index) assert.notEqual(version.id, f.tables.promptVersion[0].id);
   }
 });
@@ -425,12 +429,12 @@ test('real traced generation publishes and applies five kinds with complete prov
     assert.ok(task.inputFrozenAt); assert.ok(task.contextSnapshotId);
     const render = f.tables.promptRender.find((render) => render.generationTaskId === task.id)!;
     const version = f.tables.promptVersion.find((version) => version.id === render.promptVersionId)!;
-    assert.equal(version.version, 'novel.generateStoryEntities.v2.3.0');
+    assert.equal(version.version, 'novel.generateStoryEntities.v2.3.1');
     assert.equal(version.systemPrompt, render.renderedSystem);
     assert.equal(render.renderedSystem, storyEntityMessages({ request: { kind } })[0].content);
     assert.ok(render.renderedHash);
     if (worldKinds.includes(kind)) {
-      assert.equal(version.id, `builtin:novel.generateStoryEntities.v2.3.0:${kind}`);
+      assert.equal(version.id, `builtin:novel.generateStoryEntities.v2.3.1:${kind}`);
       assert.equal(version.promptTemplateId, `builtin:story-entity:generate:${kind}`);
       const applied = await f.drafts.applyDraft('p', draft.id);
       assert.equal(applied.status, 'applied');
@@ -439,7 +443,7 @@ test('real traced generation publishes and applies five kinds with complete prov
       assert.equal(entity.canonStatus, 'draft'); assert.equal(entity.sourceId, draft.id);
       for (const field of ['fieldStatus', 'evidence', 'generationMetadata', 'targetId']) assert.equal(field in entity && entity[field] !== null, false);
     } else {
-      assert.equal(version.id, 'builtin:novel.generateStoryEntities.v2.3.0');
+      assert.equal(version.id, 'builtin:novel.generateStoryEntities.v2.3.1');
       assert.equal(version.promptTemplateId, 'builtin:story-entity:generate');
     }
   }

@@ -1,12 +1,12 @@
 import { formatWritingContextBrief } from './context-brief-formatter';
 
 export const sceneWritingPromptVersions = {
-  chapter_scenes: 'novel.generateChapterScenes.v1.0.0',
-  scene_plan: 'novel.generateScenePlan.v1.1.0',
-  scene_version: 'novel.generateSceneVersion.v1.2.0',
-  scene_partial_edit: 'novel.partialEditScene.v1.0.0',
+  chapter_scenes: 'novel.generateChapterScenes.v1.0.1',
+  scene_plan: 'novel.generateScenePlan.v1.1.1',
+  scene_version: 'novel.generateSceneVersion.v1.2.1',
+  scene_partial_edit: 'novel.partialEditScene.v1.0.1',
   scene_recap: 'novel.summarizeScene.v1.0.0',
-  chapter_version: 'novel.generateChapterVersion.v1.1.0',
+  chapter_version: 'novel.generateChapterVersion.v1.1.1',
   chapter_summary: 'novel.summarizeChapter.v1.0.0',
 } as const;
 
@@ -34,6 +34,7 @@ export function chapterScenesMessages(context: Record<string, unknown>) {
         '涉及视角人物或主要地点时，优先从 characterDirectory 与 locationDirectory 中选择已建档对象，填入其对应的 povCharacterId / primaryLocationId（同时给出名称便于作者核对）；若暂无合适已建档对象，对应 ID 填 null。',
         '如果存在 adjustmentSource 与 request.feedback，请基于作者已编辑过的场景草案按反馈调整，保留未被要求改动的合理结构。',
         '带 candidate 标记的 selectedDrafts 仅作参考，不能当成已确认正史。',
+        '若当前提供只读工具，可按需调用工具核对实体档案、关系、长期记忆与历史章节摘要以保持连贯，不编造未核实设定；核对完毕后直接输出最终 JSON。',
         '只输出一个 JSON 对象，不要 Markdown 代码块、注释或额外解释。格式严格如下：',
         '{"scenes":[{"title":"场景标题","goal":"本场要推进的核心目标","storyTimeLabel":"故事时间（可选，如当晚子时，无则填 null）","povCharacterId":"已建档人物ID或null","povCharacterName":"人物名或null","primaryLocationId":"已建档地点ID或null","primaryLocationName":"地点名或null","outline":"本场情节展开大纲","conflict":"核心冲突与阻力","choice":"关键人物在压力下的抉择","consequence":"本场结束时局势、关系或信息产生的真实变化","readerPromise":"向读者立下的悬念或期待","readerPayoff":"本场兑现的伏笔或情绪回报","nextHook":"承接下一场的钩子"}]}',
       ].join('\n'),
@@ -57,6 +58,7 @@ export function scenePlanMessages(context: Record<string, unknown>) {
         '如果存在 adjustmentSource 与 request.feedback，请基于作者编辑后的草稿按反馈定向修改。',
         '带 candidate 标记的 selectedDrafts 仅作参考，不得当作已确认正史。',
         '推荐用 beats 给出 4–8 拍有因果衔接的动作节拍（技术上限最多 12 拍），每拍 summary 必填且最多 200 字；emotionShift 可省略或填 null，wordShare 可省略或填 short、medium、long。',
+        '若当前提供只读工具，可按需调用工具核对实体档案、关系、长期记忆与历史章节摘要以保持连贯，不编造未核实设定；核对完毕后直接输出最终 JSON。',
         '只输出一个 JSON 对象，不要 Markdown 代码块、注释或额外解释。格式严格如下：',
         '{"title":"计划标题","goal":"本场要达成的叙事目标","outline":"起承转合的细化节拍与推进步骤","conflict":"本场的核心阻力、对立或两难","choice":"视角人物或关键角色作出的主动选择","consequence":"本场结束后的不可逆变化或结果","readerPromise":"本场向读者建立的悬念/承诺","readerPayoff":"本场兑现的前文铺垫或情感回报","nextHook":"指向下一场或下一章的收尾钩子","beats":[{"summary":"本拍具体动作与变化","emotionShift":"情绪变化或null","wordShare":"short|medium|long"}]}',
       ].join('\n'),
@@ -83,6 +85,7 @@ export function sceneVersionMessages(context: Record<string, unknown>) {
         '- rewrite：以 currentVersion.content 为参考，按 request.userGuidance / request.feedback 要求定向重写，保持与上下文正史衔接。',
         '若存在 adjustmentSource 与 request.feedback，请基于作者已编辑的待审正文草案按反馈修改，保留未被要求改动的优秀段落。',
         '篇幅尽量贴近 request.targetWordCount（允许合理浮动，重质不水字数），正文自然分段（使用换行符分段），不要输出章节编号标题、大纲式提要或作者旁白。',
+        '若当前提供只读工具，可按需调用工具核对人物细节、世界规则或前文记忆，核对完毕后直接输出纯小说正文，不在正文中提及工具调用过程。',
         '直接输出完整场景的纯小说正文，不要 JSON 包裹、Markdown 代码块、注释或额外解释。',
         '正文结束后另起一行输出精确标记 <<<CHANGE_SUMMARY>>>，再另起一行用一句话概括本版写法或主要调整。',
       ].join('\n'),
@@ -133,6 +136,7 @@ export function scenePartialEditMessages(context: Record<string, unknown>) {
         '只输出要插入或替换的局部纯小说正文，严禁复述 beforeContext、afterContext 或输出整场正文。',
         '不要 JSON 包裹、Markdown 代码块、标题、注释或解释；有篇幅目标时尽量贴近目标。',
         '可在片段结束后另起一行输出精确标记 <<<CHANGE_SUMMARY>>>，再用一句话说明调整。',
+        '若当前提供只读工具，可按需调用工具核对人物细节、世界规则或前文记忆，核对完毕后直接输出局部纯小说正文，不在正文中提及工具调用过程。',
         '带 candidate 标记的参考草稿不能作为已确认正史。',
       ].join('\n'),
     },
@@ -157,6 +161,7 @@ export function chapterVersionMessages(context: Record<string, unknown>) {
         '- draft（直接起草）：基于 chapterPlan 与 scenes（含各场 currentPlan 与可用的 currentVersion 片段）连贯起草完整章节正文。',
         '若存在 adjustmentSource 与 request.feedback，请基于作者编辑过的待审章节正文草案按反馈修改，保留未被要求改动的优秀段落。',
         '若提供了 request.targetWordCount，请尽量贴近该篇幅目标（允许合理浮动，重质不水字数）；正文自然分段，不输出章节编号标题、大纲式提要、额外解释或作者旁白。',
+        '若当前提供只读工具，可按需调用工具核对人物细节、世界规则或前文记忆，核对完毕后直接输出纯小说正文，不在正文中提及工具调用过程。',
         '直接输出完整章节的纯小说正文，不要 JSON 包裹、Markdown 代码块或注释。',
         '正文结束后另起一行输出精确标记 <<<CHANGE_SUMMARY>>>，再另起一行用一句话概括本版主要润色、衔接或改写重点。',
       ].join('\n'),

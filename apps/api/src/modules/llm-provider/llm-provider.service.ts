@@ -8,7 +8,7 @@ import { lockProviderDefaults } from '../../infrastructure/prisma/row-lock';
 import { DatabaseSecretStore } from '../../infrastructure/secrets/database-secret-store.service';
 import { AnthropicAdapter, DEFAULT_ANTHROPIC_BASE_URL } from './adapters/anthropic.adapter';
 import { DEFAULT_GEMINI_BASE_URL, GeminiAdapter } from './adapters/gemini.adapter';
-import { LlmModelInfo } from './adapters/http-transport';
+import { extractConfigNumber, LlmModelInfo } from './adapters/http-transport';
 import { LlmProviderAdapter } from './adapters/llm-provider-adapter.interface';
 import { MagpieAdapter } from './adapters/magpie.adapter';
 import { MockAdapter } from './adapters/mock.adapter';
@@ -19,7 +19,13 @@ import { ProviderModelsDto } from './dto/provider-models.dto';
 import { TestMagpieConnectionDto } from './dto/test-magpie-connection.dto';
 import { TestProviderConnectionDto } from './dto/test-provider-connection.dto';
 import { UpdateLlmProviderDto } from './dto/update-llm-provider.dto';
-import { LlmMessage, LlmProviderError, ResolvedLlmProvider } from './types/llm-provider.types';
+import {
+  LlmMessage,
+  LlmProviderError,
+  LlmToolChoice,
+  LlmToolDefinition,
+  ResolvedLlmProvider,
+} from './types/llm-provider.types';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 
 const DEFAULT_MAGPIE_PORT = 3425;
@@ -50,11 +56,20 @@ type LlmProviderResponse = Omit<LLMProvider, 'secretRef'> & {
 
 type TextRequest = {
   messages: LlmMessage[];
+  tools?: LlmToolDefinition[];
+  toolChoice?: LlmToolChoice;
   providerId?: string;
   model?: string;
   temperature?: number;
   maxTokens?: number;
   metadata?: Record<string, string | undefined>;
+};
+
+export type TextGenerationTurnInput = {
+  messages: LlmMessage[];
+  tools?: LlmToolDefinition[];
+  toolChoice?: LlmToolChoice;
+  abortSignal?: AbortSignal;
 };
 
 type ModelDiscoveryAdapter = {
@@ -283,6 +298,11 @@ export class LlmProviderService {
       : await this.resolveGenerationProvider(projectId, input.providerId, input.model);
     const base = provider.baseUrl ? new URL(provider.baseUrl) : null;
     const timeoutMs = (provider.config as { timeoutMs?: unknown } | null)?.timeoutMs;
+    const effectiveMaxTokens = this.resolveMaxTokens(provider, input.maxTokens);
+    const effectiveInput: TextRequest = {
+      ...input,
+      ...(effectiveMaxTokens === undefined ? {} : { maxTokens: effectiveMaxTokens }),
+    };
     return {
       providerId: provider.id,
       config: {
@@ -290,20 +310,54 @@ export class LlmProviderService {
         model: provider.model,
         baseUrl: base ? `${base.origin}${base.pathname.replace(/\/+$/, '')}` : null,
         ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
-        ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
+        ...(effectiveMaxTokens === undefined ? {} : { maxTokens: effectiveMaxTokens }),
         ...(typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? { timeoutMs } : {}),
       },
       execute: async (taskId: string) => {
         const metadata = projectId === null ? { taskId } : { taskId, projectId };
-        const { result } = await this.generateWithProvider(provider, input, metadata);
+        const { result } = await this.generateWithProvider(provider, effectiveInput, metadata);
         return result;
+      },
+      executeTurn: async (taskId: string, turn: TextGenerationTurnInput) => {
+        const metadata = projectId === null ? { taskId } : { taskId, projectId };
+        const adapter = this.adapterFor(provider.type);
+        try {
+          return await adapter.generateText({
+            provider,
+            messages: turn.messages,
+            tools: turn.tools,
+            toolChoice: turn.toolChoice,
+            temperature: input.temperature,
+            maxTokens: effectiveMaxTokens,
+            abortSignal: turn.abortSignal,
+            metadata: { ...metadata, ...input.metadata },
+          });
+        } catch (error) {
+          const providerError = this.asProviderError(error);
+          if (providerError?.code === 'TOOLS_NOT_SUPPORTED') {
+            throw providerError;
+          }
+          throw this.toHttpProviderException(error);
+        }
       },
       stream: (taskId: string, abortSignal: AbortSignal) => this.adapterFor(provider.type).streamText({
         provider,
         messages: input.messages,
+        tools: input.tools,
+        toolChoice: input.toolChoice,
         temperature: input.temperature,
-        maxTokens: input.maxTokens,
+        maxTokens: effectiveMaxTokens,
         abortSignal,
+        metadata: { ...input.metadata, taskId, ...(projectId ? { projectId } : {}) },
+      }),
+      streamTurn: (taskId: string, turn: TextGenerationTurnInput) => this.adapterFor(provider.type).streamText({
+        provider,
+        messages: turn.messages,
+        tools: turn.tools,
+        toolChoice: turn.toolChoice,
+        temperature: input.temperature,
+        maxTokens: effectiveMaxTokens,
+        abortSignal: turn.abortSignal,
         metadata: { ...input.metadata, taskId, ...(projectId ? { projectId } : {}) },
       }),
     };
@@ -536,18 +590,39 @@ export class LlmProviderService {
     return { ...resolved, model: modelOverride?.trim() || resolved.model };
   }
 
+  private resolveMaxTokens(provider: ResolvedLlmProvider, requestedMaxTokens?: number): number | undefined {
+    const configuredDefault = extractConfigNumber(provider.config, 'defaultMaxTokens');
+    const validConfigured = configuredDefault !== undefined && configuredDefault > 0
+      ? Math.floor(configuredDefault)
+      : undefined;
+    if (requestedMaxTokens !== undefined && validConfigured !== undefined) {
+      return Math.min(requestedMaxTokens, validConfigured);
+    }
+    return requestedMaxTokens ?? validConfigured;
+  }
+
   private async generateWithProvider(
     provider: ResolvedLlmProvider,
-    input: { messages: LlmMessage[]; temperature?: number; maxTokens?: number; metadata?: Record<string, string | undefined> },
+    input: {
+      messages: LlmMessage[];
+      tools?: LlmToolDefinition[];
+      toolChoice?: LlmToolChoice;
+      temperature?: number;
+      maxTokens?: number;
+      metadata?: Record<string, string | undefined>;
+    },
     metadata: Record<string, string | undefined>,
   ) {
     const adapter = this.adapterFor(provider.type);
+    const effectiveMaxTokens = this.resolveMaxTokens(provider, input.maxTokens);
     try {
       const result = await adapter.generateText({
         provider,
         messages: input.messages,
+        tools: input.tools,
+        toolChoice: input.toolChoice,
         temperature: input.temperature,
-        maxTokens: input.maxTokens,
+        maxTokens: effectiveMaxTokens,
         metadata: { ...metadata, ...input.metadata },
       });
       return { provider, result };

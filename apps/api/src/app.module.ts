@@ -24,6 +24,7 @@ import { AiDraftsModule } from './modules/ai-drafts/ai-drafts.module';
 import { NovelMemoryModule } from './modules/novel-memory/novel-memory.module';
 import { ManuscriptModule } from './modules/manuscript/manuscript.module';
 import { SearchModule } from './modules/search/search.module';
+import { AiToolsModule } from './modules/ai-tools/ai-tools.module';
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { SearchModule } from './modules/search/search.module';
     NovelMemoryModule,
     ManuscriptModule,
     SearchModule,
+    AiToolsModule,
   ],
 })
 export class AppModule {}

@@ -379,32 +379,15 @@ export class AiDraftsService {
 
   async regenerateDraft(projectId: string, draftId: string, dto: RegenerateAiDraftDto = {}) {
     validateWrite(dto, fields('feedback'));
-    return this.changePendingDraft(projectId, draftId, async (client, draft) => {
-      if (draft.sourceAttemptId) throw new BadRequestException('standard generation feedback requires a new generation task');
+    return this.changePendingDraft(projectId, draftId, async (_client, draft) => {
+      if (draft.sourceAttemptId) {
+        throw new BadRequestException('standard generation feedback requires a new generation task with sourceDraftId and feedback');
+      }
       const metadata = draft.generationMetadata;
       if (draft.targetType === 'project_profile' && metadata && typeof metadata === 'object' && !Array.isArray(metadata) && ['revise', 'reimagine'].includes(String(metadata.intent))) {
         throw new BadRequestException('profile revision feedback requires the scoped revision endpoint');
       }
-      const feedback = dto.feedback?.trim() || draft.feedback?.trim() || null;
-      if (!feedback) throw new BadRequestException('feedback is required to create a regenerated mock draft');
-      await client.generatedDraft.update({
-        where: { id: draft.id },
-        data: { status: GeneratedDraftStatus.superseded, supersededAt: new Date(), feedback },
-      });
-      return client.generatedDraft.create({
-        data: {
-          projectId,
-          targetType: draft.targetType,
-          targetId: draft.targetId,
-          draftType: draft.draftType,
-          payload: draft.payload as Prisma.InputJsonValue,
-          textPreview: `基于反馈创建新草稿（P1 mock，未调用 AI）：${feedback}`,
-          sourceTaskId: draft.sourceTaskId,
-          feedback,
-          previousDraftId: draft.id,
-          status: GeneratedDraftStatus.pending,
-        },
-      });
+      throw new BadRequestException('P1 mock draft regeneration has been retired; submit feedback to the corresponding traced AI generation endpoint with sourceDraftId instead');
     });
   }
 

@@ -84,6 +84,16 @@ export class ProjectProfileGenerationController {
   revise(@Param('projectId') projectId: string, @Body() dto: ReviseProjectProfileDto) {
     return this.profiles.createProjectProfileDraft(projectId, dto);
   }
+
+  @Post('projects/:projectId/ai-drafts/generation/project-profile/stream')
+  startRevise(@Param('projectId') projectId: string, @Body() dto: ReviseProjectProfileDto) {
+    return this.profiles.createProjectProfileDraft(projectId, dto, true);
+  }
+
+  @Post('projects/:projectId/ai-drafts/generation/project-profile/context')
+  previewRevise(@Param('projectId') projectId: string, @Body() dto: ReviseProjectProfileDto) {
+    return this.profiles.previewProjectProfileDraft(projectId, dto);
+  }
 }
 
 @Controller('generation-tasks')
@@ -178,6 +188,11 @@ export class SceneWritingGenerationController {
   @Post('scene-version/partial-edit/stream')
   startPartialEditSceneVersion(@Param('projectId') projectId: string, @Body() dto: PartialEditSceneVersionDto) {
     return this.sceneWriting.partialEditSceneVersion(projectId, dto, true);
+  }
+
+  @Post('scene-version/partial-edit/context')
+  previewPartialEditSceneVersion(@Param('projectId') projectId: string, @Body() dto: PartialEditSceneVersionDto) {
+    return this.sceneWriting.previewPartialEditSceneVersion(projectId, dto);
   }
 
   @Post('chapter-scenes')

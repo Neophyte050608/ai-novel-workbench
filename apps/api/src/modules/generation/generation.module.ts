@@ -20,9 +20,10 @@ import { SceneWritingGenerationService } from './scene-writing-generation.servic
 import { MemoryExtractionService } from './memory-extraction.service';
 import { WritingReviewGenerationService } from './writing-review-generation.service';
 import { ChaptersModule } from '../chapters/chapters.module';
+import { AiToolsModule } from '../ai-tools/ai-tools.module';
 
 @Module({
-  imports: [PrismaModule, GenerationReferencesModule, AiDraftsModule, PromptsModule, ContextBuilderModule, LlmProviderModule, ProjectsModule, ChaptersModule],
+  imports: [PrismaModule, GenerationReferencesModule, AiDraftsModule, PromptsModule, ContextBuilderModule, LlmProviderModule, ProjectsModule, ChaptersModule, AiToolsModule],
   controllers: [GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, PlanningGenerationController, SceneWritingGenerationController, GenerationProgressController, MemoryExtractionGenerationController, WritingReviewGenerationController],
   providers: [GenerationService, GenerationTraceService, GenerationAnalyticsService, ProjectProfileDraftGenerationService, TracedGenerationExecutionService, StoryPreparationGenerationService, PlanningGenerationService, SceneWritingGenerationService, GenerationProgressService, GenerationProgressBus, MemoryExtractionService, WritingReviewGenerationService], exports: [GenerationService],
 })

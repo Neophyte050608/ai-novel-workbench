@@ -6,12 +6,19 @@ import {
   extractConfigNumber,
   extractTimeoutMs,
   LlmModelInfo,
+  mapToolsNotSupportedError,
   normalizeRequestError,
   readSseEvents,
   requestJson,
   requestRaw,
   toProviderError,
 } from './http-transport';
+import {
+  buildOpenAiToolFields,
+  extractOpenAiToolCalls,
+  OpenAiStreamToolCallAccumulator,
+  serializeOpenAiMessages,
+} from './openai-tools';
 import {
   GenerateTextInput,
   GenerateTextResult,
@@ -33,38 +40,52 @@ export class OpenAiCompatibleAdapter implements LlmProviderAdapter {
   async generateText(input: GenerateTextInput): Promise<GenerateTextResult> {
     const temperature = input.temperature ?? extractConfigNumber(input.provider.config, 'defaultTemperature');
     const maxTokens = input.maxTokens ?? extractConfigNumber(input.provider.config, 'defaultMaxTokens');
+    const toolsRequested = Boolean(input.tools && input.tools.length > 0);
 
-    const response = await requestJson({
-      baseUrl: input.provider.baseUrl?.trim() || DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
-      path: '/chat/completions',
-      providerLabel: PROVIDER_LABEL,
-      headers: this.authHeaders(input.provider.gatewayKey),
-      body: {
-        model: input.provider.model,
-        messages: input.messages,
-        ...(temperature !== undefined ? { temperature } : {}),
-        ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
-        stream: false,
-      },
-      signal: input.abortSignal,
-      timeoutMs: extractTimeoutMs(input.provider.config),
-    });
+    let response: unknown;
+    try {
+      response = await requestJson({
+        baseUrl: input.provider.baseUrl?.trim() || DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+        path: '/chat/completions',
+        providerLabel: PROVIDER_LABEL,
+        headers: this.authHeaders(input.provider.gatewayKey),
+        body: {
+          model: input.provider.model,
+          messages: serializeOpenAiMessages(input.messages),
+          ...(temperature !== undefined ? { temperature } : {}),
+          ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
+          ...buildOpenAiToolFields(input.tools, input.toolChoice),
+          stream: false,
+        },
+        signal: input.abortSignal,
+        timeoutMs: extractTimeoutMs(input.provider.config),
+      });
+    } catch (error) {
+      throw mapToolsNotSupportedError(error, toolsRequested);
+    }
 
+    const toolCalls = extractOpenAiToolCalls(response);
     return {
       text: this.extractText(response),
       finishReason: this.extractFinishReason(response),
       tokenUsage: this.extractTokenUsage(response),
+      ...(toolCalls ? { toolCalls } : {}),
       raw: response,
     };
   }
 
   async *streamText(input: StreamTextInput): AsyncIterable<LlmStreamEvent> {
+    const toolsRequested = Boolean(input.tools && input.tools.length > 0);
     try {
       yield* this.readStream(input);
     } catch (error) {
+      const normalized = mapToolsNotSupportedError(
+        normalizeRequestError(error, input.abortSignal, PROVIDER_LABEL),
+        toolsRequested,
+      );
       yield {
         type: 'error',
-        error: toProviderError(normalizeRequestError(error, input.abortSignal, PROVIDER_LABEL), PROVIDER_LABEL),
+        error: toProviderError(normalized, PROVIDER_LABEL),
       };
     }
   }
@@ -74,6 +95,7 @@ export class OpenAiCompatibleAdapter implements LlmProviderAdapter {
 
     const temperature = input.temperature ?? extractConfigNumber(input.provider.config, 'defaultTemperature');
     const maxTokens = input.maxTokens ?? extractConfigNumber(input.provider.config, 'defaultMaxTokens');
+    const toolsRequested = Boolean(input.tools && input.tools.length > 0);
 
     const response = await requestRaw({
       baseUrl: input.provider.baseUrl?.trim() || DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
@@ -87,9 +109,10 @@ export class OpenAiCompatibleAdapter implements LlmProviderAdapter {
         method: 'POST',
         body: JSON.stringify({
           model: input.provider.model,
-          messages: input.messages,
+          messages: serializeOpenAiMessages(input.messages),
           ...(temperature !== undefined ? { temperature } : {}),
           ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
+          ...buildOpenAiToolFields(input.tools, input.toolChoice),
           stream: true,
           stream_options: { include_usage: true },
         }),
@@ -99,9 +122,13 @@ export class OpenAiCompatibleAdapter implements LlmProviderAdapter {
     });
 
     let finishReason: string | undefined;
+    const toolAccumulator = new OpenAiStreamToolCallAccumulator();
 
     for await (const sse of readSseEvents(response, { signal: input.abortSignal, providerLabel: PROVIDER_LABEL })) {
       if (sse.data === '[DONE]') {
+        for (const call of toolAccumulator.flush()) {
+          yield { type: 'tool_call', call };
+        }
         yield { type: 'done', finishReason: finishReason ?? 'stop' };
         return;
       }
@@ -119,14 +146,15 @@ export class OpenAiCompatibleAdapter implements LlmProviderAdapter {
             : typeof json.error?.statusCode === 'number'
               ? json.error.statusCode
               : undefined;
+          const mapped = mapToolsNotSupportedError({
+            code: statusCode ? codeFromStatus(statusCode) : 'PROVIDER_ERROR',
+            message,
+            retryable: statusCode ? statusCode === 429 || statusCode >= 500 : true,
+            ...(statusCode ? { statusCode } : {}),
+          }, toolsRequested);
           yield {
             type: 'error',
-            error: {
-              code: statusCode ? codeFromStatus(statusCode) : 'PROVIDER_ERROR',
-              message,
-              retryable: statusCode ? statusCode === 429 || statusCode >= 500 : true,
-              ...(statusCode ? { statusCode } : {}),
-            },
+            error: toProviderError(mapped, PROVIDER_LABEL),
           };
           return;
         }
@@ -135,6 +163,8 @@ export class OpenAiCompatibleAdapter implements LlmProviderAdapter {
         if (delta.length > 0) {
           yield { type: 'delta', text: delta };
         }
+
+        toolAccumulator.pushDelta(json?.choices?.[0]?.delta?.tool_calls);
 
         const usage = this.extractTokenUsage(json);
         if (usage) {
@@ -155,6 +185,9 @@ export class OpenAiCompatibleAdapter implements LlmProviderAdapter {
     }
 
     if (finishReason) {
+      for (const call of toolAccumulator.flush()) {
+        yield { type: 'tool_call', call };
+      }
       yield { type: 'done', finishReason };
     } else {
       yield {

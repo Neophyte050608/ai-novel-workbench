@@ -2,11 +2,11 @@
 
 ## 版本与入口
 
-- `novel.createProfile.v1.0.0`：故事想法生成新书方案。
-- `novel.reviseProfile.v1.0.0`：依据当前小说修改指定档案字段。
-- `novel.reimagineProfile.v1.0.0`：作者显式请求主线替代方案。
+- `novel.createProfile.v1.0.0`：故事想法生成新书方案（`project_profile.create`，默认不启用工具）。
+- `novel.reviseProfile.v1.0.1`：依据当前小说修改指定档案字段（`project_profile.revise`，支持按需只读工具核对）。
+- `novel.reimagineProfile.v1.0.1`：作者显式请求主线替代方案（`project_profile.revise`，支持按需只读工具核对）。
 
-文本入口为 `apps/api/src/modules/prompts/project-profile.prompts.ts`。首次执行时按意图建立全局模板和不可变版本。实际发给模型的两条消息、输入哈希和参数随任务保存。此次接入沿用上述 Prompt 文本和版本。
+文本入口为 `apps/api/src/modules/prompts/project-profile.prompts.ts`。首次执行时按意图建立全局模板和不可变版本。实际发给模型的两条消息、输入哈希和参数随任务保存。`v1.0.1` 在 `revise` / `reimagine` 固定 system 提示中追加简短只读工具核查指引，不改变输入/输出 JSON 契约。
 
 ## 创建
 

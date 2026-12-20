@@ -1,6 +1,6 @@
 import { characterRelationshipOptions, characterRoleOptions, storyCharacterFields, storyLocationFields, storyEntityKinds, storyEntityRegistry, type StoryEntityKind, type StoryEntitySpec } from '@ai-novel/shared-types';
 
-export const storyEntityPromptVersion = 'novel.generateStoryEntities.v2.3.0';
+export const storyEntityPromptVersion = 'novel.generateStoryEntities.v2.3.1';
 
 export const storyEntityUserTemplate = '{{storyEntityInput}}';
 
@@ -40,6 +40,7 @@ export function storyEntityMessages(context: Record<string, unknown>) {
       '有 identityRequirements 时，调整后必须保留这些人物 key、name、aliases、roleType 和 castKey。只调整关系且 request.count 为 0 时，characters 返回 []，关系引用已有角色 ID。',
       'extract 的每条关系必须额外输出 evidence，逐字引用 sourceMaterial 中同时提及两端人物及关系依据的文本。缺少关系证据则省略该关系。',
       '候选资料带 candidate 标记，只能作为参考建议。作者要求不能改变已确认资料。direction 只能是 directed 或 bidirectional。',
+      '若当前提供只读工具，可按需调用工具检索既有设定、全文提及、关系图或实体档案以避免重复建档或冲突，不编造未核实设定；核对完毕后直接输出最终 JSON。',
       'importance 为 0 到 10 的整数。只输出本模式契约字段，complete 和 classify 使用上下文目标 targetId，cast 和 extract 输出逐字证据 evidence。系统正史状态和来源由系统记录。',
     ].join('\n') },
     { role: 'user' as const, content: storyEntityUserTemplate.replace('{{storyEntityInput}}', () => JSON.stringify(context, null, 2)) },
@@ -71,6 +72,7 @@ function worldEntitySystem(spec: StoryEntitySpec) {
     spec.hasAliases ? 'aliases 为字符串数组，无别名返回 []；名称与别名须归并为一个身份。' : '身份字段为 title，不输出 name 或 aliases。',
     '可选文字字段有依据则填写；无依据则明确返回 null，并在 fieldStatus 写 {"字段":{"state":"undetermined 或 not_applicable","reason":"具体理由"}}。已填写内容、必填、数值、数组字段不能携带待定状态。complete 的 fieldStatus 也仅限 missingFields。',
     '有 adjustmentSources 时，以作者编辑后的建议为基础结合 request.feedback 调整。candidate 只能作为参考，不能改变已确认资料。',
+    '若当前提供只读工具，可按需调用工具检索既有设定、全文提及、关系图或实体档案以避免重复建档或冲突，不编造未核实设定；核对完毕后直接输出最终 JSON。',
     '只输出一个 JSON 对象，不要 Markdown 或解释。禁止输出类别之外的字段、关系图、正史状态、项目 ID 或模型来源；来源由系统记录。',
     `add 完整输出示例：${JSON.stringify({ [spec.payloadKey]: [{ ...example, fieldStatus }] })}`,
     `complete 输出示例：${JSON.stringify({ [spec.payloadKey]: [{ targetId: '上下文目标ID', summary: '仅当 summary 在 missingFields 中时填写', fieldStatus: {} }] })}`,

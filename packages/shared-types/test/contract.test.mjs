@@ -943,5 +943,64 @@ test('generation analytics contracts export public types cleanly', () => {
   `);
 });
 
+test('ai-tools contracts expose frozen runtime arrays, explicit exports, and strict types', async () => {
+  const cjs = require('../dist/index.js');
+  const esm = await import('../dist/index.js');
+  assert.deepEqual(cjs.AI_TOOL_NAMES, [
+    'get_project_bible', 'list_assets_index', 'get_asset_profile', 'get_entity_network',
+    'search_story', 'read_story_excerpt', 'query_memories', 'check_continuity_rules',
+  ]);
+  assert.deepEqual(cjs.AI_TOOL_MODES, ['off', 'auto']);
+  assert.deepEqual(cjs.AI_TOOL_KINDS, ['read', 'verify']);
+  assert.deepEqual(cjs.AI_TOOL_ACTIVITY_PHASES, ['calling', 'completed', 'degraded']);
+  for (const name of ['AI_TOOL_NAMES', 'AI_TOOL_MODES', 'AI_TOOL_KINDS', 'AI_TOOL_ACTIVITY_PHASES']) {
+    assert.ok(Object.isFrozen(cjs[name]));
+    assert.deepEqual(esm[name], cjs[name]);
+  }
+  const source = readFileSync(new URL('../src/ai-tools.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /from ['"](?:@prisma\/client|@nestjs\/[^'"]+|react)['"]/);
+  assert.doesNotMatch(source, /export\s+\*|as unknown as|@ts-ignore/);
+
+  const code = `
+    import { AI_TOOL_NAMES, AI_TOOL_MODES, AI_TOOL_KINDS } from '@ai-novel/shared-types';
+    if (AI_TOOL_NAMES.length !== 8 || AI_TOOL_MODES.length !== 2 || AI_TOOL_KINDS.length !== 2) process.exit(1);
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: new URL('../../../apps/web/', import.meta.url), encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+
+  compileFixture(new URL('ai-tools-types.ts', import.meta.url).pathname, `
+    import type {
+      AiToolName, AiToolMode, AiToolKind, AiToolActivityPhase,
+      AiToolSourceRef, AiToolError, AiToolCallTraceItem, AiToolActivityEvent,
+      GenerationProgress, GenerationInput, GenerationSseEvent,
+    } from '../src';
+    const toolName: AiToolName = 'get_asset_profile';
+    const toolMode: AiToolMode = 'auto';
+    const kind: AiToolKind = 'read';
+    const phase: AiToolActivityPhase = 'calling';
+    const ref: AiToolSourceRef = { type: 'character', id: 'char-1', label: '林渊' };
+    const err: AiToolError = {
+      code: 'VALIDATION_FAILED', message: '缺少 assetType', retryable: true, action: '补充 assetType 后重试', fields: ['assetType'],
+    };
+    const trace: AiToolCallTraceItem = {
+      round: 1, callId: 'call-1', toolName, summary: '查阅人物档案', ok: true, resultChars: 120, durationMs: 12, sourceRefs: [ref],
+    };
+    const activity: AiToolActivityEvent = { phase, round: 1, toolName, summary: '查阅人物档案' };
+    const progress: GenerationProgress = {
+      taskId: 't-1', sequence: 2, status: 'running', text: '', startedAt: '2026-12-20T00:00:00.000Z',
+      toolActivity: activity, toolCallCount: 1,
+    };
+    const input: GenerationInput = { instruction: '核查设定', toolMode };
+    const sse: GenerationSseEvent = { type: 'tool_activity', activity, toolCallCount: 1 };
+    // @ts-expect-error Unknown tool name.
+    const badTool: AiToolName = 'write_database';
+    // @ts-expect-error Unsupported tool mode.
+    const badMode: AiToolMode = 'forced';
+    void [kind, err, trace, progress, input, sse, badTool, badMode];
+  `);
+});
+
 
 

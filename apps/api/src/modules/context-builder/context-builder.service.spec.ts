@@ -1735,7 +1735,7 @@ test('CRIT-1.2 review_writing scene context injects hard rules, povUnawareGuard,
   assert.ok(hasSourceRef(hot, 'memory_record', 'mem-pov-secret'));
 
   // Prompt messages: static systemPrompt + grounded user briefing
-  assert.equal(writingReviewPromptVersions.review_writing, 'novel.reviewWriting.v1.0.0');
+  assert.equal(writingReviewPromptVersions.review_writing, 'novel.reviewWriting.v1.0.1');
   const messages1 = writingReviewMessages(hot.payload);
   assert.ok(messages1[1].content.includes('[P1] 林眠推开星门，未付出任何代价。'));
   assert.ok(messages1[1].content.includes('[id:rule-hard-confirmed] [硬规则] 星门记忆铁律'));

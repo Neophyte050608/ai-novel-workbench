@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { GENERATION_TASK_TYPES, type GeneratedDraft, type GenerationProgress as SharedGenerationProgress, type JsonValue } from '@ai-novel/shared-types';
+import { GENERATION_TASK_TYPES, type AiToolActivityEvent, type GeneratedDraft, type GenerationProgress as SharedGenerationProgress, type JsonValue } from '@ai-novel/shared-types';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { lockGenerationRequest, lockProject } from '../../infrastructure/prisma/row-lock';
 import { stableJson } from './generation-input';
@@ -218,6 +218,18 @@ export class GenerationProgressService implements OnModuleInit {
     const current = this.bus.get(taskId);
     if (!current || this.finalizing.has(taskId) || ['saving', 'succeeded', 'failed', 'canceled'].includes(current.status)) return;
     this.bus.publish({ ...current, status: 'running', sequence: current.sequence + 1, text });
+  }
+
+  emitToolActivity(taskId: string, toolActivity: AiToolActivityEvent, toolCallCount: number): void {
+    const current = this.bus.get(taskId);
+    if (!current || this.finalizing.has(taskId) || ['saving', 'succeeded', 'failed', 'canceled'].includes(current.status)) return;
+    this.bus.publish({
+      ...current,
+      status: 'running',
+      sequence: current.sequence + 1,
+      toolActivity,
+      toolCallCount,
+    });
   }
 
   // Call only after the transaction that wrote this state has committed.

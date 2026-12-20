@@ -1,6 +1,6 @@
 # 长期记忆提炼 Prompt
 
-版本：`novel.extractMemory.v1.0.0`。实现位于 `apps/api/src/modules/prompts/memory.prompts.ts`，内置模板 ID 为 `builtin:memory:extract_memory`，版本 ID 为 `builtin:novel.extractMemory.v1.0.0`。
+版本：`novel.extractMemory.v1.0.1`。实现位于 `apps/api/src/modules/prompts/memory.prompts.ts`，内置模板 ID 为 `builtin:memory:extract_memory`，版本 ID 为 `builtin:novel.extractMemory.v1.0.1`。
 
 目标是从目标章或场的激活正文（无正文时使用最新确认摘要）提炼有跨章长期价值的既定事实、未收束伏笔与信息差秘密，输出待作者审核的提案。短暂动作、流水账和未经文本证实的推断不入账；无值得新增或更新的长期记忆时输出 `{"operations":[]}`。
 
@@ -50,4 +50,6 @@ Context 不缓存 extract_memory，确保同 ID 正文、摘要、记忆、目�
 
 MEM-4.2 消费本 Context payload、messages、getMemoryVersion 与 parser 以落盘提案；MEM-4.3 消费导出提案类型并在属主事务中审核应用。本批仅注册 Prompt，不激活 extractFacts 类型、执行 registry、路由、异步触发或提案应用，不改旧 Prompt。
 
-变更记录：v1.0.0 首次定义固定 system、单 user 模板、五 action 严格 JSON 提案与可信范围/目录/铁律标记契约。
+变更记录：
+- `v1.0.1`（2026-12-20，TOOL-5）：在固定 system 中追加只读工具核查指引（对应 `memory.extract` Profile），不改变 JSON 提案契约。
+- `v1.0.0`：首次定义固定 system、单 user 模板、五 action 严格 JSON 提案与可信范围/目录/铁律标记契约。

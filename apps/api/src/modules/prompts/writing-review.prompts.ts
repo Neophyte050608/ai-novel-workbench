@@ -2,7 +2,7 @@ import { WRITING_STYLE_PRESETS } from '@ai-novel/shared-types';
 import { splitReviewParagraphs } from '../../common/context/writing-review-text';
 
 export const writingReviewPromptVersions = {
-  review_writing: 'novel.reviewWriting.v1.0.0',
+  review_writing: 'novel.reviewWriting.v1.0.1',
 } as const;
 
 export const writingReviewUserTemplates = {
@@ -28,6 +28,7 @@ const systemPrompt = [
   '- 每条 issue 的 quote 必须是待审正文中逐字存在的连续原文片段（建议 8 至 80 字，严禁改写、省略拼接或捏造文本），paragraphIndex 填对应 0-based 段落序号（[P1] 填 0，[P2] 填 1，依此类推）。',
   '- 每条 issue 的 evidenceRef 必须对应简报中真实提供的依据：sourceType 只能是 world_rule、memory_record、character、relationship、scene_handoff、scene_plan 或 writing_craft；sourceId 必须原样复制简报中 [id:...] 标注的真实 ID（仅 writing_craft 可省略 sourceId），严禁编造或拼凑任何 ID。',
   '- 每条 issue 必须给出明确可执行的局部修改 suggestion，但不替作者重写整段或整章。',
+  '若当前提供只读/校验工具，可按需调用工具核对实体档案、世界规则、记忆约束、全文前文或执行确定性规则/引文校验，不编造未核实设定或 ID；核对完毕后直接输出最终 JSON。',
   '只输出一个严格 JSON 对象，不要 Markdown 代码块、注释或额外解释。格式如下：',
   '{"summary":"一句话审稿总评","issues":[{"category":"canon_conflict|world_rule|pov_leak|ooc|beat_drift|pacing_cliche","severity":"blocker|warning|suggestion","title":"简短问题标题","quote":"待审正文中逐字存在的原文片段","paragraphIndex":0,"reason":"指出正文何处与哪条依据冲突","evidenceRef":{"sourceType":"world_rule|memory_record|character|relationship|scene_handoff|scene_plan|writing_craft","sourceId":"真实ID或省略","label":"依据名称"},"suggestion":"具体可执行的局部修改建议"}]}',
 ].join('\n');

@@ -6,6 +6,7 @@ import {
   GenerateTextResult,
   LlmProviderError,
   LlmStreamEvent,
+  LlmToolCall,
   StreamTextInput,
   TestConnectionInput,
   TestConnectionResult,
@@ -19,6 +20,8 @@ type MockProviderConfig = {
   chunkSize?: number;
   latencyMs?: number;
   shouldFail?: boolean;
+  unsupportedTools?: boolean;
+  toolCallRounds?: LlmToolCall[][];
 };
 
 @Injectable()
@@ -32,8 +35,31 @@ export class MockAdapter implements LlmProviderAdapter {
       if (config.shouldFail) {
         throw new Error('Mock provider configured to fail');
       }
+      const toolsRequested = Boolean(input.tools && input.tools.length > 0);
+      if (toolsRequested && config.unsupportedTools) {
+        throw {
+          code: 'TOOLS_NOT_SUPPORTED',
+          message: 'Mock provider does not support tools',
+          retryable: false,
+        } satisfies LlmProviderError;
+      }
 
       await this.delay(config.latencyMs ?? 0, input.abortSignal);
+
+      const scriptedToolCalls = this.resolveScriptedToolCalls(input, config);
+      if (scriptedToolCalls) {
+        return {
+          text: '',
+          finishReason: 'tool_calls',
+          toolCalls: scriptedToolCalls,
+          tokenUsage: this.estimateUsage(
+            input.messages.map((message) => message.content).join('\n'),
+            JSON.stringify(scriptedToolCalls),
+          ),
+          raw: { provider: 'mock', toolCalls: scriptedToolCalls },
+        };
+      }
+
       const text = config.text || DEFAULT_MOCK_TEXT;
 
       return {
@@ -60,6 +86,42 @@ export class MockAdapter implements LlmProviderAdapter {
           retryable: true,
         },
       };
+      return;
+    }
+
+    const toolsRequested = Boolean(input.tools && input.tools.length > 0);
+    if (toolsRequested && config.unsupportedTools) {
+      yield {
+        type: 'error',
+        error: {
+          code: 'TOOLS_NOT_SUPPORTED',
+          message: 'Mock provider does not support tools',
+          retryable: false,
+        },
+      };
+      return;
+    }
+
+    const scriptedToolCalls = this.resolveScriptedToolCalls(input, config);
+    if (scriptedToolCalls) {
+      try {
+        this.throwIfAborted(input.abortSignal);
+        await this.delay(config.latencyMs ?? 0, input.abortSignal);
+      } catch (error) {
+        yield { type: 'error', error: this.toAbortOrProviderError(error, input.abortSignal) };
+        return;
+      }
+      for (const call of scriptedToolCalls) {
+        yield { type: 'tool_call', call };
+      }
+      yield {
+        type: 'usage',
+        tokenUsage: this.estimateUsage(
+          input.messages.map((message) => message.content).join('\n'),
+          JSON.stringify(scriptedToolCalls),
+        ),
+      };
+      yield { type: 'done', finishReason: 'tool_calls' };
       return;
     }
 
@@ -118,12 +180,45 @@ export class MockAdapter implements LlmProviderAdapter {
     }
 
     const raw = config as Record<string, unknown>;
+    const toolCallRounds = Array.isArray(raw.toolCallRounds)
+      ? raw.toolCallRounds
+        .filter((round): round is unknown[] => Array.isArray(round))
+        .map((round) => round
+          .filter((call): call is Record<string, unknown> => Boolean(call) && typeof call === 'object' && typeof (call as { name?: unknown }).name === 'string')
+          .map((call, idx) => ({
+            id: typeof call.id === 'string' && call.id.trim().length > 0 ? call.id.trim() : `mock_call_${idx}`,
+            name: (call.name as string).trim(),
+            argumentsJson: typeof call.argumentsJson === 'string'
+              ? call.argumentsJson
+              : call.arguments && typeof call.arguments === 'object'
+                ? JSON.stringify(call.arguments)
+                : '{}',
+          })))
+      : undefined;
+
     return {
       text: typeof raw.text === 'string' ? raw.text : undefined,
       chunkSize: typeof raw.chunkSize === 'number' ? raw.chunkSize : undefined,
       latencyMs: typeof raw.latencyMs === 'number' ? raw.latencyMs : undefined,
       shouldFail: typeof raw.shouldFail === 'boolean' ? raw.shouldFail : undefined,
+      unsupportedTools: typeof raw.unsupportedTools === 'boolean' ? raw.unsupportedTools : undefined,
+      toolCallRounds,
     };
+  }
+
+  private resolveScriptedToolCalls(input: GenerateTextInput, config: MockProviderConfig): LlmToolCall[] | undefined {
+    if (!input.tools || input.tools.length === 0 || input.toolChoice === 'none') {
+      return undefined;
+    }
+    if (!config.toolCallRounds || config.toolCallRounds.length === 0) {
+      return undefined;
+    }
+    const roundIndex = input.messages.filter((message) => message.role === 'assistant' && Boolean(message.toolCalls?.length)).length;
+    const roundCalls = config.toolCallRounds[roundIndex];
+    if (!roundCalls || roundCalls.length === 0) {
+      return undefined;
+    }
+    return roundCalls;
   }
 
   private estimateUsage(prompt: string, completion: string): TokenUsage {

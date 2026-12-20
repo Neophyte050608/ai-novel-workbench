@@ -21,6 +21,7 @@
 | **v8 新工作台前端统一落地（后置汇合）** | 暂不启动，待 `book-spirit-v8-desk` 正式落地 | 各专题计划「v8 前端交接清单」 | 集中承接 `Q3-3`（文风/红线）、`Q4-2`（节拍条）、`Q4-4`（原位划词改写/Diff）、`M3-5`（本场记忆简报/收工单/记忆册）、`M4-3`（审稿批注侧栏）以及 M5/M6 阅读器、完备度、全书检索、Token 看板与多 Provider 设置页 |
 | **M5 成稿阅读与完备度检查（后端，不含导出）** | 已完成（1/1，零迁移） | [M5 & M6 后端计划](m5-m6-backend-plan-2026-12-20.md) · [Manuscript 模块](../modules/manuscript.md) | `M56-1` 全书分卷目录（`toc`）、连续阅读（`read`）、全书完备度检查（`readiness`）；TXT / Markdown / DOCX / EPUB 多格式导出延后 |
 | **M6 扩展能力（后端核心 3 项）** | 已完成（3/3，1 次枚举迁移） | [M5 & M6 后端计划](m5-m6-backend-plan-2026-12-20.md) · [Search 模块](../modules/search.md) · [LLM Provider 模块](../modules/llm-provider.md) · [ADR 0004](../adr/0004-structured-context-builder-before-vector-rag.md) | `M56-2` 全书统一检索（`SearchModule`）、`M56-3` Token 用量与生成分析（`GenerationAnalyticsService`）、`M56-4` 多模型直连 Provider（`openai_compatible`/`anthropic`/`gemini`）；多实例队列与 `KnowledgeChunk` 向量检索继续延后 |
+| **内部大模型统一工具层（`AiToolsModule`）与写作篇幅放宽** | 已完成（5/5 后端 Task，零迁移） | [内部 AI 工具层计划](ai-tools-plan-2026-12-20.md) · [AI Tools 模块规格](../modules/ai-tools.md) | 统一 `AiToolDefinition` 契约、叙事时空沙箱（章序防倒灌/POV 秘密护栏）、中文叙事简报回传、8 个标准只读工具、按场景声明式白名单 `TOOL_PROFILES`、有界循环与弱模型降级；同步放宽场景/章节写作字数与 `maxTokens` 上限并补齐流式/预览端点对称性 |
 
 ---
 
@@ -66,16 +67,27 @@
 | `M56-3` | M6（零迁移） | `GenerationAnalyticsService` + `shared-types/generation`：项目级 Token 用量、成功率、重试次数、平均耗时、按任务类型/模型/日期/Top 章节统计 |
 | `M56-4` | M6（唯一枚举迁移） | `20261219183015_add_direct_llm_provider_types` + 共享 native `fetch` `http-transport.ts` + `OpenAiCompatibleAdapter` / `AnthropicAdapter` / `GeminiAdapter` + 通用 `models`/`test` 端点与全局文档收口（`apps/web/**` 保持不变，多 Provider UI 归 v8） |
 
-### F. 推荐派发顺序与后续路线
+### F. 内部大模型统一工具层与写作篇幅放宽（5/5 后端已完成，详见 [ai-tools-plan-2026-12-20.md](ai-tools-plan-2026-12-20.md)）
+
+| Task | 范围 | 核心交付 |
+| --- | --- | --- |
+| `TOOL-1` | `shared-types` + `generation` + `ai-drafts`（零迁移） | `shared-types/ai-tools` 契约、`AiToolError` 构造器；放宽场景正文（10000 字 / 16384 tokens）、整章正文（20000 字 / 32768 tokens）与局部改写（10000 字 / 前 1200 后 800 锚点窗）上限并支持 Provider `defaultMaxTokens` 安全钳制；清理 `regenerateDraft` P1 mock 误导行为 |
+| `TOOL-2` | `LlmProviderModule`（零迁移） | 扩展 `tools` / `toolChoice` / `role: 'tool'` / `toolCalls` / `LlmStreamEvent(tool_call)` 与 `TOOLS_NOT_SUPPORTED`，覆盖 `MagpieAdapter`、`OpenAiCompatibleAdapter`、`AnthropicAdapter`、`GeminiAdapter`、`MockAdapter` |
+| `TOOL-3` | 新增顶层 `AiToolsModule`（零迁移） | `ToolRegistryService`、`ToolSchemaValidator`、`ToolBriefFormatter`、隐式叙事时空护栏与 8 个只读/确定性校验工具 |
+| `TOOL-4` | `AiToolsModule` + `GenerationModule`（零迁移） | 8 组声明式白名单 `TOOL_PROFILES`、`ToolLoopRunnerService` 有界调研与无工具最终收敛/弱模型降级、`TracedGenerationExecutionService` 接入、SSE `toolActivity` 推送与 `GenerationTraceService` 轨迹透出 |
+| `TOOL-5` | `GenerationModule` 全链路 + `PromptsModule`（零迁移） | 6 个生成服务全部接入 `toolExecution` 与 `extractNarrativeAnchor`；补齐 `project-profile/{stream,context}` 与 `scene-version/partial-edit/context` 对称端点；工具启用内置 Prompt 补丁版本号递增与全量门禁通过 |
+
+### G. 推荐派发顺序与后续路线
 
 ```text
 1. [已完成] Track A/B/C 闭环收口已合入 main
 2. [已完成] M2.5（8/8）与 M3 后端（9/9）已全部合入 main
 3. [已完成] M4 独立 AI 审稿官后端（4/4，零额外迁移）：CRIT-1.1 → CRIT-1.2 → CRIT-2.1 → CRIT-2.2
 4. [已完成] M5 & M6 后端核心能力（4/4，不含 TXT/MD/DOCX/EPUB 导出，不改动 apps/web/**）：M56-1 → M56-2 → M56-3 → M56-4（详见 m5-m6-backend-plan-2026-12-20.md）
-5. [后续待决策]
+5. [已完成] 内部大模型统一工具层与写作篇幅放宽（5/5，零迁移，不改动 apps/web/**）：TOOL-1 → TOOL-2 → TOOL-3 → TOOL-4 → TOOL-5（详见 ai-tools-plan-2026-12-20.md 与 docs/modules/ai-tools.md）
+6. [后续待决策]
    - 方向 A（前端暂停期间可选后端）：M5 多格式导出（TXT / Markdown / DOCX / EPUB）或 M3-4 延后的 MEM-4.4
-   - 方向 B（待 v8 原型确认启动）：统一落地 v8 前端交接清单（Q3-3 / Q4-2 / Q4-4 / M3-5 / M4-3 + M5/M6 阅读/检索/看板/Provider UI）
+   - 方向 B（待 v8 原型确认启动）：统一落地 v8 前端交接清单（Q3-3 / Q4-2 / Q4-4 / M3-5 / M4-3 + M5/M6 阅读/检索/看板/Provider UI + 工具进度条/深度核查开关）
 ```
 
 ---

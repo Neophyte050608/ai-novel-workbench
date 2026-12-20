@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, RequestMethod } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { SceneWritingGenerationService } from './scene-writing-generation.service';
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import { PromptsService } from '../prompts/prompts.service';
@@ -83,10 +84,10 @@ const partialInput = (content: string, mode = 'rewrite_selection', startOffset =
 });
 
 test('partial editing freezes four modes and exact UTF16 anchors in user messages only', async () => {
-  const content = ` \n${'前'.repeat(700)}😀  原文\n${'后'.repeat(500)} \n`;
+  const content = ` \n${'前'.repeat(1300)}😀  原文\n${'后'.repeat(900)} \n`;
   let fixedSystem = '';
   for (const mode of ['continue', 'rewrite_selection', 'expand_selection', 'condense_selection']) {
-    const start = 703, end = mode === 'continue' ? start : 710;
+    const start = 1303, end = mode === 'continue' ? start : 1310;
     const f = createFixture(partialProse, undefined, { id: 'base', content });
     const output = await f.service.partialEditSceneVersion('proj-1', {
       ...partialInput(content, mode, start, end), targetWordCount: 20, instruction: '指令 $& 不进入 system',
@@ -97,8 +98,8 @@ test('partial editing freezes four modes and exact UTF16 anchors in user message
     assert.equal(f.contextBuilder.previewCalls[0].dto.purpose, 'generate_scene');
     assert.deepEqual(input.payload.selection, {
       mode, baseVersionId: 'base', startOffset: start, endOffset: end,
-      beforeContext: content.slice(start - 600, start),
-      selectedText: content.slice(start, end), afterContext: content.slice(end, end + 400),
+      beforeContext: content.slice(start - 1200, start),
+      selectedText: content.slice(start, end), afterContext: content.slice(end, end + 800),
     });
     assert.equal(input.context.payload.currentVersion.content, content);
     assert.equal(input.context.payload.request.targetWordCount, 20);
@@ -113,7 +114,7 @@ test('partial editing freezes four modes and exact UTF16 anchors in user message
     if (fixedSystem) assert.equal(input.messages[0].content, fixedSystem);
     fixedSystem = input.messages[0].content;
   }
-  assert.equal(sceneWritingPromptVersions.scene_partial_edit, 'novel.partialEditScene.v1.0.0');
+  assert.equal(sceneWritingPromptVersions.scene_partial_edit, 'novel.partialEditScene.v1.0.1');
   assert.equal(sceneWritingUserTemplates.scene_partial_edit, '{{scenePartialEditInput}}');
   assert.equal(scenePartialEditMessages({})[0].content, fixedSystem);
 });
@@ -128,7 +129,7 @@ test('partial editing supports middle and end cursors and rejects malformed inpu
   for (const patch of [
     { mode: 'polish' }, { mode: null }, { selection: null }, { selection: [] }, { selection: {} },
     { sceneId: { set: 's' } }, { extra: true }, { sourceDraftId: 'd' }, { targetWordCount: 4 },
-    { targetWordCount: 6001 }, { targetWordCount: 5.1 }, { previousChapterCount: 6 },
+    { targetWordCount: 10001 }, { targetWordCount: 5.1 }, { previousChapterCount: 6 },
     ...[
       { baseVersionId: '' }, { baseVersionId: { set: 'base' } }, { selectedText: null },
       { startOffset: -1 }, { startOffset: 1.5 }, { startOffset: Number.MAX_SAFE_INTEGER + 1 },
@@ -704,7 +705,7 @@ for (const streaming of [false, true]) {
     assert.ok(task.inputFrozenAt);
     assert.equal(attempt.status, 'succeeded');
     assert.equal(attempt.rawOutputText, raw);
-    assert.equal(f.tables.promptVersion[0].version, 'novel.partialEditScene.v1.0.0');
+    assert.equal(f.tables.promptVersion[0].version, 'novel.partialEditScene.v1.0.1');
     assert.equal(f.tables.promptVersion[0].userPrompt, '{{scenePartialEditInput}}');
     assert.equal(f.tables.contextSnapshot[0].payload.selection.selectedText, dto.selection.selectedText);
     assert.equal(f.tables.promptRender[0].renderedHash, attempt.requestHash);
@@ -808,7 +809,7 @@ for (const target of ['scene_version', 'chapter_version'] as const) {
         assert.equal(draft.outputIndex, 0);
         assert.deepEqual(attempt.outputPayload.payload, draft.payload);
         assert.equal(f.tables.promptVersion[0].version, target === 'scene_version'
-          ? 'novel.generateSceneVersion.v1.2.0' : 'novel.generateChapterVersion.v1.1.0');
+          ? 'novel.generateSceneVersion.v1.2.1' : 'novel.generateChapterVersion.v1.1.1');
         assert.match(f.tables.promptRender[0].renderedSystem, /<<<CHANGE_SUMMARY>>>/);
         assert.equal(f.tables.promptRender[0].generationTaskId, taskId);
         assert.equal(f.tables.promptVersion[0].userPrompt, target === 'scene_version' ? '{{sceneVersionInput}}' : '{{chapterVersionInput}}');
@@ -819,3 +820,77 @@ for (const target of ['scene_version', 'chapter_version'] as const) {
       });
   }
 }
+
+test('TOOL-5 scene writing services wire toolExecution profiles, narrative anchors, and partial-edit context preview', async () => {
+  const f = createFixture('');
+  f.execution.execute = async (input: AnyRecord) => { f.execution.inputs.push(input); return input; };
+  const origPreview = f.contextBuilder.preview.bind(f.contextBuilder);
+  f.contextBuilder.preview = async (projectId: string, dto: AnyRecord) => {
+    const res = await origPreview(projectId, dto);
+    const payload = res.payload as AnyRecord | undefined;
+    if (payload?.chapter) payload.chapter.orderIndex = 4;
+    if (payload?.scene) payload.scene.povCharacterId = 'char-pov-1';
+    return res;
+  };
+
+  await f.service.generateChapterScenes('proj-1', { chapterId: 'ch-1' });
+  await f.service.generateScenePlan('proj-1', { sceneId: 'scene-1' });
+  await f.service.generateSceneVersion('proj-1', { sceneId: 'scene-1' });
+  await f.service.generateChapterVersion('proj-1', { chapterId: 'ch-1', mode: 'draft' });
+  await f.service.generateSceneRecap('proj-1', { sceneId: 'scene-1' });
+  await f.service.generateChapterSummary('proj-1', { chapterId: 'ch-1' });
+
+  assert.deepEqual(f.execution.inputs[0].toolExecution, {
+    profileKey: 'planning.structure',
+    asOfChapterOrder: 4,
+    toolMode: undefined,
+  });
+  assert.deepEqual(f.execution.inputs[1].toolExecution, {
+    profileKey: 'planning.structure',
+    asOfChapterOrder: 4,
+    povCharacterId: 'char-pov-1',
+    toolMode: undefined,
+  });
+  assert.deepEqual(f.execution.inputs[2].toolExecution, {
+    profileKey: 'writing.prose',
+    asOfChapterOrder: 4,
+    povCharacterId: 'char-pov-1',
+    toolMode: undefined,
+  });
+  assert.deepEqual(f.execution.inputs[3].toolExecution, {
+    profileKey: 'writing.prose',
+    asOfChapterOrder: 4,
+    toolMode: undefined,
+  });
+  assert.equal(f.execution.inputs[4].toolExecution, undefined);
+  assert.equal(f.execution.inputs[5].toolExecution, undefined);
+
+  const partialContent = '前文两句。选中的原句。后文两句。';
+  const fp = createFixture(partialProse, undefined, { id: 'base', content: partialContent });
+  const fpOrigPreview = fp.contextBuilder.preview.bind(fp.contextBuilder);
+  fp.contextBuilder.preview = async (projectId: string, dto: AnyRecord) => {
+    const res = await fpOrigPreview(projectId, dto);
+    const payload = res.payload as AnyRecord | undefined;
+    if (payload?.chapter) payload.chapter.orderIndex = 6;
+    if (payload?.scene) payload.scene.povCharacterId = 'char-pov-2';
+    return res;
+  };
+  const dto = partialInput(partialContent, 'rewrite_selection', 5, 11);
+  const preview = await fp.service.previewPartialEditSceneVersion('proj-1', dto as any);
+  assert.equal(fp.execution.inputs.length, 0);
+  assert.ok(preview);
+  assert.equal(preview!.purpose, 'generate_scene');
+  assert.equal((preview!.payload as AnyRecord).selection.selectedText, '选中的原句。');
+
+  await fp.service.partialEditSceneVersion('proj-1', dto as any);
+  assert.deepEqual(fp.execution.inputs[0].toolExecution, {
+    profileKey: 'writing.prose',
+    asOfChapterOrder: 6,
+    povCharacterId: 'char-pov-2',
+    toolMode: undefined,
+  });
+
+  const handler = (SceneWritingGenerationController.prototype as any).previewPartialEditSceneVersion;
+  assert.equal(Reflect.getMetadata(PATH_METADATA, handler), 'scene-version/partial-edit/context');
+  assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.POST);
+});

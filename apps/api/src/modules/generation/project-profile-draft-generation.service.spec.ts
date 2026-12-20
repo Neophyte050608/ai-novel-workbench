@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException, RequestMethod } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { ProjectProfileDraftGenerationService } from './project-profile-draft-generation.service';
+import { ProjectProfileGenerationController } from './generation.controller';
 import { test } from 'node:test';
 
 type AnyRecord = Record<string, any>;
@@ -205,4 +207,112 @@ test('profile revision rejects chapter counts outside PostgreSQL integer range',
   const { service, createdDrafts } = createService({ providerText: '{"changes":{"estimatedChapters":2147483648}}' });
   await assert.rejects(service.createProjectProfileDraft('p', { instruction: '调整章节数', fieldKeys: ['estimatedChapters'] }), /32-bit integer/);
   assert.equal(createdDrafts.length, 0);
+});
+
+test('TOOL-5 project profile create/revise wire toolExecution, validate toolMode, and support preview/stream/requestKey replay', async () => {
+  const created = createService({
+    providerText: JSON.stringify({
+      compressedStory: '完整故事雏形。',
+      title: '星海遗民',
+    }),
+  });
+  await created.service.createNewProjectProfileCandidate({ idea: '废土星空', toolMode: 'off' });
+  assert.deepEqual(created.llmProvider.generateGlobalCalls[0].input.toolExecution, {
+    profileKey: 'project_profile.create',
+    toolMode: 'off',
+  });
+  await assert.rejects(
+    created.service.createNewProjectProfileCandidate({ idea: '废土星空', toolMode: 'invalid' as any }),
+    BadRequestException,
+  );
+
+  const startedInputs: AnyRecord[] = [];
+  const replayState: { hash?: string; completed?: boolean } = {};
+  const revise = createService({ providerText: '{"changes":{"summary":"新简介"},"note":"","question":""}' });
+  const execution = {
+    async findReplay(_projectId: string, _type: string, _key: string, hash: string) {
+      if (replayState.hash && replayState.hash !== hash) throw new ConflictException('changed fingerprint');
+      replayState.hash = hash;
+      return replayState.completed ? { taskId: 'task-replay', created: false } : undefined;
+    },
+    async start(input: AnyRecord) {
+      startedInputs.push(input);
+      return { taskId: 'task-stream-1', created: true };
+    },
+    async execute(input: AnyRecord) {
+      revise.llmProvider.generateCalls.push({ projectId: input.context.projectId, input });
+      return { id: 'draft-1', payload: input.parse('{"changes":{"summary":"新简介"},"note":"","question":""}').payload };
+    },
+  };
+  const service = new ProjectProfileDraftGenerationService(revise.contextBuilder as any, execution as any);
+
+  const preview = await service.previewProjectProfileDraft('project-1', {
+    instruction: '精炼简介',
+    fieldKeys: ['summary'],
+    toolMode: 'auto',
+  });
+  assert.ok(preview);
+  assert.equal(preview!.purpose, 'generate_project_profile');
+  assert.equal(revise.llmProvider.generateCalls.length, 0);
+  assert.equal(startedInputs.length, 0);
+
+  await service.createProjectProfileDraft('project-1', {
+    instruction: '精炼简介',
+    fieldKeys: ['summary'],
+    toolMode: 'auto',
+  });
+  assert.deepEqual(revise.llmProvider.generateCalls[0].input.toolExecution, {
+    profileKey: 'project_profile.revise',
+    toolMode: 'auto',
+  });
+
+  const started = await service.createProjectProfileDraft('project-1', {
+    instruction: '精炼简介',
+    fieldKeys: ['summary'],
+    toolMode: 'auto',
+    requestKey: 'revise-key-1',
+  }, true);
+  assert.deepEqual(started, { taskId: 'task-stream-1', created: true });
+  assert.deepEqual(startedInputs[0].toolExecution, {
+    profileKey: 'project_profile.revise',
+    toolMode: 'auto',
+  });
+
+  replayState.completed = true;
+  const replayed = await service.createProjectProfileDraft('project-1', {
+    instruction: '精炼简介',
+    fieldKeys: ['summary'],
+    toolMode: 'auto',
+    requestKey: 'revise-key-1',
+  }, true);
+  assert.deepEqual(replayed, { taskId: 'task-replay', created: false });
+  assert.equal(startedInputs.length, 1);
+
+  await assert.rejects(
+    service.createProjectProfileDraft('project-1', {
+      instruction: '精炼简介',
+      fieldKeys: ['summary'],
+      toolMode: 'off',
+      requestKey: 'revise-key-1',
+    }, true),
+    ConflictException,
+  );
+  await assert.rejects(
+    service.createProjectProfileDraft('project-1', {
+      instruction: '精炼简介',
+      fieldKeys: ['summary'],
+      toolMode: 'bad' as any,
+    }),
+    BadRequestException,
+  );
+
+  for (const [method, path] of [
+    ['revise', 'projects/:projectId/ai-drafts/generation/project-profile'],
+    ['startRevise', 'projects/:projectId/ai-drafts/generation/project-profile/stream'],
+    ['previewRevise', 'projects/:projectId/ai-drafts/generation/project-profile/context'],
+  ] as const) {
+    const handler = (ProjectProfileGenerationController.prototype as any)[method];
+    assert.equal(Reflect.getMetadata(PATH_METADATA, handler), path);
+    assert.equal(Reflect.getMetadata(METHOD_METADATA, handler), RequestMethod.POST);
+  }
 });

@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { AI_TOOL_MODES } from '@ai-novel/shared-types';
 import type { Prisma } from '@prisma/client';
 import type { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import { fields, validateWrite } from '../../common/validation/write-input';
@@ -14,8 +15,11 @@ export function validateCommonGenerationInput(
   options: { strict?: boolean; previous?: boolean; feedbackSource?: boolean; temperature?: boolean } = {},
 ) {
   validateWrite(dto, fields('instruction feedback providerId model', {
-    selectedDraftIds: 'strings', temperature: 'number', requestKey: 'nonNullString', ...extra,
+    selectedDraftIds: 'strings', temperature: 'number', requestKey: 'nonNullString', toolMode: 'string', ...extra,
   }), options.strict ?? true);
+  if (dto.toolMode !== undefined && !AI_TOOL_MODES.includes(dto.toolMode)) {
+    throw new BadRequestException(`toolMode must be one of: ${AI_TOOL_MODES.join(', ')}`);
+  }
   if (options.temperature !== false && dto.temperature !== undefined && (dto.temperature < 0 || dto.temperature > 2)) {
     throw new BadRequestException('temperature must be between 0 and 2');
   }
@@ -38,6 +42,7 @@ export function generationFingerprint(dto: BaseGenerationInputDto, extra: Record
       ? [...new Set((dto.selectedDraftIds ?? []).map((id) => id.trim()).filter(Boolean))].sort()
       : dto.selectedDraftIds ?? [],
     temperature: dto.temperature ?? null,
+    ...(dto.toolMode !== undefined ? { toolMode: dto.toolMode } : {}),
     ...extra,
   });
 }
@@ -72,19 +77,48 @@ export async function resolveSourceDraftsBatch(
   });
 }
 
+export function extractNarrativeAnchor(payload: Record<string, unknown>): {
+  asOfChapterOrder?: number;
+  povCharacterId?: string;
+} {
+  const chapter = payload.chapter as Record<string, unknown> | undefined;
+  const chapterPlan = payload.chapterPlan as Record<string, unknown> | undefined;
+  const scene = payload.scene as Record<string, unknown> | undefined;
+  const rawOrder =
+    typeof payload.chapterOrder === 'number'
+      ? payload.chapterOrder
+      : typeof chapter?.orderIndex === 'number'
+        ? chapter.orderIndex
+        : typeof chapterPlan?.orderIndex === 'number'
+          ? chapterPlan.orderIndex
+          : undefined;
+  const asOfChapterOrder =
+    typeof rawOrder === 'number' && Number.isSafeInteger(rawOrder) && rawOrder >= 0
+      ? rawOrder
+      : undefined;
+  const povCharacterId =
+    typeof scene?.povCharacterId === 'string' && scene.povCharacterId.trim()
+      ? scene.povCharacterId.trim()
+      : undefined;
+  return {
+    ...(asOfChapterOrder !== undefined ? { asOfChapterOrder } : {}),
+    ...(povCharacterId ? { povCharacterId } : {}),
+  };
+}
+
 export function runGenerationPipeline(
   execution: TracedGenerationExecutionService, projectId: string,
-  taskType: Exclude<GenerationTaskType, 'generateProjectProfile'>, dto: BaseGenerationInputDto,
+  taskType: GenerationTaskType, dto: BaseGenerationInputDto,
   mode: 'preview', fingerprint: string, prepare: () => Promise<TracedExecution>,
 ): Promise<TracedExecution['context']>;
 export function runGenerationPipeline(
   execution: TracedGenerationExecutionService, projectId: string,
-  taskType: Exclude<GenerationTaskType, 'generateProjectProfile'>, dto: BaseGenerationInputDto,
+  taskType: GenerationTaskType, dto: BaseGenerationInputDto,
   mode: boolean, fingerprint: string, prepare: () => Promise<TracedExecution>,
 ): ReturnType<TracedGenerationExecutionService['execute']> | ReturnType<TracedGenerationExecutionService['start']>;
 export async function runGenerationPipeline(
   execution: TracedGenerationExecutionService, projectId: string,
-  taskType: Exclude<GenerationTaskType, 'generateProjectProfile'>, dto: BaseGenerationInputDto,
+  taskType: GenerationTaskType, dto: BaseGenerationInputDto,
   mode: boolean | 'preview', fingerprint: string, prepare: () => Promise<TracedExecution>,
 ) {
   if (mode === 'preview') return (await prepare()).context;
@@ -110,7 +144,7 @@ export function prepareGenerationExecution(
   dto: BaseGenerationInputDto,
   context: NonNullable<TracedExecution['context']>,
   payload: Record<string, unknown>,
-  spec: Pick<TracedExecution, 'taskType' | 'intent' | 'maxTokens' | 'messages' | 'parse'> & Partial<Pick<TracedExecution, 'chapterId' | 'sceneId' | 'volumeId' | 'planId'>>,
+  spec: Pick<TracedExecution, 'taskType' | 'intent' | 'maxTokens' | 'messages' | 'parse'> & Partial<Pick<TracedExecution, 'chapterId' | 'sceneId' | 'volumeId' | 'planId' | 'toolExecution'>>,
   temperature: number,
   sources: { id: string; updatedAt: Date; targetType?: string; supersede?: boolean }[],
   primarySource: { id: string; updatedAt: Date } | null = sources[0],
@@ -119,7 +153,11 @@ export function prepareGenerationExecution(
     ...output, metadata: { ...output.metadata, sourceRefs: context.sourceRefs as unknown as Prisma.InputJsonArray },
   });
   return {
-    ...spec, payload: payload as Prisma.InputJsonObject,
+    ...spec,
+    ...(spec.toolExecution
+      ? { toolExecution: { ...spec.toolExecution, toolMode: dto.toolMode ?? spec.toolExecution.toolMode } }
+      : {}),
+    payload: payload as Prisma.InputJsonObject,
     context: { ...context, payload, tokenEstimate: Math.ceil(JSON.stringify(payload).length / 4) },
     sourceDraftId: primarySource?.id, sourceDraftUpdatedAt: primarySource?.updatedAt,
     providerId: trimGenerationText(dto.providerId), model: trimGenerationText(dto.model),

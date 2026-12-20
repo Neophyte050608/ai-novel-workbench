@@ -666,18 +666,17 @@ async function testApplyProjectProfileRequiresWritableAllowedFields() {
   await assert.rejects(() => service.applyDraft('project-1', draft.id), (error) => error instanceof BadRequestException && /allowed project profile field/.test(error.message));
 }
 
-async function testRegenerateSupersedesAndCreatesMockPendingDraft() {
+async function testRegenerateRejectsRetiredMockShortcut() {
   const { prisma } = createPrismaStub();
   const service = new AiDraftsService(prisma as any);
   const draft = await service.createDraft('project-1', { targetType: 'chapter_version', targetId: 'chapter-1', draftType: 'continue', payload: { content: '第一版' } });
 
-  const next = await service.regenerateDraft('project-1', draft.id, { feedback: '加强悬念' });
-  const old = await service.getDraft('project-1', draft.id);
-
-  assert.equal(old.status, 'superseded');
-  assert.equal(next.status, 'pending');
-  assert.equal(next.previousDraftId, draft.id);
-  assert.match(next.textPreview ?? '', /基于反馈创建新草稿/);
+  await assert.rejects(
+    () => service.regenerateDraft('project-1', draft.id, { feedback: '加强悬念' }),
+    (error) => error instanceof BadRequestException && /retired/i.test(error.message),
+  );
+  const stillPending = await service.getDraft('project-1', draft.id);
+  assert.equal(stillPending.status, 'pending');
 }
 
 async function run() {
@@ -689,7 +688,7 @@ async function run() {
   await testApplyProjectProfileMapsCompressedStoryToMainPlotWhenNeeded();
   await testApplyProjectProfileKeepsExplicitMainPlotOverCompressedStory();
   await testApplyProjectProfileRequiresWritableAllowedFields();
-  await testRegenerateSupersedesAndCreatesMockPendingDraft();
+  await testRegenerateRejectsRetiredMockShortcut();
   await testApplyStoryEntitiesCreatesConfirmedRecordsAndResolvesRelationshipEndpoints();
   console.log('ai drafts service behavior tests passed');
 }

@@ -6,6 +6,7 @@ import { normalizeExcludedMemoryIds } from '../context-builder/dto/build-context
 import { writingReviewMessages } from '../prompts/writing-review.prompts';
 import { GenerateWritingReviewDto } from './dto/generate-writing-review.dto';
 import {
+  extractNarrativeAnchor,
   generationFingerprint,
   prepareGenerationExecution,
   runGenerationPipeline,
@@ -192,6 +193,10 @@ export class WritingReviewGenerationService {
         maxTokens: DEFAULT_WRITING_REVIEW_MAX_TOKENS,
         messages: writingReviewMessages(payload),
         parse: (text) => parseWritingReviewOutput(text, payload, deterministicIssues),
+        toolExecution: {
+          profileKey: 'writing.review',
+          ...extractNarrativeAnchor(context.payload),
+        },
       },
       DEFAULT_WRITING_REVIEW_TEMPERATURE,
       pending.map((row) => ({

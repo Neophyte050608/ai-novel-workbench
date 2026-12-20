@@ -1,3 +1,4 @@
+import type { AiToolActivityEvent, AiToolMode } from './ai-tools';
 import type { GeneratedDraft } from './drafts';
 
 /** Active streaming registry; the database retains 16 historical enum values. */
@@ -18,18 +19,20 @@ export type GenerationProgressStatus = 'pending' | 'running' | 'saving' | 'succe
 export interface GenerationProgress<TDraft = GeneratedDraft> {
   taskId: string; sequence: number; status: GenerationProgressStatus; text: string; startedAt: string;
   error?: string; drafts?: TDraft[]; input?: Record<string, unknown>;
+  toolActivity?: AiToolActivityEvent; toolCallCount?: number;
 }
 /** Historical event envelope; T02 streams named progress snapshot events. */
 export type GenerationSseEvent =
   | { type: 'started'; taskId: string }
   | { type: 'context_ready'; contextSnapshotId: string }
+  | { type: 'tool_activity'; activity: AiToolActivityEvent; toolCallCount?: number }
   | { type: 'delta'; content: string }
   | { type: 'message'; message: string }
   | { type: 'done'; resultId: string }
   | { type: 'error'; code: string; message: string };
 export interface GenerationInput {
   instruction?: string; feedback?: string; selectedDraftIds?: string[];
-  providerId?: string; model?: string; temperature?: number;
+  providerId?: string; model?: string; temperature?: number; toolMode?: AiToolMode;
 }
 export interface SourceGenerationInput extends GenerationInput {
   sourceDraftId?: string; previousChapterCount?: number;

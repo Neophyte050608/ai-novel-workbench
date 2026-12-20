@@ -1,13 +1,17 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Injectable, InternalServerErrorException, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import type { GeneratedDraft } from '@ai-novel/shared-types';
+import type { AiToolMode, GeneratedDraft } from '@ai-novel/shared-types';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { lockDraft, lockProject } from '../../infrastructure/prisma/row-lock';
 import { ContextBuilderService } from '../context-builder/context-builder.service';
 import { AiDraftsService } from '../ai-drafts/ai-drafts.service';
 import { LlmProviderService } from '../llm-provider/llm-provider.service';
+import type { LlmToolCall } from '../llm-provider/types/llm-provider.types';
 import { PromptsService } from '../prompts/prompts.service';
 import { ProjectsService } from '../projects/projects.service';
+import { resolveEffectiveToolMode, resolveToolProfile } from '../ai-tools/tool-profiles';
+import { ToolLoopRunnerService, type ToolLoopRunResult, type ToolLoopTurnRequest, type ToolLoopTurnResult } from '../ai-tools/tool-loop-runner.service';
+import type { ToolProfileKey } from '../ai-tools/tool.types';
 import { projectProfileUserTemplates, type ProjectProfileIntent } from '../prompts/project-profile.prompts';
 import { generationRequestHash } from './generation-input';
 import { storyEntityUserTemplate } from '../prompts/story-entity.prompts';
@@ -18,6 +22,13 @@ import { writingReviewUserTemplates, type WritingReviewPromptIntent } from '../p
 import { GenerationProgressService, type GenerationProgress } from './generation-progress.service';
 import { GenerationReferencesService } from '../generation-references/generation-references.service';
 import { generationDraftRecords, GENERATION_OUTPUT_RULES, type GenerationDraftOutput, type GenerationTaskType } from './generation.types';
+
+export type TracedToolExecutionOptions = {
+  profileKey: ToolProfileKey;
+  toolMode?: AiToolMode;
+  asOfChapterOrder?: number;
+  povCharacterId?: string;
+};
 
 export type TracedExecution = {
   context: Awaited<ReturnType<ContextBuilderService['preview']>> | null;
@@ -37,6 +48,7 @@ export type TracedExecution = {
   maxTokens: number;
   parse: (text: string) => GenerationDraftOutput | GenerationDraftOutput[];
   sourceDrafts?: { id: string; updatedAt: Date; targetType?: string; supersede?: boolean }[];
+  toolExecution?: TracedToolExecutionOptions;
 };
 
 @Injectable()
@@ -51,9 +63,10 @@ export class TracedGenerationExecutionService {
     private readonly projects: ProjectsService = new ProjectsService(prisma),
     private readonly progress: GenerationProgressService = new GenerationProgressService(prisma),
     private readonly references: GenerationReferencesService = new GenerationReferencesService(prisma),
+    @Optional() private readonly toolLoop?: ToolLoopRunnerService,
   ) {}
 
-  findReplay(projectId: string, type: Exclude<GenerationTaskType, 'generateProjectProfile'>, requestKey: string, requestFingerprint: string) {
+  findReplay(projectId: string, type: GenerationTaskType, requestKey: string, requestFingerprint: string) {
     return this.progress.findReplay(projectId, type, requestKey, requestFingerprint);
   }
 
@@ -67,6 +80,9 @@ export class TracedGenerationExecutionService {
       execution: {
         intent: input.intent, providerId: input.providerId ?? null, model: input.model ?? null,
         temperature: input.temperature, maxTokens: input.maxTokens,
+        ...(input.toolExecution
+          ? { toolProfile: input.toolExecution.profileKey, toolMode: input.toolExecution.toolMode ?? null }
+          : {}),
       },
     };
     const result = await this.progress.create(
@@ -102,6 +118,8 @@ export class TracedGenerationExecutionService {
     let attemptId: string | undefined;
     let rawOutputText: string | undefined;
     let usage: Prisma.InputJsonObject | undefined;
+    let toolRunResult: ToolLoopRunResult | undefined;
+    let latestToolCallCount = 0;
     let failureCode = 'input_preparation_failed';
     const controller = streamingTaskId ? this.progress.register(task.id) : undefined;
     try {
@@ -109,7 +127,23 @@ export class TracedGenerationExecutionService {
         providerId: input.providerId, model: input.model, temperature: input.temperature,
         maxTokens: input.maxTokens, messages: input.messages, metadata: { purpose: input.context?.purpose ?? 'generate_project_profile' },
       });
-      const effectiveConfig = { ...prepared.config, stream: Boolean(streamingTaskId) };
+      const toolProfile = input.toolExecution ? resolveToolProfile(input.toolExecution.profileKey) : undefined;
+      const requestedToolMode = input.toolExecution?.toolMode;
+      const resolvedToolMode = toolProfile && projectId && this.toolLoop
+        ? resolveEffectiveToolMode(toolProfile, requestedToolMode)
+        : undefined;
+      const canRunToolLoop = Boolean(
+        toolProfile
+        && resolvedToolMode === 'auto'
+        && projectId
+        && this.toolLoop
+        && (streamingTaskId ? typeof prepared.streamTurn === 'function' : typeof prepared.executeTurn === 'function'),
+      );
+      const effectiveConfig = {
+        ...prepared.config,
+        stream: Boolean(streamingTaskId),
+        ...(toolProfile ? { toolProfile: toolProfile.key, toolMode: canRunToolLoop ? 'auto' : 'off' } : {}),
+      };
       const requestHash = generationRequestHash({ messages: input.messages, config: effectiveConfig, context: input.payload });
       let startedProgress: GenerationProgress | undefined;
       const attempt = await this.prisma.$transaction(async (tx) => {
@@ -141,9 +175,62 @@ export class TracedGenerationExecutionService {
       if (startedProgress) await this.progress.publish(startedProgress, projectId);
       failureCode = 'provider_failed';
       let streamedText = '';
-      const result = streamingTaskId
-        ? await this.consumeStream(prepared, task.id, controller!, (text) => { streamedText = text; rawOutputText = text; }, (tokenUsage) => { usage = { ...tokenUsage }; })
-        : await prepared.execute(task.id);
+      let result: { text: string; tokenUsage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number }; finishReason?: string };
+      if (canRunToolLoop && toolProfile && this.toolLoop && projectId) {
+        const loopResult = await this.toolLoop.run({
+          profileKey: toolProfile.key,
+          requestedMode: 'auto',
+          context: {
+            projectId,
+            taskId: task.id,
+            attemptId: attempt.id,
+            taskType: input.taskType,
+            volumeId: input.volumeId,
+            chapterId: input.chapterId,
+            sceneId: input.sceneId,
+            asOfChapterOrder: input.toolExecution?.asOfChapterOrder,
+            povCharacterId: input.toolExecution?.povCharacterId,
+            alreadyPushedRefs: (input.context?.sourceRefs ?? []).map((ref) => `${ref.type}:${ref.id}`),
+            abortSignal: controller?.signal,
+          },
+          baseMessages: input.messages,
+          runTurn: async (turn) => {
+            if (streamingTaskId) {
+              return this.consumeStreamTurn(
+                prepared,
+                task.id,
+                turn,
+                controller!,
+                (text) => { streamedText = text; rawOutputText = text; },
+                (tokenUsage) => { usage = { ...tokenUsage }; },
+              );
+            }
+            return prepared.executeTurn(task.id, {
+              messages: turn.messages,
+              tools: turn.tools,
+              toolChoice: turn.toolChoice,
+              abortSignal: turn.abortSignal,
+            });
+          },
+          onActivity: (event, totalToolCalls) => {
+            latestToolCallCount = totalToolCalls;
+            if (streamingTaskId) {
+              this.progress.emitToolActivity(task.id, event, totalToolCalls);
+            }
+          },
+        });
+        toolRunResult = loopResult;
+        streamedText = loopResult.text;
+        result = {
+          text: loopResult.text,
+          tokenUsage: loopResult.tokenUsage,
+          finishReason: loopResult.finishReason,
+        };
+      } else {
+        result = streamingTaskId
+          ? await this.consumeStream(prepared, task.id, controller!, (text) => { streamedText = text; rawOutputText = text; }, (tokenUsage) => { usage = { ...tokenUsage }; })
+          : await prepared.execute(task.id);
+      }
       rawOutputText = result.text;
       if (result.tokenUsage) usage = { ...result.tokenUsage };
       if (result.finishReason === 'length') {
@@ -160,7 +247,13 @@ export class TracedGenerationExecutionService {
       failureCode = 'parse_error';
       const output = input.parse(rawOutputText);
       failureCode = 'publish_failed';
-      if (streamingTaskId) await this.progress.update(task.id, { status: 'saving', text: streamedText });
+      if (streamingTaskId) {
+        await this.progress.update(task.id, {
+          status: 'saving',
+          text: streamedText,
+          ...(latestToolCallCount > 0 ? { toolCallCount: latestToolCallCount } : {}),
+        });
+      }
       let completedProgress: GenerationProgress | undefined;
       const savedDrafts = await this.prisma.$transaction(async (tx) => {
         await this.requireTarget(tx, input, projectId);
@@ -176,7 +269,16 @@ export class TracedGenerationExecutionService {
           if (!current || current.updatedAt.getTime() !== source.updatedAt.getTime()) throw new ConflictException('Source suggestions changed during generation. Generate again using the latest edits.');
         }
         if (projectId === null && input.taskType !== 'generateProjectProfile') throw new BadRequestException(`${input.taskType} requires a project`);
-        const records = generationDraftRecords(input.taskType, { ...input, projectId, taskId: task.id }, output);
+        const baseRecords = generationDraftRecords(input.taskType, { ...input, projectId, taskId: task.id }, output);
+        const records = toolRunResult && toolRunResult.toolSourceRefs.length > 0
+          ? baseRecords.map((record) => ({
+              ...record,
+              metadata: {
+                ...(record.metadata ?? {}),
+                toolSourceRefs: toolRunResult!.toolSourceRefs as unknown as Prisma.InputJsonArray,
+              },
+            }))
+          : baseRecords;
         const drafts = await this.drafts.publishGenerationOutputs(tx, { projectId, taskId: task.id, attemptId: attempt.id }, records);
         const draft = GENERATION_OUTPUT_RULES[input.taskType].array ? drafts : drafts[0];
         if (input.sourceDrafts?.some((source) => source.supersede !== false)) {
@@ -184,6 +286,9 @@ export class TracedGenerationExecutionService {
             where: { id: { in: input.sourceDrafts.filter((source) => source.supersede !== false).map((source) => source.id) }, projectId, status: 'pending' },
             data: { status: 'superseded', supersededAt: new Date() },
           });
+        }
+        if (toolRunResult) {
+          await this.recordToolTrace(tx, task.id, attempt.id, toolRunResult);
         }
         const finishedAt = new Date();
         await tx.generationTaskAttempt.update({
@@ -200,7 +305,12 @@ export class TracedGenerationExecutionService {
         });
         if (streamingTaskId) {
           const state = await this.progress.read(task.id, tx);
-          completedProgress = await this.progress.write(tx, { ...state, status: 'succeeded', text: rawOutputText! });
+          completedProgress = await this.progress.write(tx, {
+            ...state,
+            status: 'succeeded',
+            text: rawOutputText!,
+            ...(latestToolCallCount > 0 ? { toolCallCount: latestToolCallCount } : {}),
+          });
         }
         return draft;
       });
@@ -236,6 +346,9 @@ export class TracedGenerationExecutionService {
             }
             await tx.generationTask.update({ where: { id: task.id }, data: { status: 'failed', error: failure, finishedAt, tokenUsage: usage } });
             if (attemptId) {
+              if (toolRunResult) {
+                await this.recordToolTrace(tx, task.id, attemptId, toolRunResult);
+              }
               await tx.generationTaskAttempt.update({
                 where: { id: attemptId }, data: { status: 'failed', error: failure, rawOutputText, tokenUsage: usage, endedAt: finishedAt },
               });
@@ -297,6 +410,85 @@ export class TracedGenerationExecutionService {
     }
     if (!finishReason) throw new BadRequestException('模型连接中断，输出未完整返回。请重新生成。');
     return { text, tokenUsage, finishReason };
+  }
+
+  private async consumeStreamTurn(
+    prepared: Awaited<ReturnType<LlmProviderService['prepareTextGeneration']>>,
+    taskId: string,
+    turn: ToolLoopTurnRequest,
+    controller: AbortController,
+    onText: (text: string) => void,
+    onUsage: (usage: { promptTokens?: number; completionTokens?: number; totalTokens?: number }) => void,
+  ): Promise<ToolLoopTurnResult> {
+    let text = '';
+    let tokenUsage: { promptTokens?: number; completionTokens?: number; totalTokens?: number } | undefined;
+    let finishReason: string | undefined;
+    const toolCalls: LlmToolCall[] = [];
+    for await (const event of prepared.streamTurn(taskId, {
+      messages: turn.messages,
+      tools: turn.tools,
+      toolChoice: turn.toolChoice,
+      abortSignal: turn.abortSignal ?? controller.signal,
+    })) {
+      if (controller.signal.aborted) throw new ConflictException('Generation canceled');
+      if (event.type === 'error') {
+        if (event.error.code === 'TOOLS_NOT_SUPPORTED') {
+          throw event.error;
+        }
+        throw new HttpException({
+          error: event.error.code,
+          message: event.error.code === 'TIMEOUT'
+            ? '模型生成超时，已收到的预览已保留。可以检查 Magpie 或增加请求超时时间后重新生成。'
+            : event.error.message,
+        }, event.error.code === 'TIMEOUT' ? 408 : 502);
+      }
+      if (event.type === 'delta') {
+        text += event.text;
+        onText(text);
+        this.progress.emitDelta(taskId, text);
+      }
+      if (event.type === 'tool_call') {
+        toolCalls.push(event.call);
+      }
+      if (event.type === 'usage') {
+        tokenUsage = event.tokenUsage;
+        onUsage(tokenUsage);
+      }
+      if (event.type === 'done') finishReason = event.finishReason ?? 'stop';
+    }
+    if (!finishReason) throw new BadRequestException('模型连接中断，输出未完整返回。请重新生成。');
+    return {
+      text,
+      tokenUsage,
+      finishReason,
+      ...(toolCalls.length > 0 ? { toolCalls } : {}),
+    };
+  }
+
+  private async recordToolTrace(
+    tx: Prisma.TransactionClient,
+    taskId: string,
+    attemptId: string,
+    toolRun: ToolLoopRunResult,
+  ): Promise<void> {
+    if (typeof tx.generationEvent?.upsert !== 'function') {
+      return;
+    }
+    const payload = JSON.parse(JSON.stringify({
+      attemptId,
+      profileKey: toolRun.profileKey,
+      effectiveToolMode: toolRun.effectiveToolMode,
+      roundsUsed: toolRun.roundsUsed,
+      degraded: toolRun.degraded,
+      ...(toolRun.degradedReason ? { degradedReason: toolRun.degradedReason } : {}),
+      toolCalls: toolRun.toolCalls,
+      toolSourceRefs: toolRun.toolSourceRefs,
+    })) as Prisma.InputJsonObject;
+    await tx.generationEvent.upsert({
+      where: { id: `tool_trace:${attemptId}` },
+      create: { id: `tool_trace:${attemptId}`, taskId, type: 'tool_trace', payload },
+      update: { payload },
+    });
   }
 
   private async requireTarget(tx: Prisma.TransactionClient, input: TracedExecution, projectId: string | null) {

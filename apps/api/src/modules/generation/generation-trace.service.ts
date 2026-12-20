@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import type { AiToolCallTraceItem, AiToolSourceRef } from '@ai-novel/shared-types';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { GenerationReferencesService } from '../generation-references/generation-references.service';
 import { PromptsService } from '../prompts/prompts.service';
@@ -79,6 +80,39 @@ export class GenerationTraceService {
       else if (!attempts.some((attempt) => attempt.id === draft.sourceAttemptId)) warnings.push({ code: 'missing_reference', id: draft.id, field: 'sourceAttemptId' });
       if (projectId) warnings.push(...await this.checkAppliedResult(projectId, draft));
     }
+    const toolTraceEvents = typeof this.prisma.generationEvent?.findMany === 'function'
+      ? await this.prisma.generationEvent.findMany({
+          where: { taskId, type: 'tool_trace' },
+          orderBy: { createdAt: 'asc' },
+        })
+      : [];
+    const toolTraceByAttempt = new Map<string, Record<string, unknown>>();
+    const allToolCalls: AiToolCallTraceItem[] = [];
+    const toolSourceRefMap = new Map<string, AiToolSourceRef>();
+    for (const event of toolTraceEvents) {
+      const payload = event.payload && typeof event.payload === 'object' && !Array.isArray(event.payload)
+        ? (event.payload as Record<string, unknown>)
+        : null;
+      if (!payload) continue;
+      if (typeof payload.attemptId === 'string') {
+        toolTraceByAttempt.set(payload.attemptId, payload);
+      }
+      if (Array.isArray(payload.toolCalls)) {
+        for (const item of payload.toolCalls) {
+          if (item && typeof item === 'object') {
+            allToolCalls.push(item as AiToolCallTraceItem);
+          }
+        }
+      }
+      if (Array.isArray(payload.toolSourceRefs)) {
+        for (const ref of payload.toolSourceRefs) {
+          if (ref && typeof ref === 'object' && typeof (ref as AiToolSourceRef).type === 'string' && typeof (ref as AiToolSourceRef).id === 'string') {
+            const typed = ref as AiToolSourceRef;
+            toolSourceRefMap.set(`${typed.type}:${typed.id}`, typed);
+          }
+        }
+      }
+    }
     return {
       task: {
         id: task.id, projectId, chapterId: task.chapterId, sceneId: task.sceneId, type: task.type, status: task.status,
@@ -109,8 +143,16 @@ export class GenerationTraceService {
         promptRender: render ? (expand ? render : { id: render.id, promptVersionId: render.promptVersionId, renderedHash: render.renderedHash }) : null,
         effectiveConfig: task.effectiveConfig,
       },
-      attempts: attempts.map(({ rawOutputText, outputPayload, ...attempt }) => expand ? { ...attempt, rawOutputText, outputPayload } : attempt),
+      attempts: attempts.map(({ rawOutputText, outputPayload, ...attempt }) => {
+        const toolTrace = toolTraceByAttempt.get(attempt.id);
+        return {
+          ...(expand ? { ...attempt, rawOutputText, outputPayload } : attempt),
+          ...(toolTrace ? { toolTrace } : {}),
+        };
+      }),
       drafts: drafts.map(({ payload, ...draft }) => expand ? { ...draft, payload } : draft),
+      toolCalls: allToolCalls,
+      toolSourceRefs: [...toolSourceRefMap.values()],
       warnings,
     };
   }

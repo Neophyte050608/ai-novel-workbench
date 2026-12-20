@@ -6,12 +6,12 @@
 
 | 模板 ID | 版本号 | 任务 | 输出契约 |
 | --- | --- | --- | --- |
-| `builtin:scene-writing:chapter_scenes` | `novel.generateChapterScenes.v1.0.0` | 章节拆解多场景与初始计划 | `{"scenes":[{title, goal, storyTimeLabel, povCharacterId, povCharacterName, primaryLocationId, primaryLocationName, outline, conflict, choice, consequence, readerPromise, readerPayoff, nextHook}]}` |
-| `builtin:scene-writing:scene_plan` | `novel.generateScenePlan.v1.1.0` | 单场场景计划生成/细化 | `{title, goal, outline, conflict, choice, consequence, readerPromise, readerPayoff, nextHook, beats?: [{summary, emotionShift?, wordShare?}]}` |
-| `builtin:scene-writing:scene_version` | `novel.generateSceneVersion.v1.2.0` | 单场正文起草 / 润色 / 定向改写 | 按场景节拍展开的纯正文 + `<<<CHANGE_SUMMARY>>>` + 一句话版本说明 |
-| `builtin:scene-writing:scene_partial_edit` | `novel.partialEditScene.v1.0.0` | 光标续写 / 选区改写 / 扩写 / 精简 | 仅插入或替换片段的纯正文，可选 `<<<CHANGE_SUMMARY>>>` 与调整说明 |
+| `builtin:scene-writing:chapter_scenes` | `novel.generateChapterScenes.v1.0.1` | 章节拆解多场景与初始计划 | `{"scenes":[{title, goal, storyTimeLabel, povCharacterId, povCharacterName, primaryLocationId, primaryLocationName, outline, conflict, choice, consequence, readerPromise, readerPayoff, nextHook}]}` |
+| `builtin:scene-writing:scene_plan` | `novel.generateScenePlan.v1.1.1` | 单场场景计划生成/细化 | `{title, goal, outline, conflict, choice, consequence, readerPromise, readerPayoff, nextHook, beats?: [{summary, emotionShift?, wordShare?}]}` |
+| `builtin:scene-writing:scene_version` | `novel.generateSceneVersion.v1.2.1` | 单场正文起草 / 润色 / 定向改写 | 按场景节拍展开的纯正文 + `<<<CHANGE_SUMMARY>>>` + 一句话版本说明 |
+| `builtin:scene-writing:scene_partial_edit` | `novel.partialEditScene.v1.0.1` | 光标续写 / 选区改写 / 扩写 / 精简 | 仅插入或替换片段的纯正文，可选 `<<<CHANGE_SUMMARY>>>` 与调整说明 |
 | `builtin:scene-writing:scene_recap` | `novel.summarizeScene.v1.0.0` | 完稿后提炼场景摘要与交接草案 | `{summary?: {summary, keyEvents, characterChanges, locationChanges, factionChanges, worldRuleChanges, newFacts, readerVisibleInfo}, handoff?: {readerKnows, actualChanges, openQuestions, promisesOpened, promisesClosed, nextSceneMust, riskNotes}}` |
-| `builtin:scene-writing:chapter_version` | `novel.generateChapterVersion.v1.1.0` | 章节正文过渡衔接 / 润色 / 定向改写 / 按章纲起草 | 纯正文 + `<<<CHANGE_SUMMARY>>>` + 一句话版本说明 |
+| `builtin:scene-writing:chapter_version` | `novel.generateChapterVersion.v1.1.1` | 章节正文过渡衔接 / 润色 / 定向改写 / 按章纲起草 | 纯正文 + `<<<CHANGE_SUMMARY>>>` + 一句话版本说明 |
 | `builtin:scene-writing:chapter_summary` | `novel.summarizeChapter.v1.0.0` | 基于当前章节正文与已确认场景摘要提炼章节摘要草案 | `{summary, keyEvents, characterChanges, newFacts}` |
 
 ## 正文输出协议
@@ -83,6 +83,10 @@ Q4-3 选区通过独立 `scene_partial_edit` 意图使用这些字段，锚点�
 应用持有原有项目、章节、场景和草稿锁，通过 Scenes 属主服务重读基线。当前指针、版本归属、区间和实际原文必须全部匹配，漂移返回 `当前正文已变更，请基于最新正文重新选区`（409）。通过后逐字拼接 prefix + replacement + suffix，创建带 basedOnVersionId、generated_draft 来源的新不可变版本，整篇 wordCount 重算；只有 activate 为 true 才切换指针。受验证的 generated_draft 事务入口保留整篇首尾空白，手动创建和更新仍沿用原有 trim 行为。最终草稿写入失败时版本、指针与状态一起回滚；相同已应用局部草稿重试返回原结果。这些接口供后续 v8 选区 UI 对接，本任务不交付 UI。
 
 ## 变更记录
+
+- 统一工具核查与篇幅放宽（2026-12-20，TOOL-1 / TOOL-5）：
+  - `chapter_scenes`（`v1.0.1`）、`scene_plan`（`v1.1.1`）、`scene_version`（`v1.2.1`）、`scene_partial_edit`（`v1.0.1`）、`chapter_version`（`v1.1.1`）在固定 system 追加只读工具核查指引（分别对应 `planning.structure` 与默认关闭、按需 `toolMode: 'auto'` 开启的 `writing.prose`）；`scene_recap` 与 `chapter_summary` 保持 `v1.0.0`。
+  - 放宽写作篇幅上限：场景正文与局部改写 `targetWordCount` 上限提升至 `10000`（`maxTokens <= 16384`），整章正文提升至 `20000`（`maxTokens <= 32768`），局部改写前后锚点窗扩展至前 `1200` / 后 `800` UTF-16 单元，并新增 `POST /api/projects/:projectId/ai-drafts/generation/scene-version/partial-edit/context` 预览端点。
 
 - 局部选区（2026-12-14，Q4-3）：新增独立 `novel.partialEditScene.v1.0.0`、两个执行路由与锚点事务应用；保留其他六个模板及版本。
 
