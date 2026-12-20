@@ -666,3 +666,282 @@ test('writing review constants expose frozen CJS and native Node ESM named expor
     void [payload, metadata, reviewInput, statusInput, staleFlag, badCategory, badSeverity, badStatus, badSource, badReviewInput];
   `);
 });
+
+test('manuscript constants expose frozen CJS and native Node ESM named exports and public types', async () => {
+  const cjs = require('../dist/index.js');
+  const esm = await import('../dist/index.js');
+  const expectedManuscript = {
+    MANUSCRIPT_CONTENT_SOURCES: ['chapter_version', 'scenes_fallback', 'empty'],
+    MANUSCRIPT_READINESS_SEVERITIES: ['blocker', 'warning', 'info'],
+    MANUSCRIPT_READINESS_ISSUE_TYPES: [
+      'empty_chapter',
+      'unassembled_chapter',
+      'stale_assembly',
+      'missing_scene_content',
+      'missing_chapter_summary',
+      'stale_chapter_summary',
+      'open_review_blockers',
+      'unclosed_high_priority_threads',
+    ],
+  };
+  for (const [name, values] of Object.entries(expectedManuscript)) {
+    assert.deepEqual(cjs[name], values, `${name} CJS`);
+    assert.equal(Object.isFrozen(cjs[name]), true, `${name} frozen`);
+    assert.equal(esm[name], cjs[name], `${name} ESM`);
+  }
+  const source = readFileSync(new URL('../src/manuscript.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /from ['"](?:@prisma\/client|@nestjs\/[^'"]+|react)['"]/);
+  assert.doesNotMatch(source, /export\s+\*|as unknown as|@ts-ignore/);
+
+  const names = Object.keys(expectedManuscript).join(', ');
+  const code = `
+    import { ${names} } from '@ai-novel/shared-types';
+    if (MANUSCRIPT_CONTENT_SOURCES.length !== 3
+      || MANUSCRIPT_READINESS_SEVERITIES.length !== 3
+      || MANUSCRIPT_READINESS_ISSUE_TYPES.length !== 8) process.exit(1);
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: new URL('../../../apps/web/', import.meta.url), encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+
+  compileFixture(new URL('manuscript-types.ts', import.meta.url).pathname, `
+    import type {
+      ManuscriptContentSource,
+      ManuscriptReadinessSeverity,
+      ManuscriptReadinessIssueType,
+      ManuscriptTocChapter,
+      ManuscriptTocVolume,
+      ManuscriptTocResponse,
+      ManuscriptReadChapter,
+      ManuscriptReadVolume,
+      ManuscriptReadResponse,
+      ManuscriptReadinessIssue,
+      ManuscriptReadinessSummary,
+      ManuscriptReadinessResponse,
+    } from '../src';
+    const source: ManuscriptContentSource = 'scenes_fallback';
+    const severity: ManuscriptReadinessSeverity = 'blocker';
+    const issueType: ManuscriptReadinessIssueType = 'open_review_blockers';
+    const tocChapter: ManuscriptTocChapter = {
+      chapterId: 'ch-1', volumeId: null, orderIndex: 0, title: '第一章', status: 'draft',
+      currentVersionId: null, hasContent: true, contentSource: source, wordCount: 120,
+      sceneCount: 2, completedSceneCount: 1, hasConfirmedSummary: false,
+      isSummaryStale: false, needsAssembly: true, updatedAt: '2026-12-20T00:00:00.000Z',
+    };
+    const tocVolume: ManuscriptTocVolume = {
+      volumeId: null, title: '未分卷', orderIndex: null, chapterCount: 1,
+      writtenChapterCount: 1, wordCount: 120, chapters: [tocChapter],
+    };
+    const toc: ManuscriptTocResponse = {
+      projectId: 'p-1', projectTitle: '书名', includeArchived: false,
+      summary: {
+        totalVolumes: 0, totalChapters: 1, writtenChapters: 1, assembledChapters: 0,
+        confirmedSummaryChapters: 0, totalWordCount: 120,
+      },
+      volumes: [tocVolume],
+    };
+    const readChapter: ManuscriptReadChapter = {
+      chapterId: 'ch-1', volumeId: null, orderIndex: 0, title: '第一章', status: 'draft',
+      currentVersionId: null, contentSource: source, content: '场景正文', wordCount: 4,
+      sceneCount: 1, usedSceneIds: ['sc-1'], updatedAt: '2026-12-20T00:00:00.000Z',
+    };
+    const readVolume: ManuscriptReadVolume = {
+      volumeId: null, title: '未分卷', orderIndex: null, wordCount: 4, chapters: [readChapter],
+    };
+    const readRes: ManuscriptReadResponse = {
+      projectId: 'p-1', projectTitle: '书名', totalChapters: 1, totalWordCount: 4,
+      offset: 0, limit: 20, hasMore: false, volumes: [readVolume],
+    };
+    const issue: ManuscriptReadinessIssue = {
+      type: issueType, severity, targetType: 'scene', targetId: 'sc-1',
+      volumeId: null, chapterId: 'ch-1', chapterOrderIndex: 0, chapterTitle: '第一章',
+      sceneId: 'sc-1', title: '阻塞', message: '存在未处理阻塞项',
+    };
+    const summary: ManuscriptReadinessSummary = {
+      totalChapters: 1, writtenChapters: 1, totalWordCount: 4,
+      blockerCount: 1, warningCount: 0, infoCount: 0, readyForPublication: false,
+    };
+    const readiness: ManuscriptReadinessResponse = {
+      projectId: 'p-1', projectTitle: '书名', includeArchived: false,
+      summary, issues: [issue],
+    };
+    // @ts-expect-error Invalid content source.
+    const badSource: ManuscriptContentSource = 'draft';
+    // @ts-expect-error Invalid readiness severity.
+    const badSeverity: ManuscriptReadinessSeverity = 'suggestion';
+    // @ts-expect-error Invalid readiness issue type.
+    const badIssueType: ManuscriptReadinessIssueType = 'missing_volume';
+    void [toc, readRes, readiness, badSource, badSeverity, badIssueType];
+  `);
+});
+
+test('project search contracts export frozen constants and public types cleanly', async () => {
+  const cjs = require('../dist/index.js');
+  const esm = await import('../dist/index.js');
+  const expectedSearch = {
+    SEARCH_SCOPES: ['chapters', 'scenes', 'entities', 'memories', 'plans'],
+    SEARCH_HIT_TYPES: [
+      'chapter',
+      'scene',
+      'character',
+      'location',
+      'faction',
+      'species',
+      'story_item',
+      'ability',
+      'world_rule',
+      'world_item',
+      'memory',
+      'volume',
+      'chapter_plan',
+      'scene_plan',
+    ],
+  };
+  for (const [name, values] of Object.entries(expectedSearch)) {
+    assert.deepEqual(cjs[name], values, `${name} CJS`);
+    assert.equal(Object.isFrozen(cjs[name]), true, `${name} frozen`);
+    assert.equal(esm[name], cjs[name], `${name} ESM`);
+  }
+  const source = readFileSync(new URL('../src/search.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /from ['"](?:@prisma\/client|@nestjs\/[^'"]+|react)['"]/);
+  assert.doesNotMatch(source, /export\s+\*|as unknown as|@ts-ignore/);
+
+  const code = `
+    import { SEARCH_SCOPES, SEARCH_HIT_TYPES } from '@ai-novel/shared-types';
+    if (SEARCH_SCOPES.length !== 5 || SEARCH_HIT_TYPES.length !== 14) process.exit(1);
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: new URL('../../../apps/web/', import.meta.url), encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+
+  compileFixture(new URL('search-types.ts', import.meta.url).pathname, `
+    import type {
+      SearchScope,
+      SearchHitType,
+      SearchHitItem,
+      ProjectSearchResponse,
+    } from '../src';
+    const scope: SearchScope = 'entities';
+    const hitType: SearchHitType = 'character';
+    const item: SearchHitItem = {
+      scope,
+      hitType,
+      id: 'char-1',
+      title: '陈默',
+      subtitle: '配角',
+      chapterId: null,
+      sceneId: null,
+      volumeId: null,
+      matchedField: 'aliases',
+      snippet: '陈老先生',
+      score: 80,
+      updatedAt: '2026-12-20T00:00:00.000Z',
+    };
+    const response: ProjectSearchResponse = {
+      projectId: 'proj-1',
+      query: '老陈',
+      scopes: ['chapters', 'entities'],
+      limit: 20,
+      total: 1,
+      totalsByScope: { chapters: 0, entities: 1 },
+      items: [item],
+    };
+    // @ts-expect-error Invalid search scope.
+    const badScope: SearchScope = 'knowledge_chunks';
+    // @ts-expect-error Invalid search hit type.
+    const badHitType: SearchHitType = 'draft';
+    void [response, badScope, badHitType];
+  `);
+});
+
+test('generation analytics contracts export public types cleanly', () => {
+  const source = readFileSync(new URL('../src/generation.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /from ['"](?:@prisma\/client|@nestjs\/[^'"]+|react)['"]/);
+  assert.doesNotMatch(source, /export\s+\*|as unknown as|@ts-ignore/);
+
+  compileFixture(new URL('generation-analytics-types.ts', import.meta.url).pathname, `
+    import type {
+      GenerationTokenUsageTotals,
+      GenerationAnalyticsSummary,
+      GenerationAnalyticsByTaskTypeItem,
+      GenerationAnalyticsByModelItem,
+      GenerationAnalyticsByDayItem,
+      GenerationAnalyticsByChapterItem,
+      ProjectGenerationAnalyticsResponse,
+    } from '../src';
+    const tokenUsage: GenerationTokenUsageTotals = {
+      promptTokens: 120,
+      completionTokens: 80,
+      totalTokens: 200,
+    };
+    const summary: GenerationAnalyticsSummary = {
+      totalTasks: 3,
+      completedTasks: 2,
+      failedTasks: 1,
+      cancelledTasks: 0,
+      runningTasks: 0,
+      pendingTasks: 0,
+      totalAttempts: 4,
+      retryAttempts: 1,
+      successRate: 0.6667,
+      avgDurationMs: 1250,
+      tokenUsage,
+    };
+    const byTaskType: GenerationAnalyticsByTaskTypeItem = {
+      type: 'generateScene',
+      taskCount: 2,
+      completedCount: 1,
+      failedCount: 1,
+      cancelledCount: 0,
+      attemptCount: 3,
+      avgDurationMs: 1400,
+      tokenUsage,
+    };
+    const byModel: GenerationAnalyticsByModelItem = {
+      providerId: 'prov-1',
+      providerName: 'Magpie Local',
+      providerType: 'magpie',
+      model: 'gpt-4o-mini',
+      taskCount: 3,
+      attemptCount: 4,
+      tokenUsage,
+    };
+    const byDay: GenerationAnalyticsByDayItem = {
+      date: '2026-12-20',
+      taskCount: 3,
+      completedCount: 2,
+      failedCount: 1,
+      tokenUsage,
+    };
+    const byChapter: GenerationAnalyticsByChapterItem = {
+      chapterId: 'ch-1',
+      chapterTitle: '第一章 雨夜',
+      orderIndex: 0,
+      taskCount: 2,
+      tokenUsage,
+    };
+    const response: ProjectGenerationAnalyticsResponse = {
+      projectId: 'proj-1',
+      range: {
+        days: 30,
+        from: '2026-11-20T00:00:00.000Z',
+        to: '2026-12-20T00:00:00.000Z',
+      },
+      summary,
+      byTaskType: [byTaskType],
+      byModel: [byModel],
+      byDay: [byDay],
+      topChapters: [byChapter],
+    };
+    // @ts-expect-error Invalid generation task type.
+    const badTaskType: GenerationAnalyticsByTaskTypeItem = { ...byTaskType, type: 'unknownTask' };
+    // @ts-expect-error Missing totalTokens.
+    const badTokens: GenerationTokenUsageTotals = { promptTokens: 1, completionTokens: 2 };
+    void [response, badTaskType, badTokens];
+  `);
+});
+
+
+
