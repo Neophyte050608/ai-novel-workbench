@@ -31,12 +31,12 @@ apps/web (React + Vite + Semi Design)
         │  REST + SSE (/api/*)
         ▼
 apps/api (NestJS + Prisma)
-  ├── 创作主流程域          projects / planning / chapters / scenes
+  ├── 创作与成稿主流程域    projects / planning / chapters / scenes / manuscript
   ├── 世界与关系资产域      characters / locations / factions / species /
   │                        story-items / abilities / world-rules / world-items / relationships / taxonomy
-  ├── AI 编排与追溯域       context-builder / prompts / generation / generation-references /
-  │                        ai-drafts / llm-provider
-  ├── 规划中扩展域          novel-memory（M3，见 docs/modules/novel-memory.md）
+  ├── 记忆与全书检索域      novel-memory / search
+  ├── AI 编排与追溯域       context-builder / prompts / generation（含审稿与用量分析）/
+  │                        generation-references / ai-drafts / llm-provider（Magpie + 多协议直连）
   └── infrastructure/      prisma (PrismaService) / secrets (DatabaseSecretStore + LocalMasterKey)
 ```
 

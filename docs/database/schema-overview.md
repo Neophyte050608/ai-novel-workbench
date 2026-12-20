@@ -47,17 +47,18 @@
 
 - `PromptTemplate` / `PromptVersion` / `PromptRender`：Prompt 资产版本化与单次生成渲染留痕。
 - `ContextSnapshot`：某次生成冻结的结构化上下文 `payload`、`sourceRefs` 与 token 估算。
-- `LLMProvider` / `SecretCredential`：模型供应商配置与加密密钥存储（`DatabaseSecretStore`）。
-- `GenerationTask`：持久化生成任务（归属、目标 ID、任务类型、状态、幂等 `requestKey` / hash）。
-- `GenerationTaskType`：数据库共 16 个值；`reviewWriting` 在 MEM-2.1 中仅预增，留给 M4 激活。当前运行时仍为原 13 个任务，`continueChapter` / `extractFacts` / `reviewWriting` 均未加入 active registry、标准任务或 outputs；`extractFacts` 留给 MEM-4.2 激活。
+- `LLMProvider` / `SecretCredential`：模型供应商配置与加密密钥存储（`DatabaseSecretStore`）；`LLMProviderType` 枚举支持 `magpie`、`openai_compatible`、`anthropic`、`gemini` 与测试专用 `mock`（`20261219183015_add_direct_llm_provider_types` 扩展）。
+- `GenerationTask`：持久化生成任务（归属、目标 ID、任务类型、状态、幂等 `requestKey` / hash），亦支撑 M6 项目级生成用量分析（`GenerationAnalyticsService`，零新表）。
+- `GenerationTaskType`：数据库共 16 个值；随着 M3（`extractFacts`）与 M4（`reviewWriting`）激活，运行时当前已有 15 个活跃任务类型，仅 `continueChapter` 尚未独立启用（光标续写由现有写作任务与锚点机制承载）。
 - `GenerationTaskAttempt`：每次模型调用尝试（`attemptNo`、`rawOutput`、有效配置、`tokenUsage`、错误）。
 - `GenerationEvent`：关键阶段与终态事件记录（流式中间 delta 由内存 `GenerationProgressBus` 推送，不再高频写库）。
-- `GeneratedDraft`：AI 审阅草稿统一载体（`projectId?`、`targetType`、`targetId?`、`payload`、`status`、`sourceTaskId`、`sourceAttemptId`、`sourceRefs`、`appliedTargetType`/`appliedTargetId`）。
+- `GeneratedDraft`：AI 审阅草稿统一载体（`projectId?`、`targetType`、`targetId?`、`payload`、`status`、`sourceTaskId`、`sourceAttemptId`、`sourceRefs`、`appliedTargetType`/`appliedTargetId`，亦承载 M3 记忆提炼草稿与 M4 独立审稿批注草稿）。
 
 ## 5. 记忆与检索预留域（Memory）
 
 - `MemoryEntry`：项目内长期叙事活账本，`type` 为 `fact` / `thread` / `secret`，`status` 为 `active` / `closed`，`trustState` 为 `auto` / `confirmed` / `pinned`；默认 `active`、`confirmed`、重要度 `3`。包含章序快照、出处摘要、来源标量、扩展 JSON、审计和软删除字段；`supersededBy` 自引用删除时 `SetNull`，项目删除时 `Cascade`。
 - `MemoryEntityLink`：条目与故事实体的关联及秘密知情关系，`role` 为 `about` / `knows`，默认 `about`；`(memoryEntryId, entityType, entityId, role)` 唯一，项目或条目删除时 `Cascade`。含审计字段，无独立软删除字段。
-- 上述两表使用 **四个**枚举（`MemoryEntryType` / `MemoryEntryStatus` / `MemoryTrustState` / `MemoryEntityRole`）；计划 §2.1 的“三个”是计数笔误，以具体 schema 为准。已在唯一迁移中替代并删除旧 `Fact` / `FactType`，删除风险与验证见 [迁移说明](migrations/README.md)。
-- 数据库只校验两个独立的项目/条目外键，不保证 link 与 entry 同项目，也不保证自引用取代链同项目。实体类型/ID、章场 ID、来源 ID 均为标量；重要度范围、秘密角色适用性、章序同步及软删除过滤由后续领域服务负责，MEM-2.1 尚未实现这些业务能力（见 [novel-memory.md](../modules/novel-memory.md)）。
+- 上述两表使用 **四个**枚举（`MemoryEntryType` / `MemoryEntryStatus` / `MemoryTrustState` / `MemoryEntityRole`），已在迁移 `20261213161707_add_novel_memory_and_remove_legacy_fact` 中替代并删除旧 `Fact` / `FactType`（详见 [迁移说明](migrations/README.md)）。
+- 应用层边界由 M3 `NovelMemoryModule`（CRUD / 铁律保护 / 取代链 / 章序同步 / 同项目校验）与 `MemoryRetrievalService`（章序防倒灌 + POV 秘密护栏）完整实现（见 [novel-memory.md](../modules/novel-memory.md)）。
+- M5 `ManuscriptModule`（成稿目录/阅读/完备度检查）与 M6 `SearchModule`（全书统一检索）均直接复用既有 52 张表，零额外数据表。
 - `KnowledgeChunk`：远期向量检索 / pgvector 预留表。

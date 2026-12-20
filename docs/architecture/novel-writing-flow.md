@@ -25,10 +25,16 @@
    └── 章后收口：从场景摘要汇总 或 AI 起草 → ChapterSummary（草稿 → 独立确认）
    │
    ▼
-[长期连贯与记忆（M3 规划中）]
+[长期连贯与记忆（M3 后端已落地）]
    ├── L1 贴身接续：同章上场 / 跨章尾段原文 + SceneHandoff
    ├── L2 卷章压缩：近章摘要 + 早期分卷压缩摘要 + 按章状态切片
-   └── L3 长期活账本：MemoryEntry + MemoryEntityLink（每章收工单批量入册）
+   └── L3 长期活账本：MemoryEntry + MemoryEntityLink（每章收工单批量入册 + 别名召回与 POV 秘密护栏）
+   │
+   ▼
+[审稿、成稿阅读与全局扩展（M4 / M5 / M6 后端已落地）]
+   ├── M4 独立 AI 审稿官：确定性预检 + reviewWriting 流式审稿批注 + 单条批注状态与过期派生
+   ├── M5 成稿阅读与完备度：全书分卷目录（toc）、连续阅读（read，支持场景回退）、8 项完备度检查（readiness）；多格式导出延后
+   └── M6 扩展能力：全书统一检索（search）、项目 Token 用量分析（analytics）、多模型直连 Provider（Magpie + OpenAI-compatible / Anthropic / Gemini）
 ```
 
 ## 五条核心状态分离原则
@@ -45,6 +51,6 @@
 | --- | --- | --- |
 | **立项与档案层** | `projects`、`taxonomy` | 书架、小说基础档案、受控类型/标签（`Genre`/`Tag`） |
 | **故事资产层** | `characters`、`locations`、`factions`、`species`、`story-items`、`abilities`、`world-rules`、`world-items`、`relationships` | 世界观实体主档、子状态/规则记录、跨实体关系网络与图谱 |
-| **规划与写作层** | `planning`、`chapters`、`scenes` | 分卷与章纲、章节与场景编排、正文版本、摘要、场景交接与装配 |
-| **AI 编排与追溯层** | `context-builder`、`prompts`、`generation`、`generation-references`、`ai-drafts`、`llm-provider` | 上下文预览与快照、版本化 Prompt 渲染、流式任务执行与 SSE、草稿审阅与事务应用 |
-| **记忆与审稿层（演进中）** | `novel-memory`（M3）、后续连续性审查（M4）与导出（M5） | 跨章连贯上下文、活账本/伏笔/秘密护栏、连续性检查、全书成稿导出 |
+| **规划与写作层** | `planning`、`chapters`、`scenes`、`manuscript` | 分卷与章纲、章节与场景编排、正文版本、摘要、场景交接与装配、全书成稿阅读与完备度检查（多格式导出延后） |
+| **AI 编排与追溯层** | `context-builder`、`prompts`、`generation`、`generation-references`、`ai-drafts`、`llm-provider` | 上下文预览与快照、版本化 Prompt 渲染、流式任务执行与 SSE、独立审稿官（`reviewWriting`）、项目级 Token 用量分析、草稿审阅与事务应用、Magpie + 多协议直连适配 |
+| **记忆与全局检索层** | `novel-memory`、`search` | 跨章连贯上下文、活账本/伏笔/秘密护栏与收工单入册、全书跨五域统一检索（前端 v8 工作台汇合延后） |

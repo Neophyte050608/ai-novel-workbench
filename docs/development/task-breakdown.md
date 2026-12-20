@@ -18,9 +18,9 @@
 | **M2.5 主流程写作质量与共创升级（8 个 Task）** | 已完成（8/8，已合入 `main`） | [主流程写作质量与共创升级计划](writing-quality-plan-2026-12-13.md) | **P0**：`Q1` 纯正文流式协议（零旧 JSON 兼容）+ 叙事简报格式化 + 流式预览适配、`Q2` 确认态 `Relationship` 注入 + 别名优先固定上限召回、`Q3-1` `WritingCraftConfig` 范文/红线/静态内置风格预设；**P1**：`Q4-1` `Scene Beats` 节拍后端、`Q4-3` 光标续写与局部选区改写后端 |
 | **M3 长期记忆与上下文连贯性（9 个后端 Task）** | 已完成（9/9，已合入 `main`） | [M3 记忆开发计划](novel-memory-plan-2026-12-13.md) · [模块规格](../modules/novel-memory.md) | **M3-1** L1 跨章尾段/交接 + L2 卷压缩与按章切片 → **M3-2** 单次迁移落 2 表并删 `Fact`、预增 `reviewWriting` + 零循环依赖 `NovelMemoryModule` → **M3-3** 别名召回与 `excludedMemoryIds` → **M3-4** `extract_memory` 与单域事务「本章收工单」 |
 | **M4 独立 AI 审稿官与连续性审查（4 个后端 Task）** | 已完成（4/4，零额外迁移） | [M4 连续性审查与 AI 审稿官计划](continuity-critic-plan-2026-12-13.md) | **Writer-Critic 分离**：复用 `MEM-2.1` 预增的 `reviewWriting` 与 `GeneratedDraft`（零额外迁移）；`CRIT-1.1` 契约与确定性套话预检 → `CRIT-1.2` `review_writing` 上下文、版本化 Critic Prompt 与偏移回溯解析器 → `CRIT-2.1` 激活 `reviewWriting` 与流式审稿端点 → `CRIT-2.2` 单条批注状态与 `isStale` 派生 |
-| **v8 新工作台前端统一落地（后置汇合）** | 暂不启动，待 `book-spirit-v8-desk` 正式落地 | 各专题计划「v8 前端交接清单」 | 集中承接 `Q3-3`（文风/红线）、`Q4-2`（节拍条）、`Q4-4`（原位划词改写/Diff）、`M3-5`（本场记忆简报/收工单/记忆册）、`M4-3`（审稿批注侧栏） |
-| **M5 成稿阅读与导出（后置）** | 后置（M4 后端收官后按需细化） | — | 全书阅读、缺失检查、TXT / Markdown / DOCX / EPUB 导出 |
-| **M6 扩展能力（后置）** | 后置 | [SSE 模块](../modules/sse.md) · [ADR 0004](../adr/0004-structured-context-builder-before-vector-rag.md) | 多模型 Provider 适配、Token 成本看板、全书检索、多实例队列与按需评估 `KnowledgeChunk` 向量检索 |
+| **v8 新工作台前端统一落地（后置汇合）** | 暂不启动，待 `book-spirit-v8-desk` 正式落地 | 各专题计划「v8 前端交接清单」 | 集中承接 `Q3-3`（文风/红线）、`Q4-2`（节拍条）、`Q4-4`（原位划词改写/Diff）、`M3-5`（本场记忆简报/收工单/记忆册）、`M4-3`（审稿批注侧栏）以及 M5/M6 阅读器、完备度、全书检索、Token 看板与多 Provider 设置页 |
+| **M5 成稿阅读与完备度检查（后端，不含导出）** | 已完成（1/1，零迁移） | [M5 & M6 后端计划](m5-m6-backend-plan-2026-12-20.md) · [Manuscript 模块](../modules/manuscript.md) | `M56-1` 全书分卷目录（`toc`）、连续阅读（`read`）、全书完备度检查（`readiness`）；TXT / Markdown / DOCX / EPUB 多格式导出延后 |
+| **M6 扩展能力（后端核心 3 项）** | 已完成（3/3，1 次枚举迁移） | [M5 & M6 后端计划](m5-m6-backend-plan-2026-12-20.md) · [Search 模块](../modules/search.md) · [LLM Provider 模块](../modules/llm-provider.md) · [ADR 0004](../adr/0004-structured-context-builder-before-vector-rag.md) | `M56-2` 全书统一检索（`SearchModule`）、`M56-3` Token 用量与生成分析（`GenerationAnalyticsService`）、`M56-4` 多模型直连 Provider（`openai_compatible`/`anthropic`/`gemini`）；多实例队列与 `KnowledgeChunk` 向量检索继续延后 |
 
 ---
 
@@ -57,15 +57,25 @@
 | **M4-1** | `CRIT-1.1`、`CRIT-1.2` | `WritingReviewIssue` / `WritingReviewDraftPayload` 契约 + 复用 `Q3-1` 禁词表的确定性套话/禁词/字数预检器；`review_writing` 上下文 + `writing-review.prompts.ts`（`novel.reviewWriting.v1.0.0`）+ 偏移回溯与证据锚定解析器 |
 | **M4-2** | `CRIT-2.1`、`CRIT-2.2` | 按 8 处同步清单激活 `reviewWriting` + 流式审稿端点（落盘 `GeneratedDraft(targetType: 'writing_review')`）；单条批注状态（`open / ignored / resolved`）更新接口与基于 `generationMetadata.baseVersionId` 的 `isStale` 派生判定（`M4-3` 归 v8） |
 
-### E. 推荐派发顺序与后续路线
+### E. M5 & M6 后端核心能力（4/4 已完成，详见 [m5-m6-backend-plan-2026-12-20.md](m5-m6-backend-plan-2026-12-20.md)）
+
+| Task | 里程碑 | 核心交付 |
+| --- | --- | --- |
+| `M56-1` | M5（零迁移） | `ManuscriptModule` + `shared-types/manuscript` + `docs/modules/manuscript.md`：全书分卷目录（`toc`）、连续阅读（`read`，支持场景正文只读回退）、8 项完备度检查（`readiness`）；多格式导出延后 |
+| `M56-2` | M6（零迁移） | `SearchModule` + `shared-types/search` + `docs/modules/search.md`：全书跨五域统一检索（章节/场景激活正文、8 类资产含别名、长期记忆、卷章场计划） |
+| `M56-3` | M6（零迁移） | `GenerationAnalyticsService` + `shared-types/generation`：项目级 Token 用量、成功率、重试次数、平均耗时、按任务类型/模型/日期/Top 章节统计 |
+| `M56-4` | M6（唯一枚举迁移） | `20261219183015_add_direct_llm_provider_types` + 共享 native `fetch` `http-transport.ts` + `OpenAiCompatibleAdapter` / `AnthropicAdapter` / `GeminiAdapter` + 通用 `models`/`test` 端点与全局文档收口（`apps/web/**` 保持不变，多 Provider UI 归 v8） |
+
+### F. 推荐派发顺序与后续路线
 
 ```text
 1. [已完成] Track A/B/C 闭环收口已合入 main
 2. [已完成] M2.5（8/8）与 M3 后端（9/9）已全部合入 main
 3. [已完成] M4 独立 AI 审稿官后端（4/4，零额外迁移）：CRIT-1.1 → CRIT-1.2 → CRIT-2.1 → CRIT-2.2
-4. [后续待决策]
-   - 方向 A（前端暂停期间可选后端收口）：M5 成稿检查与多格式导出后端（TXT / Markdown / DOCX / EPUB），或按实际写作痛点评估 M3-4 延后的 MEM-4.4
-   - 方向 B（待 v8 原型确认启动）：统一落地 v8 前端交接清单（Q3-3 / Q4-2 / Q4-4 / M3-5 / M4-3）
+4. [已完成] M5 & M6 后端核心能力（4/4，不含 TXT/MD/DOCX/EPUB 导出，不改动 apps/web/**）：M56-1 → M56-2 → M56-3 → M56-4（详见 m5-m6-backend-plan-2026-12-20.md）
+5. [后续待决策]
+   - 方向 A（前端暂停期间可选后端）：M5 多格式导出（TXT / Markdown / DOCX / EPUB）或 M3-4 延后的 MEM-4.4
+   - 方向 B（待 v8 原型确认启动）：统一落地 v8 前端交接清单（Q3-3 / Q4-2 / Q4-4 / M3-5 / M4-3 + M5/M6 阅读/检索/看板/Provider UI）
 ```
 
 ---
