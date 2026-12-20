@@ -23,6 +23,7 @@ import { PlanningModule } from './modules/planning/planning.module';
 import { AiDraftsModule } from './modules/ai-drafts/ai-drafts.module';
 import { NovelMemoryModule } from './modules/novel-memory/novel-memory.module';
 import { ManuscriptModule } from './modules/manuscript/manuscript.module';
+import { SearchModule } from './modules/search/search.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { ManuscriptModule } from './modules/manuscript/manuscript.module';
     AiDraftsModule,
     NovelMemoryModule,
     ManuscriptModule,
+    SearchModule,
   ],
 })
 export class AppModule {}
