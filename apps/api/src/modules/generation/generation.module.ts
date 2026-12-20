@@ -10,6 +10,7 @@ import { PromptsModule } from '../prompts/prompts.module';
 import { ContextBuilderModule } from '../context-builder/context-builder.module';
 import { LlmProviderModule } from '../llm-provider/llm-provider.module';
 import { GenerationTraceService } from './generation-trace.service';
+import { GenerationAnalyticsService } from './generation-analytics.service';
 import { ProjectProfileDraftGenerationService } from './project-profile-draft-generation.service';
 import { TracedGenerationExecutionService } from './traced-generation-execution.service';
 import { ProjectsModule } from '../projects/projects.module';
@@ -23,6 +24,6 @@ import { ChaptersModule } from '../chapters/chapters.module';
 @Module({
   imports: [PrismaModule, GenerationReferencesModule, AiDraftsModule, PromptsModule, ContextBuilderModule, LlmProviderModule, ProjectsModule, ChaptersModule],
   controllers: [GenerationController, GenerationTraceController, ProjectProfileGenerationController, StoryPreparationGenerationController, PlanningGenerationController, SceneWritingGenerationController, GenerationProgressController, MemoryExtractionGenerationController, WritingReviewGenerationController],
-  providers: [GenerationService, GenerationTraceService, ProjectProfileDraftGenerationService, TracedGenerationExecutionService, StoryPreparationGenerationService, PlanningGenerationService, SceneWritingGenerationService, GenerationProgressService, GenerationProgressBus, MemoryExtractionService, WritingReviewGenerationService], exports: [GenerationService],
+  providers: [GenerationService, GenerationTraceService, GenerationAnalyticsService, ProjectProfileDraftGenerationService, TracedGenerationExecutionService, StoryPreparationGenerationService, PlanningGenerationService, SceneWritingGenerationService, GenerationProgressService, GenerationProgressBus, MemoryExtractionService, WritingReviewGenerationService], exports: [GenerationService],
 })
 export class GenerationModule {}

@@ -25,6 +25,38 @@
 
 warnings 包括 missing_reference、legacy_incomplete、target_unavailable、input_integrity_mismatch、reference_cycle。ID 是诊断字段，不是未来作者 UI 的展示文案。
 
+## 项目级 Token 用量与生成统计（Analytics）
+
+`GET /api/projects/:projectId/generation-tasks/analytics?days=30`
+
+### 查询参数与校验
+
+- `days`：可选，默认 `30`。
+  - `'all'`：查询项目全部历史生成任务（返回 `range.days = null, range.from = null`）。
+  - 正整数字符串（`1..365`）：按 `GenerationTask.createdAt >= now - days * 86_400_000` 过滤。
+  - 其他非法值（如 `0`、负数、`366`、小数或非数字字符串）返回 `400 BadRequestException`。
+- 项目不存在或已软删（`deletedAt != null`）返回 `404 NotFoundException`。
+
+### Token 防重复统计口径
+
+- 每个 `tokenUsage` JSON 仅提取有限非负整数 `promptTokens`、`completionTokens`、`totalTokens`（兼容 `prompt_tokens` / `completion_tokens` / `total_tokens` 历史键名）；当 `totalTokens` 缺失或为 `0` 且 `promptTokens + completionTokens > 0` 时自动按两者之和补算。
+- **严防任务与尝试双倍计数**：
+  - 当任务存在任意 `GenerationTaskAttempt` 记录（`attempts.length > 0`）时，该任务的 Token 消耗仅累加其全部 `attempts` 的 `tokenUsage`（完整覆盖失败/重试尝试消耗），不再叠加 `GenerationTask.tokenUsage`。
+  - 仅当任务下无任何 `attempt` 记录（`attempts.length === 0`）时，回退读取 `GenerationTask.tokenUsage`。
+- 统计仅基于实际记录的 Token 用量与任务执行指标，不硬编码外部云厂商价格表。
+
+### 响应字段说明（`ProjectGenerationAnalyticsResponse`）
+
+| 字段 | 说明 |
+| --- | --- |
+| `projectId` | 目标项目 ID |
+| `range` | `{ days: number \| null, from: string \| null, to: string }`，ISO 时间范围 |
+| `summary` | 项目汇总：`totalTasks`、`completedTasks`（`succeeded`）、`failedTasks`、`cancelledTasks`（`canceled`）、`runningTasks`、`pendingTasks`、`totalAttempts`、`retryAttempts`（各任务 `max(0, attempts.length - 1)` 之和）、`successRate`（`completed / (completed + failed)`，保留 4 位小数，分母为 0 时为 `null`）、`avgDurationMs`（具备有效 `startedAt <= finishedAt` 的任务耗时均值四舍五入，无样本为 `null`）、`tokenUsage` |
+| `byTaskType` | 按 `GenerationTaskType` 聚合（含各状态计数、尝试次数、平均耗时、Token 用量），按 `totalTokens desc, taskCount desc` 排序 |
+| `byModel` | 按 `(providerId, model)` 聚合（`model` 缺失时回退 `'unknown'`），批量关联 `LLMProvider` 补齐 `providerName` 与 `providerType`（包含已软删的历史 Provider 以便追溯），按 `totalTokens desc, taskCount desc` 排序 |
+| `byDay` | 按任务 `createdAt` 的 UTC 日期（`YYYY-MM-DD`）聚合每日任务数、成功/失败数与 Token 用量，按 `date asc` 升序 |
+| `topChapters` | 仅统计 `chapterId != null` 的任务，批量关联 `Chapter` 补齐标题与 `orderIndex`（章节缺失或标题为空时回退 `'未命名章节'`、`orderIndex: 0`），按 `totalTokens desc, taskCount desc` 取前 10 章 |
+
 ## 内部用例
 
 这些方法由后续编排调用，本轮没有对应公开写接口：

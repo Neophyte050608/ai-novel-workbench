@@ -7,6 +7,7 @@ import { GenerationService } from './generation.service';
 import { ReviseProjectProfileDto } from '../ai-drafts/dto/revise-project-profile.dto';
 import { ProjectProfileDraftGenerationService } from './project-profile-draft-generation.service';
 import { GenerationTraceService } from './generation-trace.service';
+import { GenerationAnalyticsService, parseAnalyticsDays } from './generation-analytics.service';
 import { GenerateStoryEntitiesDto, StoryPreparationGenerationService } from './story-preparation-generation.service';
 import {
   GenerateChapterScenesDto,
@@ -308,7 +309,19 @@ function parseExpand(value?: string) {
 
 @Controller('projects/:projectId/generation-tasks')
 export class GenerationTraceController {
-  constructor(private readonly generation: GenerationService, private readonly traces: GenerationTraceService) {}
+  constructor(
+    private readonly generation: GenerationService,
+    private readonly traces: GenerationTraceService,
+    private readonly analytics?: GenerationAnalyticsService,
+  ) {}
+
+  @Get('analytics')
+  getAnalytics(@Param('projectId') projectId: string, @Query('days') days?: string) {
+    if (!this.analytics) {
+      throw new BadRequestException('GenerationAnalyticsService is not configured');
+    }
+    return this.analytics.getProjectAnalytics(projectId, { days: parseAnalyticsDays(days) });
+  }
 
   @Get('project-creation/trace')
   creationTrace(@Param('projectId') projectId: string, @Query('expand') expand?: string) {
