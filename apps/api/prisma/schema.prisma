@@ -93,6 +93,9 @@ enum MemoryEntityRole {
 enum LLMProviderType {
   magpie
   mock
+  openai_compatible
+  anthropic
+  gemini
 }
 
 enum WorldItemType {

@@ -1,14 +1,14 @@
 # LLM Provider 模块
 
-项目 Provider 的排序显式将全局 `NULL` scope 放到最后；请求超时持续覆盖 JSON / SSE 响应体，外部取消信号与内部超时组合，流结束清理 reader；Adapter 禁止自动重定向。
+项目 Provider 的排序显式将全局 `NULL` scope 放到最后；请求超时持续覆盖 JSON / SSE 响应体，外部取消信号与内部超时组合，流结束清理 reader；Adapter 禁止自动重定向（`redirect: 'error'`）。
 
 ## 模块定位
 
 LLM Provider 是 AI 小说创作工作台的模型接入基础设施。
 
-它负责把外部或本地模型网关统一封装成稳定的后端 Adapter，供后续 AI 创建小说、字段改写、章节生成、摘要抽取等生成链路调用。
+它负责把本地网关与直连大模型协议统一封装成稳定的后端 Adapter，供 AI 创建小说、故事筹备、卷章规划、章节/场景写作、长期记忆提炼、独立审稿官等生成链路调用。
 
-第一版采用 **Magpie-first** 方案：只面向用户开放 Magpie 接入；Mock Provider 仅用于后端开发和测试。
+当前后端支持 **4 类面向用户的 Provider**（`magpie`、`openai_compatible`、`anthropic`、`gemini`）；`mock` Provider 仅用于后端开发与自动化测试。所有 HTTP/SSE 传输基于 Node 原生 `fetch` 与共享底层 `adapters/http-transport.ts` 实现，不引入第三方云厂商 SDK 依赖。
 
 本模块不是普通 Provider CRUD 后台，也不负责小说生成业务本身。
 
@@ -18,25 +18,21 @@ LLM Provider 是 AI 小说创作工作台的模型接入基础设施。
 
 ### 负责
 
-1. 管理模型接入配置。
-2. 管理 Provider 启用状态、默认模型、baseUrl、模型名等非敏感信息。
-3. 管理 Gateway Key / API Key 的安全保存和读取。
-4. 提供统一 Provider Adapter 接口。
-5. 支持 Magpie 本地服务发现。
-6. 支持从 Magpie 拉取模型列表。
-7. 支持测试连接。
-8. 为 GenerationTask 提供可追溯的 providerId、model、temperature、tokenUsage。
+1. 管理模型接入配置与启用状态、默认 Provider、baseUrl、模型名及非敏感参数（如超时、默认 maxTokens）。
+2. 管理 Gateway Key / API Key 的加密保存、更新、清除与读取（`DatabaseSecretStore`）。
+3. 提供统一 Provider Adapter 接口与共享 HTTP/SSE 传输层（`http-transport.ts`）。
+4. 支持 `magpie` 本地服务发现、`openai_compatible` / `anthropic` / `gemini` 直连协议适配与 `mock` 测试适配。
+5. 支持按 Provider 类型拉取模型列表与执行连接测试（含未保存预览态与已保存 Provider）。
+6. 为 `GenerationTask` / `GenerationTaskAttempt` 提供可追溯的 `providerId`、`model`、`temperature`、`tokenUsage`。
 
 ### 不负责
 
-1. 不负责 Prompt 拼接。
+1. 不负责 Prompt 拼接与版本管理。
 2. 不负责 Context Builder。
-3. 不负责章节生成业务流程。
-4. 不负责 ChapterVersion 保存。
-5. 不负责 SSE 编排。
-6. 不负责 AI 创建小说。
-7. 不负责 Prompt / Context Builder UI。
-8. 不负责 Claude / Gemini / Ollama native 等 Provider 的第一版接入。
+3. 不负责章节生成与审稿业务流程。
+4. 不负责 ChapterVersion / GeneratedDraft 保存。
+5. 不负责 SSE 任务编排与 `GenerationProgressBus`。
+6. 不负责 Provider 市场、自动安装网关或计费系统。
 
 生成链路应保持：
 
@@ -44,108 +40,74 @@ LLM Provider 是 AI 小说创作工作台的模型接入基础设施。
 Generation Service
   -> Context Builder
   -> Prompt Render
-  -> LLM Provider Adapter
-  -> GenerationTask / GenerationEvent / ChapterVersion
+  -> LLM Provider Service / Adapter
+  -> GenerationTask / GenerationTaskAttempt / GeneratedDraft
 ```
 
 LLM Provider 只承担模型调用适配层。
 
 ---
 
-## 第一版范围
+## 当前支持范围（M6 多模型直连已落地）
 
-### 做
+### 已支持（后端）
 
-1. Magpie Provider。
-2. Magpie 本地服务发现。
-3. Magpie 模型列表拉取。
-4. Magpie 测试连接。
-5. Gateway Key 安全保存。
-6. Mock Provider 后端测试能力。
-7. Provider CRUD API。
-8. 后续设置页所需 API。
+1. **Magpie（`magpie`）**：本地网关发现（`/api/hello`）、模型列表（`/v1/models`）、对话补全（`/v1/chat/completions`），仅允许本地 loopback host。
+2. **OpenAI Compatible（`openai_compatible`）**：默认 `https://api.openai.com/v1`，`Authorization: Bearer <apiKey>` 鉴权，支持 `/chat/completions`（含 `stream_options: { include_usage: true }`，兼容缺省 usage 的网关）与 `/models`；覆盖 OpenAI、DeepSeek、Moonshot、硅基流动、OpenRouter 以及本地 Ollama / vLLM `/v1` 接口。
+3. **Anthropic Native（`anthropic`）**：默认 `https://api.anthropic.com`（自动兼容是否带 `/v1` 后缀），使用 `x-api-key` 与 `anthropic-version: 2023-06-01` 请求头，支持 `/v1/messages`（非流式 + 原生 SSE `message_start` / `content_block_delta` / `message_delta` / `message_stop` / `error`）与 `/v1/models`；多条 `system` 消息按 `\n\n` 合并。
+4. **Google Gemini Native（`gemini`）**：默认 `https://generativelanguage.googleapis.com/v1beta`（自动兼容 `/v1beta` / `/v1` 前缀），**仅通过 `x-goog-api-key` 请求头鉴权，严禁将密钥拼入 URL query**；支持 `:generateContent`、`:streamGenerateContent?alt=sse` 与 `/models`（自动剥离 `models/` 前缀并编码模型名）。
+5. **Mock（`mock`）**：仅限后端自动化测试使用，用户创建接口拒绝 `mock`。
+6. **密钥与预览安全**：支持 `apiKey` / `clearApiKey` 与既有 `gatewayKey` / `clearGatewayKey` 别名互通；响应同时返回 `hasApiKey` 与 `hasGatewayKey`；预览测连/拉模型在修改 `baseUrl` 或 `type` 时禁止复用已保存密钥，防止跨端点泄露。
 
-### 不做
+### 延后（本阶段不做）
 
-1. OpenAI / Anthropic / Gemini / DeepSeek 独立供应商。
-2. Ollama native 接入。
-3. Claude / Gemini native 协议接入。
-4. AI 生成章节。
-5. AI 创建小说。
-6. Prompt 管理 UI。
-7. Context Builder UI。
-8. Provider 市场。
-9. 自动安装 Magpie。
-10. 未确认的设置页 UI 实现。
+1. 多 Provider 设置页前端 UI（统一汇入 v8 工作台 `book-spirit-v8-desk` 实施，现阶段保持 `apps/web/**` 仅展示既有 Magpie 入口）。
+2. 第三方云厂商官方 SDK 依赖、Provider 市场与商业化计费。
 
 ---
 
-## Magpie 接入方式
+## 各协议接入与安全规则
 
-Magpie 是本地 LLM Gateway。第一版将 Magpie 作为工作台的模型网关。
+### URL 与密钥校验矩阵
 
-默认本地服务：
+| `type` | 默认 `baseUrl` | URL 约束 | 密钥要求 | 鉴权方式 |
+| --- | --- | --- | --- | --- |
+| `magpie` | `http://127.0.0.1:3425/v1` | 仅允许本地 host（`127.0.0.1` / `localhost` / `::1`） | 可选（未配置时回退本机默认标识 `magpie-ai-novel-workbench`） | `Authorization: Bearer <key>` |
+| `openai_compatible` | `https://api.openai.com/v1` | 合法 `http(s)` URL，禁止 userinfo / query / hash | 本地 host 可选；远端 host 必填（且禁止清除密钥或从无密钥本地切远端） | 若有密钥：`Authorization: Bearer <key>` |
+| `anthropic` | `https://api.anthropic.com` | 合法 `http(s)` URL，禁止 userinfo / query / hash | 始终必填（不可清除） | `x-api-key` + `anthropic-version: 2023-06-01` |
+| `gemini` | `https://generativelanguage.googleapis.com/v1beta` | 合法 `http(s)` URL，禁止 userinfo / query / hash | 始终必填（不可清除） | `x-goog-api-key`（严禁写入 URL query） |
 
-```txt
-http://127.0.0.1:3425
-```
+> 非 `magpie` 类型绝不回退使用 `magpie-ai-novel-workbench` 默认值；任何类型的 `config` JSON 均递归拦截 `apiKey` / `gatewayKey` / `token` / `secret` 等敏感键名，强制走 `SecretStore`。
 
-OpenAI-compatible baseUrl：
+### Magpie 本地服务发现
 
-```txt
-http://127.0.0.1:3425/v1
-```
+后端提供 `GET /api/llm-providers/magpie/discover`：
 
-需要支持的接口：
-
-```txt
-GET  /api/hello
-GET  /v1/models
-POST /v1/chat/completions
-```
-
-### 服务发现
-
-后端应提供 Magpie discover 能力：
-
-1. 只读 `~/.config/magpie/settings.json` 中的 `port`。
+1. 只读 `~/.config/magpie/settings.json` 中的 `port`（不写入配置文件）。
 2. 如果读取失败，使用默认端口 `3425`。
-3. 请求 `GET http://127.0.0.1:<port>/api/hello`。
-4. 返回 `name = magpie` 时视为检测成功。
-5. 自动推导 baseUrl：`http://127.0.0.1:<port>/v1`。
+3. 请求 `GET http://127.0.0.1:<port>/api/hello`，返回 `name = magpie` 视为检测成功。
+4. 自动推导 `baseUrl`：`http://127.0.0.1:<port>/v1`。
 
-不得写入 Magpie 配置文件。
+### 密钥保密铁律
 
-### Gateway Key
-
-本机 Magpie 调用允许使用应用标识形式的 key，例如：
-
-```txt
-magpie-ai-novel-workbench
-```
-
-远程 / 局域网 Magpie 需要用户在 Magpie 中创建 Gateway Key。
-
-因此第一版仍必须按敏感信息处理 Gateway Key：
-
-1. 不明文入库。
-2. 不在前端回显。
-3. 不写入日志。
-4. 不放入 GenerationTask.input/output/error。
-5. 前端只显示“已配置 / 未配置”。
+1. 不明文入库，全部通过 `DatabaseSecretStore` 加密存储在 `SecretCredential`。
+2. 不在响应体回显明文或 `secretRef`，仅返回布尔值 `hasApiKey` / `hasGatewayKey`。
+3. 不写入 URL query、日志、异常消息或 `GenerationTask.input/output/error`。
+4. 预览测试或预览拉取模型列表时，仅当 `providerId` 对应的保存配置与请求的 `type` 和标准化 `baseUrl` 完全一致时，才允许复用已保存密钥。
 
 ---
 
-## 数据模型建议
+## 数据模型
 
 ### Provider 类型
-
-第一版建议：
 
 ```prisma
 enum LLMProviderType {
   magpie
   mock
+  openai_compatible
+  anthropic
+  gemini
 }
 ```
 
@@ -274,7 +236,7 @@ Adapter 不直接查数据库，不直接查 Secret。
 ```ts
 export type ResolvedLLMProvider = {
   id: string
-  type: 'magpie' | 'mock'
+  type: 'magpie' | 'openai_compatible' | 'anthropic' | 'gemini' | 'mock'
   name: string
   baseUrl?: string
   model: string
@@ -298,87 +260,55 @@ export type LlmStreamEvent =
 
 ## API 设计
 
-### Provider CRUD
+### Provider CRUD 与动作
 
 ```txt
-GET    /llm-providers
-POST   /llm-providers
-GET    /llm-providers/:id
-PATCH  /llm-providers/:id
-DELETE /llm-providers/:id
-POST   /llm-providers/:id/set-default
-POST   /llm-providers/:id/test
+GET    /api/llm-providers
+POST   /api/llm-providers
+GET    /api/llm-providers/:id
+PATCH  /api/llm-providers/:id
+DELETE /api/llm-providers/:id
+POST   /api/llm-providers/:id/set-default
+POST   /api/llm-providers/:id/models
+POST   /api/llm-providers/:id/test
 ```
 
-返回 Provider 时不得包含 Gateway Key 原文。
+创建/更新请求同时支持 `apiKey` / `clearApiKey` 与既有 `gatewayKey` / `clearGatewayKey` 别名（不可传冲突值）。返回 Provider 时不得包含明文密钥或 `secretRef`，统一返回 `hasApiKey` 与 `hasGatewayKey`。`POST /api/llm-providers/:id/models` 与 `POST /api/llm-providers/:id/test` 均按已保存的 `provider.type` 路由至对应 Adapter。
 
-### Magpie discover
+### 通用预览端点（支持全部 4 种用户类型）
 
 ```txt
-GET /llm-providers/magpie/discover
+POST /api/llm-providers/models
+POST /api/llm-providers/test
 ```
 
-返回：
+body 支持 `{ type?, baseUrl?, apiKey?, gatewayKey?, providerId?, model? }`（`type` 缺省且有 `providerId` 时继承已保存 Provider 类型，否则默认 `magpie`）：
+- `POST /api/llm-providers/models`：按协议拉取上游模型列表。
+- `POST /api/llm-providers/test`：按协议发送最小生成请求并返回延迟与连通性结果。
+- 当传入 `providerId` 且未传新密钥时，仅在 `type` 与标准化 `baseUrl` 均未变化时才复用已保存密钥，杜绝跨端点密钥泄露。
 
-```ts
-{
-  found: boolean
-  baseUrl?: string
-  version?: string
-  message: string
-}
-```
-
-### Magpie models
+### Magpie 专用与兼容端点（完整保留）
 
 ```txt
-POST /llm-providers/magpie/models
+GET  /api/llm-providers/magpie/discover
+POST /api/llm-providers/magpie/models
+POST /api/llm-providers/magpie/test
 ```
 
-body：
-
-```ts
-{
-  baseUrl: string
-  gatewayKey?: string
-}
-```
-
-内部请求：
-
-```txt
-GET <baseUrl>/models
-Authorization: Bearer <gatewayKey>
-```
-
-模型 id 必须来自 Magpie `/v1/models`，不在工作台内硬编码模型列表。
+- `GET /api/llm-providers/magpie/discover` 返回 `{ found, baseUrl?, version?, message }`。
+- `POST /api/llm-providers/magpie/models` 与 `POST /api/llm-providers/magpie/test` 保持既有契约，仅接受 `magpie` 类型（若显式传入非 `magpie` 类型或非 `magpie` 的 `providerId` 则拒绝）。
 
 ---
 
-## 测试连接
+## 测试连接与错误码
 
-测试连接使用最小 chat completion：
+测试连接发送最小生成请求（`Reply with exactly: OK`，`temperature: 0`，`maxTokens: 8`）：
 
-```json
-{
-  "messages": [
-    {
-      "role": "user",
-      "content": "Reply with exactly: OK"
-    }
-  ],
-  "temperature": 0,
-  "max_tokens": 8
-}
-```
+1. HTTP 请求成功（`redirect: 'error'`，超时覆盖整个响应体读取）。
+2. Provider 返回非空文本。
+3. 能解析 `tokenUsage` 则记录，不能解析不视为失败。
 
-成功标准：
-
-1. HTTP 请求成功。
-2. Provider 返回文本。
-3. 能解析 tokenUsage 则记录，不能解析不视为失败。
-
-错误必须结构化：
+错误必须结构化且严禁泄露密钥：
 
 ```ts
 type LlmProviderErrorCode =
@@ -388,72 +318,37 @@ type LlmProviderErrorCode =
   | 'MODEL_NOT_FOUND'
   | 'RATE_LIMITED'
   | 'TIMEOUT'
+  | 'ABORTED'
   | 'NETWORK_ERROR'
   | 'PROVIDER_ERROR'
   | 'UNKNOWN'
 ```
 
+统一 HTTP 状态码映射：`401`/`403` → `AUTH_FAILED`、`404` → `MODEL_NOT_FOUND`、`429` → `RATE_LIMITED`（可重试）、`5xx` → `PROVIDER_ERROR`（可重试）、内部超时 → `TIMEOUT`（可重试）、外部取消 → `ABORTED`（不可重试）。
+
 ---
 
 ## Mock Provider
 
-Mock Provider 只作为后端开发与测试能力，不在第一版普通设置页展示。
+Mock Provider 只作为后端开发与自动化测试能力，用户创建 API 拒绝 `type: 'mock'`，也不在设置页展示。
 
 用途：
 
-1. 不接真实模型也能跑通 Adapter。
-2. 测试 GenerationTask。
-3. 测试 SSE delta。
-4. 测试错误处理。
+1. 不接真实模型也能跑通 Adapter 与 `LlmProviderService`。
+2. 测试 `GenerationTask` 与 `GenerationAnalyticsService`。
+3. 测试 SSE delta 与中断取消。
+4. 测试错误处理与重试策略。
 
 ---
 
-## 设置页 UI 草图
+## 设置页 UI 现状与演进
 
-设置页 UI 必须使用 Semi Design。
+设置页 UI 使用 Semi Design（开发前查询 Semi Design MCP 或官方文档）。
 
-开发 Semi UI 前必须查询 Semi Design MCP 或官方文档，不允许凭印象编造组件属性。
+当前既有前端设置页保持 Magpie 入口不变；多协议 Provider（`openai_compatible` / `anthropic` / `gemini` + `magpie`）设置页 UI 延后至 v8 工作台（`book-spirit-v8-desk`）统一落地，保持如下交互铁律：
 
-第一版 UI 只展示 Magpie，不展示 OpenAI / Anthropic / Gemini / DeepSeek / 自定义 Provider 等未实现入口。
-
-草图：
-
-```txt
-设置 / 模型接入
-
-┌───────────────────────────────────────────────┐
-│ 模型接入                                      │
-├─────────────────┬─────────────────────────────┤
-│ Magpie          │ Magpie            已启用      │
-│                 │                             │
-│                 │ 通过 Magpie 本地网关使用你    │
-│                 │ 已经配置好的模型。            │
-│                 │                             │
-│                 │ 连接状态  已检测到 / 未检测到 │
-│                 │ [检测本机 Magpie]             │
-│                 │                             │
-│                 │ API 代理端点                  │
-│                 │ [http://127.0.0.1:3425/v1]   │
-│                 │                             │
-│                 │ Gateway Key                  │
-│                 │ [••••••••••••]               │
-│                 │                             │
-│                 │ 模型                          │
-│                 │ [选择模型              v]     │
-│                 │ [刷新模型列表]                │
-│                 │                             │
-│                 │ [测试连接] [保存]             │
-└─────────────────┴─────────────────────────────┘
-```
-
-交互规则：
-
-1. 点击“检测本机 Magpie”后调用 discover API。
-2. 检测成功后自动填入 baseUrl。
-3. 点击“刷新模型列表”后调用 models API。
-4. 保存后 Gateway Key 不回显，只显示已配置。
-5. 测试连接失败必须显示用户能理解的错误，不暴露堆栈。
-6. 不显示未实现功能的可执行按钮。
-7. 不在正式 UI 中出现技术栈、TODO、接口状态等开发文案。
-
-UI 实现必须等交互方案确认后再开始。
+1. Magpie 支持“检测本机 Magpie”自动填入 `baseUrl`。
+2. 支持调用通用 `models` / `test` 接口拉取模型列表与测连。
+3. 保存后 API Key / Gateway Key 永不回显，只显示“已配置 / 未配置”。
+4. 测试连接失败显示用户可理解的错误，不暴露堆栈或密钥。
+5. 不在正式 UI 中出现技术栈、TODO、接口状态等开发文案。

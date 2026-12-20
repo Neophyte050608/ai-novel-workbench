@@ -7,6 +7,7 @@ export class CreateLlmProviderDto {
   baseUrl?: string;
   model?: string;
   gatewayKey?: string;
+  apiKey?: string;
   config?: Record<string, unknown>;
   isDefault?: boolean;
   isEnabled?: boolean;

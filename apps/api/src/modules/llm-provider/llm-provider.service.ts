@@ -6,34 +6,80 @@ import { LLMProvider, LLMProviderType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { lockProviderDefaults } from '../../infrastructure/prisma/row-lock';
 import { DatabaseSecretStore } from '../../infrastructure/secrets/database-secret-store.service';
+import { AnthropicAdapter, DEFAULT_ANTHROPIC_BASE_URL } from './adapters/anthropic.adapter';
+import { DEFAULT_GEMINI_BASE_URL, GeminiAdapter } from './adapters/gemini.adapter';
+import { LlmModelInfo } from './adapters/http-transport';
+import { LlmProviderAdapter } from './adapters/llm-provider-adapter.interface';
 import { MagpieAdapter } from './adapters/magpie.adapter';
 import { MockAdapter } from './adapters/mock.adapter';
+import { DEFAULT_OPENAI_COMPATIBLE_BASE_URL, OpenAiCompatibleAdapter } from './adapters/openai-compatible.adapter';
 import { CreateLlmProviderDto } from './dto/create-llm-provider.dto';
 import { MagpieModelsDto } from './dto/magpie-models.dto';
+import { ProviderModelsDto } from './dto/provider-models.dto';
 import { TestMagpieConnectionDto } from './dto/test-magpie-connection.dto';
+import { TestProviderConnectionDto } from './dto/test-provider-connection.dto';
 import { UpdateLlmProviderDto } from './dto/update-llm-provider.dto';
 import { LlmMessage, LlmProviderError, ResolvedLlmProvider } from './types/llm-provider.types';
 import { validateWrite, writeSchemas } from '../../common/validation/write-input';
 
 const DEFAULT_MAGPIE_PORT = 3425;
+const DEFAULT_MAGPIE_BASE_URL = `http://127.0.0.1:${DEFAULT_MAGPIE_PORT}/v1`;
 const DEFAULT_MAGPIE_GATEWAY_KEY = 'magpie-ai-novel-workbench';
 const ALLOWED_CONFIG_KEYS = new Set(['timeoutMs', 'maxRetries', 'defaultTemperature', 'defaultMaxTokens']);
 const SENSITIVE_KEY_PATTERN = /(api[-_]?key|gateway[-_]?key|secret|token|password|authorization|bearer|credential)/i;
 
-type LlmProviderResponse = Omit<LLMProvider, 'secretRef'> & {
-  hasGatewayKey: boolean;
+const SUPPORTED_USER_PROVIDER_TYPES = new Set<LLMProviderType>([
+  LLMProviderType.magpie,
+  LLMProviderType.openai_compatible,
+  LLMProviderType.anthropic,
+  LLMProviderType.gemini,
+]);
+
+const DEFAULT_PROVIDER_NAMES: Record<LLMProviderType, string> = {
+  [LLMProviderType.magpie]: 'Magpie',
+  [LLMProviderType.openai_compatible]: 'OpenAI Compatible',
+  [LLMProviderType.anthropic]: 'Anthropic',
+  [LLMProviderType.gemini]: 'Gemini',
+  [LLMProviderType.mock]: 'Mock',
 };
 
-type TextRequest = { messages: LlmMessage[]; providerId?: string; model?: string; temperature?: number; maxTokens?: number; metadata?: Record<string, string | undefined> };
+type LlmProviderResponse = Omit<LLMProvider, 'secretRef'> & {
+  hasGatewayKey: boolean;
+  hasApiKey: boolean;
+};
+
+type TextRequest = {
+  messages: LlmMessage[];
+  providerId?: string;
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  metadata?: Record<string, string | undefined>;
+};
+
+type ModelDiscoveryAdapter = {
+  listModels(baseUrl: string, apiKey?: string | null): Promise<LlmModelInfo[]>;
+};
 
 @Injectable()
 export class LlmProviderService {
+  private readonly openAiCompatibleAdapter: OpenAiCompatibleAdapter;
+  private readonly anthropicAdapter: AnthropicAdapter;
+  private readonly geminiAdapter: GeminiAdapter;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly magpieAdapter: MagpieAdapter,
     private readonly secretStore: DatabaseSecretStore,
     @Optional() private readonly mockAdapter?: MockAdapter,
-  ) {}
+    @Optional() openAiCompatibleAdapter?: OpenAiCompatibleAdapter,
+    @Optional() anthropicAdapter?: AnthropicAdapter,
+    @Optional() geminiAdapter?: GeminiAdapter,
+  ) {
+    this.openAiCompatibleAdapter = openAiCompatibleAdapter ?? new OpenAiCompatibleAdapter();
+    this.anthropicAdapter = anthropicAdapter ?? new AnthropicAdapter();
+    this.geminiAdapter = geminiAdapter ?? new GeminiAdapter();
+  }
 
   async list(): Promise<LlmProviderResponse[]> {
     const providers = await this.prisma.lLMProvider.findMany({
@@ -53,15 +99,18 @@ export class LlmProviderService {
     validateWrite(dto, writeSchemas.providerCreate);
     const type = dto.type ?? LLMProviderType.magpie;
     this.assertSupportedProviderType(type);
-    const baseUrl = this.normalizeBaseUrl(dto.baseUrl);
+    const baseUrl = this.normalizeBaseUrl(type, dto.baseUrl);
     const model = this.normalizeModel(dto.model);
-    const name = this.normalizeName(dto.name);
+    const name = this.normalizeName(dto.name, true, type);
     const isDefault = this.optionalBoolean(dto.isDefault, 'isDefault') ?? false;
     const isEnabled = this.optionalBoolean(dto.isEnabled, 'isEnabled') ?? true;
     if (isDefault && !isEnabled) {
       throw new BadRequestException('A disabled LLM provider cannot be set as default');
     }
-    const gatewayKey = this.normalizeGatewayKey(dto.gatewayKey);
+    const apiKey = this.resolveSecretInput(dto.gatewayKey, dto.apiKey);
+    if (this.requiresApiKey(type, baseUrl) && !apiKey) {
+      throw new BadRequestException(`apiKey is required for ${type} provider`);
+    }
 
     const provider = await this.prisma.$transaction(async (tx) => {
       if (isDefault) {
@@ -91,8 +140,8 @@ export class LlmProviderService {
         data: { secretRef },
       });
 
-      if (gatewayKey) {
-        await this.secretStore.setSecretWithClient(tx, secretRef, gatewayKey);
+      if (apiKey) {
+        await this.secretStore.setSecretWithClient(tx, secretRef, apiKey);
       }
 
       return updated;
@@ -108,15 +157,30 @@ export class LlmProviderService {
     }
 
     const existing = await this.findProvider(id);
+    this.assertSupportedProviderType(existing.type);
     const data: Prisma.LLMProviderUpdateInput = {};
-    const gatewayKey = this.normalizeGatewayKey(dto.gatewayKey);
-    const clearGatewayKey = this.optionalBoolean(dto.clearGatewayKey, 'clearGatewayKey') ?? false;
-    if (clearGatewayKey && gatewayKey) {
-      throw new BadRequestException('clearGatewayKey and gatewayKey cannot be used together');
+    const apiKey = this.resolveSecretInput(dto.gatewayKey, dto.apiKey);
+    const clearKey = this.resolveClearSecretInput(dto.clearGatewayKey, dto.clearApiKey);
+    if (clearKey && apiKey) {
+      throw new BadRequestException('clearGatewayKey/clearApiKey and gatewayKey/apiKey cannot be used together');
     }
 
-    if (dto.name !== undefined) data.name = this.normalizeName(dto.name, false);
-    if (dto.baseUrl !== undefined) data.baseUrl = this.normalizeBaseUrl(dto.baseUrl, false);
+    const nextBaseUrl = dto.baseUrl !== undefined
+      ? this.normalizeBaseUrl(existing.type, dto.baseUrl, false)
+      : (existing.baseUrl ?? this.defaultBaseUrl(existing.type));
+
+    if (this.requiresApiKey(existing.type, nextBaseUrl)) {
+      if (clearKey) {
+        throw new BadRequestException(`apiKey cannot be cleared for ${existing.type} provider`);
+      }
+      const hasStoredSecret = existing.secretRef ? await this.secretStore.hasSecret(existing.secretRef) : false;
+      if (!apiKey && !hasStoredSecret) {
+        throw new BadRequestException(`apiKey is required for ${existing.type} provider`);
+      }
+    }
+
+    if (dto.name !== undefined) data.name = this.normalizeName(dto.name, false, existing.type);
+    if (dto.baseUrl !== undefined) data.baseUrl = nextBaseUrl;
     if (dto.model !== undefined) data.model = this.normalizeModel(dto.model);
     if (dto.config !== undefined) data.config = this.normalizeConfig(dto.config) as Prisma.InputJsonValue;
     const requestedIsEnabled = dto.isEnabled !== undefined ? this.requiredBoolean(dto.isEnabled, 'isEnabled') : undefined;
@@ -148,15 +212,15 @@ export class LlmProviderService {
         }
       }
 
-      if (gatewayKey && !current.secretRef) {
+      if (apiKey && !current.secretRef) {
         data.secretRef = this.buildSecretRef(id);
       }
 
       const updated = await tx.lLMProvider.update({ where: { id, deletedAt: null }, data });
-      if (clearGatewayKey && updated.secretRef) {
+      if (clearKey && updated.secretRef) {
         await this.secretStore.deleteSecretWithClient(tx, updated.secretRef);
-      } else if (gatewayKey && updated.secretRef) {
-        await this.secretStore.setSecretWithClient(tx, updated.secretRef, gatewayKey);
+      } else if (apiKey && updated.secretRef) {
+        await this.secretStore.setSecretWithClient(tx, updated.secretRef, apiKey);
       }
 
       return updated;
@@ -247,7 +311,28 @@ export class LlmProviderService {
 
   async testProvider(id: string) {
     const provider = await this.resolveProvider(id, true);
-    return this.magpieAdapter.testConnection({ provider });
+    return this.adapterFor(provider.type).testConnection({ provider });
+  }
+
+  async listSavedProviderModels(id: string) {
+    const provider = await this.resolveProvider(id, true);
+    const baseUrl = this.normalizeBaseUrl(provider.type, provider.baseUrl);
+    if (this.requiresApiKey(provider.type, baseUrl) && !provider.gatewayKey) {
+      throw new BadRequestException(`apiKey is required for ${provider.type} provider`);
+    }
+
+    try {
+      const models = await this.modelDiscoveryAdapterFor(provider.type).listModels(baseUrl, provider.gatewayKey);
+      return {
+        providerId: provider.id,
+        type: provider.type,
+        baseUrl,
+        models,
+        count: models.length,
+      };
+    } catch (error) {
+      throw this.toHttpProviderException(error);
+    }
   }
 
   async discoverMagpie() {
@@ -258,6 +343,7 @@ export class LlmProviderService {
       const response = await fetch(`${serviceUrl}/api/hello`, {
         headers: { 'User-Agent': 'ai-novel-workbench' },
         signal: AbortSignal.timeout(2_000),
+        redirect: 'error',
       });
 
       if (!response.ok) {
@@ -292,7 +378,7 @@ export class LlmProviderService {
 
   async listMagpieModels(dto: MagpieModelsDto) {
     validateWrite(dto, writeSchemas.providerModels);
-    const { baseUrl, gatewayKey } = await this.resolvePreviewConnection(dto);
+    const { baseUrl, gatewayKey } = await this.resolvePreviewConnection(dto, LLMProviderType.magpie);
     try {
       const models = await this.magpieAdapter.listModels(baseUrl, gatewayKey);
 
@@ -308,7 +394,7 @@ export class LlmProviderService {
 
   async testMagpieConnection(dto: TestMagpieConnectionDto) {
     validateWrite(dto, writeSchemas.providerTest);
-    const { baseUrl, gatewayKey, saved } = await this.resolvePreviewConnection(dto);
+    const { baseUrl, gatewayKey, saved } = await this.resolvePreviewConnection(dto, LLMProviderType.magpie);
     const model = this.normalizeModel(dto.model ?? saved?.model);
     const provider: ResolvedLlmProvider = {
       id: 'magpie-preview',
@@ -322,15 +408,71 @@ export class LlmProviderService {
     return this.magpieAdapter.testConnection({ provider });
   }
 
-  private async resolvePreviewConnection(dto: MagpieModelsDto) {
-    const saved = dto.providerId ? await this.resolveProvider(dto.providerId, true) : undefined;
-    const requestedBaseUrl = dto.baseUrl?.trim();
-    const baseUrl = this.normalizeBaseUrl(requestedBaseUrl || saved?.baseUrl);
-    const savedBaseUrl = saved?.baseUrl ? this.normalizeBaseUrl(saved.baseUrl) : undefined;
-    const sameEndpoint = Boolean(saved && (!requestedBaseUrl || baseUrl === savedBaseUrl));
-    return {
+  async listProviderModels(dto: ProviderModelsDto) {
+    validateWrite(dto, writeSchemas.providerModels);
+    const { type, baseUrl, gatewayKey } = await this.resolvePreviewConnection(dto);
+    if (this.requiresApiKey(type, baseUrl) && !gatewayKey) {
+      throw new BadRequestException(`apiKey is required for ${type} provider`);
+    }
+
+    try {
+      const models = await this.modelDiscoveryAdapterFor(type).listModels(baseUrl, gatewayKey);
+      return {
+        type,
+        baseUrl,
+        models,
+        count: models.length,
+      };
+    } catch (error) {
+      throw this.toHttpProviderException(error);
+    }
+  }
+
+  async testProviderConnection(dto: TestProviderConnectionDto) {
+    validateWrite(dto, writeSchemas.providerTest);
+    const { type, baseUrl, gatewayKey, saved } = await this.resolvePreviewConnection(dto);
+    if (this.requiresApiKey(type, baseUrl) && !gatewayKey) {
+      throw new BadRequestException(`apiKey is required for ${type} provider`);
+    }
+
+    const model = this.normalizeModel(dto.model ?? (saved && saved.type === type ? saved.model : undefined));
+    const provider: ResolvedLlmProvider = {
+      id: saved && saved.type === type ? saved.id : `${type}-preview`,
+      name: saved && saved.type === type ? saved.name : DEFAULT_PROVIDER_NAMES[type],
+      type,
       baseUrl,
-      gatewayKey: this.normalizeGatewayKey(dto.gatewayKey) || (sameEndpoint ? saved?.gatewayKey : undefined) || DEFAULT_MAGPIE_GATEWAY_KEY,
+      model,
+      gatewayKey,
+      config: saved && saved.type === type ? saved.config : undefined,
+    };
+
+    return this.adapterFor(type).testConnection({ provider });
+  }
+
+  private async resolvePreviewConnection(dto: ProviderModelsDto, forcedType?: LLMProviderType) {
+    const saved = dto.providerId ? await this.resolveProvider(dto.providerId, true) : undefined;
+    if (forcedType && dto.type && dto.type !== forcedType) {
+      throw new BadRequestException(`Provider type must be ${forcedType} for this endpoint`);
+    }
+    if (forcedType && saved && saved.type !== forcedType) {
+      throw new BadRequestException(`Saved provider ${saved.id} is not of type ${forcedType}`);
+    }
+
+    const type = forcedType ?? dto.type ?? saved?.type ?? LLMProviderType.magpie;
+    this.assertSupportedProviderType(type);
+
+    const requestedBaseUrl = dto.baseUrl?.trim();
+    const savedMatchesType = Boolean(saved && saved.type === type);
+    const baseUrl = this.normalizeBaseUrl(type, requestedBaseUrl || (savedMatchesType ? saved?.baseUrl : undefined));
+    const savedBaseUrl = savedMatchesType && saved?.baseUrl ? this.normalizeBaseUrl(type, saved.baseUrl) : undefined;
+    const sameEndpoint = Boolean(savedMatchesType && (!requestedBaseUrl || baseUrl === savedBaseUrl));
+    const providedKey = this.resolveSecretInput(dto.gatewayKey, dto.apiKey);
+    const fallbackKey = type === LLMProviderType.magpie ? DEFAULT_MAGPIE_GATEWAY_KEY : undefined;
+
+    return {
+      type,
+      baseUrl,
+      gatewayKey: providedKey || (sameEndpoint ? saved?.gatewayKey : undefined) || fallbackKey,
       saved,
     };
   }
@@ -343,10 +485,11 @@ export class LlmProviderService {
     return provider;
   }
 
-  private async resolveProvider(id: string, magpieOnly = false): Promise<ResolvedLlmProvider> {
+  private async resolveProvider(id: string, userSupportedOnly = false): Promise<ResolvedLlmProvider> {
     const provider = await this.findProvider(id);
-    if (magpieOnly) this.assertSupportedProviderType(provider.type);
-    const gatewayKey = provider.secretRef ? await this.secretStore.getSecret(provider.secretRef) : null;
+    if (userSupportedOnly) this.assertSupportedProviderType(provider.type);
+    const storedSecret = provider.secretRef ? await this.secretStore.getSecret(provider.secretRef) : null;
+    const fallbackKey = provider.type === LLMProviderType.magpie ? DEFAULT_MAGPIE_GATEWAY_KEY : undefined;
 
     return {
       id: provider.id,
@@ -354,7 +497,7 @@ export class LlmProviderService {
       type: provider.type,
       baseUrl: provider.baseUrl,
       model: provider.model,
-      gatewayKey: gatewayKey || DEFAULT_MAGPIE_GATEWAY_KEY,
+      gatewayKey: storedSecret || fallbackKey,
       config: provider.config,
     };
   }
@@ -393,7 +536,11 @@ export class LlmProviderService {
     return { ...resolved, model: modelOverride?.trim() || resolved.model };
   }
 
-  private async generateWithProvider(provider: ResolvedLlmProvider, input: { messages: LlmMessage[]; temperature?: number; maxTokens?: number; metadata?: Record<string, string | undefined> }, metadata: Record<string, string | undefined>) {
+  private async generateWithProvider(
+    provider: ResolvedLlmProvider,
+    input: { messages: LlmMessage[]; temperature?: number; maxTokens?: number; metadata?: Record<string, string | undefined> },
+    metadata: Record<string, string | undefined>,
+  ) {
     const adapter = this.adapterFor(provider.type);
     try {
       const result = await adapter.generateText({
@@ -409,10 +556,21 @@ export class LlmProviderService {
     }
   }
 
-  private adapterFor(type: LLMProviderType) {
+  private adapterFor(type: LLMProviderType): LlmProviderAdapter {
     if (type === LLMProviderType.magpie) return this.magpieAdapter;
+    if (type === LLMProviderType.openai_compatible) return this.openAiCompatibleAdapter;
+    if (type === LLMProviderType.anthropic) return this.anthropicAdapter;
+    if (type === LLMProviderType.gemini) return this.geminiAdapter;
     if (type === LLMProviderType.mock && this.mockAdapter) return this.mockAdapter;
     throw new BadRequestException(`LLM provider type ${type} is not supported`);
+  }
+
+  private modelDiscoveryAdapterFor(type: LLMProviderType): ModelDiscoveryAdapter {
+    if (type === LLMProviderType.magpie) return this.magpieAdapter;
+    if (type === LLMProviderType.openai_compatible) return this.openAiCompatibleAdapter;
+    if (type === LLMProviderType.anthropic) return this.anthropicAdapter;
+    if (type === LLMProviderType.gemini) return this.geminiAdapter;
+    throw new BadRequestException(`Model discovery is not supported for LLM provider type ${type}`);
   }
 
   private toHttpProviderException(error: unknown) {
@@ -425,7 +583,7 @@ export class LlmProviderService {
     if (providerError.code === 'TIMEOUT') {
       return new RequestTimeoutException({
         error: 'TIMEOUT',
-        message: '模型生成超时。请检查 Magpie 服务，或在模型设置中增加请求超时时间后重试。',
+        message: '模型生成超时。请检查模型服务连接状态，或在模型设置中增加请求超时时间后重试。',
         details: { retryable: true },
       });
     }
@@ -444,10 +602,12 @@ export class LlmProviderService {
 
   private async toResponse(provider: LLMProvider): Promise<LlmProviderResponse> {
     const { secretRef, ...safeProvider } = provider;
+    const hasSecret = secretRef ? await this.secretStore.hasSecret(secretRef) : false;
     return {
       ...safeProvider,
       config: this.redactConfig(safeProvider.config),
-      hasGatewayKey: secretRef ? await this.secretStore.hasSecret(secretRef) : false,
+      hasGatewayKey: hasSecret,
+      hasApiKey: hasSecret,
     };
   }
 
@@ -456,14 +616,28 @@ export class LlmProviderService {
   }
 
   private assertSupportedProviderType(type: LLMProviderType): void {
-    if (type !== LLMProviderType.magpie) {
-      throw new BadRequestException('Only Magpie provider is supported in the first version');
+    if (!SUPPORTED_USER_PROVIDER_TYPES.has(type)) {
+      throw new BadRequestException(`Unsupported LLM provider type: ${String(type)}. Supported types: magpie, openai_compatible, anthropic, gemini`);
     }
   }
 
-  private normalizeName(name?: string | null, allowDefault = true): string {
+  private defaultBaseUrl(type: LLMProviderType): string {
+    switch (type) {
+      case LLMProviderType.openai_compatible:
+        return DEFAULT_OPENAI_COMPATIBLE_BASE_URL;
+      case LLMProviderType.anthropic:
+        return DEFAULT_ANTHROPIC_BASE_URL;
+      case LLMProviderType.gemini:
+        return DEFAULT_GEMINI_BASE_URL;
+      case LLMProviderType.magpie:
+      default:
+        return DEFAULT_MAGPIE_BASE_URL;
+    }
+  }
+
+  private normalizeName(name?: string | null, allowDefault = true, type: LLMProviderType = LLMProviderType.magpie): string {
     if (name === undefined && allowDefault) {
-      return 'Magpie';
+      return DEFAULT_PROVIDER_NAMES[type] ?? 'LLM Provider';
     }
     const value = typeof name === 'string' ? name.trim() : '';
     if (value.length === 0) {
@@ -477,11 +651,43 @@ export class LlmProviderService {
     return value && value.length > 0 ? value : undefined;
   }
 
-  private normalizeBaseUrl(baseUrl?: string | null, allowDefault = true): string {
+  private resolveSecretInput(gatewayKey?: string | null, apiKey?: string | null): string | undefined {
+    const normalizedGatewayKey = this.normalizeGatewayKey(gatewayKey);
+    const normalizedApiKey = this.normalizeGatewayKey(apiKey);
+    if (normalizedGatewayKey && normalizedApiKey && normalizedGatewayKey !== normalizedApiKey) {
+      throw new BadRequestException('apiKey and gatewayKey cannot have different values');
+    }
+    return normalizedApiKey ?? normalizedGatewayKey;
+  }
+
+  private resolveClearSecretInput(clearGatewayKey?: boolean, clearApiKey?: boolean): boolean {
+    const clearGateway = this.optionalBoolean(clearGatewayKey, 'clearGatewayKey');
+    const clearApi = this.optionalBoolean(clearApiKey, 'clearApiKey');
+    if (clearGateway !== undefined && clearApi !== undefined && clearGateway !== clearApi) {
+      throw new BadRequestException('clearApiKey and clearGatewayKey cannot have conflicting values');
+    }
+    return clearApi ?? clearGateway ?? false;
+  }
+
+  private requiresApiKey(type: LLMProviderType, baseUrl: string): boolean {
+    if (type === LLMProviderType.anthropic || type === LLMProviderType.gemini) {
+      return true;
+    }
+    if (type === LLMProviderType.openai_compatible) {
+      return !this.isLocalUrl(baseUrl);
+    }
+    return false;
+  }
+
+  private normalizeBaseUrl(type: LLMProviderType, baseUrl?: string | null, allowDefault = true): string {
     const trimmed = typeof baseUrl === 'string' ? baseUrl.trim() : '';
-    const value = trimmed || (allowDefault ? `http://127.0.0.1:${DEFAULT_MAGPIE_PORT}/v1` : '');
+    const value = trimmed || (allowDefault ? this.defaultBaseUrl(type) : '');
+    const invalidMessage = type === LLMProviderType.magpie
+      ? 'baseUrl must be a local Magpie http(s) URL, e.g. http://127.0.0.1:3425/v1'
+      : 'baseUrl must be a valid http(s) URL without credentials, query, or hash';
+
     if (!value) {
-      throw new BadRequestException('baseUrl must be a local Magpie http(s) URL, e.g. http://127.0.0.1:3425/v1');
+      throw new BadRequestException(invalidMessage);
     }
     try {
       const url = new URL(value);
@@ -491,17 +697,25 @@ export class LlmProviderService {
       if (url.username || url.password || url.search || url.hash) {
         throw new Error('unexpected url parts');
       }
-      if (!this.isAllowedLocalMagpieHost(url.hostname)) {
+      if (type === LLMProviderType.magpie && !this.isLocalHost(url.hostname)) {
         throw new Error('non-local host');
       }
       const normalizedPath = url.pathname.replace(/\/+$/, '');
       return `${url.origin}${normalizedPath}`;
     } catch {
-      throw new BadRequestException('baseUrl must be a local Magpie http(s) URL, e.g. http://127.0.0.1:3425/v1');
+      throw new BadRequestException(invalidMessage);
     }
   }
 
-  private isAllowedLocalMagpieHost(hostname: string): boolean {
+  private isLocalUrl(value: string): boolean {
+    try {
+      return this.isLocalHost(new URL(value).hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  private isLocalHost(hostname: string): boolean {
     return ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(hostname.toLowerCase());
   }
 

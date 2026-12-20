@@ -92,3 +92,29 @@ git diff --check
 首次失败日志保留：根 `pnpm db:deploy` 退出 0 但提示无 prisma script、并未部署，随后旧 schema diff 非零；改用上述显式 exec 后完整部署、diff 通过，未修改 package。首次合同还暴露未生成 Client，generate 后仅剩两项预期 schema 红测；首次两库目录探针因 Prisma 不支持 regclass 反序列化失败，改为查询结果 `::text` 后通过，产品 SQL 未改。Prisma package 配置弃用警告、红测时 pnpm 的 package node_modules 提示及 API lint 占位均如实保留。
 
 验证结束已 dropdb 两库、pg_ctl 精确停止自有 PID 44429、删除 datadir；核对 PID 不存在、55174 无监听、无 shadow database 残留。完整命令、真实退出和首次失败记录见 `/tmp/ai-novel-mem-2-1-logs/commands.jsonl` 与 `/tmp/ai-novel-mem-2-1-report.md`；报告和日志仅为本机验收材料，不代表用户库部署完成。
+
+## `20261219183015_add_direct_llm_provider_types`（M56-4）
+
+### 背景与变更
+
+按 [M5 & M6 后端计划 §1 Task M56-4](../../development/m5-m6-backend-plan-2026-12-20.md) 为多协议直连模型 Provider 适配扩展数据库枚举。本迁移由 Prisma `migrate dev --name add_direct_llm_provider_types` 生成，未改写任何历史迁移。
+
+- 扩展枚举 `LLMProviderType`：新增 `openai_compatible`、`anthropic`、`gemini`（与既有 `magpie`、`mock` 共 5 个值）。
+- 不新增/删除表、列、索引或外键；模型总数保持 52 个不变。
+
+### 数据策略与风险
+
+- 纯增量枚举追加，零破坏性变更，无需数据回填，不影响既有 `magpie` / `mock` 记录。
+- 风险极低：PostgreSQL `ALTER TYPE ... ADD VALUE` 为轻量元数据操作；注意同事务中不可立即引用刚添加的枚举值（Prisma 独立执行本迁移，应用启动后无影响）。
+
+### 回滚策略
+
+PostgreSQL 不支持直接 `DROP VALUE` 移除枚举成员。若需逻辑回滚，先确保 `LLMProvider` 表中无 `openai_compatible` / `anthropic` / `gemini` 活跃记录（或软删/迁移），再回退应用版本；如需彻底收缩枚举，应新建前向迁移重建类型，禁止修改或删除本历史迁移 SQL。
+
+### 已执行验证
+
+- [x] `pnpm --filter @ai-novel/api exec prisma migrate deploy` 先行应用本地库待执行迁移
+- [x] `pnpm db:migrate --name add_direct_llm_provider_types` 生成并应用迁移
+- [x] `pnpm db:generate` 重新生成 Prisma Client
+- [x] 相关单元测试（`direct-adapters.spec.ts`、`llm-provider.service.spec.ts`、`architecture.spec.ts`）、全量 API / Web 测试、`typecheck`、`lint`、`build` 通过
+
